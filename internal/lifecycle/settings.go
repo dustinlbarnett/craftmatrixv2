@@ -1,0 +1,108 @@
+package lifecycle
+
+import (
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+
+	"craftmatrix/internal/platform/httpapi"
+)
+
+// Settings is the InstanceSettings schema of the API, and Settings of the
+// agent.
+type Settings struct {
+	MOTD             *string           `json:"motd,omitempty"`
+	MaxPlayers       *int              `json:"max_players,omitempty"`
+	Difficulty       *string           `json:"difficulty,omitempty"`
+	Gamemode         *string           `json:"gamemode,omitempty"`
+	PVP              *bool             `json:"pvp,omitempty"`
+	Hardcore         *bool             `json:"hardcore,omitempty"`
+	WhitelistEnabled *bool             `json:"whitelist_enabled,omitempty"`
+	Seed             *string           `json:"seed,omitempty"`
+	ViewDistance     *int              `json:"view_distance,omitempty"`
+	Properties       map[string]string `json:"properties,omitempty"`
+}
+
+// InstanceConfig is the schema of the same name.
+type InstanceConfig struct {
+	MemoryMB    int      `json:"memory_mb"`
+	CPULimit    *float64 `json:"cpu_limit"`
+	StopTimeout int      `json:"stop_timeout_seconds"`
+	Settings    Settings `json:"settings"`
+}
+
+var (
+	// Entries of server.properties that have a field of their own.
+	ownField = []string{"motd", "max-players", "difficulty", "gamemode", "pvp", "hardcore", "white-list", "view-distance", "level-seed"}
+	// Entries that the platform depends on.
+	lockedEntries  = []string{"online-mode", "server-ip", "server-port", "enable-status", "level-name", "enable-rcon", "enable-query"}
+	lockedPrefixes = []string{"rcon.", "query.", "management-server-"}
+	// Entries that only matter when a world is created.
+	worldEntries = []string{"level-type", "generator-settings"}
+)
+
+func locked(name, why string) error {
+	e := httpapi.Conflict("locked_setting", name+" "+why)
+	e.Details = map[string]any{"setting": name}
+	return e
+}
+
+// checkSettings refuses locked entries. old holds the settings in use, or is
+// nil for something that is not deployed yet.
+func checkSettings(kind string, s Settings, old *Settings) error {
+	if kind == "proxy" {
+		rest := s
+		rest.MOTD, rest.MaxPlayers = nil, nil
+		if len(rest.Properties) == 0 {
+			rest.Properties = nil
+		}
+		if !reflect.DeepEqual(rest, Settings{}) {
+			return httpapi.Conflict("locked_setting", "A proxy only has a welcome message and a player limit")
+		}
+	}
+	for name := range s.Properties {
+		if strings.ContainsAny(name, "=:# \t\r\n\\") || name == "" {
+			return httpapi.Invalid(fmt.Sprintf("%q is not a name for a server.properties entry", name))
+		}
+		if slices.Contains(ownField, name) {
+			return locked(name, "has its own field")
+		}
+		if slices.Contains(lockedEntries, name) || slices.ContainsFunc(lockedPrefixes, func(p string) bool { return strings.HasPrefix(name, p) }) {
+			return locked(name, "is controlled by the platform")
+		}
+	}
+	if old == nil {
+		return nil
+	}
+	if !reflect.DeepEqual(s.Seed, old.Seed) {
+		return locked("seed", "cannot change after deployment")
+	}
+	for _, name := range worldEntries {
+		a, was := old.Properties[name]
+		b, is := s.Properties[name]
+		if was != is || a != b {
+			return locked(name, "cannot change after deployment")
+		}
+	}
+	return nil
+}
+
+// compareVersions compares dotted numbers such as 1.21.4 or 26.3.
+func compareVersions(a, b string) int {
+	parse := func(s string) (out [4]int) {
+		fmt.Sscanf(s, "%d.%d.%d.%d", &out[0], &out[1], &out[2], &out[3])
+		return out
+	}
+	x, y := parse(a), parse(b)
+	return slices.Compare(x[:], y[:])
+}
+
+// oldest is the first Minecraft version that supports modern forwarding.
+var oldest = map[string]string{"paper": "1.13", "fabric": "1.13", "forge": "1.14"}
+
+func supportsForwarding(software string, version *string) bool {
+	return version != nil && oldest[software] != "" && compareVersions(*version, oldest[software]) >= 0
+}
+
+func needsMod(software string) bool { return software == "fabric" || software == "forge" }
