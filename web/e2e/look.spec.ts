@@ -35,6 +35,17 @@ test("every screen fits a phone", async ({ ui, page }) => {
   }
 });
 
+test("charts fit a phone from the first moment", async ({ ui, page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.addInitScript(() => {
+    window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }; // one that never reports
+  });
+  await ui.signIn();
+  await ui.open(`${lobby}/performance`);
+  await expect(page.getByRole("img", { name: /^CPU/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
 test("the person's choice of dark mode stays", async ({ ui, page }) => {
   await ui.enter("/servers");
   await ui.menu("Account: admin", "Dark");
