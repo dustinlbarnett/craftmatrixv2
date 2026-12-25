@@ -69,6 +69,9 @@ func login(port int, name string) (refused string, err error) {
 			return "", nil
 		case 3:
 			compressed = true
+		case 4: // a question for proxies. Players do not understand it
+			question, _ := binary.ReadUvarint(p)
+			send(2, binary.AppendUvarint(nil, question), []byte{0})
 		}
 	}
 }

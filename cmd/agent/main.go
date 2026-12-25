@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -26,6 +27,7 @@ import (
 	"craftmatrix/internal/agent/ops"
 	"craftmatrix/internal/agent/ops/engine"
 	"craftmatrix/internal/agent/ops/volume"
+	"craftmatrix/internal/agent/unpack"
 )
 
 const usage = `Usage: craftmatrix-agent <command>
@@ -137,11 +139,28 @@ func run(config string) error {
 		return err
 	}
 	eng := engine.New(c.EngineSocket)
-	backend, err := ops.New(ops.Options{Engine: eng, StateDir: c.StateDir, Binary: self, PrivateAddress: network.PrivateAddress})
+	uploads, err := unpack.Open(unpack.Config{StateDir: c.StateDir, ImportDir: c.ImportDir, VolumeFree: func() (int64, error) {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		i, err := eng.Info(ctx)
+		if err != nil {
+			return 0, err
+		}
+		// Docker's own folder is closed to the agent, but it can still be measured
+		// unless a folder above it is closed, too.
+		_, free, err := core.DiskSpace(i.DataDir, c.StateDir)
+		return free << 20, err
+	}})
 	if err != nil {
 		return err
 	}
-	server, err := core.NewServer(ctx, core.Options{Config: c, Backend: backend, Operations: operations, Network: network})
+	defer uploads.Close()
+	backend, err := ops.New(ops.Options{Engine: eng, StateDir: c.StateDir, Binary: self, PrivateAddress: network.PrivateAddress, Import: importer{uploads}})
+	if err != nil {
+		return err
+	}
+	server, err := core.NewServer(ctx, core.Options{Config: c, Backend: backend, Operations: operations, Network: network,
+		Routes: []func(*http.ServeMux){uploads.Register}})
 	if errors.Is(err, core.ErrNoIdentity) {
 		slog.Info(err.Error())
 		<-ctx.Done()
@@ -172,6 +191,21 @@ func run(config string) error {
 		c, cancel := context.WithTimeout(context.Background(), install.ShutdownTime)
 		defer cancel()
 		backend.StopAll(c)
+	}
+	return err
+}
+
+// importer connects the uploads of module M6 to the import operation.
+type importer struct{ *unpack.Store }
+
+func (i importer) WriteTar(ctx context.Context, id string, world *string, s ops.Spec, w io.Writer) error {
+	err := i.Store.WriteTar(ctx, unpack.Request{UploadID: id, World: world, Software: s.Software}, w)
+	if e := (*unpack.Error)(nil); errors.As(err, &e) {
+		code := "archive_invalid" // the contract has no finer code for an operation
+		if e.Code == "not_enough_disk" {
+			code = e.Code
+		}
+		return core.Failf(code, "%s", e.Message)
 	}
 	return err
 }

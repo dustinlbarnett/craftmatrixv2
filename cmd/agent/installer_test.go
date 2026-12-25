@@ -119,7 +119,7 @@ func TestInstaller(t *testing.T) {
 		t.Cleanup(drop)
 	}
 	docker(t, "network", "create", "--subnet", prefix+".0/24", private)
-	docker(t, "create", "--name", h.name, "--privileged", "--cgroupns=private", "--tmpfs", "/run", "--tmpfs", "/tmp:exec",
+	docker(t, "create", "--name", h.name, "--privileged", "--cgroupns=private", "--tmpfs", "/run", "--tmpfs", "/tmp:exec", "-e", "CM_ADDRESS="+prefix+".20/24",
 		"-v", "/var/lib/docker", "-v", "/var/lib/containerd", "-v", "/var/lib/craftmatrix", image)
 	docker(t, "network", "connect", "--ip", prefix+".10", private, h.name)
 	docker(t, "start", h.name)
@@ -130,8 +130,8 @@ func TestInstaller(t *testing.T) {
 	}
 	from := fmt.Sprintf("http://%s:%d", gateway, l.Addr().(*net.TCPAddr).Port)
 	command := func(more string) string {
-		return fmt.Sprintf(`cd /root && curl -fsSLO %s/api/v1/install/install.sh && echo "%s  install.sh" | sha256sum -c && sh install.sh --from %s --network shared --subnet %s.0/24 %s`,
-			from, hex.EncodeToString(sum[:]), from, prefix, more)
+		return fmt.Sprintf(`cd /root && curl -fsSLO %s/api/v1/install/install.sh && echo "%s  install.sh" | sha256sum -c && sh install.sh --from %s --network shared --subnet %s.0/24 --address %s.20 %s`,
+			from, hex.EncodeToString(sum[:]), from, prefix, prefix, more)
 	}
 
 	// A changed program is not run, and a refused question changes nothing.
@@ -215,7 +215,7 @@ func TestInstaller(t *testing.T) {
 		}
 		return nil
 	}
-	inside, outside := prefix+".10", fmt.Sprintf("ip route add %s.10/32 via %s && ", prefix, a.host)
+	inside, outside := prefix+".20", fmt.Sprintf("ip route add %s.20/32 via %s && ", prefix, a.host)
 	must(t, reach(private, inside, ""))
 	if reach("bridge", a.host, "") == nil {
 		t.Error("the port is open on the public address")
@@ -265,7 +265,7 @@ func TestInstaller(t *testing.T) {
 	docker(t, "start", h.name)
 	h.boot()
 	a.host = address() // Docker may give it another one
-	outside = fmt.Sprintf("ip route add %s.10/32 via %s && ", prefix, a.host)
+	outside = fmt.Sprintf("ip route add %s.20/32 via %s && ", prefix, a.host)
 	eventually(t, 2*time.Minute, func() error {
 		r, err := a.try("GET", "/status", nil)
 		if err != nil {

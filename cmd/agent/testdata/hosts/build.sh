@@ -23,6 +23,9 @@ if [ ! -e /sys/fs/cgroup/cgroup.controllers ]; then
 	mkdir -p /etc/containers/containers.conf.d
 	printf '[containers]\npids_limit = 0\n' >/etc/containers/containers.conf.d/test.conf
 fi
+# A private address that the outer Docker does not know, because it would guard
+# one that it gave out itself.
+[ -z "${CM_ADDRESS:-}" ] || ip address add "$CM_ADDRESS" dev eth1
 # As on a real host.
 mount --make-rshared /
 exec /sbin/init
