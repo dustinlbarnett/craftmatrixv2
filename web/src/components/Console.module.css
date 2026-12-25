@@ -1,0 +1,13 @@
+.copy { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); background: var(--color-console); color: var(--color-console-text); }
+.copy pre { flex: 1 1 16rem; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-small); }
+.copy .secret { font-size: var(--text-large); }
+.console { max-height: 20rem; overflow: auto; padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); background: var(--color-console); color: var(--color-console-text); font-family: var(--font-mono); font-size: var(--text-small); }
+.tall { max-height: none; height: clamp(20rem, 62vh, 48rem); }
+.line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.time { color: var(--color-console-muted); padding-right: var(--space-3); }
+.warn { color: var(--color-console-warn); }
+.bad { color: var(--color-console-bad); }
+.muted { color: var(--color-console-muted); }
+.normal { color: inherit; }
+.console mark { background: var(--color-console-mark); color: inherit; }
+.before { display: flex; justify-content: center; padding-bottom: var(--space-3); }

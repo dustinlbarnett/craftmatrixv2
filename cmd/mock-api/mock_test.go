@@ -64,7 +64,7 @@ func (c *client) wait(kind, id, state string) obj {
 }
 
 func setup(t *testing.T) (string, func(name string) *client, map[string]bool) {
-	h, err := newMock(time.Millisecond).handler()
+	h, err := newServer(time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,10 +138,18 @@ func TestEveryOperation(t *testing.T) {
 	seen["POST /setup"] = true // the mock is always set up
 	u := c.call("POST", "/users", obj{"username": "newbie", "role": "viewer", "temporary_password": "long-enough-pw"}, 201)
 	n := login("newbie")
+	if x := n.call("GET", "/auth/session", nil, 200); x["next_step"] != "change_password" {
+		t.Fatal(x)
+	}
+	n.call("PUT", "/auth/password", obj{"current_password": mockPassword, "new_password": "another-long-pw"}, 204)
+	if x := n.call("GET", "/auth/session", nil, 200); x["next_step"] != "enroll_mfa" {
+		t.Fatal(x)
+	}
 	n.call("POST", "/auth/mfa/enrollment", nil, 200)
 	n.call("PUT", "/auth/mfa/enrollment", obj{"code": mockCode}, 200)
-	n.call("PUT", "/auth/password", obj{"current_password": mockPassword, "new_password": "another-long-pw"}, 204)
-	n.call("GET", "/auth/session", nil, 200)
+	if x := n.call("GET", "/auth/session", nil, 200); x["next_step"] != "none" {
+		t.Fatal(x)
+	}
 	n.call("DELETE", "/auth/session", nil, 204)
 	n.call("GET", "/auth/session", nil, 401)
 	c.call("PATCH", "/users/"+s(u, "id"), obj{"role": "operator"}, 200)
@@ -638,4 +646,46 @@ func samePath(pattern, path string) bool {
 		}
 	}
 	return true
+}
+
+// A job that runs during a reset must not touch the new sample data or crash.
+func TestResetDuringJob(t *testing.T) {
+	url, login, _ := setup(t)
+	c := login("admin")
+	for range 5 {
+		r := c.call("POST", "/instances", obj{"name": "extra", "template_id": tplPaper, "host_id": hostA, "exposure": "proxy_only", "eula_accepted": true,
+			"proxy": obj{"proxy_id": instProxy, "alias": "extra", "confirm_restarts": true}}, 202)
+		c.wait("batches", s(r, "batch", "id"), "succeeded")
+		// The second job looks up a server that the sample data does not have.
+		g := c.call("POST", "/groups", obj{"name": "Two", "instance_ids": []string{instLobby, s(r, "instance", "id")}}, 201)
+		c.call("POST", "/groups/"+s(g, "id")+"/restart", obj{}, 202)
+		res, err := http.Post(url+"/__mock/reset", "", nil)
+		if err != nil || res.StatusCode != 204 {
+			t.Fatal(res, err)
+		}
+		c = login("admin")
+		time.Sleep(20 * time.Millisecond)
+		if i := c.call("GET", "/instances/"+instLobby, nil, 200); i["state"] != "running" || i["active_job_id"] != nil {
+			t.Fatal(i)
+		}
+	}
+}
+
+// Only a server can be suggested for an entry in a proxy's list, never a proxy.
+func TestKnownServerIsNotAProxy(t *testing.T) {
+	m := newMock(time.Millisecond)
+	p := m.find("proxies", instProxy)
+	port := toInt(m.find("instances", instProxy)["host_port"])
+	entry := func(port int) any {
+		p["backends"] = []obj{{"id": newID(), "alias": "x", "default_order": nil, "server_id": nil, "address": "localhost", "port": port, "host_id": hostA}}
+		return m.proxyView(p)["backends"].([]obj)[0]["known_server_id"]
+	}
+	if id := entry(port); id != nil {
+		t.Fatal("suggested a proxy", id)
+	}
+	lobby := m.find("instances", instLobby)
+	lobby["host_id"], lobby["host_port"] = hostA, 25599
+	if id := entry(25599); id != instLobby {
+		t.Fatal("did not find the server", id)
+	}
 }

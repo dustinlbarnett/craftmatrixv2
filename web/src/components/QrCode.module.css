@@ -1,0 +1,2 @@
+.figure { display: grid; justify-items: center; gap: var(--space-2); color: var(--color-text-muted); font-size: var(--text-small); }
+.code { width: 12rem; height: 12rem; background: var(--color-scan-ground); fill: var(--color-scan-mark); border-radius: var(--radius-control); shape-rendering: crispEdges; }

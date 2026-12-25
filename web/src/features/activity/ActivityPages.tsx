@@ -1,0 +1,99 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useParams } from "react-router";
+import { api, call, isDone, messageOf, queries, useAction, type Schema } from "@/api";
+import { useMay } from "@/app/session";
+import { Button, DataTable, EmptyState, EntryList, LinkButton, Notice, Page, Section, SelectField, Stack, Status, Text, TextLink, Time, Toolbar, type Tone } from "@/components";
+import { JobStatus, JobSteps } from "../jobs/JobProgress";
+import { QueryView } from "../QueryView";
+import { jobNames, jobStates } from "../words";
+
+type Job = Schema["Job"];
+const parent = { to: "/activity", label: "Activity" };
+
+/** The name of what a job worked on. Removed servers have no name here any more. */
+function useSubject() {
+  const instances = useQuery(queries.instances());
+  const volumes = useQuery(queries.volumes());
+  return (job: Job) => instances.data?.find((i) => i.id === job.instance_id)?.name ?? volumes.data?.find((v) => v.id === job.volume_id)?.label ?? "Removed server";
+}
+
+export function ActivityPage() {
+  const [state, setState] = useState<Schema["JobState"] | "">("");
+  const subject = useSubject();
+  const jobs = useInfiniteQuery({
+    queryKey: ["jobs", "list", state],
+    queryFn: ({ pageParam }) => call(api.GET("/jobs", { params: { query: { state: state || undefined, cursor: pageParam } } })),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  });
+  return (
+    <Page title="Activity" description="Everything the platform did on your hosts, newest first.">
+      <Toolbar label="Filters"><SelectField label="State" value={state} onChange={setState} placeholder="All" options={(Object.keys(jobStates) as (keyof typeof jobStates)[]).map((s) => ({ value: s, label: jobStates[s][1] }))} /></Toolbar>
+      <Section flush>
+        <QueryView query={jobs}>
+          {({ pages }) => (
+            <DataTable label="Activity" rows={pages.flatMap((p) => p.items)} rowKey={(j) => j.id} empty={<EmptyState title={state ? "Nothing has this state" : "Nothing has been done yet"} />} columns={[
+              { header: "Action", cell: (j) => <TextLink to={`/activity/jobs/${j.id}`}>{jobNames[j.type]}</TextLink> },
+              { header: "Server", cell: (j) => j.instance_id ? <TextLink to={`/servers/${j.instance_id}`}>{subject(j)}</TextLink> : subject(j) },
+              { header: "State", cell: (j) => <JobStatus job={j} /> },
+              { header: "Started by", cell: (j) => j.requested_by },
+              { header: "When", cell: (j) => <Time value={j.created_at} /> },
+            ]} />
+          )}
+        </QueryView>
+      </Section>
+      {jobs.hasNextPage && <Button onClick={() => void jobs.fetchNextPage()} busy={jobs.isFetchingNextPage}>Older activity</Button>}
+    </Page>
+  );
+}
+
+export function JobPage() {
+  const { id = "" } = useParams();
+  const subject = useSubject();
+  return (
+    <QueryView query={useQuery(queries.job(id))}>
+      {(job) => (
+        <Page title={`${jobNames[job.type]} ${subject(job)}`} parent={parent} status={<JobStatus job={job} />} description={<>Started by {job.requested_by}, <Time value={job.created_at} exact /></>}
+          actions={<>
+            {job.batch_id && <LinkButton to={`/activity/batches/${job.batch_id}`}>All steps of this change</LinkButton>}
+            {job.instance_id && <LinkButton to={`/servers/${job.instance_id}`}>Open server</LinkButton>}
+          </>}>
+          <Section title="Steps"><JobSteps job={job} /></Section>
+        </Page>
+      )}
+    </QueryView>
+  );
+}
+
+const batchNames: Record<Schema["Batch"]["kind"], string> = { group_restart: "Restart group", proxy_assignment: "Change servers behind", deploy_with_proxy: "Deploy", remove_with_proxy: "Remove" };
+const batchStates: Record<Schema["Batch"]["state"], [Tone, string]> = { running: ["busy", "Running"], succeeded: ["good", "Done"], failed: ["bad", "Failed"], canceled: ["idle", "Canceled"] };
+
+export function BatchPage() {
+  const { id = "" } = useParams();
+  return <QueryView query={useQuery(queries.batch(id))}>{(batch) => <BatchDetail batch={batch} />}</QueryView>;
+}
+
+function BatchDetail({ batch }: { batch: Schema["Batch"] }) {
+  const operator = useMay("operator");
+  const subject = useSubject();
+  const cancel = useAction(() => call(api.POST("/batches/{id}/cancel", { params: { path: { id: batch.id } } })), { changes: [["batch", batch.id]], done: "The rest was canceled" });
+  const current = batch.jobs.find((j) => !isDone(j) && j.state !== "waiting") ?? batch.jobs.find((j) => j.state === "failed");
+  const [tone, word] = batchStates[batch.state];
+  // Stopping a proxy change halfway would leave it unfinished, so only group restarts offer it.
+  const canCancel = operator && batch.kind === "group_restart" && batch.state === "running" && batch.jobs.some((j) => j.state === "waiting");
+  return (
+    <Page title={`${batchNames[batch.kind]} ${batch.label}`} parent={parent} status={<Status tone={tone}>{word}</Status>} description={<>Started by {batch.requested_by}, <Time value={batch.created_at} exact /></>}
+      actions={canCancel && <Button onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel the rest</Button>}>
+      {cancel.error && <Notice tone="bad">{messageOf(cancel.error)}</Notice>}
+      {batch.rollback === "running" && <Notice tone="warn" title="A step failed">Everything that already changed is going back to how it was.</Notice>}
+      {batch.rollback === "succeeded" && <Notice tone="warn" title="A step failed, so nothing has changed">The servers and proxies have their earlier settings again.</Notice>}
+      {batch.rollback === "failed" && <Notice tone="bad" title="A step failed, and not everything could be put back">Check the servers below. A host that is offline catches up when it returns.</Notice>}
+      <Section title="In this order">
+        <EntryList ordered label="Jobs" entries={batch.jobs.map((j) => ({ key: j.id, title: <TextLink to={`/activity/jobs/${j.id}`}>{`${jobNames[j.type]} ${subject(j)}`}</TextLink>, note: j.requested_by === "system" ? "Puts it back" : undefined, end: <JobStatus job={j} /> }))} />
+      </Section>
+      {current && <Section title={`${jobNames[current.type]} ${subject(current)}`}><Stack><JobSteps job={current} /></Stack></Section>}
+      {batch.state === "succeeded" && <Text tone="muted">Everything is done.</Text>}
+    </Page>
+  );
+}

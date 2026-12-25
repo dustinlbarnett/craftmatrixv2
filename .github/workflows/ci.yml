@@ -65,4 +65,23 @@ jobs:
         run: |
           if [ ! -f package.json ]; then echo "No web console yet"; exit 0; fi
           npm ci
-          for s in lint typecheck test build; do npm run "$s" --if-present; done
+          for s in lint generate:check typecheck test build; do npm run "$s" --if-present; done
+
+  web-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Run the browser tests against the mock API
+        working-directory: web
+        run: |
+          if [ ! -f package.json ]; then echo "No web console yet"; exit 0; fi
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run e2e

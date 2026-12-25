@@ -1,0 +1,74 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, ids, test } from "./console";
+
+const lobby = `/servers/${ids.lobby}`;
+const pages = [
+  "/servers", lobby, `${lobby}/performance`, `${lobby}/logs`, `${lobby}/plugins`, `${lobby}/players`, `${lobby}/settings`, `${lobby}/files?file=bukkit.yml`,
+  `/servers/${ids.proxy}/proxy`, "/hosts", `/hosts/${ids.hostA}`, "/hosts/new", "/deploy", "/import", "/groups", "/activity", "/logs", "/data", "/templates", "/users", "/audit", "/settings", "/account",
+];
+
+for (const mode of ["light", "dark"] as const) {
+  test(`every screen is accessible in ${mode} mode`, async ({ ui, page }) => {
+    test.setTimeout(90_000);
+    await page.emulateMedia({ colorScheme: mode, reducedMotion: "reduce" });
+    await ui.signIn();
+    for (const path of pages) {
+      await ui.open(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await page.waitForLoadState("load");
+      await expect(page.getByRole("status").filter({ hasText: /Loading|Reading/ })).toHaveCount(0);
+      const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      expect.soft(violations.map((v) => `${path}: ${v.id} ${v.nodes.slice(0, 3).map((n) => `${n.target} ${n.failureSummary?.split("\n")[1]}`).join("; ")}`)).toEqual([]);
+    }
+  });
+}
+
+test("every screen fits a phone", async ({ ui, page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 375, height: 800 });
+  await ui.signIn();
+  for (const path of pages) {
+    await ui.open(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /Loading|Reading/ })).toHaveCount(0);
+    expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0);
+  }
+});
+
+test("the person's choice of dark mode stays", async ({ ui, page }) => {
+  await ui.enter("/servers");
+  await ui.menu("Account: admin", "Dark");
+  await ui.open("/hosts");
+  await expect(page.locator("html")).toHaveAttribute("data-mode", "dark");
+});
+
+test("dialogs, menus and wizard steps are accessible", async ({ ui, page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const check = async () => {
+    // An open dialog hides the page behind it and keeps the focus, which axe cannot see. That is tested below.
+    const { violations } = await new AxeBuilder({ page }).disableRules("aria-hidden-focus").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect.soft(violations.map((v) => `${v.id} ${v.nodes[0]?.target}`)).toEqual([]);
+  };
+  await ui.enter(lobby);
+  await ui.button("More actions for lobby").click();
+  await check();
+  await page.getByRole("menuitem", { name: "Force kill" }).click();
+  await check();
+  const dialog = ui.dialog("Force kill lobby?");
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("Tab");
+    await expect(dialog.locator(":focus")).toHaveCount(1);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await ui.open("/deploy");
+  await ui.choice(/^Paper/).check();
+  await ui.field("Name").fill("creative");
+  await ui.button("Continue").click();
+  await expect(ui.choice(/host-b/)).toBeVisible();
+  await ui.field("Proxy").selectOption("main-proxy");
+  await check();
+  await ui.open("/groups");
+  await ui.button("Edit Everything").click();
+  await check();
+});
