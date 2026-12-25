@@ -51,7 +51,7 @@ func main() {
 	case "net-helper":
 		err = helper(configPath())
 	case "enroll":
-		err = enroll(configPath())
+		err = giveToken(configPath())
 	case "install":
 		err = install.Install(os.Args[2:])
 	case "uninstall":
@@ -75,7 +75,7 @@ func configPath() string {
 	return core.ConfigPath
 }
 
-func enroll(config string) error {
+func giveToken(config string) error {
 	c, err := core.LoadConfig(config)
 	if err != nil {
 		return err
