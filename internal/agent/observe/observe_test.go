@@ -321,8 +321,15 @@ func TestSamples(t *testing.T) {
 		t.Errorf("a new container counts from its start: %+v", x)
 	}
 	e.change(func() { old.cpu = 0 }) // rootless Podman without cgroups v2
-	if got := s.measure(ctx, now, false); len(got) != 2 {
-		t.Errorf("got %v", got)
+	// The host may be missing here: its counters only advance every 10 ms.
+	servers := []string{}
+	for _, x := range s.measure(ctx, now, false) {
+		if x.Instance != nil {
+			servers = append(servers, *x.Instance)
+		}
+	}
+	if !slices.Equal(servers, []string{other}) {
+		t.Errorf("only the server with known use must be measured: %v", servers)
 	}
 
 	// Paging never splits a moment, and a restart keeps the samples.
