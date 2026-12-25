@@ -1,27 +1,78 @@
-import type { ReactNode } from "react";
+import { lazy, type ComponentType, type ReactNode } from "react";
 import { Route } from "react-router";
 import type { Schema } from "@/api";
 import type { NavGroup, NavItem } from "@/components";
-import { HostPage } from "@/features/hosts/HostPage";
-import { HostsPage } from "@/features/hosts/HostsPage";
 import { ServerOverview } from "@/features/servers/ServerOverview";
 import { ServerPage } from "@/features/servers/ServerPage";
 import { ServersPage } from "@/features/servers/ServersPage";
 
 type Role = Schema["Role"];
 
+/** Loads a screen when it is first opened. */
+function later<K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K): ReactNode {
+  const Screen = lazy(async () => ({ default: (await load())[name] as ComponentType }));
+  return <Screen />;
+}
+
 export const navigation: (Omit<NavGroup, "items"> & { items: (NavItem & { role?: Role })[] })[] = [
   {
     items: [
       { to: "/servers", label: "Servers", icon: "servers" },
       { to: "/hosts", label: "Hosts", icon: "hosts" },
+      { to: "/groups", label: "Groups and schedules", icon: "schedules" },
+      { to: "/activity", label: "Activity", icon: "activity" },
+      { to: "/logs", label: "Logs", icon: "logs", role: "operator" },
+      { to: "/data", label: "Stored data", icon: "data" },
+      { to: "/templates", label: "Templates", icon: "templates" },
+    ],
+  },
+  {
+    label: "Administration",
+    items: [
+      { to: "/users", label: "Users", icon: "users", role: "admin" },
+      { to: "/audit", label: "Audit log", icon: "audit", role: "admin" },
+      { to: "/settings", label: "Settings", icon: "settings", role: "admin" },
     ],
   },
 ];
 
-export const screens: { path: string; element: ReactNode; role?: Role; children?: ReactNode }[] = [
+type Screen = { path: string; element: ReactNode; role?: Role; children?: ReactNode };
+
+/** `role` is the lowest role that can open a screen. */
+export const screens: Screen[] = [
   { path: "/servers", element: <ServersPage /> },
-  { path: "/servers/:id", element: <ServerPage />, children: <Route index element={<ServerOverview />} /> },
-  { path: "/hosts", element: <HostsPage /> },
-  { path: "/hosts/:id", element: <HostPage /> },
+  {
+    path: "/servers/:id",
+    element: <ServerPage />,
+    children: (
+      <>
+        <Route index element={<ServerOverview />} />
+        <Route path="proxy" element={later(() => import("@/features/proxies/ProxyTab"), "ProxyTab")} />
+        <Route path="performance" element={later(() => import("@/features/servers/PerformanceTab"), "PerformanceTab")} />
+        <Route path="logs" element={later(() => import("@/features/servers/LogsTab"), "LogsTab")} />
+        <Route path="plugins" element={later(() => import("@/features/plugins/PluginsTab"), "PluginsTab")} />
+        <Route path="players" element={later(() => import("@/features/servers/PlayersTab"), "PlayersTab")} />
+        <Route path="settings" element={later(() => import("@/features/servers/SettingsTab"), "SettingsTab")} />
+        <Route path="files" element={later(() => import("@/features/servers/FilesTab"), "FilesTab")} />
+      </>
+    ),
+  },
+  { path: "/deploy", role: "admin", element: later(() => import("@/features/deploy/DeployPage"), "DeployPage") },
+  { path: "/import", role: "admin", element: later(() => import("@/features/deploy/ImportPage"), "ImportPage") },
+  { path: "/hosts", element: later(() => import("@/features/hosts/HostsPage"), "HostsPage") },
+  { path: "/hosts/new", role: "admin", element: later(() => import("@/features/hosts/AddHostPage"), "AddHostPage") },
+  { path: "/hosts/:id", element: later(() => import("@/features/hosts/HostPage"), "HostPage") },
+  { path: "/hosts/:id/performance", element: later(() => import("@/features/hosts/HostPerformance"), "HostPerformancePage") },
+  { path: "/groups", element: later(() => import("@/features/groups/GroupsPage"), "GroupsPage") },
+  { path: "/activity", element: later(() => import("@/features/activity/ActivityPages"), "ActivityPage") },
+  { path: "/activity/jobs/:id", element: later(() => import("@/features/activity/ActivityPages"), "JobPage") },
+  { path: "/activity/batches/:id", element: later(() => import("@/features/activity/ActivityPages"), "BatchPage") },
+  { path: "/logs", role: "operator", element: later(() => import("@/features/logs/LogsPages"), "LogsPage") },
+  { path: "/logs/:id", role: "operator", element: later(() => import("@/features/logs/LogsPages"), "LogPage") },
+  { path: "/data", element: later(() => import("@/features/data/DataPage"), "DataPage") },
+  { path: "/templates", element: later(() => import("@/features/templates/TemplatesPage"), "TemplatesPage") },
+  { path: "/users", role: "admin", element: later(() => import("@/features/users/UsersPage"), "UsersPage") },
+  { path: "/audit", role: "admin", element: later(() => import("@/features/audit/AuditPage"), "AuditPage") },
+  { path: "/settings", role: "admin", element: later(() => import("@/features/settings/SettingsPage"), "SettingsPage") },
+  { path: "/account", element: later(() => import("@/features/account/AccountPage"), "AccountPage") },
 ];

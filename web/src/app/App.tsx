@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
 import { ApiError, api, call, codeOf, messageOf, queries, setCsrf, useAction, useLiveUpdates, whenSignedOut } from "@/api";
 import { AppShell, Button, EmptyState, GateLayout, LinkButton, Loading, Menu, Notice, Page, ToastProvider } from "@/components";
@@ -71,7 +71,7 @@ function Frame() {
       account={<AccountMenu />}
       notice={!connected && <Notice tone="warn" title="Live updates are interrupted">What you see may be out of date. The console is trying to reconnect.</Notice>}
     >
-      <Outlet />
+      <Suspense fallback={<Loading />}><Outlet /></Suspense>
     </AppShell>
   );
 }

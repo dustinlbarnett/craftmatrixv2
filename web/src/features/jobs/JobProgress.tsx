@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { isDone, queries, type Schema } from "@/api";
-import { ConsoleView, EntryList, Notice, Progress, Section, Stack, Status, StepList, Text, Time } from "@/components";
+import { ConsoleView, EntryList, LinkButton, Notice, Progress, Section, Stack, Status, StepList, Text, TextLink, Time } from "@/components";
 import { jobNames, jobStates, stepName } from "../words";
 
 export function JobStatus({ job }: { job: Schema["Job"] }) {
@@ -35,7 +35,10 @@ export function ActiveJob({ id }: { id: string }) {
   if (!job.data) return null;
   return (
     <Section title={jobNames[job.data.type]} actions={<JobStatus job={job.data} />} description={<>Started by {job.data.requested_by} <Time value={job.data.created_at} /></>}>
-      <JobSteps job={job.data} />
+      <Stack>
+        <JobSteps job={job.data} />
+        {job.data.batch_id && <TextLink to={`/activity/batches/${job.data.batch_id}`}>This is part of a larger change</TextLink>}
+      </Stack>
     </Section>
   );
 }
@@ -48,9 +51,16 @@ export function RecentJobs({ instanceId }: { instanceId: string }) {
   return (
     <EntryList label="Recent activity" entries={jobs.data.map((job) => ({
       key: job.id,
-      title: jobNames[job.type],
+      title: <TextLink to={`/activity/jobs/${job.id}`}>{jobNames[job.type]}</TextLink>,
       note: <>{job.requested_by}, <Time value={job.created_at} /></>,
       end: <JobStatus job={job} />,
     }))} />
   );
+}
+
+/** Tells that the newest job failed, because its steps are gone from the page by then. */
+export function LastFailure({ instanceId }: { instanceId: string }) {
+  const last = useQuery(queries.recentJobs(instanceId)).data?.[0];
+  if (last?.state !== "failed") return null;
+  return <Notice tone="bad" title={`${jobNames[last.type]} failed`} actions={<LinkButton small to={`/activity/jobs/${last.id}`}>See what happened</LinkButton>}>{last.error?.message}</Notice>;
 }

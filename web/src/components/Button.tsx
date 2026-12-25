@@ -39,6 +39,7 @@ export function Button({ children, onClick, submit, disabled, busy, icon, label,
 export function LinkButton({ to, icon, children, download, ...look }: Look & { to: string; children: ReactNode; download?: boolean }) {
   const Icon = icon && icons[icon];
   const content = <>{Icon && <Icon size={16} aria-hidden="true" />}{children}</>;
+  if (/^https?:/.test(to)) return <a href={to} target="_blank" rel="noreferrer" className={classes(look)}>{content}</a>;
   return download
     ? <a href={to} download className={classes(look)}>{content}</a>
     : <Link to={to} className={classes(look)}>{content}</Link>;

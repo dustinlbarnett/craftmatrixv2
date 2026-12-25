@@ -47,5 +47,3 @@ export function count(n: number, one: string, many = `${one}s`): string {
   return `${num(n)} ${n === 1 ? one : many}`;
 }
 
-/** "a", "a and b", "a, b and c". */
-export const listed = (items: string[]) => new Intl.ListFormat("en-GB").format(items);

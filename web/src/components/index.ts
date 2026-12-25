@@ -11,3 +11,5 @@ export * from "./Steps";
 export * from "./Console";
 export * from "./Card";
 export * from "./QrCode";
+export * from "./TimeChart";
+export * from "./Editors";

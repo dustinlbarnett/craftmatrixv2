@@ -14,6 +14,8 @@ import { checkNames } from "../words";
 import { engineText, HostMeters, HostStatus, MemoryUse } from "./HostParts";
 import { HostWarnings } from "./HostsPage";
 
+export const hostTabs = (id: string) => [{ to: `/hosts/${id}`, label: "Overview", end: true }, { to: `/hosts/${id}/performance`, label: "Performance" }];
+
 type Open = "edit" | "install" | "remove" | "token" | null;
 
 export function HostPage() {
@@ -28,7 +30,7 @@ function HostDetail({ host }: { host: Schema["Host"] }) {
   const here = instances.data?.filter((i) => i.host_id === host.id);
   const close = () => setOpen(null);
   return (
-    <Page title={host.name} parent={{ to: "/hosts", label: "Hosts" }} status={<HostStatus host={host} />} description={engineText(host)}
+    <Page title={host.name} parent={{ to: "/hosts", label: "Hosts" }} status={<HostStatus host={host} />} description={engineText(host)} tabs={hostTabs(host.id)}
       actions={admin && (
         <>
           {host.status === "online" && <LinkButton to={`/deploy?host=${host.id}`} icon="add">New server</LinkButton>}
