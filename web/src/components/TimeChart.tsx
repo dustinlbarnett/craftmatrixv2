@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { nearest, runs, ticks, type Point } from "@/lib/chart";
 import { when } from "@/lib/format";
 import { Button } from "./Button";
@@ -29,8 +29,10 @@ export function TimeChart({ title, points, from, to, stepSeconds, limit, format,
   const [at, setAt] = useState<Point | null>(null);
   const [table, setTable] = useState(false);
   const id = useId();
-  useEffect(() => {
+  // Measured before the first paint, or the chart would be too wide for a phone for a moment.
+  useLayoutEffect(() => {
     if (!box.current) return;
+    setWidth(box.current.getBoundingClientRect().width);
     const watch = new ResizeObserver(([entry]) => entry && setWidth(entry.contentRect.width));
     watch.observe(box.current);
     return () => watch.disconnect();

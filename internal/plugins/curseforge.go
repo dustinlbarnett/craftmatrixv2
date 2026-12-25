@@ -1,0 +1,320 @@
+package plugins
+
+import (
+	"cmp"
+	"context"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// curseforge uses https://docs.curseforge.com/rest-api/. Its terms forbid
+// saving or caching answers, so every one is fetched again, and only ids and
+// file details of installed plugins are stored.
+type curseforge struct {
+	*web
+	base string
+}
+
+// CurseForge has a quota that it does not publish. Files come from
+// edge.forgecdn.net and mediafilez.forgecdn.net, which also want the key.
+func newCurseForge(agent string) *curseforge {
+	return &curseforge{newWeb("CurseForge", agent, 2, 10, false, "forgecdn.net", "api.curseforge.com"), "https://api.curseforge.com/v1"}
+}
+
+const (
+	curseMinecraft = 432
+	cursePlugins   = 5 // class of Bukkit plugins
+	curseMods      = 6
+	curseMaxIndex  = 10_000
+)
+
+var curseLoaders = map[string]int{"forge": 1, "fabric": 4}
+
+func (c *curseforge) site() *web             { return c.web }
+func (c *curseforge) supports(t target) bool { return t.Software != "velocity" }
+
+func (c *curseforge) class(t target) int {
+	if t.mods() {
+		return curseMods
+	}
+	return cursePlugins
+}
+
+// checkKey tries a key that is not saved yet.
+func (c *curseforge) checkKey(ctx context.Context, key string) error {
+	var any struct{}
+	return c.call(ctx, c.base+"/games/"+strconv.Itoa(curseMinecraft), key, nil, &any)
+}
+
+type curseMod struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Summary   string `json:"summary"`
+	Class     *int   `json:"classId"`
+	Downloads int64  `json:"downloadCount"`
+	Links     struct {
+		Website string `json:"websiteUrl"`
+	} `json:"links"`
+	Latest []struct {
+		GameVersion string `json:"gameVersion"`
+		FileID      int64  `json:"fileId"`
+		FileName    string `json:"filename"`
+		Type        int    `json:"releaseType"`
+		Loader      *int   `json:"modLoader"`
+	} `json:"latestFilesIndexes"`
+}
+
+func (m curseMod) convert() project {
+	id := strconv.FormatInt(m.ID, 10)
+	return project{id, m.Name, m.Summary, link(m.Links.Website, "https://www.curseforge.com/projects/"+id), m.Downloads}
+}
+
+type curseFile struct {
+	ID        int64     `json:"id"`
+	ModID     int64     `json:"modId"`
+	Available bool      `json:"isAvailable"`
+	Name      string    `json:"displayName"`
+	FileName  string    `json:"fileName"`
+	Type      int       `json:"releaseType"`
+	Date      time.Time `json:"fileDate"`
+	Size      int64     `json:"fileLength"`
+	URL       *string   `json:"downloadUrl"`
+	Hashes    []struct {
+		Value string `json:"value"`
+		Algo  int    `json:"algo"`
+	} `json:"hashes"`
+	GameVersions []string `json:"gameVersions"` // also names loaders and sides
+	Needs        []struct {
+		ModID    int64 `json:"modId"`
+		Relation int   `json:"relationType"`
+	} `json:"dependencies"`
+}
+
+func (f curseFile) fits(t target) bool {
+	has := func(name string) bool {
+		return slices.ContainsFunc(f.GameVersions, func(v string) bool { return strings.EqualFold(v, name) })
+	}
+	if !f.Available || !has(t.Version) || has("Client") && !has("Server") {
+		return false
+	}
+	// Old files name no loader. They are for Forge, which was the only one.
+	return !t.mods() || has(t.Software) || t.Software == "forge" && !has("Fabric") && !has("NeoForge") && !has("Quilt")
+}
+
+func (c *curseforge) convert(f curseFile, page string) (release, bool) {
+	r := release{ID: strconv.FormatInt(f.ID, 10), Name: cmp.Or(f.Name, f.FileName), Published: f.Date, FileName: f.FileName, Size: f.Size}
+	if !isJar(f.FileName) {
+		return r, false
+	}
+	switch f.Type {
+	case 1:
+		r.Channel = "release"
+	case 2:
+		r.Channel = "beta"
+	default:
+		r.Channel = "alpha"
+	}
+	for _, h := range f.Hashes {
+		if h.Algo == 1 {
+			r.Hash, r.HashKind = h.Value, "sha1"
+		} else if h.Algo == 2 && r.Hash == "" {
+			r.Hash, r.HashKind = h.Value, "md5"
+		}
+	}
+	// Authors can forbid other tools to download, and then there is no address.
+	if f.URL != nil && c.trustedText(*f.URL) {
+		r.URL = *f.URL
+	} else {
+		r.ManualURL = page + "/files/" + r.ID
+	}
+	for _, d := range f.Needs {
+		id := strconv.FormatInt(d.ModID, 10)
+		switch d.Relation {
+		case 2, 3:
+			r.Needs = append(r.Needs, need{id, id, d.Relation == 3})
+		case 5:
+			r.Conflicts = append(r.Conflicts, id)
+		}
+	}
+	return r, true
+}
+
+func (c *curseforge) search(ctx context.Context, t target, key, text string, offset int) ([]project, bool, error) {
+	if offset+pageSize > curseMaxIndex {
+		return nil, false, nil
+	}
+	// Sorted by popularity, because the default order ignores the text.
+	q := url.Values{"gameId": {strconv.Itoa(curseMinecraft)}, "classId": {strconv.Itoa(c.class(t))}, "gameVersion": {t.Version}, "searchFilter": {text},
+		"sortField": {"2"}, "sortOrder": {"desc"}, "index": {strconv.Itoa(offset)}, "pageSize": {strconv.Itoa(pageSize)}}
+	c.loader(q, t)
+	var in struct {
+		Data       []curseMod `json:"data"`
+		Pagination struct {
+			Total int `json:"totalCount"`
+		} `json:"pagination"`
+	}
+	if err := c.call(ctx, c.base+"/mods/search?"+q.Encode(), key, nil, &in); err != nil {
+		return nil, false, err
+	}
+	var out []project
+	for _, m := range in.Data {
+		out = append(out, m.convert())
+	}
+	next := offset + len(out)
+	return out, len(out) > 0 && next < in.Pagination.Total && next+pageSize <= curseMaxIndex, nil
+}
+
+func (c *curseforge) loader(q url.Values, t target) {
+	if n := curseLoaders[t.Software]; n > 0 {
+		q.Set("modLoaderType", strconv.Itoa(n))
+	}
+}
+
+func (c *curseforge) mods(ctx context.Context, key string, ids []string) (map[string]curseMod, error) {
+	numbers := []int64{}
+	for _, id := range ids {
+		if number.MatchString(id) {
+			n, _ := strconv.ParseInt(id, 10, 64)
+			numbers = append(numbers, n)
+		}
+	}
+	out := map[string]curseMod{}
+	if len(numbers) == 0 {
+		return out, nil
+	}
+	var in struct {
+		Data []curseMod `json:"data"`
+	}
+	if err := c.call(ctx, c.base+"/mods", key, obj{"modIds": numbers, "filterPcOnly": false}, &in); err != nil {
+		return nil, err
+	}
+	for _, m := range in.Data {
+		out[strconv.FormatInt(m.ID, 10)] = m
+	}
+	return out, nil
+}
+
+func (c *curseforge) projects(ctx context.Context, key string, ids []string) (map[string]project, error) {
+	found, err := c.mods(ctx, key, ids)
+	out := map[string]project{}
+	for id, m := range found {
+		out[id] = m.convert()
+	}
+	return out, err
+}
+
+// describe turns files into releases. One request finds the project and the
+// names of all dependencies.
+func (c *curseforge) describe(ctx context.Context, t target, key, projectID string, files []curseFile) (project, []release, error) {
+	ids := []string{projectID}
+	for _, f := range files {
+		for _, d := range f.Needs {
+			ids = append(ids, strconv.FormatInt(d.ModID, 10))
+		}
+	}
+	known, err := c.mods(ctx, key, unique(ids))
+	if err != nil {
+		return project{}, nil, err
+	}
+	m, ok := known[projectID]
+	if !ok {
+		return project{}, nil, c.notFound()
+	}
+	p, out := m.convert(), []release{}
+	if m.Class != nil && *m.Class != c.class(t) {
+		return p, out, nil // a modpack, or a mod for a Paper server
+	}
+	for _, f := range files {
+		r, ok := c.convert(f, p.URL)
+		if !ok {
+			continue
+		}
+		for i, n := range r.Needs {
+			if d, ok := known[n.ProjectID]; ok {
+				r.Needs[i].Name = d.Name
+			}
+		}
+		out = append(out, r)
+	}
+	return p, out, nil
+}
+
+func (c *curseforge) releases(ctx context.Context, t target, key, projectID string) ([]release, error) {
+	if !number.MatchString(projectID) {
+		return nil, c.notFound()
+	}
+	q := url.Values{"gameVersion": {t.Version}, "pageSize": {"50"}}
+	c.loader(q, t)
+	var in struct {
+		Data []curseFile `json:"data"`
+	}
+	if err := c.call(ctx, c.base+"/mods/"+projectID+"/files?"+q.Encode(), key, nil, &in); err != nil {
+		return nil, err
+	}
+	_, out, err := c.describe(ctx, t, key, projectID, slices.DeleteFunc(in.Data, func(f curseFile) bool { return !f.fits(t) }))
+	newestFirst(out)
+	return out, err
+}
+
+func (c *curseforge) release(ctx context.Context, t target, key, projectID, versionID string) (p project, r release, fits bool, err error) {
+	if !number.MatchString(projectID) || !number.MatchString(versionID) {
+		return p, r, false, c.notFound()
+	}
+	var in struct {
+		Data curseFile `json:"data"`
+	}
+	if err := c.call(ctx, c.base+"/mods/"+projectID+"/files/"+versionID, key, nil, &in); err != nil {
+		return p, r, false, err
+	}
+	p, list, err := c.describe(ctx, t, key, projectID, []curseFile{in.Data})
+	if err != nil || len(list) == 0 {
+		return p, r, false, err
+	}
+	return p, list[0], in.Data.fits(t), nil
+}
+
+// news needs two requests for any number of plugins.
+func (c *curseforge) news(ctx context.Context, t target, key string, items []item) (map[string]news, error) {
+	out := map[string]news{}
+	var ids []string
+	files := []int64{}
+	for _, i := range items {
+		ids = append(ids, i.ProjectID)
+		if n, err := strconv.ParseInt(i.VersionID, 10, 64); err == nil {
+			files = append(files, n)
+		}
+	}
+	mods, err := c.mods(ctx, key, ids)
+	if err != nil {
+		return out, err
+	}
+	var in struct {
+		Data []curseFile `json:"data"`
+	}
+	err = c.call(ctx, c.base+"/mods/files", key, obj{"fileIds": files}, &in)
+	names := map[string]string{}
+	for _, f := range in.Data {
+		names[strconv.FormatInt(f.ID, 10)] = cmp.Or(f.Name, f.FileName)
+	}
+	for _, i := range items {
+		m, ok := mods[i.ProjectID]
+		if !ok {
+			continue
+		}
+		p := m.convert()
+		n := news{Name: p.Name, URL: p.URL, VersionName: names[i.VersionID]}
+		newest, _ := strconv.ParseInt(i.VersionID, 10, 64) // file ids only go up
+		for _, l := range m.Latest {
+			fits := !t.mods() || l.Loader != nil && *l.Loader == curseLoaders[t.Software]
+			if fits && l.GameVersion == t.Version && l.Type == 1 && l.FileID > newest {
+				newest = l.FileID
+				n.Update = &update{strconv.FormatInt(l.FileID, 10), l.FileName}
+			}
+		}
+		out[i.ProjectID] = n
+	}
+	return out, err
+}

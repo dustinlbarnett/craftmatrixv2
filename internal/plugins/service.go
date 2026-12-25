@@ -1,0 +1,318 @@
+// Package plugins is module M9: it finds plugins and mods on Hangar, Modrinth
+// and CurseForge, installs them and records what is installed. See README.md.
+package plugins
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"craftmatrix/internal/hosts/agentapi"
+	"craftmatrix/internal/identity/audit"
+	"craftmatrix/internal/jobs"
+	"craftmatrix/internal/platform/db"
+	"craftmatrix/internal/platform/events"
+	"craftmatrix/internal/platform/httpapi"
+	"craftmatrix/internal/platform/secrets"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type obj = map[string]any
+
+type Config struct {
+	Pool   *pgxpool.Pool
+	Box    *secrets.Box
+	Hub    *events.Hub
+	Runner *jobs.Runner
+	Agents jobs.Agents
+	// Dir holds uploads and forwarding mods for a day. It is created if needed.
+	Dir string
+	// UserAgent tells the sources who is asking. Modrinth blocks clients
+	// that do not say.
+	UserAgent string
+}
+
+type Service struct {
+	Config
+	files      *store
+	hangar     *hangar
+	modrinth   *modrinth
+	curseforge *curseforge
+
+	modsMu sync.Mutex
+	mods   map[target]foundMods
+}
+
+// New registers the sync_plugins jobs.
+func New(cfg Config) (*Service, error) {
+	files, err := openStore(cfg.Dir)
+	if err != nil {
+		return nil, err
+	}
+	s := &Service{Config: cfg, files: files, mods: map[target]foundMods{},
+		hangar: newHangar(cfg.UserAgent), modrinth: newModrinth(cfg.UserAgent), curseforge: newCurseForge(cfg.UserAgent)}
+	cfg.Runner.Register("sync_plugins", jobs.Action{Request: s.request, Done: s.synced})
+	return s, nil
+}
+
+// Run deletes old files until ctx ends.
+func (s *Service) Run(ctx context.Context) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		if err := s.files.clean(time.Now().Add(-keepFiles)); err != nil {
+			slog.Error("deleting old plugin files", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// Handlers returns the operations of this module.
+func (s *Service) Handlers() map[string]httpapi.Handler {
+	return map[string]httpapi.Handler{
+		"listPluginSources":    s.listPluginSources,
+		"updatePluginSource":   s.updatePluginSource,
+		"searchPlugins":        s.searchPlugins,
+		"listPluginVersions":   s.listPluginVersions,
+		"listInstancePlugins":  s.listInstancePlugins,
+		"changePlugins":        s.changePlugins,
+		"discardPluginChanges": s.discardPluginChanges,
+		"uploadPluginFile":     s.uploadPluginFile,
+	}
+}
+
+// sourceNames is the order in which the console shows them.
+var sourceNames = []string{"hangar", "modrinth", "curseforge"}
+
+func (s *Service) source(name string) source {
+	switch name {
+	case "hangar":
+		return s.hangar
+	case "modrinth":
+		return s.modrinth
+	case "curseforge":
+		return s.curseforge
+	}
+	return nil
+}
+
+// access is a row of plugin_sources.
+type access struct {
+	Name    string
+	Enabled bool
+	Key     []byte // encrypted
+}
+
+func (a access) view() obj {
+	return obj{"source": a.Name, "enabled": a.Enabled, "needs_key": a.Name == "curseforge", "key_set": a.Key != nil}
+}
+
+func (s *Service) access(ctx context.Context, q db.Querier) (map[string]access, error) {
+	rows, err := q.Query(ctx, `SELECT source, enabled, api_key_enc FROM plugin_sources`)
+	if err != nil {
+		return nil, err
+	}
+	all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[access])
+	out := map[string]access{}
+	for _, a := range all {
+		out[a.Name] = a
+	}
+	return out, err
+}
+
+func keyPlace(source string) string { return "plugin_sources.api_key_enc/" + source }
+
+// open returns the key of a source that can be used now.
+func (s *Service) open(a access) (key string, err error) {
+	w := s.source(a.Name).site()
+	if !a.Enabled {
+		return "", w.unavailable("is turned off")
+	}
+	if a.Name != "curseforge" {
+		return "", nil
+	}
+	if a.Key == nil {
+		return "", httpapi.Conflict("source_key_missing", w.name+" needs an API key")
+	}
+	plain, err := s.Box.Unseal(keyPlace(a.Name), a.Key)
+	return string(plain), err
+}
+
+func (s *Service) listPluginSources(q *httpapi.Request) (any, error) {
+	all, err := s.access(q.Context(), s.Pool)
+	list := []obj{}
+	for _, name := range sourceNames {
+		list = append(list, all[name].view())
+	}
+	return httpapi.List[obj]{Items: list}, err
+}
+
+func (s *Service) updatePluginSource(q *httpapi.Request) (any, error) {
+	var in struct {
+		Enabled bool    `json:"enabled"`
+		Key     *string `json:"api_key"`
+	}
+	if err := q.Bind(&in); err != nil {
+		return nil, err
+	}
+	ctx, name := q.Context(), q.PathValue("source")
+	var sealed []byte
+	if in.Key != nil {
+		if name != "curseforge" {
+			return nil, httpapi.Invalid("This source needs no key")
+		}
+		key := strings.TrimSpace(*in.Key)
+		if key == "" || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r > '~' }) {
+			return nil, httpapi.Conflict("source_key_rejected", "This is not a CurseForge API key")
+		}
+		if err := s.curseforge.checkKey(ctx, key); err != nil {
+			var e *httpapi.Error
+			if errors.As(err, &e) && e.Code == "source_key_rejected" {
+				return nil, httpapi.Conflict(e.Code, "CurseForge does not accept this API key")
+			}
+			return nil, err
+		}
+		sealed = s.Box.Seal(keyPlace(name), []byte(key))
+	}
+	var out access
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `UPDATE plugin_sources SET enabled = $2, api_key_enc = coalesce($3, api_key_enc), updated_by = $4, updated_at = now()
+			WHERE source = $1 RETURNING source, enabled, api_key_enc`, name, in.Enabled, sealed, q.User.ID).Scan(&out.Name, &out.Enabled, &out.Key)
+		if err != nil {
+			return err
+		}
+		return audit.By(q, audit.Succeeded).On("plugin_source", name, s.source(name).site().name).
+			With("enabled", in.Enabled).With("key_changed", in.Key != nil).Write(ctx, tx)
+	})
+	return out.view(), err
+}
+
+// server is the instance whose plugins are managed.
+type server struct {
+	ID, Name, Software string
+	Version            *string
+	HostID             string
+	VolumeID           *string
+	State              string
+	Online, Busy       bool
+}
+
+func (x server) target() target {
+	t := target{Software: x.Software}
+	if x.Version != nil {
+		t.Version = *x.Version
+	}
+	return t
+}
+
+func (x server) available() error {
+	if !x.Online {
+		return httpapi.Conflict("host_offline", "The host of "+x.Name+" is not reachable")
+	}
+	if x.Busy {
+		return httpapi.Conflict("instance_busy", "Another job is not finished on "+x.Name)
+	}
+	return nil
+}
+
+// getServer reads an instance that is not removed. Like in M3,
+// jobs that wait in a batch count as busy, except for group restarts.
+func getServer(ctx context.Context, q db.Querier, id string) (server, error) {
+	rows, err := q.Query(ctx, `SELECT i.id, i.name, i.software, i.minecraft_version, i.host_id, i.volume_id, i.observed_state,
+			h.status = 'online' AND h.removed_at IS NULL,
+			EXISTS (SELECT FROM jobs j LEFT JOIN job_batches b ON b.id = j.batch_id WHERE j.instance_id = i.id
+				AND (j.state IN ('queued', 'running', 'disconnected') OR j.state = 'waiting' AND b.kind <> 'group_restart'))
+		FROM instances i JOIN hosts h ON h.id = i.host_id WHERE i.id = $1`, id)
+	if err != nil {
+		return server{}, err
+	}
+	x, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[server])
+	if db.NotFound(err) {
+		return x, httpapi.NotFound("server or proxy")
+	}
+	if err == nil && x.VolumeID == nil {
+		err = httpapi.Conflict("wrong_state", x.Name+" was removed")
+	}
+	return x, err
+}
+
+func lockServer(ctx context.Context, tx pgx.Tx, id string) (server, error) {
+	if _, err := tx.Exec(ctx, `SELECT FROM instances WHERE id = $1 FOR NO KEY UPDATE`, id); err != nil {
+		return server{}, err
+	}
+	return getServer(ctx, tx, id)
+}
+
+// write runs f in a transaction, and again if PostgreSQL stopped it to end a
+// deadlock with the end of a job.
+func (s *Service) write(ctx context.Context, f func(tx pgx.Tx) error) error {
+	for try := 1; ; try++ {
+		err := pgx.BeginFunc(ctx, s.Pool, f)
+		var pg *pgconn.PgError
+		if try < 4 && errors.As(err, &pg) && pg.Code == "40P01" {
+			continue
+		}
+		return err
+	}
+}
+
+// otherFiles returns the files on the host that the platform did not install.
+func (s *Service) otherFiles(ctx context.Context, x server) ([]string, error) {
+	c, err := s.Agents.Client(ctx, x.HostID)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
+	var in struct {
+		Items []struct {
+			Name    string `json:"file_name"`
+			Managed bool   `json:"managed"`
+		} `json:"items"`
+	}
+	if err := c.Call(ctx, "GET", "/instances/"+x.ID+"/plugin-files", nil, &in); err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, f := range in.Items {
+		if !f.Managed {
+			out = append(out, f.Name)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// hostError turns a failed call to a host into an answer for people.
+func hostError(err error) error {
+	var refused *agentapi.Error
+	var known *httpapi.Error
+	switch {
+	case errors.As(err, &known), errors.Is(err, context.Canceled):
+		return err
+	case errors.As(err, &refused) && refused.Code == "not_enough_disk":
+		return httpapi.Conflict("insufficient_capacity", refused.Message)
+	case errors.As(err, &refused):
+		return httpapi.Conflict("agent_unreachable", "The host did not take the file: "+refused.Message)
+	}
+	slog.Warn("sending a plugin file", "error", err)
+	return httpapi.Conflict("host_offline", "The host is not reachable")
+}
+
+func decode[T any](raw json.RawMessage) (T, error) {
+	var v T
+	err := json.Unmarshal(raw, &v)
+	return v, err
+}

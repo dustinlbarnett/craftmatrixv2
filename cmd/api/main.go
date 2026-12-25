@@ -29,6 +29,7 @@ import (
 	"craftmatrix/internal/platform/events"
 	"craftmatrix/internal/platform/httpapi"
 	"craftmatrix/internal/platform/secrets"
+	"craftmatrix/internal/plugins"
 )
 
 // version is set by the build with -ldflags "-X main.version=1.2.3".
@@ -107,10 +108,17 @@ func run(ctx context.Context) error {
 	inventory.OnRemove(runner.HostRemoved)
 	inventory.OnRemove(uploads.HostRemoved)
 	inventory.OnOnline(runner.HostOnline)
-	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, ImportDone: uploads.ImportDone})
+	addons, err := plugins.New(plugins.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory,
+		Dir: filepath.Join(dataDir, "plugins"), UserAgent: "CraftMatrix/" + version})
+	if err != nil {
+		return err
+	}
+	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory,
+		ImportDone: uploads.ImportDone, Mods: addons, Started: addons.Started})
 	uploads.Deployer = importDeployer{servers}
 	inventory.OnRemove(servers.HostRemoved)
 	inventory.Observe(servers.Observe)
+	inventory.Observe(addons.Observe)
 	monitoring := observe.New(observe.Config{Pool: pool, Hub: hub, Agents: inventory, Auth: accounts, Own: ownLogs})
 	inventory.OnRemove(monitoring.HostRemoved)
 	inventory.OnOnline(monitoring.HostOnline)
@@ -123,6 +131,7 @@ func run(ctx context.Context) error {
 	api.Handle(inventory.Handlers())
 	api.Handle(runner.Handlers())
 	api.Handle(servers.Handlers())
+	api.Handle(addons.Handlers())
 	api.Handle(uploads.Handlers())
 	api.Handle(monitoring.Handlers())
 	for _, streams := range []map[string]httpapi.Stream{inventory.Streams(), runner.Streams(), uploads.Streams(), monitoring.Streams()} {
@@ -144,6 +153,7 @@ func run(ctx context.Context) error {
 	parts.Go(func() { inventory.Run(ctx) })
 	parts.Go(func() { uploads.Run(ctx) })
 	parts.Go(func() { servers.Run(ctx) })
+	parts.Go(func() { addons.Run(ctx) })
 	parts.Go(func() { monitoring.Run(ctx) })
 	parts.Go(func() {
 		if err := runner.Run(ctx); err != nil {
