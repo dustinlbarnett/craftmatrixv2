@@ -20,7 +20,7 @@ export function SettingsTab() {
   const query = useQuery(queries.settings(server.id));
   return (
     <Stack gap="loose">
-      <QueryView query={query}>{(view) => <Editor key={view.latest} view={view} />}</QueryView>
+      <QueryView query={query}>{(view) => <Editor key={`${view.latest} ${view.waiting?.state === "failed"}`} view={view} />}</QueryView>
       {server.kind === "server" && <Access />}
     </Stack>
   );

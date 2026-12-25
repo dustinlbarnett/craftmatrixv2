@@ -1,0 +1,203 @@
+import { expect, ids, test } from "./console";
+
+const lobby = `/servers/${ids.lobby}`;
+
+test("stops, starts and kills a server with live progress", async ({ ui, page }) => {
+  await ui.enter("/servers");
+  await expect(ui.row(/lobby Paper 1.21.4 Running/)).toBeVisible();
+  await ui.button("Stop lobby").click();
+  await expect(ui.text(/3 players are online and will be disconnected/)).toBeVisible();
+  await ui.field("Message (optional)").fill("Back in five minutes");
+  await ui.button("Stop").click();
+  await expect(ui.row(/lobby Paper 1.21.4 Stopped/)).toBeVisible();
+  await ui.button("Start lobby").click();
+  await expect(ui.row(/lobby Paper 1.21.4 Running/)).toBeVisible();
+
+  await ui.link("lobby").click();
+  await ui.button("Restart").click();
+  await ui.dialog("Restart lobby?").getByRole("button", { name: "Restart" }).click();
+  await expect(page.getByRole("list", { name: "Steps" })).toContainText("Save the world");
+  await expect(ui.button("Restart")).toBeEnabled();
+
+  await ui.menu("More actions for lobby", "Force kill");
+  const kill = ui.dialog("Force kill lobby?");
+  await expect(kill.getByRole("button", { name: "Force kill" })).toBeDisabled();
+  await kill.getByRole("checkbox").check();
+  await kill.getByRole("button", { name: "Force kill" }).click();
+  await expect(ui.button("Start")).toBeVisible();
+});
+
+test("explains a stop that failed", async ({ ui, page }) => {
+  await ui.enter(lobby);
+  await ui.failNext("stop", "stop_timeout");
+  await ui.button("Stop").click();
+  await ui.dialog("Stop lobby?").getByRole("button", { name: "Stop" }).click();
+  await expect(ui.text("Stop failed")).toBeVisible();
+  await ui.link("See what happened").click();
+  await expect(ui.heading("Stop lobby")).toBeVisible();
+  await expect(page.getByRole("log", { name: "Last log lines" })).toContainText("Simulated failure");
+});
+
+test("says so when a host is offline", async ({ ui }) => {
+  await ui.enter(lobby);
+  await expect(ui.button("Restart")).toBeEnabled();
+  await ui.hostStatus(ids.hostA, "offline");
+  await expect(ui.text(/host-a.*offline|does not answer/i).first()).toBeVisible();
+});
+
+test("removes a server, keeps its data and deploys it again", async ({ ui, page }) => {
+  await ui.enter(`/servers/${ids.survival}`);
+  await ui.menu("More actions for survival", "Remove server");
+  const remove = ui.button("Remove server");
+  await ui.field("Type survival to confirm").fill("survival");
+  await expect(remove).toBeDisabled();
+  await ui.check(/Also restart main-proxy/).check();
+  await remove.click();
+  await expect(ui.heading("Servers")).toBeVisible();
+  await expect(ui.row(/^survival/)).toBeHidden();
+
+  await ui.link("Stored data").click();
+  await ui.row(/^survival Kept/).getByRole("link", { name: "Deploy again" }).click();
+  await expect(ui.field("Name")).toHaveValue("survival");
+  await ui.button("Continue").click();
+  await expect(ui.choice(/host-b/)).toBeChecked();
+  await expect(ui.choice(/host-a/)).toBeHidden();
+  await ui.button("Continue").click();
+  await ui.button("Continue").click();
+  await ui.check(/Minecraft EULA/).check();
+  await ui.button("Deploy").click();
+  await expect(page).toHaveURL(/\/servers\/(?!.*303)/);
+  await expect(ui.heading("survival")).toBeVisible();
+  await expect(ui.button("Restart")).toBeEnabled();
+});
+
+test("deletes stored data only after a waiting time or a second confirmation", async ({ ui }) => {
+  await ui.enter(`/servers/${ids.survival}`);
+  await ui.menu("More actions for survival", "Remove server");
+  await ui.field("Type survival to confirm").fill("survival");
+  await ui.check(/Also restart main-proxy/).check();
+  await ui.button("Remove server").click();
+  await expect(ui.row(/^survival/)).toBeHidden();
+  await ui.link("Stored data").click();
+
+  await ui.button("Delete survival").click();
+  await ui.field("Type survival to confirm").fill("survival");
+  await ui.button("Delete in 7 days").click();
+  await expect(ui.row(/^survival Deleted in/)).toBeVisible();
+  await ui.button("Keep survival").click();
+  await expect(ui.row(/^survival Kept/)).toBeVisible();
+
+  await ui.button("Delete survival").click();
+  await ui.field("Type survival to confirm").fill("survival");
+  await ui.button("Delete in 7 days").click();
+  await ui.button("Delete survival now").click();
+  await ui.field("Type survival to confirm").fill("survival");
+  await expect(ui.button("Delete for good")).toBeDisabled();
+  await ui.check(/cannot be undone/).check();
+  await ui.button("Delete for good").click();
+  await expect(ui.row(/^survival/)).toBeHidden();
+});
+
+test("edits settings, now or at the next restart", async ({ ui, page }) => {
+  await ui.enter(`${lobby}/settings`);
+  await ui.field("Difficulty").selectOption("Hard");
+  await expect(page.getByRole("list", { name: "Changes" })).toContainText("not set to hard");
+  await ui.button("Save for next restart").click();
+  await expect(ui.text("A change is waiting for the next restart")).toBeVisible();
+  await ui.button("Drop it").click();
+  await expect(ui.text("A change is waiting for the next restart")).toBeHidden();
+
+  await ui.field("Entry").fill("online-mode");
+  await expect(ui.text("The platform sets this itself.")).toBeVisible();
+  await ui.field("Entry").fill("spawn-protection");
+  await ui.field("Value").fill("0");
+  await ui.button("Add entry").click();
+  await ui.button("Save and restart").click();
+  await ui.dialog(/Restart lobby/).getByRole("button", { name: "Restart" }).click();
+  await expect(ui.button("Restart")).toBeEnabled();
+  await expect(ui.text("spawn-protection=0")).toBeVisible();
+  await ui.button("Earlier settings").click();
+  await expect(ui.row(/In use admin.*spawn-protection/)).toBeVisible();
+});
+
+test("shows a settings change that was rolled back", async ({ ui }) => {
+  await ui.enter(`${lobby}/settings`);
+  await ui.field("Memory").fill("5120");
+  await ui.failNext("configure_instance", "config_rolled_back");
+  await ui.button("Save and restart").click();
+  await ui.dialog(/Restart lobby/).getByRole("button", { name: "Restart" }).click();
+  await expect(ui.text("The last change did not work, so the settings before it are back")).toBeVisible();
+  await expect(ui.field("Memory")).toHaveValue("4096");
+  await ui.button("Edit that change").click();
+  await expect(ui.field("Memory")).toHaveValue("5120");
+});
+
+test("leaves out what a proxy does not have", async ({ ui }) => {
+  await ui.enter(`/servers/${ids.proxy}/settings`);
+  await expect(ui.heading("Settings")).toBeVisible();
+  await expect(ui.link("Servers behind it")).toBeVisible();
+  await expect(ui.link("Players")).toBeHidden();
+  await expect(ui.heading("How players join")).toBeHidden();
+});
+
+test("changes the player lists", async ({ ui, page }) => {
+  await ui.enter(`${lobby}/players`);
+  const bans = page.getByRole("region", { name: "Bans" });
+  await bans.getByLabel("Player name").fill("Griefer");
+  await bans.getByLabel("Reason").fill("Broke the bridge");
+  await bans.getByRole("button", { name: "Ban" }).click();
+  await expect(bans.getByRole("listitem")).toContainText("Broke the bridge");
+  await ui.button("Remove Alex from operators").click();
+  await expect(page.getByRole("region", { name: "Operators" })).toContainText("Nobody");
+});
+
+test("edits a settings file", async ({ ui }) => {
+  await ui.enter(`${lobby}/files`);
+  await ui.link("bukkit.yml").click();
+  await ui.field("Text of bukkit.yml").fill("settings:\n  allow-end: false\n");
+  await ui.button("Save for next restart").click();
+  await expect(ui.text("A saved text is waiting for the next restart")).toBeVisible();
+  await ui.button("In use").click();
+  await expect(ui.field("Text of bukkit.yml")).not.toHaveValue(/allow-end: false/);
+  await ui.button("Drop it").click();
+  await expect(ui.text("A saved text is waiting for the next restart")).toBeHidden();
+});
+
+test("follows, searches and downloads a log", async ({ ui, page }) => {
+  await ui.enter(`${lobby}/logs`, "operator");
+  const log = page.getByRole("log", { name: "Log of lobby" });
+  await expect(log).toContainText("Server thread/INFO");
+  const last = () => log.locator("> div").last().textContent();
+  const before = await last();
+  await expect.poll(last).not.toBe(before);
+  const download = page.waitForEvent("download");
+  await ui.link("Download").click();
+  await download;
+  await ui.field("Find text").fill("joined");
+  await ui.button("Search").click();
+  await expect(log.locator("mark").first()).toHaveText("joined");
+  await expect(log).not.toContainText("Saved the game");
+  await ui.button("Clear").click();
+  await expect(log).toContainText("Saved the game");
+});
+
+test("reads every kind of log", async ({ ui, page }) => {
+  await ui.enter("/logs", "operator");
+  await expect(ui.row(/^lobby/)).toBeVisible();
+  await ui.link("Agent on host-a").click();
+  await expect(page.getByRole("log", { name: "Log of Agent on host-a" })).toBeVisible();
+});
+
+test("charts performance over time", async ({ ui, page }) => {
+  await ui.enter(`${lobby}/performance`, "viewer");
+  const cpu = page.getByRole("img", { name: /^CPU over time/ });
+  await cpu.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("figure", { name: "CPU" })).toContainText(/Peak/);
+  await ui.button("30 days").click();
+  await expect(ui.button("30 days")).toHaveAttribute("aria-pressed", "true");
+  await ui.button("Show Memory as a table").click();
+  await expect(page.getByRole("region", { name: "Memory table" })).toContainText("GB");
+  await ui.open(`/hosts/${ids.hostA}/performance`);
+  await expect(page.getByRole("img", { name: /^Disk over time/ })).toBeVisible();
+});

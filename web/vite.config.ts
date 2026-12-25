@@ -9,6 +9,8 @@ const proxy = { "/api": api, "/__mock": api };
 export default defineConfig({
   plugins: [react()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+  // Small files stay files, so that a strict content security policy needs no exceptions.
+  build: { assetsInlineLimit: 0 },
   server: { proxy },
   preview: { proxy },
   test: { include: ["src/**/*.test.ts"] },

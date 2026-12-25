@@ -6,7 +6,7 @@ const at = (id: string) => ({ params: { path: { id } } });
 
 /** Every read of the API. Keys start with the thing they show, so live updates can find them. */
 export const queries = {
-  session: () => queryOptions({ queryKey: ["session"], queryFn: () => call(api.GET("/auth/session")), retry: false, staleTime: Infinity }),
+  session: () => queryOptions({ queryKey: ["session"], queryFn: () => call(api.GET("/auth/session")), staleTime: Infinity }),
   setup: () => queryOptions({ queryKey: ["setup"], queryFn: () => call(api.GET("/setup")) }),
 
   hosts: () => queryOptions({ queryKey: ["hosts"], queryFn: () => items(call(api.GET("/hosts"))) }),
