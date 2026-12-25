@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"craftmatrix/internal/agent/core"
 	"craftmatrix/internal/agent/core/netd"
@@ -123,7 +124,9 @@ func Uninstall(args []string) error {
 	}
 	var errs []error
 	for _, p := range gone {
-		errs = append(errs, os.RemoveAll(p))
+		if err := os.RemoveAll(p); p != home || !errors.Is(err, syscall.EBUSY) { // a disk of its own can be mounted there
+			errs = append(errs, err)
+		}
 	}
 	i.sh("systemctl", "daemon-reload")
 	if *data {

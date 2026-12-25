@@ -135,6 +135,7 @@ func (i *installer) missingPackages() (out []string) {
 			}
 		} else {
 			need["dbus-daemon"] = "dbus-user-session"
+			need["iptables"] = "iptables" // for the container networks of Podman 4
 		}
 	} else if i.install {
 		need["dockerd"] = "docker.io"
@@ -260,6 +261,11 @@ func (i *installer) startEngine() error {
 		return err
 	}
 	i.c.EngineSocket = podmanSocket(uid)
+	// Podman 4 hides the closest existing folder of this path while it sets up
+	// networks. Without the folder that is /var/lib, and with it our own data.
+	if err := os.MkdirAll("/var/lib/cni", 0o755); err != nil {
+		return err
+	}
 	drop := fmt.Sprintf("/etc/systemd/system/user@%d.service.d", uid)
 	if err := os.MkdirAll(drop, 0o755); err != nil {
 		return err

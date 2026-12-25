@@ -3,6 +3,7 @@ package install
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,30 @@ type ui struct {
 	in       *os.File
 	lines    *bufio.Reader
 	terminal bool
+	stop     context.Context // ends when the person presses Ctrl+C
+}
+
+// wait runs a read from the terminal, which Ctrl+C does not end by itself.
+func (u ui) wait(read func() (string, error)) (string, error) {
+	type answer struct {
+		text string
+		err  error
+	}
+	c := make(chan answer, 1)
+	go func() {
+		s, err := read()
+		c <- answer{strings.TrimSpace(s), err}
+	}()
+	if u.stop == nil {
+		u.stop = context.Background()
+	}
+	select {
+	case a := <-c:
+		return a.text, a.err
+	case <-u.stop.Done():
+		fmt.Fprintln(u.out)
+		return "", u.stop.Err()
+	}
 }
 
 func newUI() ui {
@@ -36,8 +61,8 @@ func (u ui) ask(question, preset string) (string, error) {
 		question += " [" + preset + "]"
 	}
 	fmt.Fprint(u.out, question+": ")
-	s, err := u.lines.ReadString('\n')
-	if s = strings.TrimSpace(s); s == "" && err == nil {
+	s, err := u.wait(func() (string, error) { return u.lines.ReadString('\n') })
+	if s == "" && err == nil {
 		s = preset
 	}
 	return s, err
@@ -62,9 +87,15 @@ func (u ui) secret(question string) (string, error) {
 		return s, err
 	}
 	fmt.Fprint(u.out, question)
-	b, err := term.ReadPassword(int(u.in.Fd()))
+	if before, err := term.GetState(int(u.in.Fd())); err == nil {
+		defer term.Restore(int(u.in.Fd()), before)
+	}
+	s, err := u.wait(func() (string, error) {
+		b, err := term.ReadPassword(int(u.in.Fd()))
+		return string(b), err
+	})
 	fmt.Fprintln(u.out)
-	return strings.TrimSpace(string(b)), err
+	return s, err
 }
 
 func (u ui) sh(name string, args ...string) (string, error) { return u.shIn("", name, args...) }

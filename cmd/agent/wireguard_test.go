@@ -79,7 +79,7 @@ ip -n peer address add 10.213.0.2/24 dev wg0 && ip -n peer link set wg0 up`
 	a.call(204, "PUT", "/network", obj{"revision": "one", "own_address": "10.213.0.1", "subnet": "10.213.0.0/24", "peers": []obj{
 		{"host_id": newID(1), "public_key": peerKey, "endpoint": "192.168.77.2:51820", "address": "10.213.0.2"}}})
 	sh("ip netns exec peer wg set wg0 peer " + hostKey + " endpoint 192.168.77.1:51820 allowed-ips 10.213.0.1/32")
-	sh("ip netns exec peer ping -c 1 -W 5 10.213.0.1")
+	sh("ip netns exec peer timeout 20 bash -c '</dev/tcp/10.213.0.1/9443'") // the agent answers through WireGuard
 
 	as := ""
 	if engine == "podman" {

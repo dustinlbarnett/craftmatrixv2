@@ -92,7 +92,7 @@ func Install(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	i.ctx = ctx
+	i.ctx, i.stop = ctx, ctx
 	err := i.run()
 	if ctx.Err() != nil {
 		return errors.New("stopped. Run the same command again to continue")
