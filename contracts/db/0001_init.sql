@@ -29,8 +29,6 @@ CREATE TABLE user_recovery_codes (                          -- Owner: M1
     user_id     uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     code_hash   bytea NOT NULL,
     used_at     timestamptz,
-    last_tried_at timestamptz,
-    last_error  text,                                       -- null while the agent is only unreachable
     PRIMARY KEY (user_id, code_hash)
 );
 
@@ -131,6 +129,8 @@ CREATE TABLE host_enrollment_tokens (                       -- Owner: M2
     secret_enc  bytea NOT NULL,                             -- needed to check the agent's proof
     expires_at  timestamptz NOT NULL,
     used_at     timestamptz,
+    last_tried_at timestamptz,
+    last_error  text,                                       -- null while the agent is only unreachable
     created_by  uuid REFERENCES users (id) ON DELETE SET NULL,
     created_at  timestamptz NOT NULL DEFAULT now()
 );

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -282,21 +283,38 @@ func TestEnrollment(t *testing.T) {
 	addr, ctx := ln.Addr().String(), context.Background()
 
 	// Another CA, or a control plane with the wrong secret, cannot enroll it.
+	keep := func([]byte, string) error { return nil }
 	otherCA, _ := enroll.NewCA()
 	otherClient, _ := otherCA.ControlPlaneCert()
-	if _, err := enroll.Enroll(ctx, otherCA, otherClient, addr, tok); err == nil {
+	if _, err := enroll.Enroll(ctx, otherCA, otherClient, addr, tok, keep); err == nil {
 		t.Fatal("agent accepted a foreign control plane")
 	}
-	if _, err := enroll.Enroll(ctx, ca, client, addr, enroll.NewToken(hostID, ca.Cert)); err == nil {
+	if _, err := enroll.Enroll(ctx, ca, client, addr, enroll.NewToken(hostID, ca.Cert), keep); err == nil {
 		t.Fatal("control plane accepted a wrong proof")
 	}
-	if _, err := enroll.Enroll(ctx, ca, client, "127.0.0.1:1", tok); !errors.Is(err, enroll.ErrUnreachable) {
+	if _, err := enroll.Enroll(ctx, ca, client, "127.0.0.1:1", tok, keep); !errors.Is(err, enroll.ErrUnreachable) {
 		t.Fatal(err)
 	}
-	if key, err := enroll.Enroll(ctx, ca, client, addr, tok); err != nil || len(key) != 44 {
-		t.Fatal(key, err)
+	failed := errors.New("database is down")
+	if _, err := enroll.Enroll(ctx, ca, client, addr, tok, func([]byte, string) error { return failed }); !errors.Is(err, failed) || m.agent.Enrolled() {
+		t.Fatal("agent enrolled although the certificate was not stored", err)
 	}
-	if _, err := enroll.Enroll(ctx, ca, client, addr, tok); err == nil {
+	var stored []byte
+	var storedKey string
+	key, err := enroll.Enroll(ctx, ca, client, addr, tok, func(der []byte, k string) error {
+		if m.agent.Enrolled() {
+			t.Error("the certificate was installed before it was stored")
+		}
+		stored, storedKey = der, k
+		return nil
+	})
+	if err != nil || len(key) != 44 || storedKey != key {
+		t.Fatal(key, storedKey, err)
+	}
+	if c, err := x509.ParseCertificate(stored); err != nil || c.URIs[0].String() != "urn:craftmatrix:host:"+hostID {
+		t.Fatal(c, err)
+	}
+	if _, err := enroll.Enroll(ctx, ca, client, addr, tok, keep); err == nil {
 		t.Fatal("the token worked twice")
 	}
 

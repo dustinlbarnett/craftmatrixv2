@@ -23,6 +23,7 @@ Decisions behind the contracts, and the assumptions still open, are in [docs/dec
 | `contracts/`, `docs/`, `cmd/mock-api/`, `cmd/mock-agent/`, `internal/speccheck/`, `internal/mocklog/` | M0 |
 | `pkg/enroll/` | M0 draft, used by M2 and M4 |
 | `internal/identity/` | M1 |
+| `internal/platform/` | M1, shared by all control plane modules: `httpapi`, `db`, `secrets` and `events` |
 | `internal/hosts/`, `internal/jobs/` | M2 |
 | `internal/lifecycle/` | M3 |
 | `cmd/agent/`, `internal/agent/core/` | M4 |

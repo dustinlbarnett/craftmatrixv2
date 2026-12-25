@@ -306,7 +306,12 @@ var ErrUnreachable = errors.New("the agent is not reachable yet")
 
 // Enroll runs the control plane's side against an agent at addr (host:port).
 // It returns the host's WireGuard public key, or "" on a shared network.
-func Enroll(ctx context.Context, ca *CA, client tls.Certificate, addr string, t Token) (string, error) {
+//
+// signed is called with the new certificate and that key before the agent gets
+// the certificate, so that the caller can store both first. An error from it
+// stops the enrollment, and the agent keeps waiting. It is called again with a
+// new certificate on every try, so an earlier one may never have been installed.
+func Enroll(ctx context.Context, ca *CA, client tls.Certificate, addr string, t Token, signed func(certDER []byte, wireguardKey string) error) (string, error) {
 	var seen []byte
 	tr := &http.Transport{MaxConnsPerHost: 1, TLSClientConfig: &tls.Config{
 		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{client},
@@ -372,6 +377,9 @@ func Enroll(ctx context.Context, ca *CA, client tls.Certificate, addr string, t 
 	der, err := ca.SignAgent(block.Bytes, t.HostID)
 	if err != nil {
 		return "", err
+	}
+	if err := signed(der, offer.Key); err != nil {
+		return "", fmt.Errorf("storing the signed certificate: %w", err)
 	}
 	return offer.Key, post("complete", map[string]any{"certificate_pem": CertPEM(der), "ca_pem": CertPEM(ca.Cert.Raw)}, nil)
 }

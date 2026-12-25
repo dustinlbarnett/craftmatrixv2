@@ -21,7 +21,7 @@ The one-time token carries the host id, a random 32-byte secret and the SHA-256 
 2. The control plane connects with its own certificate and sends the CA certificate along. The agent checks that the CA matches the token, so only the real control plane is accepted.
 3. The control plane calls `beginEnrollment` with a random nonce. The agent returns a certificate request (CSR), a proof, and its WireGuard public key if it uses one.
 4. The proof is HMAC-SHA256, keyed with the secret, over four values joined in this order: the nonce, SHA-256 of the CSR in DER form, SHA-256 of the agent's temporary certificate, and the host id as text. The control plane compares it using the certificate it actually saw, so a machine in the middle cannot pass. This also protects the WireGuard key, which arrives over the same connection.
-5. The control plane signs the certificate and calls `completeEnrollment`. The agent stores it, drops the temporary certificate and refuses further enrollment.
+5. The control plane signs the certificate, stores it with the WireGuard key, and only then calls `completeEnrollment`. The agent stores it, drops the temporary certificate and refuses further enrollment.
 
 The control plane starts step 2 by itself, every 5 seconds while a token is open. No answer is `agent_unreachable` and simply means waiting. An answer that fails a check is `enrollment_failed`. A failed try does not use up the token.
 
