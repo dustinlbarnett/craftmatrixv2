@@ -16,7 +16,7 @@ test("signs in with a password and a code", async ({ ui, page }) => {
   await expect(ui.heading("Sign in")).toBeVisible();
 });
 
-test("a new user sets up codes, saves recovery codes and picks a password", async ({ ui, page }) => {
+test("a new user picks a password, sets up codes and saves recovery codes", async ({ ui, page }) => {
   await ui.enter("/users");
   await ui.button("New user").click();
   await ui.field("User name").fill("robin");
@@ -29,24 +29,17 @@ test("a new user sets up codes, saves recovery codes and picks a password", asyn
   await ui.field("User name").fill("robin");
   await ui.field("Password").fill(password);
   await ui.button("Continue").click();
+  await ui.field("Temporary password").fill(password);
+  await ui.field("New password").fill("a-better-password");
+  await ui.button("Save password").click();
+
   await expect(page.getByRole("img", { name: "Scan this with your authenticator app" })).toBeVisible();
   await ui.field("6-digit code from the app").fill("000000");
-  // The mock skips the step for a temporary password, so its answer is changed.
-  let temporary = true;
-  await page.route("**/api/v1/auth/session", async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), next_step: temporary ? "change_password" : "none" } });
-  });
   await ui.button("Turn on").click();
   await expect(ui.heading("Save your recovery codes")).toBeVisible();
   await expect(ui.button("Go to the console")).toBeDisabled();
   await ui.check("I saved these codes somewhere safe").check();
   await ui.button("Go to the console").click();
-
-  await ui.field("Temporary password").fill(password);
-  await ui.field("New password").fill("a-better-password");
-  temporary = false;
-  await ui.button("Save password").click();
   await expect(ui.button("Account: robin")).toBeVisible();
 });
 
