@@ -303,8 +303,15 @@ func (s *Server) check(q *Request, route *routers.Route, need string) error {
 			}
 		}
 	}
+	checked := r
+	if binary {
+		// The library reads the whole body into memory for its authentication
+		// step, even with ExcludeRequestBody. An upload can have many gigabytes.
+		checked = r.WithContext(r.Context())
+		checked.Body = http.NoBody
+	}
 	err := openapi3filter.ValidateRequest(r.Context(), &openapi3filter.RequestValidationInput{
-		Request: r, PathParams: params, Route: route,
+		Request: checked, PathParams: params, Route: route,
 		Options: &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc, ExcludeRequestBody: binary},
 	})
 	var tooLarge *http.MaxBytesError

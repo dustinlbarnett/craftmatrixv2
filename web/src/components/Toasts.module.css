@@ -1,0 +1,3 @@
+.toasts { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: 50; display: grid; gap: var(--space-2); width: min(24rem, calc(100vw - 2 * var(--space-4))); }
+.toast { border-radius: var(--radius-control); box-shadow: var(--shadow-overlay); }
+.close { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border: 0; background: transparent; cursor: pointer; border-radius: var(--radius-small); }

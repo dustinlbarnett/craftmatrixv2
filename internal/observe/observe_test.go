@@ -270,7 +270,7 @@ func TestWrongClock(t *testing.T) {
 	f.sync(context.Background(), host)
 	f.agent.samples = []sample{{now, nil, 1, 1, nil}}
 	f.sync(context.Background(), host)
-	if p := f.points(t, "/hosts/"+host+"/metrics"); len(p) != 2 {
+	if p := f.points(t, "/hosts/"+host+"/metrics?max_points=2000"); len(p) != 2 {
 		t.Errorf("samples from the future must not stop new ones: %v", p)
 	}
 }

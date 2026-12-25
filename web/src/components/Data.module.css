@@ -1,0 +1,67 @@
+.scroll { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; }
+.table th { padding: var(--space-2) var(--space-3); text-align: left; font-size: var(--text-small); font-weight: var(--weight-medium); color: var(--color-text-muted); white-space: nowrap; border-bottom: var(--border-width) solid var(--color-border); }
+.table td { padding: var(--space-3); border-bottom: var(--border-width) solid var(--color-border); vertical-align: middle; }
+.table :is(th, td):first-child { padding-left: var(--space-5); }
+.table :is(th, td):last-child { padding-right: var(--space-5); }
+.table tbody tr:last-child td { border-bottom: 0; }
+.table tbody tr:hover { background: var(--color-surface-hover); }
+.table .numeric { text-align: right; white-space: nowrap; }
+.actions { text-align: right; white-space: nowrap; }
+.nested { display: flex; gap: var(--space-2); padding-left: var(--space-2); }
+.nested > svg { flex: none; color: var(--color-border-strong); translate: 0 3px; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.facts > div { display: flex; justify-content: space-between; gap: var(--space-4); padding: var(--space-2) 0; border-bottom: var(--border-width) solid var(--color-border); }
+.facts > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.facts > div:first-child { padding-top: 0; }
+.facts dt, .factColumns dt { color: var(--color-text-muted); flex: none; }
+.facts dd { text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.factColumns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--space-4); }
+.factColumns dt { font-size: var(--text-small); }
+
+.meter { display: grid; gap: var(--space-2); }
+.meterSmall { display: grid; gap: var(--space-1); width: 8.5rem; }
+.meterText { display: flex; justify-content: space-between; gap: var(--space-3); }
+.meterValue { color: var(--color-text-muted); }
+.meterSmall .meterValue { color: inherit; }
+.track { height: 0.5rem; border-radius: var(--radius-small); background: var(--color-data-track); overflow: hidden; }
+.meterSmall .track { height: 0.25rem; }
+.fill, .fillWarn { height: 100%; border-radius: var(--radius-small); background: var(--color-data-1); transition: width 0.3s; }
+.fillWarn { background: var(--color-warn); }
+
+.parts { display: grid; gap: var(--space-3); }
+.partsTrack { display: flex; column-gap: 2px; height: 1.75rem; border-radius: var(--radius-small); background: var(--color-data-track); overflow: hidden; }
+.part { min-width: 3px; flex: none; }
+.key { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-small); }
+.key li { display: inline-flex; align-items: center; gap: var(--space-2); }
+.keyValue { color: var(--color-text-muted); }
+.swatch { width: 0.625rem; height: 0.625rem; border-radius: var(--radius-small); flex: none; }
+.free { background: var(--color-data-track); outline: 1px solid var(--color-border-strong); outline-offset: -1px; }
+.data-1 { background: var(--color-data-1); }
+.data-2 { background: var(--color-data-2); }
+.data-3 { background: var(--color-data-3); }
+.data-4 { background: var(--color-data-4); }
+.data-5 { background: var(--color-data-5); }
+.data-6 { background: var(--color-data-6); }
+
+@media (max-width: 48rem) {
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table, .table tbody { display: block; }
+  .table tr { display: grid; padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--color-border); }
+  .table tbody tr:last-child { border-bottom: 0; }
+  .table td, .table :is(th, td):first-child, .table :is(th, td):last-child { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); padding: var(--space-1) 0; border: 0; min-width: 0; }
+  .table .numeric { text-align: left; }
+  .table td[data-label]::before { content: attr(data-label); color: var(--color-text-muted); font-size: var(--text-small); flex: none; }
+  .table td:first-child::before { content: none; }
+  .table td.actions { justify-content: flex-end; }
+  .nested { padding-left: 0; }
+}
+
+.entries li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: var(--border-width) solid var(--color-border); }
+.entries li:first-child { padding-top: 0; }
+.entries li:last-child { padding-bottom: 0; border-bottom: 0; }
+.entryText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.entryNote { color: var(--color-text-muted); font-size: var(--text-small); }
+.entryEnd { display: flex; align-items: center; gap: var(--space-1); }
+.place { flex: none; width: 1.5rem; color: var(--color-text-muted); }
