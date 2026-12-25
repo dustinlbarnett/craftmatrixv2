@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -268,11 +269,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 	h["login"] = func(q *req) any {
 		for _, u := range m.t["users"] {
 			if u["username"] == q.in["username"] && u["disabled"] == false && q.in["password"] == mockPassword {
-				next := "enter_mfa"
-				if u["mfa_enabled"] != true {
-					next = "enroll_mfa"
-				}
-				return m.startSession(q, u, next)
+				return m.startSession(q, u)
 			}
 		}
 		stop(401, "unauthenticated", "Wrong user name or password")
@@ -283,12 +280,12 @@ func (m *mock) handlers() map[string]handlerFunc {
 			stop(401, "unauthenticated", "Wrong code")
 		}
 		s := m.sessionOf(q.Request)
-		if s.next == "enroll_mfa" {
+		if q.user["mfa_enabled"] != true {
 			stop(409, "wrong_state", "Set up multi-factor authentication first")
 		}
-		s.next = "none"
+		s.mfa = true
 		m.audit("user", q.user, "login", "user", q.user, "succeeded")
-		return s.view()
+		return m.view(s)
 	}
 	h["startMfaEnrollment"] = func(q *req) any {
 		return obj{"secret": "JBSWY3DPEHPK3PXP", "otpauth_uri": "otpauth://totp/CraftMatrix:" + nameOf(q.user) + "?secret=JBSWY3DPEHPK3PXP&issuer=CraftMatrix"}
@@ -298,10 +295,10 @@ func (m *mock) handlers() map[string]handlerFunc {
 			stop(401, "unauthenticated", "Wrong code")
 		}
 		q.user["mfa_enabled"] = true
-		m.sessionOf(q.Request).next = "none"
+		m.sessionOf(q.Request).mfa = true
 		return obj{"recovery_codes": []string{"mock-aaaa-1111", "mock-bbbb-2222"}}
 	}
-	h["getSession"] = func(q *req) any { return m.sessionOf(q.Request).view() }
+	h["getSession"] = func(q *req) any { return m.view(m.sessionOf(q.Request)) }
 	h["logout"] = func(q *req) any {
 		c, _ := q.Cookie("cm_session")
 		delete(m.sessions, c.Value)
@@ -311,12 +308,14 @@ func (m *mock) handlers() map[string]handlerFunc {
 		if q.in["current_password"] != mockPassword {
 			stop(401, "unauthenticated", "Wrong password")
 		}
+		delete(m.temporary, q.user["id"].(string))
 		return nil // the mock keeps its fixed password
 	}
 	h["listUsers"] = func(*req) any { return m.list("users", nil) }
 	h["createUser"] = func(q *req) any {
 		m.unique("users", "username", q.in["username"], nil)
 		u := m.add("users", user(q.in["username"].(string), q.in["role"].(string), false))
+		m.temporary[u["id"].(string)] = true
 		m.audit("user", q.user, q.op, "user", u, "succeeded")
 		return u
 	}
@@ -340,6 +339,8 @@ func (m *mock) handlers() map[string]handlerFunc {
 		if q.in["clear_mfa"] == true {
 			u["mfa_enabled"] = false
 		}
+		m.temporary[q.id()] = true
+		maps.DeleteFunc(m.sessions, func(_ string, s *session) bool { return s.user["id"] == u["id"] })
 		m.audit("user", q.user, q.op, "user", u, "succeeded")
 		return nil
 	}

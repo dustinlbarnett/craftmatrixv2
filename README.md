@@ -51,7 +51,7 @@ make lint-specs   # OpenAPI lint, needs Node.js
 make check-db     # schema and its rules, needs an EMPTY PostgreSQL 16 database in DATABASE_URL
 ```
 
-The pipeline also checks `web/` once it has a `package.json`: `npm ci`, then the `lint`, `typecheck`, `test` and `build` scripts, skipping any that do not exist.
+The pipeline also checks `web/` once it has a `package.json`: `npm ci`, then the `lint`, `generate:check`, `typecheck`, `test` and `build` scripts, skipping any that do not exist. A second job runs `npm run e2e`, the browser tests against the mock API.
 
 ## Mocks
 
@@ -63,7 +63,7 @@ go run ./cmd/mock-agent    # http://127.0.0.1:9443/v1
 go test ./...
 ```
 
-- **Mock API**, for M7: has two hosts, a proxy with two servers, a group and a schedule. Sign in as `admin`, `operator` or `viewer` with password `mock-password` and code `000000`. Data is in memory. Schedules do not fire by themselves. It accepts any CurseForge key except `bad-key`.
+- **Mock API**, for M7: has two hosts, a proxy with two servers, a group and a schedule. Sign in as `admin`, `operator` or `viewer` with password `mock-password` and code `000000`. New users and reset accounts have the same password, and must first choose a new one, which the mock ignores. Data is in memory. Schedules do not fire by themselves. It accepts any CurseForge key except `bad-key`.
 - **Mock agent**, for M2 and M3: starts no containers. With `-token`, it waits for enrollment and then uses mutual TLS like a real agent. Without it, it serves plain HTTP.
 
 Both can simulate trouble. The mock agent's controls listen on `127.0.0.1:9444`.
@@ -76,7 +76,7 @@ Both can simulate trouble. The mock agent's controls listen on `127.0.0.1:9444`.
 | API | `POST /__mock/fail-next {"type":"enroll","code":"enrollment_failed"}` | The next new host fails to enroll. `agent_unreachable` works too |
 | API | `POST /__mock/fail-next {"type":"configure_proxy","code":"config_rolled_back"}` | The next change to a proxy's servers fails and is undone |
 | API | `POST /__mock/schedules/{id}/run` | Runs a schedule now |
-| API | `POST /__mock/reset` | Restores the sample data |
+| API | `POST /__mock/reset` | Restores the sample data, ends all sessions and forgets running jobs |
 | Agent | `POST /__mock/fail-next {"action":"deploy","code":"image_pull_failed"}` | The next deployment fails |
 | Agent | `POST /__mock/offline {"seconds":10}` | Drops connections while work continues |
 | Agent | `POST /__mock/restart` | Interrupts running operations |
