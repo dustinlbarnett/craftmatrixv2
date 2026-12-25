@@ -1,0 +1,269 @@
+package ops
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"craftmatrix/internal/agent/core"
+	"craftmatrix/internal/agent/ops/engine"
+)
+
+// Spec is the complete wanted state of one container, as in InstanceSpec.
+type Spec struct {
+	Name             string   `json:"name"`
+	Kind             string   `json:"kind"`     // server or proxy
+	Software         string   `json:"software"` // paper, fabric, forge or velocity
+	MinecraftVersion *string  `json:"minecraft_version"`
+	Image            string   `json:"image"`
+	MemoryMB         int      `json:"memory_mb"`
+	CPULimit         *float64 `json:"cpu_limit"`
+	StopTimeout      int      `json:"stop_timeout_seconds"`
+	Settings         Settings `json:"settings"`
+	VolumeName       string   `json:"volume_name"`
+	Network          struct {
+		Bind         string  `json:"bind"` // public, private or none
+		HostPort     *int    `json:"host_port"`
+		ProxyNetwork *string `json:"proxy_network"`
+	} `json:"network"`
+	ForwardingSecret *string `json:"forwarding_secret"`
+}
+
+type Settings struct {
+	MOTD             *string           `json:"motd,omitempty"`
+	MaxPlayers       *int              `json:"max_players,omitempty"`
+	Difficulty       *string           `json:"difficulty,omitempty"`
+	Gamemode         *string           `json:"gamemode,omitempty"`
+	PVP              *bool             `json:"pvp,omitempty"`
+	Hardcore         *bool             `json:"hardcore,omitempty"`
+	WhitelistEnabled *bool             `json:"whitelist_enabled,omitempty"`
+	Seed             *string           `json:"seed,omitempty"`
+	ViewDistance     *int              `json:"view_distance,omitempty"`
+	Properties       map[string]string `json:"properties,omitempty"`
+}
+
+func (s Spec) proxy() bool { return s.Kind == "proxy" }
+
+func (s Spec) secret() string {
+	if s.ForwardingSecret == nil {
+		return ""
+	}
+	return *s.ForwardingSecret
+}
+
+// pluginDir is where the server loads plugins or mods from.
+func (s Spec) pluginDir() string {
+	if s.Software == "fabric" || s.Software == "forge" {
+		return "mods"
+	}
+	return "plugins"
+}
+
+// Inside the container, servers and proxies always listen on this port.
+const gamePort = 25565
+
+var (
+	volumeRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,200}$`)
+	imageRE    = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9._/:@-]{0,300}$`)
+	versionRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$`)
+	propertyRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+)
+
+// lockedProperties are set by the platform. See InstanceSettings.
+var lockedProperties = []string{"online-mode", "server-ip", "server-port", "enable-status", "level-name", "enable-rcon",
+	// These have a field of their own.
+	"motd", "max-players", "difficulty", "gamemode", "pvp", "hardcore", "white-list", "enforce-whitelist", "level-seed", "view-distance"}
+
+var lockedPrefixes = []string{"rcon.", "query.", "enable-query", "management-server-"}
+
+// newWorldOnly cannot change once the world exists.
+var newWorldOnly = []string{"level-type", "generator-settings"}
+
+func (s Spec) validate() error {
+	bad := func(format string, a ...any) error { return core.Refusef(400, "invalid_request", format, a...) }
+	switch {
+	case s.proxy() != (s.Software == "velocity"):
+		return bad("%s cannot run as a %s", s.Software, s.Kind)
+	case !volumeRE.MatchString(s.VolumeName):
+		return bad("spec.volume_name is not a volume name")
+	case !imageRE.MatchString(s.Image):
+		return bad("spec.image is not an image name")
+	case s.MinecraftVersion != nil && !versionRE.MatchString(*s.MinecraftVersion):
+		return bad("spec.minecraft_version is not a version")
+	case s.CPULimit != nil && (*s.CPULimit < 0.01 || *s.CPULimit > 1024):
+		return bad("spec.cpu_limit is out of range")
+	case s.Network.ProxyNetwork != nil && !volumeRE.MatchString(*s.Network.ProxyNetwork):
+		return bad("spec.network.proxy_network is not a network name")
+	case s.Network.Bind != "none" && (s.Network.HostPort == nil || *s.Network.HostPort < 1 || *s.Network.HostPort > 65535):
+		return bad("spec.network.host_port is needed to publish a port")
+	case s.ForwardingSecret != nil && (len(*s.ForwardingSecret) < 16 || strings.ContainsFunc(*s.ForwardingSecret, func(r rune) bool { return r <= ' ' || r > '~' })):
+		return bad("spec.forwarding_secret needs at least 16 printable characters")
+	}
+	if set := s.Settings; s.proxy() && (set.Difficulty != nil || set.Gamemode != nil || set.PVP != nil || set.Hardcore != nil ||
+		set.WhitelistEnabled != nil || set.Seed != nil || set.ViewDistance != nil || len(set.Properties) > 0) {
+		return bad("a proxy accepts only motd and max_players as settings")
+	}
+	for _, text := range []*string{s.Settings.MOTD, s.Settings.Seed} {
+		if text != nil && strings.ContainsAny(*text, "\r\n\x00") {
+			return bad("motd and seed must be one line")
+		}
+	}
+	for k, v := range s.Settings.Properties {
+		name := strings.ToLower(k)
+		if !propertyRE.MatchString(k) || strings.ContainsAny(v, "\r\n\x00") {
+			return bad("spec.settings.properties: %q is not a valid entry", k)
+		}
+		if slices.Contains(lockedProperties, name) || slices.ContainsFunc(lockedPrefixes, func(p string) bool { return strings.HasPrefix(name, p) }) {
+			return bad("spec.settings.properties: %q is managed by the platform", k)
+		}
+	}
+	return nil
+}
+
+// validateChange refuses what cannot change after deployment.
+func (s Spec) validateChange(old Spec) error {
+	bad := func(what string) error {
+		return core.Refusef(400, "invalid_request", "%s cannot change after deployment", what)
+	}
+	switch {
+	case s.Kind != old.Kind || s.Software != old.Software:
+		return bad("The kind and software of an instance")
+	case s.VolumeName != old.VolumeName:
+		return bad("The volume of an instance")
+	case s.Settings.Seed != nil && (old.Settings.Seed == nil || *s.Settings.Seed != *old.Settings.Seed):
+		return bad("The world seed")
+	}
+	for _, k := range newWorldOnly {
+		if v, ok := s.Settings.Properties[k]; ok && v != old.Settings.Properties[k] {
+			return bad(k)
+		}
+	}
+	return nil
+}
+
+// heap leaves room for what Java uses besides its heap.
+func heap(memoryMB int) int {
+	other := min(max(memoryMB/4, 400), 2048)
+	return max(memoryMB-other, memoryMB/2)
+}
+
+// env turns the spec into the variables that the image understands. The image
+// writes them to server.properties at each start and leaves other entries alone.
+func (s Spec) env() []string {
+	mem := fmt.Sprintf("MEMORY=%dM", heap(s.MemoryMB))
+	if s.proxy() {
+		return []string{"TYPE=VELOCITY", mem, "ENABLE_RCON=false", fmt.Sprintf("SERVER_PORT=%d", gamePort)}
+	}
+	out := []string{
+		"EULA=TRUE", mem, "TYPE=" + strings.ToUpper(s.Software),
+		"ENABLE_RCON=true", // no password here: the image makes a new one at each start
+		// A second way to stop the server, for when RCON does not work.
+		"CREATE_CONSOLE_IN_PIPE=true",
+		// After SIGTERM, the image kills the server when this ends. A force kill
+		// must always be a separate request.
+		"STOP_DURATION=86400",
+		fmt.Sprintf("SERVER_PORT=%d", gamePort), "SERVER_IP=", "ENABLE_QUERY=false", "ENABLE_STATUS=true",
+		"ONLINE_MODE=" + strconv.FormatBool(s.ForwardingSecret == nil),
+	}
+	if s.MinecraftVersion != nil {
+		out = append(out, "VERSION="+*s.MinecraftVersion)
+	}
+	str := func(name string, v *string) {
+		if v != nil {
+			out = append(out, name+"="+*v)
+		}
+	}
+	number := func(name string, v *int) {
+		if v != nil {
+			out = append(out, name+"="+strconv.Itoa(*v))
+		}
+	}
+	flag := func(name string, v *bool) {
+		if v != nil {
+			out = append(out, name+"="+strconv.FormatBool(*v))
+		}
+	}
+	set := s.Settings
+	str("MOTD", set.MOTD)
+	number("MAX_PLAYERS", set.MaxPlayers)
+	str("DIFFICULTY", set.Difficulty)
+	str("MODE", set.Gamemode)
+	flag("PVP", set.PVP)
+	flag("HARDCORE", set.Hardcore)
+	flag("ENABLE_WHITELIST", set.WhitelistEnabled)
+	str("SEED", set.Seed)
+	number("VIEW_DISTANCE", set.ViewDistance)
+	if len(set.Properties) > 0 {
+		var lines []string
+		for _, k := range slices.Sorted(maps.Keys(set.Properties)) {
+			lines = append(lines, k+"="+set.Properties[k])
+		}
+		out = append(out, "CUSTOM_SERVER_PROPERTIES="+strings.Join(lines, "\n"))
+	}
+	return out
+}
+
+const (
+	instanceLabel = "craftmatrix.instance"
+	ownedLabel    = "craftmatrix"
+	// plainNetwork is for instances without a proxy network.
+	plainNetwork = "craftmatrix"
+)
+
+func containerName(id string) string { return "cm-" + id }
+func oldName(id string) string       { return containerName(id) + "-old" }
+
+// container is the engine's description of the instance.
+func (s Spec) container(id, privateAddress string, e engine.Info) map[string]any {
+	data := "/data"
+	if s.proxy() {
+		data = "/server"
+	}
+	network := plainNetwork
+	if s.Network.ProxyNetwork != nil {
+		network = *s.Network.ProxyNetwork
+	}
+	port := fmt.Sprintf("%d/tcp", gamePort)
+	host := map[string]any{
+		"Binds":       []string{s.VolumeName + ":" + data},
+		"NetworkMode": network,
+		// With unless-stopped, both engines start a server again after a clean stop.
+		"RestartPolicy": map[string]any{"Name": "on-failure"},
+		"SecurityOpt":   []string{"no-new-privileges"},
+		"CapDrop":       []string{"NET_RAW", "MKNOD", "AUDIT_WRITE", "SETFCAP", "SETPCAP", "NET_BIND_SERVICE", "SYS_CHROOT"},
+		"LogConfig":     map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "20m", "max-file": "3"}},
+	}
+	if s.Network.Bind != "none" {
+		b := map[string]string{"HostPort": strconv.Itoa(*s.Network.HostPort)}
+		if s.Network.Bind == "private" {
+			b["HostIp"] = privateAddress
+		}
+		host["PortBindings"] = map[string]any{port: []map[string]string{b}}
+	}
+	if e.MemoryLimit {
+		host["Memory"] = int64(s.MemoryMB) << 20
+	}
+	if s.CPULimit != nil && e.CPULimit {
+		host["NanoCpus"] = int64(*s.CPULimit * 1e9)
+	}
+	return map[string]any{
+		"Image": s.Image, "Env": s.env(),
+		"Labels":       map[string]string{ownedLabel: "1", instanceLabel: id},
+		"ExposedPorts": map[string]any{port: map[string]any{}},
+		// Used only when the engine itself shuts down.
+		"StopTimeout": s.StopTimeout,
+		"HostConfig":  host,
+	}
+}
+
+// decode reads a request that already matches the contract.
+func decode[T any](raw []byte) (v T, err error) {
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return v, core.Refusef(400, "invalid_request", "%v", err)
+	}
+	return v, nil
+}

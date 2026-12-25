@@ -1,0 +1,216 @@
+// Command agent is the CraftMatrix host agent. One program holds the agent,
+// its root helper, its installer and the tool that it runs inside volumes.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"os/exec"
+	"os/signal"
+	"os/user"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"craftmatrix/internal/agent/core"
+	"craftmatrix/internal/agent/core/install"
+	"craftmatrix/internal/agent/core/netd"
+	"craftmatrix/internal/agent/ops"
+	"craftmatrix/internal/agent/ops/engine"
+	"craftmatrix/internal/agent/ops/volume"
+)
+
+const usage = `Usage: craftmatrix-agent <command>
+
+  install     Install, update or repair the agent on this host
+  uninstall   Remove the agent. Servers and worlds stay unless asked otherwise
+  run         Run the agent. The service craftmatrix-agent does this
+  net-helper  Run the root helper. The service craftmatrix-net does this
+  enroll      Read an enrollment token from standard input
+  version     Show the version
+`
+
+func main() {
+	command := ""
+	if len(os.Args) > 1 {
+		command = os.Args[1]
+	}
+	var err error
+	switch command {
+	case volume.ToolCommand:
+		err = volume.Tool()
+	case "run":
+		err = run(configPath())
+	case "net-helper":
+		err = helper(configPath())
+	case "enroll":
+		err = enroll(configPath())
+	case "install":
+		err = install.Install(os.Args[2:])
+	case "uninstall":
+		err = install.Uninstall(os.Args[2:])
+	case "version":
+		fmt.Println(core.Version)
+	default:
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		os.Exit(1)
+	}
+}
+
+func configPath() string {
+	if len(os.Args) > 2 {
+		return os.Args[2]
+	}
+	return core.ConfigPath
+}
+
+func enroll(config string) error {
+	c, err := core.LoadConfig(config)
+	if err != nil {
+		return err
+	}
+	b, err := io.ReadAll(io.LimitReader(os.Stdin, 4096))
+	if err != nil {
+		return err
+	}
+	return core.SaveToken(c.StateDir, strings.TrimSpace(string(b)))
+}
+
+func run(config string) error {
+	c, err := core.LoadConfig(config)
+	if err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if self, err = filepath.EvalSymlinks(self); err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	opsDir, err := c.StatePath("operations")
+	if err != nil {
+		return err
+	}
+	// First of all, so that a restart during an operation is reported even if
+	// the engine is down.
+	operations, err := core.OpenOperations(opsDir)
+	if err != nil {
+		return err
+	}
+	network, err := core.OpenNetwork(c)
+	if err != nil {
+		return err
+	}
+	eng := engine.New(c.EngineSocket)
+	backend, err := ops.New(ops.Options{Engine: eng, StateDir: c.StateDir, Binary: self, PrivateAddress: network.PrivateAddress})
+	if err != nil {
+		return err
+	}
+	server, err := core.NewServer(ctx, core.Options{Config: c, Backend: backend, Operations: operations, Network: network})
+	if errors.Is(err, core.ErrNoIdentity) {
+		slog.Info(err.Error())
+		<-ctx.Done()
+		return nil
+	} else if err != nil {
+		return err
+	}
+	l, err := net.Listen("tcp", c.Listen)
+	if err != nil {
+		return err
+	}
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := backend.Engine(ctx); err == nil {
+				break
+			} else {
+				slog.Warn("waiting for the container engine", "error", err)
+			}
+			time.Sleep(3 * time.Second)
+		}
+		backend.Recover(ctx)
+		backend.Watch(ctx)
+	}()
+	err = server.Serve(ctx, l)
+	operations.Wait()
+	if ctx.Err() != nil && hostStops() {
+		slog.Info("the host shuts down, so all servers are stopped cleanly")
+		c, cancel := context.WithTimeout(context.Background(), install.ShutdownTime)
+		defer cancel()
+		backend.StopAll(c)
+	}
+	return err
+}
+
+// hostStops reports whether systemd is shutting the host down, as opposed to
+// restarting only the agent.
+func hostStops() bool {
+	b, _ := exec.Command("systemctl", "is-system-running").Output()
+	return strings.TrimSpace(string(b)) == "stopping"
+}
+
+func helper(config string) error {
+	c, err := core.LoadConfig(config)
+	if err != nil {
+		return err
+	}
+	u, err := user.Lookup(install.User)
+	if err != nil {
+		return err
+	}
+	uid, err := strconv.ParseUint(u.Uid, 10, 32)
+	if err != nil {
+		return err
+	}
+	gid, err := strconv.Atoi(u.Gid)
+	if err != nil {
+		return err
+	}
+	socket := c.HelperSocket
+	if socket == "" {
+		socket = core.HelperSocket
+	}
+	if err := os.Remove(socket); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(os.Chown(socket, 0, gid), os.Chmod(socket, 0o660)); err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	h := &netd.Helper{Config: c, StateDir: netd.StateDir, AgentUID: uint32(uid)}
+	return h.Run(ctx, l, notifyReady)
+}
+
+// notifyReady tells systemd that services which wait for this one can start.
+func notifyReady() {
+	addr := os.Getenv("NOTIFY_SOCKET")
+	if addr == "" {
+		return
+	}
+	if addr[0] == '@' {
+		addr = "\x00" + addr[1:]
+	}
+	if c, err := net.Dial("unixgram", addr); err == nil {
+		c.Write([]byte("READY=1"))
+		c.Close()
+	}
+}

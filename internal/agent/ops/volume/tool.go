@@ -1,0 +1,320 @@
+// Package volume reads and writes files in the data volume of an instance.
+//
+// The agent has no direct access to volumes: Docker's belong to root, and with
+// rootless Podman the files belong to other user ids. So the agent mounts its
+// own program and the volume into a short-lived container without network, and
+// runs it there. Tool is the side inside that container, Client the side of the
+// agent. This works the same on both engines, and for stopped servers.
+package volume
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	jobDir   = "/craftmatrix-job"
+	dataDir  = "/data"
+	serverID = 1000 // user and group of the server in both images
+
+	// MaxText is the largest text file that is read or written.
+	MaxText  = 1 << 20
+	maxItems = 5000
+)
+
+// Request is one job for the tool. Paths are relative to the volume.
+type Request struct {
+	Op     string   `json:"op"` // read, texts, jars, apply or size
+	Paths  []string `json:"paths,omitempty"`
+	Dir    string   `json:"dir,omitempty"`
+	Skip   []string `json:"skip,omitempty"`
+	Ext    []string `json:"ext,omitempty"`
+	Writes []Write  `json:"writes,omitempty"`
+	Delete []string `json:"delete,omitempty"`
+}
+
+// Write is one new file: a text, or a file that was sent along under Blob.
+type Write struct {
+	Path string `json:"path"`
+	Text string `json:"text,omitempty"`
+	Blob string `json:"blob,omitempty"`
+}
+
+// File is one answer of `read`, `texts` or `jars`.
+type File struct {
+	Path     string    `json:"path"`
+	Text     string    `json:"text,omitempty"`
+	Size     int64     `json:"size"`
+	Modified time.Time `json:"modified"`
+	// Problem is "missing", "link", "large" or "binary" when Text is not filled in.
+	Problem string `json:"problem,omitempty"`
+}
+
+type Response struct {
+	Files []File `json:"files,omitempty"`
+	Bytes int64  `json:"bytes,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// Clean reports whether p is a plain relative path without "..".
+func Clean(p string) bool {
+	return p != "" && p != "." && path.Clean(p) == p && fs.ValidPath(p) && !strings.ContainsFunc(p, func(r rune) bool { return r < ' ' || r == 0x7f || r == '\\' })
+}
+
+// Tool runs one request from the job folder. It is the whole program inside
+// the container.
+func Tool() error {
+	b, err := os.ReadFile(jobDir + "/request.json")
+	if err != nil {
+		return err
+	}
+	var in Request
+	if err := json.Unmarshal(b, &in); err != nil {
+		return err
+	}
+	out, err := Perform(dataDir, jobDir, in)
+	if err != nil {
+		out = Response{Error: err.Error()}
+	}
+	if b, err = json.Marshal(out); err != nil {
+		return err
+	}
+	return os.WriteFile(jobDir+"/response.json", b, 0o600)
+}
+
+// Perform does the work in the volume at dir. All access goes through os.Root,
+// so not even a link that a plugin swaps in at the wrong moment leads outside.
+func Perform(dir, job string, in Request) (out Response, err error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return out, err
+	}
+	defer root.Close()
+	for _, p := range slices.Concat(in.Paths, in.Delete) {
+		if !Clean(p) {
+			return out, fmt.Errorf("unsafe path %q", p)
+		}
+	}
+	switch in.Op {
+	case "read":
+		for _, p := range in.Paths {
+			f, err := read(root, p)
+			if err != nil {
+				return out, err
+			}
+			out.Files = append(out.Files, f)
+		}
+	case "texts":
+		out.Files, err = texts(root, in)
+	case "jars":
+		out.Files, err = jars(root, in.Dir)
+	case "apply":
+		err = apply(root, job, in)
+	case "size":
+		err = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil // files come and go while a server runs
+			}
+			if i, err := d.Info(); err == nil && !d.IsDir() {
+				if st, ok := i.Sys().(*syscall.Stat_t); ok {
+					out.Bytes += st.Blocks * 512
+				}
+			}
+			return nil
+		})
+	default:
+		err = fmt.Errorf("unknown request %q", in.Op)
+	}
+	return out, err
+}
+
+// find looks at a path and refuses links in any part of it.
+func find(root *os.Root, p string) (fs.FileInfo, string, error) {
+	parts := strings.Split(p, "/")
+	for i := range parts {
+		info, err := root.Lstat(strings.Join(parts[:i+1], "/"))
+		switch {
+		case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+			return nil, "missing", nil
+		case err != nil:
+			return nil, "", err
+		case info.Mode()&fs.ModeSymlink != 0:
+			return nil, "link", nil
+		case i == len(parts)-1:
+			if !info.Mode().IsRegular() {
+				return nil, "missing", nil
+			}
+			return info, "", nil
+		}
+	}
+	return nil, "missing", nil
+}
+
+func read(root *os.Root, p string) (File, error) {
+	info, problem, err := find(root, p)
+	if err != nil || problem != "" {
+		return File{Path: p, Problem: problem}, err
+	}
+	out := File{Path: p, Size: info.Size(), Modified: info.ModTime().UTC()}
+	if info.Size() > MaxText {
+		out.Problem = "large"
+		return out, nil
+	}
+	f, err := root.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return out, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, MaxText+1))
+	switch {
+	case err != nil:
+		return out, err
+	case len(b) > MaxText:
+		out.Problem = "large"
+	case !utf8.Valid(b) || slices.Contains(b, 0):
+		out.Problem = "binary"
+	default:
+		out.Text = string(b)
+	}
+	return out, nil
+}
+
+// texts lists text files by their extension, leaving out the folders in Skip,
+// hidden files and everything inside a world.
+func texts(root *os.Root, in Request) (out []File, err error) {
+	err = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || p == "." {
+			return nil
+		}
+		if d.IsDir() {
+			_, world := root.Lstat(p + "/level.dat")
+			if strings.HasPrefix(d.Name(), ".") || slices.Contains(in.Skip, p) || world == nil || strings.Count(p, "/") > 7 {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil || !info.Mode().IsRegular() || strings.HasPrefix(d.Name(), ".") || info.Size() > MaxText || !Clean(p) ||
+			!slices.Contains(in.Ext, strings.ToLower(path.Ext(p))) || slices.Contains(in.Skip, p) {
+			return nil
+		}
+		out = append(out, File{Path: p, Size: info.Size(), Modified: info.ModTime().UTC()})
+		if len(out) >= maxItems {
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return out, err
+}
+
+func jars(root *os.Root, dir string) (out []File, err error) {
+	if !Clean(dir) {
+		return nil, fmt.Errorf("unsafe path %q", dir)
+	}
+	list, err := fs.ReadDir(root.FS(), dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	for _, d := range list {
+		info, err := d.Info()
+		if err == nil && info.Mode().IsRegular() && (strings.HasSuffix(d.Name(), ".jar") || strings.HasSuffix(d.Name(), ".jar.disabled")) {
+			out = append(out, File{Path: d.Name(), Size: info.Size(), Modified: info.ModTime().UTC()})
+		}
+	}
+	return out, err
+}
+
+func apply(root *os.Root, job string, in Request) error {
+	for _, w := range in.Writes {
+		if !Clean(w.Path) || w.Blob != "" && (!Clean(w.Blob) || strings.Contains(w.Blob, "/")) {
+			return fmt.Errorf("unsafe path %q", w.Path)
+		}
+	}
+	for _, p := range in.Delete {
+		if _, problem, err := find(root, p); err != nil {
+			return err
+		} else if problem == "missing" {
+			continue
+		} else if problem != "" {
+			return fmt.Errorf("%s is a link, so it is not changed", p)
+		}
+		if err := root.Remove(p); err != nil {
+			return err
+		}
+	}
+	for _, w := range in.Writes {
+		if err := write(root, job, w); err != nil {
+			return fmt.Errorf("write %s: %w", w.Path, err)
+		}
+	}
+	return nil
+}
+
+func write(root *os.Root, job string, w Write) error {
+	info, problem, err := find(root, w.Path)
+	if err != nil {
+		return err
+	}
+	if problem == "link" {
+		return errors.New("the path contains a link")
+	}
+	// New folders belong to the server, or it could not write next to our file.
+	dir := path.Dir(w.Path)
+	if dir != "." {
+		parts := strings.Split(dir, "/")
+		for i := range parts {
+			d := strings.Join(parts[:i+1], "/")
+			switch err := root.Mkdir(d, 0o755); {
+			case err == nil:
+				if err := root.Lchown(d, serverID, serverID); err != nil {
+					return err
+				}
+			case !errors.Is(err, fs.ErrExist):
+				return err
+			}
+		}
+	}
+	mode, uid, gid := fs.FileMode(0o640), serverID, serverID
+	if info != nil {
+		mode = info.Mode().Perm()
+		if st, ok := info.Sys().(*syscall.Stat_t); ok {
+			uid, gid = int(st.Uid), int(st.Gid)
+		}
+	}
+	var src io.Reader = strings.NewReader(w.Text)
+	if w.Blob != "" {
+		f, err := os.Open(path.Join(job, w.Blob))
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		src = f
+	}
+	tmp := path.Join(dir, ".craftmatrix-new")
+	if err := root.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, src)
+	err = errors.Join(err, f.Chown(uid, gid), f.Chmod(mode), f.Sync(), f.Close())
+	if err == nil {
+		err = root.Rename(tmp, w.Path)
+	}
+	if err != nil {
+		root.Remove(tmp)
+	}
+	return err
+}
