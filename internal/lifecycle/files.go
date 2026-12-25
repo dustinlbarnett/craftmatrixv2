@@ -1,0 +1,160 @@
+package lifecycle
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"strings"
+	"time"
+
+	"craftmatrix/internal/hosts/agentapi"
+	"craftmatrix/internal/identity/audit"
+	"craftmatrix/internal/jobs"
+	"craftmatrix/internal/platform/httpapi"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type playerChange struct {
+	Action string  `json:"action"`
+	Name   string  `json:"name"`
+	Reason *string `json:"reason,omitempty"`
+}
+
+const readTimeout = 20 * time.Second
+
+// ask calls the agent of an instance's host for something under
+// /instances/{id}. The answer has the same schema in both APIs.
+func (s *Service) ask(q *httpapi.Request, method, path string, body any) (instance, json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(q.Context(), readTimeout)
+	defer cancel()
+	i, err := getInstance(ctx, s.Pool, q.ID())
+	if err != nil {
+		return i, nil, err
+	}
+	c, err := s.client(ctx, i.HostID)
+	if err != nil {
+		return i, nil, err
+	}
+	var out json.RawMessage
+	var into any = &out
+	if method == "DELETE" {
+		into = nil
+	}
+	err = c.Call(ctx, method, "/instances/"+i.ID+path, body, into)
+	return i, out, agentError(err)
+}
+
+// agentError turns a refusal by the agent into one of the API.
+func agentError(err error) error {
+	var e *agentapi.Error
+	if err == nil {
+		return nil
+	}
+	if !errors.As(err, &e) {
+		return httpapi.Fail(502, "agent_unreachable", "The host did not answer. Try again in a moment")
+	}
+	switch e.Code {
+	case "not_found":
+		return httpapi.Fail(404, "not_found", e.Message)
+	case "stale_file":
+		return httpapi.Conflict("stale_revision", "The file has changed since you opened it")
+	case "file_not_allowed":
+		return httpapi.Fail(403, "file_not_allowed", "This file cannot be edited here")
+	case "too_large":
+		return httpapi.Fail(413, "too_large", "The file is too large")
+	case "instance_busy":
+		return httpapi.Conflict("instance_busy", "Another job is running")
+	case "invalid_request":
+		return httpapi.Invalid(e.Message)
+	}
+	return err
+}
+
+func (s *Service) listPlayers(q *httpapi.Request) (any, error) {
+	i, err := getInstance(q.Context(), s.Pool, q.ID())
+	if err != nil {
+		return nil, err
+	}
+	if i.Kind != "server" {
+		return nil, httpapi.Conflict("wrong_state", "Only servers have player lists")
+	}
+	_, out, err := s.ask(q, "GET", "/players", nil)
+	return out, err
+}
+
+func (s *Service) changePlayers(q *httpapi.Request) (any, error) {
+	var in struct {
+		Changes []playerChange `json:"changes"`
+	}
+	if err := q.Bind(&in); err != nil {
+		return nil, err
+	}
+	return s.startJob(q, func(_ pgx.Tx, i instance) (n jobs.NewJob, err error) {
+		if i.Kind != "server" || i.State != "running" {
+			return n, httpapi.Conflict("wrong_state", "The player lists can only be changed while the server is running")
+		}
+		return jobs.NewJob{Type: "manage_players", Params: params{Changes: in.Changes}}, nil
+	})
+}
+
+func (s *Service) listConfigFiles(q *httpapi.Request) (any, error) {
+	_, out, err := s.ask(q, "GET", "/config-files", nil)
+	return out, err
+}
+
+// filePath builds the agent's path for one file. The agent checks the real
+// path, but nothing that looks wrong needs to be sent.
+func filePath(q *httpapi.Request) (name, path string, err error) {
+	if p := q.Query("path"); p != nil {
+		name = *p
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, "\\\x00") {
+			return name, "", httpapi.Fail(403, "file_not_allowed", "This is not a path inside the server's data")
+		}
+	}
+	v := url.Values{"path": {name}}
+	if version := q.Query("version"); version != nil {
+		v.Set("version", *version)
+	}
+	return name, "/config-files/content?" + v.Encode(), nil
+}
+
+func (s *Service) readConfigFile(q *httpapi.Request) (any, error) {
+	_, path, err := filePath(q)
+	if err != nil {
+		return nil, err
+	}
+	_, out, err := s.ask(q, "GET", path, nil)
+	return out, err
+}
+
+func (s *Service) saveConfigFile(q *httpapi.Request) (any, error) {
+	var in struct {
+		BasedOn string `json:"based_on"`
+		Content string `json:"content"`
+	}
+	if err := q.Bind(&in); err != nil {
+		return nil, err
+	}
+	return s.changeFile(q, "PUT", in)
+}
+
+func (s *Service) discardConfigFile(q *httpapi.Request) (any, error) {
+	return s.changeFile(q, "DELETE", nil)
+}
+
+func (s *Service) changeFile(q *httpapi.Request, method string, body any) (any, error) {
+	name, path, err := filePath(q)
+	if err != nil {
+		return nil, err
+	}
+	i, out, err := s.ask(q, method, path, body)
+	if err != nil {
+		return nil, err
+	}
+	// The host has it by now, so it is recorded even if the browser is gone.
+	return out, audit.By(q, audit.Succeeded).On("instance", i.ID, i.Name).With("path", name).Write(context.WithoutCancel(q.Context()), s.Pool)
+}
