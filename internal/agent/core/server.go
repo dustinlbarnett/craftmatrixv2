@@ -93,6 +93,9 @@ type Server struct {
 	}
 }
 
+// HostID is the id that the control plane gave this host.
+func (s *Server) HostID() string { return s.id.HostID() }
+
 // NewServer loads the agent's identity. ctx ends all running operations.
 func NewServer(ctx context.Context, o Options) (*Server, error) {
 	doc, err := openapi3.NewLoader().LoadFromData(contracts.Agent)

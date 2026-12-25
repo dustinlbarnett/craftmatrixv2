@@ -1,5 +1,31 @@
 # Agent server operations (M5)
 
-The container driver, deploy, clean shutdown, restart, health checks, proxy and instance configuration, player lists, settings files, plugin files and volume deletion.
+Everything the agent does to servers and proxies: deploy, import, start, stop, restart, kill, remove, settings, proxy settings, plugin files, player lists, settings files and volume deletion. The actions, steps and error codes are in [agent-protocol.md](../../../contracts/agent-protocol.md).
 
-Not built yet.
+## Interface for other modules
+
+| Use | Purpose |
+| --- | --- |
+| `Options.Import` (`Importer`) | M6 writes the unpacked files of an upload as a tar stream. Paths are relative to the volume |
+| `Options.BeforeRemove` | Called before each removal of an instance container, after it has stopped. M10 reads its last output here |
+| `VolumeSizeMB(id)` | The last measured size, for M10 |
+| `Volume(id)` | The volume of an instance, for use with the `volume` package |
+
+Containers are called `cm-<instance id>` and have the label `craftmatrix.instance`. During a change, the previous container is called `cm-<instance id>-old`.
+
+## How it works
+
+- **Engine** (`engine`). A small client for the Docker API that Podman also serves, from Docker 20.10 and Podman 4. It uses API 1.41, or the oldest version that a newer engine still accepts. The agent never uses the engine's own stop call, because it kills after a timeout.
+- **Files in volumes** (`volume`). The agent cannot read volumes directly, so it starts a container for a moment: its own program, the volume, no network, few rights. It refuses links and paths that lead out of the volume.
+- **Stopping.** `stop` through RCON, then through the console pipe, then a termination signal. Only an explicit `kill` kills. If the server does not end in time, the operation fails with `stop_timeout`, and the server is left alone.
+- **Changes that can fail** (`change.go`). Before each effect, the agent writes down how to undo it. If the server does not come back with the change, the old container, files, plugins and settings return, and the operation fails with `config_rolled_back`. An agent that was killed midway does the same when it starts.
+- **Health.** A server is healthy when it answers a status ping, asked from inside its container, because the port of a proxied server may not be open.
+- **After a reboot**, every server that should run is started. After a restart of only the agent, servers that are down stay down, because someone may have typed `stop` in the game.
+- **When the host shuts down**, the agent stops all servers first and has 5 minutes for that.
+- **Secrets.** The forwarding secret is in the server's own files and in the agent's state, which only its user can read. Settings files sent to the control plane have `<managed by CraftMatrix>` in its place. The image makes the RCON password, and the agent does not know it.
+
+## State
+
+`ops/instances/<id>.json` holds what each instance should be, `ops/volumes` the plugin list of each volume, `ops/texts` previous and refused settings files, and `ops/plugins` plugin files by SHA-256. Unused plugin files are deleted after a day.
+
+Tests are described in [cmd/agent](../../../cmd/agent/README.md).

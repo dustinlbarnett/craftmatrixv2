@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -56,6 +57,8 @@ func main() {
 		err = install.Install(os.Args[2:])
 	case "uninstall":
 		err = install.Uninstall(os.Args[2:])
+	case install.RemoveCommand:
+		err = removeServers(slices.Contains(os.Args[2:], "--delete-data"))
 	case "version":
 		fmt.Println(core.Version)
 	default:
@@ -85,6 +88,23 @@ func giveToken(config string) error {
 		return err
 	}
 	return core.SaveToken(c.StateDir, strings.TrimSpace(string(b)))
+}
+
+// removeServers is the uninstaller's part that needs the agent's user.
+func removeServers(deleteData bool) error {
+	c, err := core.LoadConfig(core.ConfigPath)
+	if err != nil {
+		return err
+	}
+	backend, err := ops.New(ops.Options{Engine: engine.New(c.EngineSocket), StateDir: c.StateDir})
+	if err != nil {
+		return err
+	}
+	left, err := backend.RemoveAll(context.Background(), deleteData)
+	if len(left) > 0 {
+		fmt.Printf("These volumes stay in %s: %s\n", c.EngineName, strings.Join(left, ", "))
+	}
+	return err
 }
 
 func run(config string) error {

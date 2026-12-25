@@ -136,3 +136,13 @@ func openIdentity(dir string) (*enroll.Agent, error) {
 	}
 	return a, nil
 }
+
+// DropIdentity makes an agent forget its certificate, so it can enroll again.
+func DropIdentity(stateDir string) error {
+	for _, p := range []string{identityPath(stateDir), tokenPath(stateDir)} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}

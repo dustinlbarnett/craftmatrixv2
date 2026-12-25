@@ -1,5 +1,56 @@
 # Agent program (M4)
 
-The program installed on each host. It wires together the packages in `internal/agent/`.
+The program that runs on each host. It connects the packages in `internal/agent/`. One binary holds everything:
 
-Not built yet.
+| Command | Runs as | Purpose |
+| --- | --- | --- |
+| `install`, `uninstall` | root, by hand | Sets the host up, updates, repairs or removes it |
+| `run` | user `craftmatrix`, service `craftmatrix-agent` | The agent |
+| `net-helper` | root, service `craftmatrix-net` | The firewall rule and WireGuard, see [core](../../internal/agent/core/README.md) |
+| `enroll` | user `craftmatrix` | Reads the token from standard input |
+| `volume-tool` | inside a short-lived container | Reads and writes files of a volume, see [ops](../../internal/agent/ops/README.md) |
+| `remove-servers` | user `craftmatrix` | The uninstaller's part that needs the engine |
+
+## Installer files
+
+`installer/build.sh <version> <folder>` builds what the control plane offers under `/install/`: `install.sh`, one program for each processor type and one bundle for each. `install.sh` holds the SHA-256 of each program and runs nothing else. M8 calls this when it builds the control plane's image.
+
+Options of `sudo sh install.sh`:
+
+| Option | Meaning |
+| --- | --- |
+| `--from URL` | Where to download the agent. Not needed in an unpacked bundle |
+| `--network wireguard` or `shared` | How the hosts reach each other |
+| `--subnet RANGE` | The WireGuard range, or the private network that the hosts share |
+| `--address IP` | Shared network only: this host's address, if it has several |
+| `--engine docker` or `podman` | Default: the one that is installed. On a host with neither, Docker on Ubuntu and Debian, Podman on Rocky Linux |
+| `--control-plane IP,...` | Accept the agent port only from there. `any` removes the limit, which is also the default |
+| `--port`, `--backend-ports` | Defaults 9443 and 25600-25699 |
+| `--enroll-again` | Drop the certificate and ask for a new token |
+| `--yes` | Do not ask. The token is then the first line of standard input |
+
+To remove the agent, run `sudo craftmatrix-agent uninstall`. Worlds and stored logs stay unless `--delete-data` is added.
+
+### What it changes
+
+- Packages from the system's own sources: `nftables`, the engine if there is none, and what rootless Podman needs.
+- The user `craftmatrix`. With Podman it gets an ID range, a session without login (`loginctl enable-linger`), its Podman socket, and `Delegate=` for `user@<uid>.service`, so that memory limits work. With Docker, the service has the group `docker`, which is as powerful as root.
+- `/usr/local/bin/craftmatrix-agent`, two services in `/etc/systemd/system`, settings in `/etc/craftmatrix`, data in `/var/lib/craftmatrix`, and the WireGuard key in `/var/lib/craftmatrix-net`.
+- The agent port and the WireGuard port in ufw or firewalld, if one is active. With Podman also 25565-25599 for players and the backend range, which the agent's own rule guards. Docker opens the ports of its containers by itself.
+
+## Tests
+
+`go test ./cmd/agent` skips what needs a container engine. The full tests need Docker, Go, a JDK and a Velocity jar:
+
+```
+VELOCITY_JAR=... PAPER_JAR=... cmd/agent/testdata/images/build.sh
+CM_TEST_SOCKET=/run/docker.sock go test ./cmd/agent                                   # every operation on Docker
+CM_TEST_SOCKET=/run/user/1001/podman/podman.sock CM_TEST_ENGINE=podman CM_TEST_USER=name go test ./cmd/agent   # as root, on another user's Podman
+
+cmd/agent/testdata/hosts/build.sh debian:13
+CM_TEST_HOST_IMAGE=cm-host-debian13 CM_TEST_HOST_ENGINE=podman go test -run TestInstaller ./cmd/agent
+```
+
+`StubServer.java` stands in for Minecraft in most tests. It speaks the real status and RCON protocols, and can refuse to start or stop. `TestRealForwarding` uses the real Paper and Velocity.
+
+`TestInstaller` uses a container that boots systemd as its clean host, so it shares the kernel of the test machine. It cannot test WireGuard, SELinux or memory limits.

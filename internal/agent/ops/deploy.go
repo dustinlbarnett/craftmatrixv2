@@ -228,7 +228,14 @@ func (o *Ops) addFirstPlayers(ctx context.Context, p *core.Progress, r Record, i
 // undoDeploy removes the container, and the volume only if this deployment
 // created it.
 func (o *Ops) undoDeploy(ctx context.Context, r Record) error {
-	if err := o.engine.Remove(ctx, containerName(r.ID)); err != nil {
+	name := containerName(r.ID)
+	if c, err := o.engine.Inspect(ctx, name); err == nil && (c.Up() || c.State.Status == "restarting") {
+		// It never worked, so there is no world to save.
+		if err := o.engine.Signal(ctx, name, "SIGKILL"); err == nil {
+			_, _ = o.engine.Wait(ctx, name)
+		}
+	}
+	if err := o.discard(ctx, r.ID, name); err != nil {
 		return err
 	}
 	if r.VolumeCreated {

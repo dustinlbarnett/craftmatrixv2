@@ -15,15 +15,62 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
-// v1.41 is accepted by both: Podman 4.9 reports 1.41, and Docker 29 accepts
-// 1.40 and later.
-const apiPrefix = "http://engine/v1.41"
+// baseVersion is the API version that the agent is written for. Docker 20.10
+// and Podman 4 serve it. Current Docker releases refuse it and name an oldest
+// version of their own, which is used instead.
+const baseVersion = "1.41"
 
 type Engine struct {
 	hc *http.Client
+
+	mu      sync.Mutex
+	version string // agreed with the engine, or empty
+}
+
+// api returns the version to use. The answer is kept until a request fails,
+// because the engine can be updated while the agent runs.
+func (e *Engine) api(ctx context.Context) (string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.version != "" {
+		return e.version, nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://engine/version", nil)
+	if err != nil {
+		return "", err
+	}
+	res, err := e.hc.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("container engine: %w", err)
+	}
+	defer res.Body.Close()
+	var v struct{ MinAPIVersion string }
+	if err := json.NewDecoder(res.Body).Decode(&v); err != nil {
+		return "", fmt.Errorf("container engine: version: %w", err)
+	}
+	e.version = baseVersion
+	if newer(v.MinAPIVersion, baseVersion) {
+		e.version = v.MinAPIVersion
+	}
+	return e.version, nil
+}
+
+// newer compares versions such as 1.44.
+func newer(a, b string) bool {
+	var a1, a2, b1, b2 int
+	fmt.Sscanf(a, "%d.%d", &a1, &a2)
+	fmt.Sscanf(b, "%d.%d", &b1, &b2)
+	return a1 > b1 || a1 == b1 && a2 > b2
+}
+
+func (e *Engine) forget() {
+	e.mu.Lock()
+	e.version = ""
+	e.mu.Unlock()
 }
 
 func New(socket string) *Engine {
@@ -49,7 +96,11 @@ func IsNotFound(err error) bool {
 }
 
 func (e *Engine) raw(ctx context.Context, method, path string, contentType string, body io.Reader) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, apiPrefix+path, body)
+	version, err := e.api(ctx)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://engine/v"+version+path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +109,11 @@ func (e *Engine) raw(ctx context.Context, method, path string, contentType strin
 	}
 	res, err := e.hc.Do(req)
 	if err != nil {
+		e.forget()
 		return nil, fmt.Errorf("container engine: %w", err)
+	}
+	if res.StatusCode == http.StatusBadRequest {
+		e.forget() // perhaps because of the version
 	}
 	if res.StatusCode >= 400 {
 		defer res.Body.Close()
@@ -228,6 +283,17 @@ func (e *Engine) VolumeExists(ctx context.Context, name string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// Volumes returns the names of all volumes with the label.
+func (e *Engine) Volumes(ctx context.Context, label string) (names []string, err error) {
+	filters, _ := json.Marshal(map[string][]string{"label": {label}})
+	var out struct{ Volumes []struct{ Name string } }
+	err = e.do(ctx, "GET", "/volumes?filters="+url.QueryEscape(string(filters)), nil, &out)
+	for _, v := range out.Volumes {
+		names = append(names, v.Name)
+	}
+	return names, err
 }
 
 func (e *Engine) CreateVolume(ctx context.Context, name string, labels map[string]string) error {

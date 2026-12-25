@@ -154,10 +154,7 @@ func (a *attempt) commit(ctx context.Context) error {
 		return err
 	}
 	if t.Replaced {
-		if a.BeforeRemove != nil {
-			a.BeforeRemove(ctx, a.rec.ID, oldName(a.rec.ID))
-		}
-		if err := a.engine.Remove(ctx, oldName(a.rec.ID)); err != nil {
+		if err := a.discard(ctx, a.rec.ID, oldName(a.rec.ID)); err != nil {
 			return engineError(err)
 		}
 		if n, m := old.Spec.Network.ProxyNetwork, a.rec.Spec.Network.ProxyNetwork; n != nil && (m == nil || *n != *m) {
@@ -212,10 +209,7 @@ func (o *Ops) undo(ctx context.Context, r Record) (Record, error) {
 	if t.Replaced {
 		_, err := o.engine.Inspect(ctx, oldName(r.ID))
 		if err == nil {
-			if o.BeforeRemove != nil {
-				o.BeforeRemove(ctx, r.ID, name)
-			}
-			err = o.engine.Remove(ctx, name)
+			err = o.discard(ctx, r.ID, name)
 			if err == nil {
 				err = o.engine.Rename(ctx, oldName(r.ID), name)
 			}

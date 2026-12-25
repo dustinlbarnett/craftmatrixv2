@@ -25,6 +25,7 @@ import (
 
 	"craftmatrix/contracts"
 	"craftmatrix/internal/agent/core"
+	"craftmatrix/internal/agent/ops/engine"
 	"craftmatrix/pkg/enroll"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -49,7 +50,7 @@ const (
 	secret = "test-forwarding-secret-1234"
 )
 
-var binary string
+var agentBinary string
 
 func TestMain(m *testing.M) {
 	if os.Getenv("CM_TEST_SOCKET") == "" {
@@ -62,8 +63,8 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	binary = filepath.Join(dir, "craftmatrix-agent")
-	build := exec.Command("go", "build", "-o", binary, ".")
+	agentBinary = filepath.Join(dir, "craftmatrix-agent")
+	build := exec.Command("go", "build", "-o", agentBinary, ".")
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
 		panic(string(out))
@@ -77,7 +78,8 @@ type agent struct {
 	t      *testing.T
 	dir    string
 	config string
-	port   int // of the agent, and first of ten for this test
+	port   int    // of the agent, and first of ten for this test
+	host   string // where the agent runs
 	ca     *enroll.CA
 	client tls.Certificate
 	cmd    *exec.Cmd
@@ -99,7 +101,7 @@ func start(t *testing.T) *agent {
 	if p, err := strconv.Atoi(os.Getenv("CM_TEST_PORT")); err == nil {
 		base = p
 	}
-	a := &agent{t: t, port: base + nextPort, dir: t.TempDir(), home: "/"}
+	a := &agent{t: t, host: "127.0.0.1", port: base + nextPort, dir: t.TempDir(), home: "/"}
 	nextPort += 10
 	for d := a.dir; d != "/"; d = filepath.Dir(d) {
 		if i, err := os.Stat(d); err == nil && i.Mode().Perm()&0o005 == 0 {
@@ -125,16 +127,7 @@ func start(t *testing.T) *agent {
 		Subnet: "127.0.0.0/8", PrivateAddress: "127.0.0.1", BackendPortMin: 25600, BackendPortMax: 25699, HelperSocket: filepath.Join(a.dir, "none.sock")})
 	must(t, os.WriteFile(a.config, b, 0o644))
 
-	doc, err := openapi3.NewLoader().LoadFromData(contracts.Agent)
-	must(t, err)
-	a.router, err = gorillamux.NewRouter(doc)
-	must(t, err)
-	a.ca, err = enroll.NewCA()
-	must(t, err)
-	a.client, err = a.ca.ControlPlaneCert()
-	must(t, err)
-
-	token := enroll.NewToken(hostID, a.ca.Cert)
+	token := a.controlPlane()
 	give := a.command("enroll", a.config)
 	give.Stdin = strings.NewReader(token.String())
 	out, err := give.CombinedOutput()
@@ -146,9 +139,23 @@ func start(t *testing.T) *agent {
 		_, err := enroll.Enroll(context.Background(), a.ca, a.client, a.addr(), token, func([]byte, string) error { return nil })
 		return err
 	})
-	a.http = &http.Client{Transport: &http.Transport{TLSClientConfig: enroll.ClientTLS(a.ca.Cert, a.client, hostID)}}
 	t.Cleanup(a.cleanup)
 	return a
+}
+
+// controlPlane prepares what the control plane has: its CA, its certificate,
+// a new token and the contract.
+func (a *agent) controlPlane() enroll.Token {
+	doc, err := openapi3.NewLoader().LoadFromData(contracts.Agent)
+	must(a.t, err)
+	a.router, err = gorillamux.NewRouter(doc)
+	must(a.t, err)
+	a.ca, err = enroll.NewCA()
+	must(a.t, err)
+	a.client, err = a.ca.ControlPlaneCert()
+	must(a.t, err)
+	a.http = &http.Client{Transport: &http.Transport{TLSClientConfig: enroll.ClientTLS(a.ca.Cert, a.client, hostID)}}
+	return enroll.NewToken(hostID, a.ca.Cert)
 }
 
 func must(t *testing.T, err error) {
@@ -173,10 +180,10 @@ func eventually(t *testing.T, d time.Duration, f func() error) {
 	}
 }
 
-func (a *agent) addr() string { return fmt.Sprintf("127.0.0.1:%d", a.port) }
+func (a *agent) addr() string { return fmt.Sprintf("%s:%d", a.host, a.port) }
 
 func (a *agent) command(args ...string) *exec.Cmd {
-	c := exec.Command(binary, args...)
+	c := exec.Command(agentBinary, args...)
 	c.Dir = a.home
 	c.SysProcAttr = &syscall.SysProcAttr{Credential: a.uid}
 	return c
@@ -402,6 +409,14 @@ func (a *agent) exec(id string, command ...string) {
 	if out, err := c.CombinedOutput(); err != nil {
 		a.t.Fatalf("%v: %v %s", command, err, out)
 	}
+}
+
+// logs returns the output of a container.
+func (a *agent) logs(id string) string {
+	a.t.Helper()
+	lines, err := engine.New(os.Getenv("CM_TEST_SOCKET")).Logs(context.Background(), "cm-"+id, 1000)
+	must(a.t, err)
+	return strings.Join(lines, "\n")
 }
 
 func wipe(t *testing.T, ids ...string) {

@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -112,6 +113,15 @@ func (o *Ops) UsedPorts() (out []int) {
 		}
 	}
 	return out
+}
+
+// VolumeSizeMB is the size of an instance's volume when it was last measured,
+// for other modules.
+func (o *Ops) VolumeSizeMB(instanceID string) (int64, bool) {
+	o.seen.mu.Lock()
+	defer o.seen.mu.Unlock()
+	size, ok := o.seen.sizes[instanceID]
+	return size, ok
 }
 
 // Volume returns the data volume of an instance, for other modules.
@@ -397,10 +407,7 @@ func (o *Ops) killAndWait(ctx context.Context, name string) error {
 }
 
 func (o *Ops) remove(ctx context.Context, r Record) error {
-	if o.BeforeRemove != nil {
-		o.BeforeRemove(ctx, r.ID, containerName(r.ID))
-	}
-	if err := errors.Join(o.engine.Remove(ctx, containerName(r.ID)), o.engine.Remove(ctx, oldName(r.ID))); err != nil {
+	if err := errors.Join(o.discard(ctx, r.ID, containerName(r.ID)), o.discard(ctx, r.ID, oldName(r.ID))); err != nil {
 		return engineError(err)
 	}
 	if err := o.store.remove(r.ID); err != nil {
@@ -409,6 +416,19 @@ func (o *Ops) remove(ctx context.Context, r Record) error {
 	o.dropNetwork(ctx, r.Spec)
 	o.seen.forget(r.ID)
 	return nil
+}
+
+// discard removes a stopped container, after its last output was read.
+func (o *Ops) discard(ctx context.Context, id, name string) error {
+	if o.BeforeRemove != nil {
+		if _, err := o.engine.Inspect(ctx, name); engine.IsNotFound(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		o.BeforeRemove(ctx, id, name)
+	}
+	return o.engine.Remove(ctx, name)
 }
 
 // dropNetwork removes a proxy network once nothing uses it. The engine
@@ -688,4 +708,41 @@ func (o *Ops) StopAll(ctx context.Context) {
 		})
 	}
 	wg.Wait()
+}
+
+// RemoveAll stops every instance cleanly and removes its container, for the
+// uninstaller. It removes nothing unless all have stopped. The volumes stay
+// unless deleteData is set. It returns the volumes that are left.
+func (o *Ops) RemoveAll(ctx context.Context, deleteData bool) ([]string, error) {
+	records := o.store.all()
+	errs := make([]error, len(records))
+	var wg sync.WaitGroup
+	for i, r := range records {
+		wg.Go(func() {
+			_, err := o.stop(ctx, r, time.Duration(r.Spec.StopTimeout)*time.Second)
+			if e := (*core.OpError)(nil); errors.As(err, &e) && e.Code == "container_missing" {
+				err = nil
+			}
+			if err != nil {
+				errs[i] = fmt.Errorf("%s: %w", r.Spec.Name, err)
+			}
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	for _, r := range records {
+		if err := o.remove(ctx, r); err != nil {
+			return nil, fmt.Errorf("%s: %w", r.Spec.Name, err)
+		}
+	}
+	names, err := o.engine.Volumes(ctx, ownedLabel)
+	if err != nil || !deleteData {
+		return names, err
+	}
+	for _, n := range names {
+		errs = append(errs, o.engine.RemoveVolume(ctx, n))
+	}
+	return nil, errors.Join(errs...)
 }

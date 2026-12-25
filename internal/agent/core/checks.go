@@ -188,7 +188,11 @@ func (s *Server) checkHost(ctx context.Context) []Check {
 	engine, engineErr := s.engineInfo(ctx)
 	memory := pass("memory_limits")
 	if engineErr == nil && !engine.MemoryLimits {
-		memory = result("memory_limits", "warn", "The container engine cannot enforce memory limits here, so a server can use more than its share. Rootless Podman needs cgroups v2 with the memory controller")
+		fix := "Turn on the memory controller of the kernel"
+		if engine.Rootless {
+			fix = "Rootless Podman needs cgroups v2 with the memory controller. Run the installer again to give it access"
+		}
+		memory = result("memory_limits", "warn", "The container engine cannot enforce memory limits here, so a server can use more than its share. %s", fix)
 	}
 	firewall, network := pass("firewall"), pass("private_network")
 	c, cancel := context.WithTimeout(ctx, 10*time.Second)

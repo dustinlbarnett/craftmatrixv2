@@ -236,14 +236,14 @@ func run(ctx context.Context, stdin string, name string, args ...string) (string
 	return out.String(), nil
 }
 
-const table = "craftmatrix"
+const Table = "craftmatrix"
 
 // Rules is the platform's own nftables table. The chain runs before address
 // translation, so it also covers ports that Docker publishes, which bypass
 // ufw and firewalld.
 func Rules(c core.Config) (string, error) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "table inet %s {\n\tchain backend {\n\t\ttype filter hook prerouting priority -300; policy accept;\n\t\tiifname \"lo\" accept\n", table)
+	fmt.Fprintf(&b, "table inet %s {\n\tchain backend {\n\t\ttype filter hook prerouting priority -300; policy accept;\n\t\tiifname \"lo\" accept\n", Table)
 	ports := fmt.Sprintf("%d-%d", c.BackendPortMin, c.BackendPortMax)
 	if c.Network == core.NetworkWireGuard {
 		fmt.Fprintf(&b, "\t\ttcp dport %s iifname != \"%s\" drop\n", ports, Interface)
@@ -296,7 +296,7 @@ func Rules(c core.Config) (string, error) {
 
 func (h *Helper) firewall(ctx context.Context) error {
 	if h.applied != "" {
-		if now, err := run(ctx, "", "nft", "list", "table", "inet", table); err == nil && now == h.applied {
+		if now, err := run(ctx, "", "nft", "list", "table", "inet", Table); err == nil && now == h.applied {
 			return nil
 		}
 		slog.Warn("the firewall rule was changed or removed, so it is set again")
@@ -306,10 +306,10 @@ func (h *Helper) firewall(ctx context.Context) error {
 		return err
 	}
 	// One transaction, so there is no moment without the rule.
-	if _, err := run(ctx, fmt.Sprintf("table inet %s {}\ndelete table inet %s\n%s", table, table, rules), "nft", "-f", "-"); err != nil {
+	if _, err := run(ctx, fmt.Sprintf("table inet %s {}\ndelete table inet %s\n%s", Table, Table, rules), "nft", "-f", "-"); err != nil {
 		return err
 	}
-	h.applied, err = run(ctx, "", "nft", "list", "table", "inet", table)
+	h.applied, err = run(ctx, "", "nft", "list", "table", "inet", Table)
 	return err
 }
 
