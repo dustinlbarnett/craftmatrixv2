@@ -6,7 +6,7 @@ The API service. It wires together the control plane modules in `internal/`. Thi
 | --- | --- |
 | `CRAFTMATRIX_DATABASE_URL` | PostgreSQL 16. The schema is created and updated at the start |
 | `CRAFTMATRIX_PUBLIC_URL` | Address of the console, such as `https://panel.example`. Hosts download the installer from it |
-| `CRAFTMATRIX_DATA_DIR` | Holds `secret.key` and `ca.pem`, created at the first start. Back both up with the database. Default `/var/lib/craftmatrix` |
+| `CRAFTMATRIX_DATA_DIR` | Holds `secret.key` and `ca.pem`, created at the first start. Back both up with the database. `plugins/` holds uploads for a day and needs no backup. Default `/var/lib/craftmatrix` |
 | `CRAFTMATRIX_INSTALL_DIR` | The files of `downloadInstallFile`. Default `/usr/share/craftmatrix/install` |
 | `CRAFTMATRIX_LISTEN` | Default `:8080` |
 | `CRAFTMATRIX_TRUSTED_PROXIES` | Networks of the reverse proxy, such as `172.16.0.0/12`. Without it, every sign-in seems to come from the proxy |
