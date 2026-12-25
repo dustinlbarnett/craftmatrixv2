@@ -1,0 +1,61 @@
+import type { Schema } from "@/api/client";
+import { megabytes } from "./format";
+
+type Config = Schema["InstanceConfig"];
+type Settings = Schema["InstanceSettings"];
+
+const names: Record<Exclude<keyof Settings, "properties">, string> = {
+  motd: "Welcome message",
+  max_players: "Player limit",
+  difficulty: "Difficulty",
+  gamemode: "Game mode",
+  pvp: "Players can fight each other",
+  hardcore: "Hardcore",
+  whitelist_enabled: "Whitelist",
+  seed: "World seed",
+  view_distance: "View distance",
+};
+
+export type Change = { name: string; from: string; to: string };
+
+function say(value: unknown): string {
+  if (value === undefined || value === null || value === "") return "not set";
+  if (typeof value === "boolean") return value ? "on" : "off";
+  return String(value);
+}
+
+/** Every setting that differs, in words. */
+export function changesBetween(before: Config, after: Config): Change[] {
+  const out: Change[] = [];
+  const add = (name: string, a: unknown, b: unknown, format: (v: unknown) => string = say) => {
+    if (say(a) !== say(b)) out.push({ name, from: format(a), to: format(b) });
+  };
+  add("Memory", before.memory_mb, after.memory_mb, (v) => megabytes(v as number));
+  add("CPU limit", before.cpu_limit, after.cpu_limit, (v) => (v == null ? "no limit" : `${String(v)} cores`));
+  add("Time to stop", before.stop_timeout_seconds, after.stop_timeout_seconds, (v) => `${String(v)} seconds`);
+  for (const key of Object.keys(names) as (keyof typeof names)[]) add(names[key], before.settings[key], after.settings[key]);
+  const [a, b] = [before.settings.properties ?? {}, after.settings.properties ?? {}];
+  for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) add(key, a[key], b[key]);
+  return out;
+}
+
+const own = ["motd", "max-players", "difficulty", "gamemode", "pvp", "hardcore", "white-list", "view-distance"];
+const locked = ["online-mode", "server-ip", "server-port", "enable-status", "level-name", "enable-rcon", "enable-query"];
+const lockedStarts = ["rcon.", "query.", "management-server-"];
+const newWorldOnly = ["level-seed", "level-type", "generator-settings"];
+
+/** Why an entry cannot be set by hand, or null if it can. The API has the last word. */
+export function whyLocked(name: string, deployed: boolean): string | null {
+  if (own.includes(name)) return "This has its own field above.";
+  if (locked.includes(name) || lockedStarts.some((s) => name.startsWith(s))) return "The platform sets this itself.";
+  if (name === "level-seed") return deployed ? "The seed cannot change after deployment." : "Use the world seed field above.";
+  if (deployed && newWorldOnly.includes(name)) return "This only affects new worlds.";
+  return null;
+}
+
+/** Leaves out empty fields, so that the server's own defaults apply. */
+export function tidy(settings: Settings): Settings {
+  const kept = Object.fromEntries(Object.entries(settings).filter(([, v]) => v !== undefined && v !== null && v !== "")) as Settings;
+  if (kept.properties && Object.keys(kept.properties).length === 0) delete kept.properties;
+  return kept;
+}
