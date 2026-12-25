@@ -1,5 +1,47 @@
 # Lifecycle orchestration (M3)
 
-Templates, placement checks, deploy, start, stop, restart, remove, volume deletion and undo, settings revisions, groups, batches, schedules, and assigning servers to proxies.
+Decides what servers and proxies should look like, and starts the jobs that make it so: templates, placement checks, deploy, start, stop, restart, remove, data volumes, settings, players, config files, groups, schedules, and which servers are behind which proxy.
 
-Not built yet.
+Owns `approved_images`, `templates`, `instances`, `instance_ports`, `volumes`, `settings_revisions`, `proxy_configs`, `proxy_backends`, `groups`, `group_members`, `schedules` and `schedule_runs`. M2 writes the observed state and the players of an instance.
+
+## Interface
+
+```go
+servers := lifecycle.New(lifecycle.Config{Pool: ..., Runner: ..., Agents: ..., Mods: ..., ImportDone: ..., Started: ...})
+api.Handle(servers.Handlers())
+inventory.OnRemove(servers.HostRemoved)
+inventory.Observe(servers.Observe)
+go servers.Run(ctx) // schedules, volumes whose undo period is over, first templates
+```
+
+**For M6 (imports).** `CreateImported(q, tx, in)` creates the server or proxy and its `import` job in the caller's transaction. Call `AfterCommit` with the result after the commit. M6 writes the audit event. `Config.ImportDone` runs with every outcome of the job, in the transaction that stores it. If the import fails, the new instance and its volume are gone again, and the entry in `replaces_backend` stays an outside entry.
+
+**For M9 (plugins).** `Config.Mods` manages the mod that Fabric and Forge servers need behind a proxy. Without it, these servers cannot join a proxy, and the API says `no_forwarding_mod` or `missing_dependency`. Paper needs no mod. `Join` and `Leave` can return a `sync_plugins` job, which runs directly before the restart of that server, also when an assignment is undone. `Config.Started` runs after every job that can have started an instance.
+
+## Rules
+
+| Situation | What happens |
+| --- | --- |
+| Settings saved | They wait as `pending`. The next start or restart applies them, including those of groups and schedules |
+| Agent rolled the settings back | The revision is `failed`. After any other failure it keeps waiting |
+| A proxy has waiting settings and a waiting server list | One job is one action. The restart applies the settings, and the list waits for the next one |
+| Deploy or import fails | The instance is gone. A new volume is deleted, a reused one is kept |
+| Deploy fails with `agent_restarted` | The instance stays in the list, because the container may exist. Remove it by hand |
+| Deploy behind a proxy | The server joins the list only once it runs, so a failure never touches the proxy |
+| Exposure change fails | The old exposure returns. Its port stays reserved until the job ends |
+| Remove | The volume is kept. Behind a proxy, the proxy drops the server first |
+| Volume deleted | It can be restored for 7 days. After that, or with `immediately`, the agent deletes it |
+| Server is stopped | Group restarts and schedules leave it stopped |
+| Schedule is more than 10 minutes late | That run is skipped as `missed` |
+
+**Proxy assignment** changes the database at once and sends one batch: old proxies first, then servers that join, then the proxy, then servers that leave. The setup from before is stored in the batch. If a job fails, that setup returns to the database and is sent again to everything the batch touched, in reverse order and with unreachable hosts last. The revision still goes up, so that an old browser tab cannot save over it.
+
+**Placement** counts the memory limits of all instances on a host, running or not, and the larger of the current and waiting limit. Direct access cannot use the port range meant for servers behind a proxy.
+
+**Names on the host** are `cm-<instance id>` for containers, `cm-<volume id>` for volumes and `cm-net-<proxy id>` for the network of a proxy. Servers listen on 25565 and proxies on 25577 inside their container.
+
+**First start** adds two images and the templates "Paper 26.3" and "Velocity". This happens once, so deleting them is final.
+
+## Tests
+
+`go test ./internal/lifecycle/` runs every workflow against real mock agents. It needs PostgreSQL 16 in `CRAFTMATRIX_TEST_DATABASE_URL`, and skips almost everything without it.

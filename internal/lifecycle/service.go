@@ -1,0 +1,249 @@
+// Package lifecycle is module M3: it decides what servers and proxies should
+// look like, and starts the jobs that make it so. See README.md.
+package lifecycle
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"time"
+
+	"craftmatrix/internal/hosts/agentapi"
+	"craftmatrix/internal/jobs"
+	"craftmatrix/internal/platform/db"
+	"craftmatrix/internal/platform/events"
+	"craftmatrix/internal/platform/httpapi"
+	"craftmatrix/internal/platform/secrets"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// ForwardingMods manages the mod that a Fabric or Forge server needs behind a
+// proxy. M9 implements it. Paper needs none, so it never comes up there.
+type ForwardingMods interface {
+	// Available reports whether there is a mod for this server.
+	Available(ctx context.Context, q db.Querier, software, minecraftVersion string) (bool, error)
+	// AddNew runs for every new Fabric or Forge server. Behind a proxy it
+	// records the mod for the volume. Otherwise it turns off a mod that a
+	// reused volume still has from its time behind a proxy.
+	AddNew(ctx context.Context, tx pgx.Tx, volumeID, software, minecraftVersion string, behindProxy bool) error
+	// NewFiles sends the files recorded by AddNew to the host, before the
+	// deploy or import that installs them. The list can be empty.
+	NewFiles(ctx context.Context, q db.Querier, hostID, volumeID string) ([]PluginFile, error)
+	// Join locks the mod of a server that joins a proxy. It returns the
+	// sync_plugins job that stages it, or nil if the mod is already installed.
+	Join(ctx context.Context, tx pgx.Tx, instanceID string) (*jobs.NewJob, error)
+	// Leave unlocks the mod again. It returns the sync_plugins job that turns
+	// it off, or nil if there is nothing to send. Without that, the server
+	// would turn away everybody who does not come through the proxy.
+	Leave(ctx context.Context, tx pgx.Tx, instanceID string) (*jobs.NewJob, error)
+}
+
+// PluginFile has the schema of the same name in the agent API.
+type PluginFile struct {
+	FileName string `json:"file_name"`
+	SHA256   string `json:"sha256"`
+	Enabled  bool   `json:"enabled"`
+}
+
+type Config struct {
+	Pool   *pgxpool.Pool
+	Box    *secrets.Box
+	Hub    *events.Hub
+	Runner *jobs.Runner
+	Agents jobs.Agents
+
+	// Mods may be nil. Fabric and Forge servers then cannot join a proxy.
+	Mods ForwardingMods
+	// ImportDone may be nil. It runs with the outcome of every import job.
+	ImportDone func(ctx context.Context, tx pgx.Tx, uploadID string, succeeded bool) error
+	// Started may be nil. It runs after every job that can have started an
+	// instance, so that M9 learns which plugins are in use. For deploy and
+	// import it runs with every outcome. The instance may be removed by then,
+	// but the job still names the volume.
+	Started func(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcome) error
+
+	// Timing. Zero uses the default.
+	CheckEvery time.Duration // schedules and due volumes, 10 seconds
+	UndoFor    time.Duration // before deleted data is really deleted, 7 days
+}
+
+type Service struct{ Config }
+
+// New registers the module's job types and events.
+func New(cfg Config) *Service {
+	if cfg.CheckEvery == 0 {
+		cfg.CheckEvery = 10 * time.Second
+	}
+	if cfg.UndoFor == 0 {
+		cfg.UndoFor = 7 * 24 * time.Hour
+	}
+	s := &Service{cfg}
+	s.registerJobs()
+	s.Hub.Register("instance", "viewer", func(ctx context.Context, id string) (any, error) {
+		v, err := s.instanceView(ctx, s.Pool, id)
+		var gone *httpapi.Error
+		if errors.As(err, &gone) {
+			return nil, nil
+		}
+		return v, err
+	})
+	return s
+}
+
+// Handlers returns the operations of this module.
+func (s *Service) Handlers() map[string]httpapi.Handler {
+	return map[string]httpapi.Handler{
+		"listImages":      s.listImages,
+		"approveImage":    s.approveImage,
+		"deleteImage":     s.deleteImage,
+		"listTemplates":   s.listTemplates,
+		"createTemplate":  s.createTemplate,
+		"replaceTemplate": s.replaceTemplate,
+		"archiveTemplate": s.archiveTemplate,
+		"checkPlacement":  s.checkPlacement,
+
+		"listInstances":       s.listInstances,
+		"getInstance":         func(q *httpapi.Request) (any, error) { return s.instanceView(q.Context(), s.Pool, q.ID()) },
+		"deployInstance":      s.deployInstance,
+		"removeInstance":      s.removeInstance,
+		"startInstance":       s.startInstance,
+		"stopInstance":        s.stopInstance,
+		"restartInstance":     s.restartInstance,
+		"killInstance":        s.killInstance,
+		"setInstanceExposure": s.setInstanceExposure,
+
+		"getInstanceSettings":     s.getInstanceSettings,
+		"saveInstanceSettings":    s.saveInstanceSettings,
+		"discardInstanceSettings": s.discardInstanceSettings,
+		"listSettingsRevisions":   s.listSettingsRevisions,
+		"listPlayers":             s.listPlayers,
+		"changePlayers":           s.changePlayers,
+		"listConfigFiles":         s.listConfigFiles,
+		"readConfigFile":          s.readConfigFile,
+		"saveConfigFile":          s.saveConfigFile,
+		"discardConfigFile":       s.discardConfigFile,
+
+		"listVolumes":   s.listVolumes,
+		"deleteVolume":  s.deleteVolume,
+		"restoreVolume": s.restoreVolume,
+
+		"getProxyConfig":      func(q *httpapi.Request) (any, error) { return s.proxyView(q.Context(), s.Pool, q.ID()) },
+		"previewProxyServers": s.previewProxyServers,
+		"assignProxyServers":  s.assignProxyServers,
+		"setProxyAddressHost": s.setProxyAddressHost,
+
+		"listGroups":       s.listGroups,
+		"createGroup":      s.createGroup,
+		"replaceGroup":     s.replaceGroup,
+		"deleteGroup":      s.deleteGroup,
+		"restartGroup":     s.restartGroup,
+		"listSchedules":    s.listSchedules,
+		"createSchedule":   s.createSchedule,
+		"replaceSchedule":  s.replaceSchedule,
+		"deleteSchedule":   s.deleteSchedule,
+		"listScheduleRuns": s.listScheduleRuns,
+	}
+}
+
+// Run starts scheduled restarts and deletes volumes that are due, until ctx
+// ends.
+func (s *Service) Run(ctx context.Context) {
+	if err := s.addFirstTemplates(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("adding the first templates", "error", err)
+	}
+	t := time.NewTicker(s.CheckEvery)
+	defer t.Stop()
+	for {
+		if err := s.runSchedules(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			slog.Error("running schedules", "error", err)
+		}
+		if err := s.deleteDueVolumes(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("deleting volumes", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// write runs f in a transaction. The end of a job locks rows in another order
+// than a request, so PostgreSQL may stop one of them to end a deadlock. That
+// one simply runs again.
+func (s *Service) write(ctx context.Context, f func(tx pgx.Tx) error) error {
+	for try := 1; ; try++ {
+		err := pgx.BeginFunc(ctx, s.Pool, f)
+		var pg *pgconn.PgError
+		if try < 4 && errors.As(err, &pg) && pg.Code == "40P01" {
+			continue
+		}
+		return err
+	}
+}
+
+// changed announces instances after a commit.
+func (s *Service) changed(ids ...string) {
+	for _, id := range ids {
+		s.Hub.Changed("instance", id)
+	}
+}
+
+func (s *Service) client(ctx context.Context, hostID string) (*agentapi.Client, error) {
+	var online bool
+	err := s.Pool.QueryRow(ctx, `SELECT status = 'online' FROM hosts WHERE id = $1`, hostID).Scan(&online)
+	if err != nil {
+		return nil, err
+	}
+	if !online {
+		return nil, errOffline
+	}
+	return s.Agents.Client(ctx, hostID)
+}
+
+var errOffline = httpapi.Conflict("host_offline", "The host is not reachable")
+
+func decode[T any](raw json.RawMessage) (T, error) {
+	var v T
+	err := json.Unmarshal(raw, &v)
+	return v, err
+}
+
+func collect[T any](ctx context.Context, q db.Querier, sql string, args ...any) ([]T, error) {
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[T])
+}
+
+func one[T any](ctx context.Context, q db.Querier, what, sql string, args ...any) (T, error) {
+	list, err := collect[T](ctx, q, sql, args...)
+	if err == nil && len(list) == 0 {
+		err = httpapi.NotFound(what)
+	}
+	if err != nil {
+		var none T
+		return none, err
+	}
+	return list[0], nil
+}
+
+func column[T any](ctx context.Context, q db.Querier, sql string, args ...any) ([]T, error) {
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[T])
+}
+
+func items[T any](list []T, err error) (any, error) {
+	if list == nil {
+		list = []T{}
+	}
+	return httpapi.List[T]{Items: list}, err
+}
