@@ -1,0 +1,2442 @@
+openapi: 3.0.3
+info:
+  title: CraftMatrix control plane API
+  version: 0.1.0-draft
+  description: |
+    Used by the web UI. Every operation names its owning module in `x-module`
+    and the lowest role allowed in `x-min-role` (viewer < operator < admin;
+    `public` needs no session, `session` needs any signed-in user).
+
+    Sign-in uses the `cm_session` cookie. Every request that changes something
+    must also send the session's CSRF token in `X-CSRF-Token`.
+
+    Actions on instances return 202 with a job. Follow it with `GET /jobs/{id}`
+    or the `/events` stream.
+servers:
+  - url: /api/v1
+tags:
+  - {name: identity, description: Identity operations}
+  - {name: audit, description: Audit operations}
+  - {name: hosts, description: Hosts operations}
+  - {name: catalog, description: Catalog operations}
+  - {name: instances, description: Instances operations}
+  - {name: settings, description: Settings operations}
+  - {name: volumes, description: Volumes operations}
+  - {name: proxies, description: Proxies operations}
+  - {name: groups, description: Groups operations}
+  - {name: schedules, description: Schedules operations}
+  - {name: jobs, description: Jobs operations}
+  - {name: plugins, description: Plugins operations}
+  - {name: logs, description: Logs operations}
+  - {name: metrics, description: Metrics operations}
+  - {name: imports, description: Imports operations}
+security:
+  - session: []
+
+paths:
+  # ------------------------------------------------------------- M1 identity
+  /setup:
+    get:
+      operationId: getSetupStatus
+      tags: [identity]
+      x-module: M1
+      x-min-role: public
+      security: []
+      summary: Whether the first admin account still has to be created
+      responses:
+        '200': {description: Setup status, content: {application/json: {schema: {$ref: '#/components/schemas/SetupStatus'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createFirstAdmin
+      tags: [identity]
+      x-module: M1
+      x-min-role: public
+      security: []
+      summary: Create the first admin with the setup token printed in the API log
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/FirstAdmin'}}}}
+      responses:
+        '201': {description: Admin created, content: {application/json: {schema: {$ref: '#/components/schemas/User'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/login:
+    post:
+      operationId: login
+      tags: [identity]
+      x-module: M1
+      x-min-role: public
+      security: []
+      summary: Check the password and set the session cookie
+      description: The session can only reach `/auth/*` until `next_step` is `none`. Repeated failures return 429 with `Retry-After`.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LoginRequest'}}}}
+      responses:
+        '200': {description: Password accepted, content: {application/json: {schema: {$ref: '#/components/schemas/Session'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/mfa:
+    post:
+      operationId: verifyMfa
+      tags: [identity]
+      x-module: M1
+      x-min-role: session
+      summary: Finish sign-in with a TOTP or recovery code
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MfaCode'}}}}
+      responses:
+        '200': {description: Signed in, content: {application/json: {schema: {$ref: '#/components/schemas/Session'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/mfa/enrollment:
+    post:
+      operationId: startMfaEnrollment
+      tags: [identity]
+      x-module: M1
+      x-min-role: session
+      summary: Get a new TOTP secret to scan
+      responses:
+        '200': {description: Secret, content: {application/json: {schema: {$ref: '#/components/schemas/MfaEnrollment'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: confirmMfaEnrollment
+      tags: [identity]
+      x-module: M1
+      x-min-role: session
+      summary: Confirm the secret with a code and receive recovery codes once
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MfaCode'}}}}
+      responses:
+        '200': {description: MFA is on, content: {application/json: {schema: {$ref: '#/components/schemas/RecoveryCodes'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/session:
+    get:
+      operationId: getSession
+      tags: [identity]
+      x-module: M1
+      x-min-role: session
+      summary: The signed-in user and CSRF token
+      responses:
+        '200': {description: Session, content: {application/json: {schema: {$ref: '#/components/schemas/Session'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: logout
+      tags: [identity]
+      x-module: M1
+      x-min-role: session
+      summary: Sign out
+      responses:
+        '204': {description: Signed out}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/password:
+    put:
+      operationId: changeOwnPassword
+      tags: [identity]
+      x-module: M1
+      x-min-role: session
+      summary: Change your own password and end your other sessions
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordChange'}}}}
+      responses:
+        '204': {description: Changed}
+        default: {$ref: '#/components/responses/Error'}
+  /users:
+    get:
+      operationId: listUsers
+      tags: [identity]
+      x-module: M1
+      x-min-role: admin
+      summary: List accounts
+      responses:
+        '200': {description: Users, content: {application/json: {schema: {$ref: '#/components/schemas/UserList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createUser
+      tags: [identity]
+      x-module: M1
+      x-min-role: admin
+      summary: Create an account with a temporary password
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UserCreate'}}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/User'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /users/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch:
+      operationId: updateUser
+      tags: [identity]
+      x-module: M1
+      x-min-role: admin
+      summary: Change role, disable or enable. The last active admin cannot be changed
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UserUpdate'}}}}
+      responses:
+        '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/User'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: deleteUser
+      tags: [identity]
+      x-module: M1
+      x-min-role: admin
+      summary: Delete an account. Audit records keep the name
+      responses:
+        '204': {description: Deleted}
+        default: {$ref: '#/components/responses/Error'}
+  /users/{id}/credentials:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      operationId: resetUserCredentials
+      tags: [identity]
+      x-module: M1
+      x-min-role: admin
+      summary: Set a temporary password, optionally clear MFA, and end the user's sessions
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialReset'}}}}
+      responses:
+        '204': {description: Reset}
+        default: {$ref: '#/components/responses/Error'}
+  /audit-events:
+    get:
+      operationId: listAuditEvents
+      tags: [audit]
+      x-module: M1
+      x-min-role: admin
+      summary: Search the audit log, newest first
+      parameters:
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+        - {name: actor_id, in: query, schema: {type: string, format: uuid}}
+        - {name: target_id, in: query, schema: {type: string}}
+        - {name: action, in: query, schema: {type: string}}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+      responses:
+        '200': {description: Events, content: {application/json: {schema: {$ref: '#/components/schemas/AuditEventList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+
+  # ---------------------------------------------------------------- M2 hosts
+  /hosts:
+    get:
+      operationId: listHosts
+      tags: [hosts]
+      x-module: M2
+      x-min-role: viewer
+      summary: Hosts with status and capacity
+      responses:
+        '200': {description: Hosts, content: {application/json: {schema: {$ref: '#/components/schemas/HostList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createHost
+      tags: [hosts]
+      x-module: M2
+      x-min-role: admin
+      summary: Register a host and get its install command and one-time token
+      description: |
+        The control plane then tries to reach the agent by itself every few
+        seconds until the token expires, also if the Admin closes the page. Follow
+        `Host.enrollment` through `streamEvents`.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/HostCreate'}}}}
+      responses:
+        '201': {description: Host is pending until enrolled, content: {application/json: {schema: {$ref: '#/components/schemas/HostEnrollment'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /hosts/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getHost
+      tags: [hosts]
+      x-module: M2
+      x-min-role: viewer
+      summary: One host
+      responses:
+        '200': {description: Host, content: {application/json: {schema: {$ref: '#/components/schemas/Host'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: updateHost
+      tags: [hosts]
+      x-module: M2
+      x-min-role: admin
+      summary: Change name, address or backend network settings
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/HostUpdate'}}}}
+      responses:
+        '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/Host'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: deleteHost
+      tags: [hosts]
+      x-module: M2
+      x-min-role: admin
+      summary: Forget an empty host and revoke its certificate
+      description: Fails with `host_not_empty` while it has instances. Volumes also block it unless `abandon_volumes` is true, which leaves their data on the host.
+      parameters:
+        - {name: abandon_volumes, in: query, schema: {type: boolean, default: false}}
+      responses:
+        '204': {description: Deleted}
+        default: {$ref: '#/components/responses/Error'}
+  /hosts/{id}/enrollment-token:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: renewEnrollmentToken
+      tags: [hosts]
+      x-module: M2
+      x-min-role: admin
+      summary: Replace the enrollment token, also used to enroll a rebuilt host again
+      responses:
+        '201': {description: New token, content: {application/json: {schema: {$ref: '#/components/schemas/HostEnrollment'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /hosts/{id}/enroll:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: enrollHost
+      tags: [hosts]
+      x-module: M2
+      x-min-role: admin
+      summary: Try to connect to the waiting agent now
+      description: |
+        Optional, because the control plane keeps trying by itself.
+        `agent_unreachable` means no answer yet. `enrollment_failed` means that
+        something answered but did not pass the checks. Neither uses up the token.
+      responses:
+        '200': {description: Host is online, content: {application/json: {schema: {$ref: '#/components/schemas/Host'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /hosts/{id}/install-command:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getInstallCommand
+      tags: [hosts]
+      x-module: M2
+      x-min-role: admin
+      summary: The install command without a new token, used to update or repair an agent
+      responses:
+        '200': {description: Command, content: {application/json: {schema: {$ref: '#/components/schemas/InstallCommand'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /wireguard-settings:
+    get:
+      operationId: getWireguardSettings
+      tags: [hosts]
+      x-module: M2
+      x-min-role: admin
+      summary: Address range of the private network between hosts
+      responses:
+        '200': {description: Settings, content: {application/json: {schema: {$ref: '#/components/schemas/WireguardSettings'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: updateWireguardSettings
+      tags: [hosts]
+      x-module: M2
+      x-min-role: admin
+      summary: Change the range before the first WireGuard host is enrolled
+      description: |
+        For a range that a host already uses. Fails with `in_use` once a
+        WireGuard host is enrolled. Hosts that still wait get new addresses, and
+        their install command changes, so it must be copied again.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WireguardSettingsUpdate'}}}}
+      responses:
+        '200': {description: Settings, content: {application/json: {schema: {$ref: '#/components/schemas/WireguardSettings'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /install/{file}:
+    get:
+      operationId: downloadInstallFile
+      tags: [hosts]
+      x-module: M2
+      x-min-role: public
+      security: []
+      summary: Installer and agent files for game hosts
+      description: |
+        Works without signing in, because the host has no account. The files hold
+        no secrets. install.sh contains the SHA-256 of each agent file. The
+        .tar.gz bundles hold both, for hosts that cannot reach the control plane.
+      parameters:
+        - name: file
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [install.sh, craftmatrix-agent-linux-amd64, craftmatrix-agent-linux-arm64, craftmatrix-install-amd64.tar.gz, craftmatrix-install-arm64.tar.gz]
+      responses:
+        '200': {description: File, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+        default: {$ref: '#/components/responses/Error'}
+
+  # -------------------------------------------------------------- M3 catalog
+  /images:
+    get:
+      operationId: listImages
+      tags: [catalog]
+      x-module: M3
+      x-min-role: viewer
+      summary: Approved images
+      responses:
+        '200': {description: Images, content: {application/json: {schema: {$ref: '#/components/schemas/ImageList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: approveImage
+      tags: [catalog]
+      x-module: M3
+      x-min-role: admin
+      summary: Approve an image for templates
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ImageCreate'}}}}
+      responses:
+        '201': {description: Approved, content: {application/json: {schema: {$ref: '#/components/schemas/Image'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /images/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    delete:
+      operationId: deleteImage
+      tags: [catalog]
+      x-module: M3
+      x-min-role: admin
+      summary: Withdraw approval. Fails with `in_use` while a template uses it
+      responses:
+        '204': {description: Withdrawn}
+        default: {$ref: '#/components/responses/Error'}
+  /templates:
+    get:
+      operationId: listTemplates
+      tags: [catalog]
+      x-module: M3
+      x-min-role: viewer
+      summary: Templates that can be deployed
+      responses:
+        '200': {description: Templates, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createTemplate
+      tags: [catalog]
+      x-module: M3
+      x-min-role: admin
+      summary: Create a template
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateWrite'}}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Template'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /templates/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      operationId: replaceTemplate
+      tags: [catalog]
+      x-module: M3
+      x-min-role: admin
+      summary: Change a template. Existing instances are not affected
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TemplateWrite'}}}}
+      responses:
+        '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/Template'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: archiveTemplate
+      tags: [catalog]
+      x-module: M3
+      x-min-role: admin
+      summary: Hide a template from new deployments
+      responses:
+        '204': {description: Archived}
+        default: {$ref: '#/components/responses/Error'}
+  /placement-checks:
+    post:
+      operationId: checkPlacement
+      tags: [catalog]
+      x-module: M3
+      x-min-role: admin
+      summary: Whether each host can fit a planned instance, and why not
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PlacementRequest'}}}}
+      responses:
+        '200': {description: One result per host, content: {application/json: {schema: {$ref: '#/components/schemas/PlacementResultList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+
+  # ------------------------------------------------------------ M3 instances
+  /instances:
+    get:
+      operationId: listInstances
+      tags: [instances]
+      x-module: M3
+      x-min-role: viewer
+      summary: Servers and proxies with current state
+      parameters:
+        - {name: host_id, in: query, schema: {type: string, format: uuid}}
+        - {name: kind, in: query, schema: {$ref: '#/components/schemas/InstanceKind'}}
+      responses:
+        '200': {description: Instances, content: {application/json: {schema: {$ref: '#/components/schemas/InstanceList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: deployInstance
+      tags: [instances]
+      x-module: M3
+      x-min-role: admin
+      summary: Deploy a new instance, or one that uses a retained volume
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/InstanceDeploy'}}}}
+      responses:
+        '202': {description: Deployment started, content: {application/json: {schema: {$ref: '#/components/schemas/InstanceAccepted'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getInstance
+      tags: [instances]
+      x-module: M3
+      x-min-role: viewer
+      summary: One instance
+      responses:
+        '200': {description: Instance, content: {application/json: {schema: {$ref: '#/components/schemas/Instance'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: removeInstance
+      tags: [instances]
+      x-module: M3
+      x-min-role: admin
+      summary: Stop and delete the container. The volume becomes retained
+      description: |
+        Also removes its proxy entry, group memberships and schedules. If the
+        server is behind a proxy, the proxy restarts first and `batch` is set.
+        Fails with `in_use` for a proxy that still has servers.
+      parameters:
+        - {$ref: '#/components/parameters/ConfirmName'}
+        - {name: confirm_restarts, in: query, description: Required when the server is behind a proxy, schema: {type: boolean}}
+      responses:
+        '202': {description: Removal started, content: {application/json: {schema: {$ref: '#/components/schemas/InstanceAccepted'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/start:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: startInstance
+      tags: [instances]
+      x-module: M3
+      x-min-role: operator
+      summary: Start a stopped instance
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/stop:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: stopInstance
+      tags: [instances]
+      x-module: M3
+      x-min-role: operator
+      summary: Warn players, save and stop cleanly
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StopOptions'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/restart:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: restartInstance
+      tags: [instances]
+      x-module: M3
+      x-min-role: operator
+      summary: Warn players, save, stop cleanly, start and check
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StopOptions'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/kill:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: killInstance
+      tags: [instances]
+      x-module: M3
+      x-min-role: operator
+      summary: Force stop without saving. Never used automatically
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/KillConfirm'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/exposure:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      operationId: setInstanceExposure
+      tags: [instances]
+      x-module: M3
+      x-min-role: admin
+      summary: Switch a server between direct and proxy only. Recreates the container and keeps its data
+      description: Fails with `already_behind_proxy` when asked for direct exposure while the server has a proxy.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ExposureChange'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+
+  # -------------------------------------------------------------- M3 settings
+  /instances/{id}/settings:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getInstanceSettings
+      tags: [settings]
+      x-module: M3
+      x-min-role: admin
+      summary: Settings in use, and a saved change that is waiting or failed
+      responses:
+        '200': {description: Settings, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsView'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: saveInstanceSettings
+      tags: [settings]
+      x-module: M3
+      x-min-role: admin
+      summary: Save new settings, applied now or at the next restart
+      description: |
+        Send the complete settings. `based_on` is the newest revision number the
+        Admin saw, and `stale_revision` means that someone saved in between.
+        `locked_setting` means an entry that the platform controls or that cannot
+        change after deployment. More memory can fail with `insufficient_capacity`.
+
+        A waiting revision is applied by the next start or restart from the
+        console, including group and scheduled restarts. If the server does not
+        come back, the previous settings are restored and the revision is failed.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsSave'}}}}
+      responses:
+        '202': {description: Saved. `job` is set when it is applied now, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsSaved'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: discardInstanceSettings
+      tags: [settings]
+      x-module: M3
+      x-min-role: admin
+      summary: Drop the waiting revision
+      responses:
+        '204': {description: Dropped}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/settings/revisions:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listSettingsRevisions
+      tags: [settings]
+      x-module: M3
+      x-min-role: admin
+      summary: Past settings, newest first. Save an old one again to go back to it
+      responses:
+        '200': {description: Revisions, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsRevisionList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/players:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listPlayers
+      tags: [settings]
+      x-module: M3
+      x-min-role: admin
+      summary: Whitelist, operators and bans, read from the server's own files
+      responses:
+        '200': {description: Players, content: {application/json: {schema: {$ref: '#/components/schemas/PlayerLists'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: changePlayers
+      tags: [settings]
+      x-module: M3
+      x-min-role: admin
+      summary: Change the lists at once, without a restart
+      description: The server must be running, otherwise this fails with `wrong_state`.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PlayerChanges'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/config-files:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listConfigFiles
+      tags: [settings]
+      x-module: M3
+      x-min-role: admin
+      summary: Text settings files of the server, its plugins and its mods
+      description: |
+        Only .yml, .yaml, .toml, .json, .properties, .conf and .cfg files up to
+        1 MB inside the data volume. Files the platform controls are left out.
+      responses:
+        '200': {description: Files, content: {application/json: {schema: {$ref: '#/components/schemas/ConfigFileList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/config-files/content:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readConfigFile
+      tags: [settings]
+      x-module: M3
+      x-min-role: admin
+      summary: Read one file
+      parameters:
+        - {name: path, in: query, required: true, schema: {$ref: '#/components/schemas/ConfigPath'}}
+        - {name: version, in: query, schema: {$ref: '#/components/schemas/ConfigFileVersion'}}
+      responses:
+        '200': {description: File, content: {application/json: {schema: {$ref: '#/components/schemas/ConfigFile'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: saveConfigFile
+      tags: [settings]
+      x-module: M3
+      x-min-role: admin
+      summary: Save one file, applied at the next restart
+      description: |
+        `based_on` is the SHA-256 of the current or waiting text the Admin edited,
+        and `stale_revision` means that the file has changed since. If the server
+        does not start with it, the previous file is restored and the text is
+        kept as version `failed`. To undo an applied change, save version `previous`.
+      parameters:
+        - {name: path, in: query, required: true, schema: {$ref: '#/components/schemas/ConfigPath'}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ConfigFileSave'}}}}
+      responses:
+        '200': {description: Waiting for a restart, content: {application/json: {schema: {$ref: '#/components/schemas/ConfigFile'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: discardConfigFile
+      tags: [settings]
+      x-module: M3
+      x-min-role: admin
+      summary: Drop a waiting or failed text
+      parameters:
+        - {name: path, in: query, required: true, schema: {$ref: '#/components/schemas/ConfigPath'}}
+      responses:
+        '204': {description: Dropped}
+        default: {$ref: '#/components/responses/Error'}
+
+  # -------------------------------------------------------------- M3 volumes
+  /volumes:
+    get:
+      operationId: listVolumes
+      tags: [volumes]
+      x-module: M3
+      x-min-role: viewer
+      summary: World and server data, including data kept after removal
+      parameters:
+        - {name: state, in: query, schema: {$ref: '#/components/schemas/VolumeState'}}
+      responses:
+        '200': {description: Volumes, content: {application/json: {schema: {$ref: '#/components/schemas/VolumeList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /volumes/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    delete:
+      operationId: deleteVolume
+      tags: [volumes]
+      x-module: M3
+      x-min-role: admin
+      summary: Mark a retained volume for deletion in 7 days
+      description: With `immediately`, a volume that is already marked is deleted at once and cannot be restored.
+      parameters:
+        - {$ref: '#/components/parameters/ConfirmName'}
+        - {name: immediately, in: query, schema: {type: boolean, default: false}}
+      responses:
+        '200': {description: Pending deletion, content: {application/json: {schema: {$ref: '#/components/schemas/Volume'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /volumes/{id}/restore:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: restoreVolume
+      tags: [volumes]
+      x-module: M3
+      x-min-role: admin
+      summary: Undo a pending deletion
+      responses:
+        '200': {description: Retained again, content: {application/json: {schema: {$ref: '#/components/schemas/Volume'}}}}
+        default: {$ref: '#/components/responses/Error'}
+
+  # -------------------------------------------------------------- M3 proxies
+  /instances/{id}/proxy:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getProxyConfig
+      tags: [proxies]
+      x-module: M3
+      x-min-role: viewer
+      summary: Servers behind a proxy and whether the latest change is applied
+      responses:
+        '200': {description: Proxy configuration, content: {application/json: {schema: {$ref: '#/components/schemas/ProxyConfig'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: assignProxyServers
+      tags: [proxies]
+      x-module: M3
+      x-min-role: admin
+      summary: Send the complete wanted server list, to assign, move, rename, reorder and remove
+      description: |
+        Call `previewProxyServers` with the same body first, and show the answer.
+        The batch restarts servers that join, then this proxy once, then servers
+        that leave. For a move, the other proxy drops the server first. A server
+        with direct exposure becomes proxy_only when it joins.
+
+        If a step fails, everything already changed goes back, including both
+        proxies. See `Batch.rollback`. Fails with `stale_revision` if someone
+        changed the list since `based_on`, and with `conflict` if the preview
+        would list a problem.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProxyAssignment'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/BatchAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/proxy/preview:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: previewProxyServers
+      tags: [proxies]
+      x-module: M3
+      x-min-role: admin
+      summary: What would restart, who is online there, and what stands in the way. Changes nothing
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProxyAssignment'}}}}
+      responses:
+        '200': {description: Preview, content: {application/json: {schema: {$ref: '#/components/schemas/ProxyPreview'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/proxy/address-host:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      operationId: setProxyAddressHost
+      tags: [proxies]
+      x-module: M3
+      x-min-role: admin
+      summary: Say which host an address such as localhost means
+      description: |
+        Applies to every outside entry of this proxy with that address. For a
+        loopback address, the proxy then connects to the host's private address.
+        `revision` goes up, and the change waits for the next
+        `assignProxyServers` or restart of the proxy from the console.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProxyAddressHost'}}}}
+      responses:
+        '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/ProxyConfig'}}}}
+        default: {$ref: '#/components/responses/Error'}
+
+  # ---------------------------------------------------- M3 groups, schedules
+  /groups:
+    get:
+      operationId: listGroups
+      tags: [groups]
+      x-module: M3
+      x-min-role: viewer
+      summary: Groups and their members in restart order
+      responses:
+        '200': {description: Groups, content: {application/json: {schema: {$ref: '#/components/schemas/GroupList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createGroup
+      tags: [groups]
+      x-module: M3
+      x-min-role: admin
+      summary: Create a group
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GroupWrite'}}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Group'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /groups/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      operationId: replaceGroup
+      tags: [groups]
+      x-module: M3
+      x-min-role: admin
+      summary: Change the name, members or order
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GroupWrite'}}}}
+      responses:
+        '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/Group'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: deleteGroup
+      tags: [groups]
+      x-module: M3
+      x-min-role: admin
+      summary: Delete a group and its schedules. Instances are not affected
+      responses:
+        '204': {description: Deleted}
+        default: {$ref: '#/components/responses/Error'}
+  /groups/{id}/restart:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: restartGroup
+      tags: [groups]
+      x-module: M3
+      x-min-role: operator
+      summary: Restart members one at a time, stopping at the first failure
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StopOptions'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/BatchAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /schedules:
+    get:
+      operationId: listSchedules
+      tags: [schedules]
+      x-module: M3
+      x-min-role: viewer
+      summary: Scheduled restarts
+      responses:
+        '200': {description: Schedules, content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createSchedule
+      tags: [schedules]
+      x-module: M3
+      x-min-role: operator
+      summary: Schedule restarts of one instance or one group
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleWrite'}}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Schedule'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /schedules/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      operationId: replaceSchedule
+      tags: [schedules]
+      x-module: M3
+      x-min-role: operator
+      summary: Change, pause or resume a schedule
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleWrite'}}}}
+      responses:
+        '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/Schedule'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: deleteSchedule
+      tags: [schedules]
+      x-module: M3
+      x-min-role: operator
+      summary: Delete a schedule
+      responses:
+        '204': {description: Deleted}
+        default: {$ref: '#/components/responses/Error'}
+  /schedules/{id}/runs:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listScheduleRuns
+      tags: [schedules]
+      x-module: M3
+      x-min-role: viewer
+      summary: Past runs, including skipped ones and why
+      responses:
+        '200': {description: Latest 100 runs, content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleRunList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+
+  # ----------------------------------------------------------------- M2 jobs
+  /jobs:
+    get:
+      operationId: listJobs
+      tags: [jobs]
+      x-module: M2
+      x-min-role: viewer
+      summary: Job history, newest first
+      parameters:
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+        - {name: instance_id, in: query, schema: {type: string, format: uuid}}
+        - {name: batch_id, in: query, schema: {type: string, format: uuid}}
+        - {name: state, in: query, schema: {$ref: '#/components/schemas/JobState'}}
+      responses:
+        '200': {description: Jobs, content: {application/json: {schema: {$ref: '#/components/schemas/JobList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /jobs/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getJob
+      tags: [jobs]
+      x-module: M2
+      x-min-role: viewer
+      summary: One job with steps
+      responses:
+        '200': {description: Job, content: {application/json: {schema: {$ref: '#/components/schemas/Job'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /batches/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getBatch
+      tags: [jobs]
+      x-module: M2
+      x-min-role: viewer
+      summary: A set of jobs that run in order
+      responses:
+        '200': {description: Batch, content: {application/json: {schema: {$ref: '#/components/schemas/Batch'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /batches/{id}/cancel:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: cancelBatch
+      tags: [jobs]
+      x-module: M2
+      x-min-role: operator
+      summary: Cancel jobs that have not started. The running job finishes
+      responses:
+        '200': {description: Batch, content: {application/json: {schema: {$ref: '#/components/schemas/Batch'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /events:
+    get:
+      operationId: streamEvents
+      tags: [jobs]
+      x-module: M2
+      x-min-role: viewer
+      summary: Live updates as server-sent events
+      description: |
+        Event names are `job`, `batch`, `instance`, `host` and `import`. The
+        data is the full object with the same schema as its GET operation.
+        Events are not replayed, so reload the lists after a reconnect.
+      responses:
+        '200': {description: Event stream, content: {text/event-stream: {schema: {type: string}}}}
+        default: {$ref: '#/components/responses/Error'}
+
+  # --------------------------------------------------------------- M6 import
+  /imports:
+    get:
+      operationId: listImports
+      tags: [imports]
+      x-module: M6
+      x-min-role: admin
+      summary: Uploads in progress and waiting to be deployed
+      responses:
+        '200': {description: Imports, content: {application/json: {schema: {$ref: '#/components/schemas/ImportList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createImport
+      tags: [imports]
+      x-module: M6
+      x-min-role: admin
+      summary: Reserve an upload after checking size and free space, or pick an item from the import folder
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ImportCreate'}}}}
+      responses:
+        '201': {description: Ready for upload, content: {application/json: {schema: {$ref: '#/components/schemas/Import'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /hosts/{id}/import-folder:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listImportFolder
+      tags: [imports]
+      x-module: M6
+      x-min-role: admin
+      summary: Directories and archives that an Admin put in the import folder on this host
+      responses:
+        '200': {description: Contents, content: {application/json: {schema: {$ref: '#/components/schemas/ImportFolder'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /imports/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getImport
+      tags: [imports]
+      x-module: M6
+      x-min-role: admin
+      summary: Upload progress and inspection result
+      responses:
+        '200': {description: Import, content: {application/json: {schema: {$ref: '#/components/schemas/Import'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: cancelImport
+      tags: [imports]
+      x-module: M6
+      x-min-role: admin
+      summary: Cancel and delete the uploaded archive
+      responses:
+        '204': {description: Canceled}
+        default: {$ref: '#/components/responses/Error'}
+  /imports/{id}/deploy:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: deployImport
+      tags: [imports]
+      x-module: M6
+      x-min-role: admin
+      summary: Create an instance from the inspected files
+      description: For a proxy, its server list is added at once, and `forwarding_change_not_confirmed` means that it does not use modern forwarding yet. Fails with `world_upgrade_not_confirmed` if the template runs a newer version than the world and `accept_world_upgrade` is false. Fails with `world_downgrade` if it runs an older one.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ImportDeploy'}}}}
+      responses:
+        '202': {description: Import started, content: {application/json: {schema: {$ref: '#/components/schemas/InstanceAccepted'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /uploads/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+      - {name: Tus-Resumable, in: header, required: true, schema: {type: string, enum: ['1.0.0']}}
+    head:
+      operationId: getUploadOffset
+      tags: [imports]
+      x-module: M6
+      x-min-role: admin
+      summary: tus 1.0.0 offset, used to resume
+      responses:
+        '200':
+          description: Current offset
+          headers:
+            Upload-Offset: {schema: {type: integer, format: int64}}
+            Upload-Length: {schema: {type: integer, format: int64}}
+        default: {description: Error without a body}
+    patch:
+      operationId: uploadChunk
+      tags: [imports]
+      x-module: M6
+      x-min-role: admin
+      summary: tus 1.0.0 chunk, streamed straight to the host
+      description: The upload id is the import id, so tus-js-client gets `uploadUrl` and skips tus creation. A wrong offset returns 409. The last chunk starts inspection.
+      parameters:
+        - {name: Upload-Offset, in: header, required: true, schema: {type: integer, format: int64, minimum: 0}}
+      requestBody: {required: true, content: {application/offset+octet-stream: {schema: {type: string, format: binary}}}}
+      responses:
+        '204':
+          description: Chunk stored
+          headers:
+            Upload-Offset: {schema: {type: integer, format: int64}}
+        default: {$ref: '#/components/responses/Error'}
+
+  # -------------------------------------------------------------- M9 plugins
+  /plugin-sources:
+    get:
+      operationId: listPluginSources
+      tags: [plugins]
+      x-module: M9
+      x-min-role: viewer
+      summary: Hangar, Modrinth and CurseForge, and whether each is ready to use
+      responses:
+        '200': {description: Sources, content: {application/json: {schema: {$ref: '#/components/schemas/PluginSourceList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /plugin-sources/{source}:
+    parameters:
+      - {name: source, in: path, required: true, schema: {$ref: '#/components/schemas/PluginSourceName'}}
+    put:
+      operationId: updatePluginSource
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Turn a source on or off, or set its API key
+      description: |
+        A new key is tried against the source first. If the source refuses it,
+        nothing is saved and the call fails with `source_key_rejected`. No
+        operation ever returns a key.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PluginSourceUpdate'}}}}
+      responses:
+        '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/PluginSource'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/plugins:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listInstancePlugins
+      tags: [plugins]
+      x-module: M9
+      x-min-role: viewer
+      summary: Installed plugins or mods with available updates, and files the platform did not install
+      responses:
+        '200': {description: Plugins, content: {application/json: {schema: {$ref: '#/components/schemas/InstancePlugins'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/plugins/search:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: searchPlugins
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Search the sources for projects that match this instance's software and Minecraft version
+      description: |
+        With `source=curseforge` and no saved key, this fails with
+        `source_key_missing`, and the UI asks the Admin for the key, saves it with
+        `updatePluginSource` and searches again. A key that stopped working gives
+        `source_key_rejected`, with the same prompt.
+
+        Without `source`, all sources are searched. One that needs a key or does
+        not answer is listed in `unavailable`, and the others still return results.
+        Results are not cached, because CurseForge's terms restrict saving API data.
+      parameters:
+        - {name: q, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 100}}
+        - {name: source, in: query, schema: {$ref: '#/components/schemas/PluginSourceName'}}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200': {description: Projects, content: {application/json: {schema: {$ref: '#/components/schemas/PluginSearchResult'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/plugins/versions:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listPluginVersions
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Compatible versions of one project, newest first, with what each depends on
+      description: Fails with `source_key_missing` or `source_key_rejected` like `searchPlugins`.
+      parameters:
+        - {name: source, in: query, required: true, schema: {$ref: '#/components/schemas/PluginSourceName'}}
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Versions, content: {application/json: {schema: {$ref: '#/components/schemas/PluginVersionList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/plugin-changes:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: changePlugins
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Install, update, turn on or off, and remove plugins as one change
+      description: |
+        The files are sent to the host and staged. A running instance uses them
+        after its next restart, or now if `restart` is true. If it does not come
+        back, the previous files are restored and the change shows as failed.
+
+        A new change builds on the staged one. Refused before anything happens
+        with `plugin_incompatible`, `missing_dependency`, `plugin_locked`,
+        `plugin_manual_download`, `source_unavailable`, `source_key_missing`,
+        `source_key_rejected` or `download_mismatch`.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PluginChanges'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: discardPluginChanges
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Drop the staged or failed change and keep the plugins that run now
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /plugin-uploads:
+    post:
+      operationId: uploadPluginFile
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Upload a file that the sources do not let the platform download, up to 100 MB
+      description: Kept for 24 hours. Install it with source `manual` and the returned ids.
+      parameters:
+        - {name: file_name, in: query, required: true, schema: {$ref: '#/components/schemas/PluginFileName'}}
+      requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+      responses:
+        '201': {description: Stored, content: {application/json: {schema: {$ref: '#/components/schemas/PluginUpload'}}}}
+        default: {$ref: '#/components/responses/Error'}
+
+  # ------------------------------------------------------ M10 logs and metrics
+  /log-sets:
+    get:
+      operationId: listLogSets
+      tags: [logs]
+      x-module: M10
+      x-min-role: operator
+      summary: Logs that exist, including those of removed servers, agents and the control plane
+      description: |
+        The id of a log set is the instance id, or the host id for an agent's own
+        logs, so an instance page needs no lookup.
+      responses:
+        '200': {description: Log sets, content: {application/json: {schema: {$ref: '#/components/schemas/LogSetList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /log-sets/{id}/lines:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readLogLines
+      tags: [logs]
+      x-module: M10
+      x-min-role: operator
+      summary: Lines from the last 30 days or more, by time and text
+      description: |
+        Returns the newest matching lines, oldest first. `next_cursor` leads
+        further back. Fails with `host_offline` when the host is not reachable.
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: q, in: query, description: 'Plain text to find, ignoring case', schema: {type: string, minLength: 1, maxLength: 200}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 5000, default: 500}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Log lines, content: {application/json: {schema: {$ref: '#/components/schemas/LogPage'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /log-sets/{id}/download:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: downloadLogs
+      tags: [logs]
+      x-module: M10
+      x-min-role: operator
+      summary: A time range as one compressed text file
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+      responses:
+        '200': {description: Gzip of plain text lines, content: {application/gzip: {schema: {type: string, format: binary}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /log-sets/{id}/stream:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: streamLogs
+      tags: [logs]
+      x-module: M10
+      x-min-role: operator
+      summary: Live lines as server-sent events
+      description: Each `log` event carries a LogLine. The event id is the line's time, so a reconnect with `Last-Event-ID` continues from there.
+      responses:
+        '200': {description: Event stream, content: {text/event-stream: {schema: {type: string}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /hosts/{id}/metrics:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getHostMetrics
+      tags: [metrics]
+      x-module: M10
+      x-min-role: viewer
+      summary: CPU, RAM and disk history of a host
+      description: Minutes are combined into longer steps to stay under `max_points`. A step without data is left out, so gaps show as gaps.
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: max_points, in: query, schema: {type: integer, minimum: 10, maximum: 2000, default: 500}}
+      responses:
+        '200': {description: History, content: {application/json: {schema: {$ref: '#/components/schemas/MetricSeries'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/metrics:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getInstanceMetrics
+      tags: [metrics]
+      x-module: M10
+      x-min-role: viewer
+      summary: CPU, RAM and disk history of one server or proxy, also after it was removed
+      description: Minutes are combined into longer steps to stay under `max_points`. A step without data is left out, so gaps show as gaps.
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: max_points, in: query, schema: {type: integer, minimum: 10, maximum: 2000, default: 500}}
+      responses:
+        '200': {description: History, content: {application/json: {schema: {$ref: '#/components/schemas/MetricSeries'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /retention:
+    get:
+      operationId: getRetention
+      tags: [logs]
+      x-module: M10
+      x-min-role: viewer
+      summary: How long logs and history are kept
+      responses:
+        '200': {description: Retention, content: {application/json: {schema: {$ref: '#/components/schemas/Retention'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: updateRetention
+      tags: [logs]
+      x-module: M10
+      x-min-role: admin
+      summary: Change how long logs and history are kept
+      description: Neither can go below 30 days. A shorter time than before deletes older data.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Retention'}}}}
+      responses:
+        '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/Retention'}}}}
+        default: {$ref: '#/components/responses/Error'}
+
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: cm_session}
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    Cursor: {name: cursor, in: query, schema: {type: string}, description: next_cursor from the previous page}
+    Limit: {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+    ConfirmName:
+      name: confirm_name
+      in: query
+      required: true
+      description: Must equal the instance name or volume label
+      schema: {type: string}
+  responses:
+    Error:
+      description: Any failure
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    JobAccepted:
+      description: Job started
+      content: {application/json: {schema: {$ref: '#/components/schemas/Job'}}}
+    BatchAccepted:
+      description: Batch started
+      content: {application/json: {schema: {$ref: '#/components/schemas/Batch'}}}
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable value for program logic
+          enum: [invalid_request, unauthenticated, mfa_required, forbidden, csrf_failed, not_found, conflict,
+                 name_taken, in_use, instance_busy, wrong_state, host_offline, host_not_empty, insufficient_capacity,
+                 port_unavailable, unsupported_software, already_behind_proxy, eula_not_accepted,
+                 world_upgrade_not_confirmed, world_downgrade, forwarding_change_not_confirmed, confirmation_mismatch, last_admin, too_large,
+                 offset_mismatch, enrollment_failed, agent_unreachable, stale_revision, locked_setting, file_not_allowed, plugin_incompatible, missing_dependency, plugin_locked,
+                 plugin_manual_download, download_mismatch, source_unavailable, source_key_missing, source_key_rejected, rate_limited, internal]
+        message: {type: string, description: Plain text that can be shown to the user}
+        details: {type: object, additionalProperties: true}
+    Role: {type: string, enum: [viewer, operator, admin]}
+    InstanceKind: {type: string, enum: [server, proxy]}
+    Software: {type: string, enum: [paper, fabric, forge, velocity], description: Paper is the recommended server type. All server types can run behind Velocity}
+    Password: {type: string, format: password, minLength: 12, maxLength: 256}
+    Username: {type: string, pattern: '^[A-Za-z0-9._-]{3,32}$'}
+    InstanceName: {type: string, pattern: '^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$'}
+    Alias: {type: string, pattern: '^[^\x00-\x1f\x7f"\\]{1,64}$', description: Name players use with /server}
+
+    SetupStatus: {type: object, required: [needed], properties: {needed: {type: boolean}}}
+    FirstAdmin:
+      type: object
+      additionalProperties: false
+      required: [setup_token, username, password]
+      properties:
+        setup_token: {type: string}
+        username: {$ref: '#/components/schemas/Username'}
+        password: {$ref: '#/components/schemas/Password'}
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties: {username: {type: string}, password: {type: string, format: password}}
+    MfaCode:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties: {code: {type: string, description: Six digits or a recovery code}}
+    MfaEnrollment:
+      type: object
+      required: [secret, otpauth_uri]
+      properties: {secret: {type: string}, otpauth_uri: {type: string}}
+    RecoveryCodes:
+      type: object
+      required: [recovery_codes]
+      properties: {recovery_codes: {type: array, items: {type: string}}}
+    Session:
+      type: object
+      required: [user, csrf_token, next_step, expires_at]
+      properties:
+        user: {$ref: '#/components/schemas/User'}
+        csrf_token: {type: string}
+        next_step: {type: string, enum: [none, enter_mfa, enroll_mfa, change_password]}
+        expires_at: {type: string, format: date-time}
+    PasswordChange:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password: {type: string, format: password}
+        new_password: {$ref: '#/components/schemas/Password'}
+    CredentialReset:
+      type: object
+      additionalProperties: false
+      required: [temporary_password, clear_mfa]
+      properties:
+        temporary_password: {$ref: '#/components/schemas/Password'}
+        clear_mfa: {type: boolean}
+    User:
+      type: object
+      required: [id, username, role, mfa_enabled, disabled, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        username: {type: string}
+        role: {$ref: '#/components/schemas/Role'}
+        mfa_enabled: {type: boolean}
+        disabled: {type: boolean}
+        created_at: {type: string, format: date-time}
+    UserList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/User'}}}}
+    UserCreate:
+      type: object
+      additionalProperties: false
+      required: [username, role, temporary_password]
+      properties:
+        username: {$ref: '#/components/schemas/Username'}
+        role: {$ref: '#/components/schemas/Role'}
+        temporary_password: {$ref: '#/components/schemas/Password'}
+    UserUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties: {role: {$ref: '#/components/schemas/Role'}, disabled: {type: boolean}}
+    AuditEvent:
+      type: object
+      required: [id, occurred_at, actor_type, actor_name, action, outcome]
+      properties:
+        id: {type: integer, format: int64}
+        occurred_at: {type: string, format: date-time}
+        actor_type: {type: string, enum: [user, schedule, system]}
+        actor_id: {type: string, format: uuid, nullable: true}
+        actor_name: {type: string}
+        source_ip: {type: string, nullable: true}
+        action: {type: string, description: operationId of the API operation}
+        target_type: {type: string, nullable: true}
+        target_id: {type: string, nullable: true}
+        target_name: {type: string, nullable: true}
+        outcome: {type: string, enum: [accepted, succeeded, failed, denied]}
+        job_id: {type: string, format: uuid, nullable: true}
+        details: {type: object, additionalProperties: true}
+    AuditEventList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AuditEvent'}}
+        next_cursor: {type: string, nullable: true}
+
+    HostCreate:
+      type: object
+      additionalProperties: false
+      required: [name, agent_address, network_mode]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 64}
+        agent_address: {type: string, minLength: 1}
+        agent_port: {type: integer, minimum: 1, maximum: 65535, default: 9443}
+        network_mode: {$ref: '#/components/schemas/NetworkMode'}
+        private_address: {type: string, nullable: true, description: IP that proxies on other hosts use to reach servers here. For shared only. The control plane picks it for wireguard}
+        wireguard_endpoint: {$ref: '#/components/schemas/WireguardEndpoint'}
+        backend_port_min: {type: integer, minimum: 1024, maximum: 65535, default: 25600}
+        backend_port_max: {type: integer, minimum: 1024, maximum: 65535, default: 25699}
+    HostUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 64}
+        agent_address: {type: string, minLength: 1}
+        agent_port: {type: integer, minimum: 1, maximum: 65535}
+        private_address: {type: string, nullable: true, description: For shared only}
+        wireguard_endpoint: {$ref: '#/components/schemas/WireguardEndpoint'}
+        backend_port_min: {type: integer, minimum: 1024, maximum: 65535}
+        backend_port_max: {type: integer, minimum: 1024, maximum: 65535}
+    NetworkMode:
+      type: string
+      enum: [shared, wireguard]
+      description: shared means that the hosts already have a private network. wireguard means that the platform sets one up
+    WireguardSubnet: {type: string, pattern: '^(10\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])|192\.168)\.[0-9]{1,3}\.0/24$', description: A private range that ends in .0/24}
+    WireguardSettings:
+      type: object
+      required: [subnet, locked]
+      properties:
+        subnet: {$ref: '#/components/schemas/WireguardSubnet'}
+        locked: {type: boolean, description: True once a WireGuard host is enrolled}
+    WireguardSettingsUpdate:
+      type: object
+      additionalProperties: false
+      required: [subnet]
+      properties: {subnet: {$ref: '#/components/schemas/WireguardSubnet'}}
+    WireguardEndpoint: {type: string, maxLength: 260, pattern: '^[A-Za-z0-9.:\[\]-]+:[0-9]{1,5}$', description: 'Address and port that the other hosts reach. Defaults to the agent address and port 51820'}
+    HostCheck:
+      type: object
+      required: [name, result, message]
+      properties:
+        name: {type: string, enum: [linux_version, systemd, disk_space, ports, clock, internet, engine, memory_limits, firewall, private_network]}
+        result: {type: string, enum: [pass, warn, fail]}
+        message: {type: string, nullable: true, description: What is wrong and how to fix it}
+    InstallCommand:
+      type: object
+      required: [command, bundles]
+      properties:
+        command:
+          type: string
+          description: |
+            Downloads install.sh from the control plane, checks its SHA-256 and runs
+            it. It never contains the token, which the installer asks for.
+        bundles:
+          type: array
+          description: For a host that cannot reach the control plane
+          items:
+            type: object
+            required: [arch, file, sha256]
+            properties:
+              arch: {type: string, enum: [amd64, arm64]}
+              file: {type: string, description: Name for downloadInstallFile}
+              sha256: {type: string}
+    Host:
+      type: object
+      required: [network, enrollment, checks, agent_outdated, id, name, agent_address, agent_port, private_address, backend_port_min, backend_port_max, status, last_seen_at, engine, capacity, usage]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        agent_address: {type: string}
+        agent_port: {type: integer}
+        private_address: {type: string, nullable: true}
+        backend_port_min: {type: integer}
+        backend_port_max: {type: integer}
+        status: {type: string, enum: [pending, online, offline]}
+        last_seen_at: {type: string, format: date-time, nullable: true}
+        agent_version: {type: string, nullable: true}
+        agent_outdated: {type: boolean, description: The agent is older than the control plane. Run the install command again to update it}
+        checks: {type: array, items: {$ref: '#/components/schemas/HostCheck'}, description: Latest results from the host. Empty until it is enrolled}
+        enrollment:
+          type: object
+          nullable: true
+          description: Null once enrolled
+          required: [state, message, token_expires_at, last_tried_at]
+          properties:
+            state: {type: string, enum: [waiting_for_agent, failed, token_expired]}
+            message: {type: string, nullable: true}
+            token_expires_at: {type: string, format: date-time}
+            last_tried_at: {type: string, format: date-time, nullable: true}
+        network:
+          type: object
+          required: [mode, public_key, endpoint, up_to_date]
+          properties:
+            mode: {$ref: '#/components/schemas/NetworkMode'}
+            public_key: {type: string, nullable: true, description: WireGuard public key. Null for shared or before enrollment}
+            endpoint: {type: string, nullable: true}
+            up_to_date: {type: boolean, description: The host has the current list of hosts. Always true for shared}
+        engine:
+          type: object
+          nullable: true
+          required: [name, version, rootless]
+          properties:
+            name: {type: string, enum: [docker, podman]}
+            version: {type: string}
+            rootless: {type: boolean}
+        usage: {type: object, nullable: true, allOf: [{$ref: '#/components/schemas/Usage'}]}
+        capacity:
+          type: object
+          nullable: true
+          required: [cpu_count, memory_total_mb, memory_free_mb, memory_allocated_mb, disk_total_mb, disk_free_mb, used_ports]
+          properties:
+            cpu_count: {type: integer}
+            memory_total_mb: {type: integer}
+            memory_free_mb: {type: integer}
+            memory_allocated_mb: {type: integer, description: 'Sum of limits of all instances here, including stopped ones'}
+            disk_total_mb: {type: integer, format: int64}
+            disk_free_mb: {type: integer, format: int64}
+            used_ports: {type: array, items: {type: integer}}
+    HostList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Host'}}}}
+    HostEnrollment:
+      type: object
+      required: [host, token, expires_at, install]
+      properties:
+        host: {$ref: '#/components/schemas/Host'}
+        token: {type: string, description: Shown once}
+        expires_at: {type: string, format: date-time}
+        install: {$ref: '#/components/schemas/InstallCommand'}
+
+    Image:
+      type: object
+      required: [id, reference, kind]
+      properties:
+        id: {type: string, format: uuid}
+        reference: {type: string}
+        kind: {$ref: '#/components/schemas/InstanceKind'}
+    ImageList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Image'}}}}
+    ImageCreate:
+      type: object
+      additionalProperties: false
+      required: [reference, kind]
+      properties:
+        reference: {type: string, minLength: 1}
+        kind: {$ref: '#/components/schemas/InstanceKind'}
+    InstanceSettings:
+      type: object
+      description: |
+        Server settings. There is no way to pass environment variables, mounts or
+        container options. Proxies accept only motd and max_players.
+
+        `properties` refuses entries that have a field here, and these locked
+        ones: online-mode, server-ip, server-port, enable-status, level-name,
+        everything starting with rcon., enable-rcon, query. or management-server-,
+        and after deployment level-seed, level-type and generator-settings.
+      additionalProperties: false
+      properties:
+        motd: {type: string, maxLength: 200, description: Welcome message}
+        max_players: {type: integer, minimum: 1, maximum: 1000}
+        difficulty: {type: string, enum: [peaceful, easy, normal, hard]}
+        gamemode: {type: string, enum: [survival, creative, adventure, spectator]}
+        pvp: {type: boolean}
+        hardcore: {type: boolean}
+        whitelist_enabled: {type: boolean}
+        seed: {type: string, maxLength: 64, description: New worlds only. It cannot change after deployment}
+        view_distance: {type: integer, minimum: 3, maximum: 32}
+        properties:
+          type: object
+          description: Any other server.properties entry of a server
+          maxProperties: 100
+          additionalProperties: {type: string, maxLength: 1000, pattern: '^[^\r\n]*$'}
+    InstanceConfig:
+      type: object
+      additionalProperties: false
+      required: [memory_mb, cpu_limit, stop_timeout_seconds, settings]
+      properties:
+        memory_mb: {type: integer, minimum: 256}
+        cpu_limit: {type: number, nullable: true, minimum: 0.1}
+        stop_timeout_seconds: {type: integer, minimum: 10, maximum: 1800}
+        settings: {$ref: '#/components/schemas/InstanceSettings'}
+    SettingsRevision:
+      type: object
+      required: [number, state, config, error, changed_by, created_at]
+      properties:
+        number: {type: integer}
+        state: {type: string, enum: [pending, active, failed, replaced]}
+        config: {$ref: '#/components/schemas/InstanceConfig'}
+        error: {type: string, nullable: true}
+        changed_by: {type: string}
+        created_at: {type: string, format: date-time}
+    SettingsRevisionList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/SettingsRevision'}}}}
+    SettingsView:
+      type: object
+      required: [latest, active, waiting]
+      properties:
+        latest: {type: integer, description: Newest revision number. Send it as based_on}
+        active: {$ref: '#/components/schemas/SettingsRevision'}
+        waiting:
+          type: object
+          nullable: true
+          allOf: [{$ref: '#/components/schemas/SettingsRevision'}]
+          description: A newer revision that is pending or failed
+    SettingsSave:
+      type: object
+      additionalProperties: false
+      required: [based_on, config]
+      properties:
+        based_on: {type: integer, minimum: 1}
+        config: {$ref: '#/components/schemas/InstanceConfig'}
+        restart: {type: boolean, default: false, description: Apply now. This also starts a stopped instance}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 30}
+    SettingsSaved:
+      type: object
+      required: [revision, job]
+      properties:
+        revision: {$ref: '#/components/schemas/SettingsRevision'}
+        job: {type: object, nullable: true, allOf: [{$ref: '#/components/schemas/Job'}]}
+    PlayerName: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}
+    PlayerLists:
+      type: object
+      required: [whitelist, operators, bans]
+      properties:
+        whitelist: {type: array, items: {type: string}}
+        operators: {type: array, items: {type: string}}
+        bans:
+          type: array
+          items:
+            type: object
+            required: [name, reason]
+            properties: {name: {type: string}, reason: {type: string, nullable: true}}
+    PlayerChanges:
+      type: object
+      additionalProperties: false
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: {$ref: '#/components/schemas/PlayerChange'}
+    PlayerChange:
+      type: object
+      additionalProperties: false
+      required: [action, name]
+      properties:
+        action: {type: string, enum: [whitelist_add, whitelist_remove, operator_add, operator_remove, ban, unban]}
+        name: {$ref: '#/components/schemas/PlayerName'}
+        reason: {type: string, maxLength: 100, description: For a ban}
+    ConfigPath: {type: string, minLength: 1, maxLength: 300, description: 'Path inside the data volume, such as plugins/LuckPerms/config.yml'}
+    ConfigFileVersion: {type: string, enum: [current, waiting, previous, failed], default: current}
+    ConfigFileList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [path, size_bytes, modified_at, versions]
+            properties:
+              path: {type: string}
+              size_bytes: {type: integer}
+              modified_at: {type: string, format: date-time}
+              versions: {type: array, items: {$ref: '#/components/schemas/ConfigFileVersion'}, description: Versions that can be read}
+    ConfigFile:
+      type: object
+      required: [path, version, content, sha256]
+      properties:
+        path: {type: string}
+        version: {$ref: '#/components/schemas/ConfigFileVersion'}
+        content: {type: string, description: Secrets that the platform manages are replaced by a fixed marker}
+        sha256: {type: string}
+    ConfigFileSave:
+      type: object
+      additionalProperties: false
+      required: [based_on, content]
+      properties:
+        based_on: {type: string, description: SHA-256 of the text the change is based on}
+        content: {type: string, maxLength: 1048576}
+    TemplateWrite:
+      type: object
+      additionalProperties: false
+      required: [name, kind, software, image_id, memory_mb]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 64}
+        kind: {$ref: '#/components/schemas/InstanceKind'}
+        software: {$ref: '#/components/schemas/Software'}
+        minecraft_version: {type: string, nullable: true, description: 'Required for servers: 1.13 or newer, and 1.14 or newer for forge. Older versions return `unsupported_software`'}
+        image_id: {type: string, format: uuid}
+        memory_mb: {type: integer, minimum: 256}
+        cpu_limit: {type: number, nullable: true, minimum: 0.1}
+        stop_timeout_seconds: {type: integer, minimum: 10, maximum: 1800, default: 120}
+        settings: {$ref: '#/components/schemas/InstanceSettings'}
+    Template:
+      type: object
+      required: [id, name, kind, software, minecraft_version, image_id, memory_mb, cpu_limit, stop_timeout_seconds, settings, forwarding_mod]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        kind: {$ref: '#/components/schemas/InstanceKind'}
+        software: {$ref: '#/components/schemas/Software'}
+        minecraft_version: {type: string, nullable: true}
+        image_id: {type: string, format: uuid}
+        memory_mb: {type: integer}
+        cpu_limit: {type: number, nullable: true}
+        stop_timeout_seconds: {type: integer}
+        settings: {$ref: '#/components/schemas/InstanceSettings'}
+        forwarding_mod: {type: string, nullable: true, enum: [fabricproxy-lite, proxy-compatible-forge, null], description: Set by the platform from the software. Paper needs none}
+    TemplateList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Template'}}}}
+    PlacementRequest:
+      type: object
+      additionalProperties: false
+      required: [memory_mb]
+      properties:
+        memory_mb: {type: integer, minimum: 256}
+        host_port: {type: integer, nullable: true, minimum: 1024, maximum: 65535}
+        disk_mb: {type: integer, format: int64, nullable: true, minimum: 0}
+    PlacementResultList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [host_id, fits, problems]
+            properties:
+              host_id: {type: string, format: uuid}
+              fits: {type: boolean}
+              problems:
+                type: array
+                items: {type: string, enum: [host_offline, not_enough_memory, not_enough_disk, port_used]}
+
+    Exposure:
+      type: string
+      enum: [direct, proxy_only]
+      description: direct publishes the port to players. proxy_only is reachable only from the server's proxy.
+    ExposureChange:
+      type: object
+      additionalProperties: false
+      required: [exposure, confirm_restarts]
+      properties:
+        exposure: {$ref: '#/components/schemas/Exposure'}
+        host_port: {type: integer, nullable: true, minimum: 1024, maximum: 65535, description: Required for direct exposure}
+        confirm_restarts: {type: boolean, enum: [true]}
+    ProxyJoin:
+      type: object
+      additionalProperties: false
+      required: [proxy_id, alias, confirm_restarts]
+      properties:
+        proxy_id: {type: string, format: uuid}
+        alias: {$ref: '#/components/schemas/Alias'}
+        landing: {type: boolean, default: false, description: Add to the end of the landing servers}
+        confirm_restarts: {type: boolean, enum: [true], description: The person was told that players on the proxy disconnect}
+    InstanceDeploy:
+      type: object
+      additionalProperties: false
+      required: [name, template_id, host_id, exposure, eula_accepted]
+      properties:
+        name: {$ref: '#/components/schemas/InstanceName'}
+        template_id: {type: string, format: uuid}
+        host_id: {type: string, format: uuid}
+        exposure: {$ref: '#/components/schemas/Exposure'}
+        host_port: {type: integer, nullable: true, minimum: 1024, maximum: 65535, description: Required for direct exposure}
+        memory_mb: {type: integer, minimum: 256, description: Defaults to the template}
+        cpu_limit: {type: number, nullable: true, minimum: 0.1}
+        settings: {$ref: '#/components/schemas/InstanceSettings'}
+        initial_whitelist: {type: array, maxItems: 1000, items: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}}
+        initial_operators: {type: array, maxItems: 100, items: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}}
+        eula_accepted: {type: boolean, description: Must be true for servers}
+        volume_id: {type: string, format: uuid, nullable: true, description: A retained volume on the same host}
+        accept_world_upgrade: {type: boolean, default: false}
+        proxy: {$ref: '#/components/schemas/ProxyJoin'}
+    ImportDeploy:
+      type: object
+      additionalProperties: false
+      required: [name, template_id, exposure, eula_accepted]
+      properties:
+        name: {$ref: '#/components/schemas/InstanceName'}
+        template_id: {type: string, format: uuid}
+        exposure: {$ref: '#/components/schemas/Exposure'}
+        host_port: {type: integer, nullable: true, minimum: 1024, maximum: 65535, description: Required for direct exposure}
+        memory_mb: {type: integer, minimum: 256}
+        cpu_limit: {type: number, nullable: true, minimum: 0.1}
+        settings: {$ref: '#/components/schemas/InstanceSettings'}
+        eula_accepted: {type: boolean}
+        world: {type: string, nullable: true, description: Folder to use when inspection found more than one world}
+        accept_world_upgrade: {type: boolean, default: false}
+        proxy: {$ref: '#/components/schemas/ProxyJoin'}
+        replaces_backend:
+          type: object
+          description: |
+            Use this instead of `proxy` for a server that an imported proxy lists.
+            Once the server runs, the entry switches to it and keeps its name and
+            place. If the import fails, the entry stays as it is.
+          additionalProperties: false
+          required: [proxy_id, backend_id, confirm_restarts]
+          properties:
+            proxy_id: {type: string, format: uuid}
+            backend_id: {type: string, format: uuid}
+            confirm_restarts: {type: boolean, enum: [true]}
+        accept_forwarding_change: {type: boolean, default: false, description: For a proxy that does not use modern forwarding yet. Its servers must be switched over first}
+    Instance:
+      type: object
+      required: [id, name, kind, software, minecraft_version, host_id, template_id, volume_id, source, state, observed_at,
+                 memory_mb, cpu_limit, settings, exposure, host_port, proxy_id, players, usage, active_job_id, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        kind: {$ref: '#/components/schemas/InstanceKind'}
+        software: {$ref: '#/components/schemas/Software'}
+        minecraft_version: {type: string, nullable: true}
+        host_id: {type: string, format: uuid}
+        template_id: {type: string, format: uuid}
+        volume_id: {type: string, format: uuid, nullable: true}
+        source: {type: string, enum: [new, imported, existing_volume]}
+        state: {$ref: '#/components/schemas/InstanceState'}
+        observed_at: {type: string, format: date-time, nullable: true}
+        memory_mb: {type: integer}
+        cpu_limit: {type: number, nullable: true}
+        settings: {$ref: '#/components/schemas/InstanceSettings'}
+        exposure: {$ref: '#/components/schemas/Exposure'}
+        host_port: {type: integer, nullable: true}
+        proxy_id: {type: string, format: uuid, nullable: true, description: The proxy in front of this server}
+        players:
+          type: object
+          nullable: true
+          required: [online, max]
+          properties: {online: {type: integer}, max: {type: integer}}
+        usage: {type: object, nullable: true, allOf: [{$ref: '#/components/schemas/Usage'}]}
+        active_job_id: {type: string, format: uuid, nullable: true}
+        created_at: {type: string, format: date-time}
+    InstanceState:
+      type: string
+      enum: [creating, starting, running, stopping, stopped, unhealthy, crashed, missing, unknown, removed]
+      description: unknown means the host is offline. missing means the container is gone from the host.
+    InstanceList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Instance'}}}}
+    InstanceAccepted:
+      type: object
+      required: [instance, job, batch]
+      properties:
+        instance: {$ref: '#/components/schemas/Instance'}
+        job: {$ref: '#/components/schemas/Job'}
+        batch:
+          type: object
+          nullable: true
+          allOf: [{$ref: '#/components/schemas/Batch'}]
+          description: Set when a proxy changes too
+    StopOptions:
+      type: object
+      additionalProperties: false
+      properties:
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 30, description: Countdown shown to players. Skipped when nobody is online}
+        message: {type: string, maxLength: 200}
+    KillConfirm:
+      type: object
+      additionalProperties: false
+      required: [confirm_data_loss]
+      properties: {confirm_data_loss: {type: boolean, enum: [true]}}
+    LogLine:
+      type: object
+      required: [time, stream, text]
+      properties:
+        time: {type: string, format: date-time}
+        stream: {type: string, enum: [stdout, stderr, crash_report]}
+        text: {type: string}
+    LogGap:
+      type: object
+      description: A time without logs
+      required: [from, to, reason]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time, nullable: true, description: Null while it lasts}
+        reason: {type: string, enum: [low_disk, agent_stopped]}
+    LogPage:
+      type: object
+      required: [items, next_cursor, gaps]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/LogLine'}}
+        next_cursor: {type: string, nullable: true}
+        gaps: {type: array, items: {$ref: '#/components/schemas/LogGap'}, description: Gaps inside the time these lines cover}
+    LogSet:
+      type: object
+      required: [id, source, name, host_id, removed, first_day, last_day, size_bytes, gaps]
+      properties:
+        id: {type: string, format: uuid}
+        source: {type: string, enum: [instance, agent, control_plane]}
+        name: {type: string, description: Server or host name}
+        host_id: {type: string, format: uuid, nullable: true}
+        removed: {type: boolean, description: The server was removed. Its logs stay until they expire}
+        first_day: {type: string, format: date, nullable: true}
+        last_day: {type: string, format: date, nullable: true}
+        size_bytes: {type: integer, format: int64, description: Compressed}
+        gaps: {type: array, items: {$ref: '#/components/schemas/LogGap'}}
+    LogSetList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/LogSet'}}}}
+    MetricPoint:
+      type: object
+      required: [time, cpu_avg, cpu_peak, memory_avg_mb, memory_peak_mb, disk_used_mb]
+      properties:
+        time: {type: string, format: date-time, description: Start of the step}
+        cpu_avg: {type: number, description: CPU cores in use}
+        cpu_peak: {type: number}
+        memory_avg_mb: {type: integer}
+        memory_peak_mb: {type: integer}
+        disk_used_mb: {type: integer, format: int64, nullable: true}
+    MetricSeries:
+      type: object
+      required: [step_seconds, limits, points]
+      properties:
+        step_seconds: {type: integer, minimum: 60}
+        limits:
+          type: object
+          description: What the values can reach, for drawing a chart. Null means no limit
+          required: [cpu_cores, memory_mb, disk_mb]
+          properties:
+            cpu_cores: {type: number, nullable: true}
+            memory_mb: {type: integer, nullable: true}
+            disk_mb: {type: integer, format: int64, nullable: true}
+        points: {type: array, items: {$ref: '#/components/schemas/MetricPoint'}}
+    Usage:
+      type: object
+      description: The latest measurement
+      required: [cpu_cores, memory_mb, disk_used_mb]
+      properties:
+        cpu_cores: {type: number}
+        memory_mb: {type: integer}
+        disk_used_mb: {type: integer, format: int64, nullable: true}
+    Retention:
+      type: object
+      additionalProperties: false
+      required: [log_days, metric_days]
+      properties:
+        log_days: {type: integer, minimum: 30, maximum: 365}
+        metric_days: {type: integer, minimum: 30, maximum: 365}
+
+    VolumeState: {type: string, enum: [attached, retained, pending_deletion, deleted]}
+    Volume:
+      type: object
+      required: [id, host_id, label, state, template_id, minecraft_version, size_mb, instance_id, delete_after, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        host_id: {type: string, format: uuid}
+        label: {type: string}
+        state: {$ref: '#/components/schemas/VolumeState'}
+        template_id: {type: string, format: uuid, nullable: true}
+        minecraft_version: {type: string, nullable: true}
+        size_mb: {type: integer, format: int64, nullable: true}
+        instance_id: {type: string, format: uuid, nullable: true}
+        delete_after: {type: string, format: date-time, nullable: true}
+        created_at: {type: string, format: date-time}
+    VolumeList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Volume'}}}}
+
+    ProxyConfig:
+      type: object
+      required: [proxy_id, revision, applied_revision, backends]
+      properties:
+        proxy_id: {type: string, format: uuid}
+        revision: {type: integer}
+        applied_revision: {type: integer, description: Lower than revision while a change is not yet applied}
+        backends: {type: array, items: {$ref: '#/components/schemas/ProxyBackend'}}
+        forced_hosts: {type: array, items: {$ref: '#/components/schemas/ForcedHost'}, description: Domains that lead straight to certain servers}
+    ProxyBackend:
+      type: object
+      description: |
+        Either a server that the platform runs, with `server_id`, or an outside
+        one from an imported proxy, with `address` and `port`.
+      required: [id, alias, default_order, server_id, address, port, host_id, state, online, version, known_server_id]
+      properties:
+        id: {type: string, format: uuid}
+        alias: {type: string}
+        default_order: {type: integer, nullable: true, description: Position among landing servers}
+        server_id: {type: string, format: uuid, nullable: true}
+        address: {type: string, nullable: true, description: As written in the imported settings}
+        port: {type: integer, nullable: true}
+        host_id: {type: string, format: uuid, nullable: true, description: The managed host that has this address. Null means that it is unknown or has no agent}
+        state:
+          type: string
+          enum: [managed, ready_to_import, host_needed, not_supported]
+          description: not_supported means that the server's answer shows a type or version without modern forwarding
+        online: {type: boolean, nullable: true, description: Whether an outside server answers. Null if not checked yet}
+        version: {type: string, nullable: true, description: What an outside server says it runs}
+        known_server_id: {type: string, format: uuid, nullable: true, description: A managed server that already uses this address. Assign it here instead of importing it}
+    ProxyAssignment:
+      type: object
+      additionalProperties: false
+      required: [based_on, backends, landing, forced_hosts, removed, confirm_moves, confirm_restarts]
+      properties:
+        based_on: {type: integer, description: Revision the change is based on}
+        backends:
+          type: array
+          maxItems: 200
+          description: All servers that should be behind the proxy. Leave out an outside entry to drop it
+          items:
+            type: object
+            additionalProperties: false
+            required: [alias]
+            description: Give one of the two ids. Give both to put a managed server in the place of an outside entry
+            properties:
+              alias: {$ref: '#/components/schemas/Alias'}
+              server_id: {type: string, format: uuid, description: A managed server}
+              backend_id: {type: string, format: uuid, description: An existing outside entry}
+        landing: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/Alias'}, description: Names of the landing servers in order}
+        forced_hosts: {type: array, items: {$ref: '#/components/schemas/ForcedHost'}}
+        removed:
+          type: array
+          description: One entry for each managed server that leaves
+          items:
+            type: object
+            additionalProperties: false
+            required: [server_id, exposure]
+            properties:
+              server_id: {type: string, format: uuid}
+              exposure: {$ref: '#/components/schemas/Exposure'}
+              host_port: {type: integer, minimum: 1024, maximum: 65535, description: 'Required for direct. With proxy_only, players cannot reach the server'}
+        confirm_moves: {type: boolean, description: Must be true if a server leaves another proxy}
+        confirm_restarts: {type: boolean, description: Must be true to apply. Ignored by the preview}
+    ProxyPreview:
+      type: object
+      required: [restarts, moves, problems]
+      properties:
+        restarts:
+          type: array
+          description: In order
+          items:
+            type: object
+            required: [instance_id, name, kind, players_online]
+            properties:
+              instance_id: {type: string, format: uuid}
+              name: {type: string}
+              kind: {$ref: '#/components/schemas/InstanceKind'}
+              players_online: {type: integer}
+        moves:
+          type: array
+          items:
+            type: object
+            required: [server_id, from_proxy_id]
+            properties: {server_id: {type: string, format: uuid}, from_proxy_id: {type: string, format: uuid}}
+        problems:
+          type: array
+          description: The change is refused while this is not empty
+          items:
+            type: object
+            required: [alias, server_id, code, message]
+            properties:
+              alias: {type: string, nullable: true}
+              server_id: {type: string, format: uuid, nullable: true}
+              code:
+                type: string
+                enum: [move_not_confirmed, not_a_server, version_too_old, instance_busy, host_offline, name_taken, unknown_name,
+                       unknown_entry, exposure_missing, port_unavailable, no_private_address, no_forwarding_mod]
+              message: {type: string}
+    ProxyAddressHost:
+      type: object
+      additionalProperties: false
+      required: [address, host_id]
+      properties:
+        address: {type: string, minLength: 1}
+        host_id: {type: string, format: uuid, nullable: true}
+    ProxyFileInfo:
+      type: object
+      description: What velocity.toml lists. The forwarding secret is never part of it
+      required: [backends, landing, forced_hosts, forwarding_mode]
+      properties:
+        backends:
+          type: array
+          items:
+            type: object
+            required: [alias, address, port]
+            properties: {alias: {type: string}, address: {type: string}, port: {type: integer}}
+        landing: {type: array, items: {type: string}, description: Names in the order players are sent to them}
+        forced_hosts: {type: array, items: {$ref: '#/components/schemas/ForcedHost'}}
+        forwarding_mode: {type: string, enum: [modern, legacy, bungeeguard, none]}
+    ForcedHost:
+      type: object
+      additionalProperties: false
+      required: [domain, aliases]
+      properties:
+        domain: {type: string, maxLength: 253, pattern: '^[A-Za-z0-9.*_-]+$'}
+        aliases: {type: array, minItems: 1, items: {$ref: '#/components/schemas/Alias'}}
+    ImportFolder:
+      type: object
+      required: [path, items]
+      properties:
+        path: {type: string, description: Where the folder is on the host}
+        items:
+          type: array
+          items:
+            type: object
+            required: [name, kind, modified_at]
+            properties:
+              name: {type: string}
+              kind: {type: string, enum: [directory, archive]}
+              modified_at: {type: string, format: date-time}
+
+    GroupWrite:
+      type: object
+      additionalProperties: false
+      required: [name, instance_ids]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 64}
+        instance_ids: {type: array, uniqueItems: true, items: {type: string, format: uuid}, description: In restart order}
+    Group:
+      type: object
+      required: [id, name, instance_ids]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        instance_ids: {type: array, items: {type: string, format: uuid}}
+    GroupList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Group'}}}}
+    ScheduleTarget:
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type: {type: string, enum: [instance, group]}
+        id: {type: string, format: uuid}
+    ScheduleWrite:
+      type: object
+      additionalProperties: false
+      required: [name, target, cron, timezone]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 64}
+        target: {$ref: '#/components/schemas/ScheduleTarget'}
+        cron: {type: string, description: 'Five fields, e.g. "0 4 * * *"', pattern: '^\S+( \S+){4}$'}
+        timezone: {type: string, description: IANA name}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 300, description: The countdown starts at the scheduled time}
+        enabled: {type: boolean, default: true}
+    Schedule:
+      type: object
+      required: [id, name, target, cron, timezone, warning_seconds, enabled, next_run_at, updated_by]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        target: {$ref: '#/components/schemas/ScheduleTarget'}
+        cron: {type: string}
+        timezone: {type: string}
+        warning_seconds: {type: integer}
+        enabled: {type: boolean}
+        next_run_at: {type: string, format: date-time, nullable: true}
+        updated_by: {type: string, nullable: true, description: User who last changed it}
+    ScheduleList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Schedule'}}}}
+    ScheduleRunList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [due_at, outcome, reason, job_id, batch_id]
+            properties:
+              due_at: {type: string, format: date-time}
+              outcome: {type: string, enum: [started, skipped]}
+              reason: {type: string, nullable: true}
+              job_id: {type: string, format: uuid, nullable: true}
+              batch_id: {type: string, format: uuid, nullable: true}
+
+    JobType:
+      type: string
+      enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume]
+    JobState:
+      type: string
+      enum: [waiting, queued, running, disconnected, succeeded, failed, canceled, skipped]
+    JobStep:
+      type: object
+      required: [name, state]
+      properties:
+        name: {type: string}
+        state: {type: string, enum: [pending, running, succeeded, failed, skipped]}
+        message: {type: string, nullable: true}
+    Job:
+      type: object
+      required: [id, type, state, progress, steps, host_id, instance_id, volume_id, batch_id, requested_by, error, created_at, started_at, finished_at]
+      properties:
+        id: {type: string, format: uuid}
+        type: {$ref: '#/components/schemas/JobType'}
+        state: {$ref: '#/components/schemas/JobState'}
+        progress: {type: integer, minimum: 0, maximum: 100}
+        steps: {type: array, items: {$ref: '#/components/schemas/JobStep'}}
+        host_id: {type: string, format: uuid}
+        instance_id: {type: string, format: uuid, nullable: true}
+        volume_id: {type: string, format: uuid, nullable: true}
+        batch_id: {type: string, format: uuid, nullable: true}
+        requested_by: {type: string, description: 'User name, schedule name or system'}
+        error:
+          type: object
+          nullable: true
+          required: [code, message, log_tail]
+          properties:
+            code: {type: string, description: 'An agent error code from agent.openapi.yaml, instance_busy or host_offline'}
+            message: {type: string}
+            log_tail: {type: array, items: {type: string}}
+        created_at: {type: string, format: date-time}
+        started_at: {type: string, format: date-time, nullable: true}
+        finished_at: {type: string, format: date-time, nullable: true}
+    JobList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Job'}}
+        next_cursor: {type: string, nullable: true}
+    Batch:
+      type: object
+      required: [rollback, id, kind, label, state, jobs, requested_by, created_at, finished_at]
+      properties:
+        rollback:
+          type: string
+          nullable: true
+          enum: [running, succeeded, failed, null]
+          description: Only for proxy_assignment after a failure. Its jobs are added to the end of `jobs`
+        id: {type: string, format: uuid}
+        kind: {type: string, enum: [group_restart, proxy_assignment, deploy_with_proxy, remove_with_proxy]}
+        label: {type: string}
+        state: {type: string, enum: [running, succeeded, failed, canceled]}
+        jobs: {type: array, items: {$ref: '#/components/schemas/Job'}, description: In running order}
+        requested_by: {type: string}
+        created_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time, nullable: true}
+
+    PluginSourceName: {type: string, enum: [hangar, modrinth, curseforge]}
+    PluginSource:
+      type: object
+      required: [source, enabled, needs_key, key_set]
+      properties:
+        source: {$ref: '#/components/schemas/PluginSourceName'}
+        enabled: {type: boolean}
+        needs_key: {type: boolean}
+        key_set: {type: boolean}
+    PluginSourceList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/PluginSource'}}}}
+    PluginSourceUpdate:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: {type: boolean}
+        api_key: {type: string, format: password, minLength: 1, description: Leave out to keep the current key}
+    PluginProject:
+      type: object
+      required: [source, project_id, name, summary, url, downloads, installed]
+      properties:
+        source: {$ref: '#/components/schemas/PluginSourceName'}
+        project_id: {type: string}
+        name: {type: string}
+        summary: {type: string}
+        url: {type: string}
+        downloads: {type: integer, format: int64}
+        installed: {type: boolean}
+    PluginSearchResult:
+      type: object
+      required: [items, next_cursor, unavailable]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/PluginProject'}}
+        next_cursor: {type: string, nullable: true}
+        unavailable:
+          type: array
+          description: Sources with no results in this answer, and why
+          items:
+            type: object
+            required: [source, reason]
+            properties:
+              source: {$ref: '#/components/schemas/PluginSourceName'}
+              reason: {type: string, enum: [key_missing, key_rejected, no_answer]}
+    PluginVersion:
+      type: object
+      required: [version_id, name, channel, published_at, size_bytes, manual_url, dependencies]
+      properties:
+        version_id: {type: string}
+        name: {type: string}
+        channel: {type: string, enum: [release, beta, alpha]}
+        published_at: {type: string, format: date-time}
+        size_bytes: {type: integer, format: int64, nullable: true}
+        manual_url:
+          type: string
+          nullable: true
+          description: Set when the platform cannot download the file, because the author hosts it elsewhere or does not allow other tools to distribute it
+        dependencies:
+          type: array
+          items:
+            type: object
+            required: [source, project_id, name, required, installed]
+            properties:
+              source: {$ref: '#/components/schemas/PluginSourceName'}
+              project_id: {type: string, nullable: true, description: Null when the source only gives a name}
+              name: {type: string}
+              required: {type: boolean}
+              installed: {type: boolean}
+    PluginVersionList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/PluginVersion'}}}}
+    PluginOrigin: {type: string, enum: [hangar, modrinth, curseforge, manual]}
+    PluginFileName: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._+-]{0,120}\.jar$'}
+    PluginUpload:
+      type: object
+      required: [project_id, version_id, size_bytes]
+      properties:
+        project_id: {type: string, description: The file name}
+        version_id: {type: string, description: The SHA-256}
+        size_bytes: {type: integer, format: int64}
+    InstalledPlugin:
+      type: object
+      required: [source, project_id, name, url, version_id, version_name, file_name, enabled, locked, required_by, update, installed_at]
+      properties:
+        source: {$ref: '#/components/schemas/PluginOrigin'}
+        project_id: {type: string}
+        name: {type: string, description: The file name if the source did not answer}
+        url: {type: string, nullable: true}
+        version_id: {type: string}
+        version_name: {type: string, nullable: true}
+        file_name: {type: string}
+        enabled: {type: boolean}
+        locked: {type: boolean, description: The forwarding mod of a server behind a proxy. It cannot be turned off or removed}
+        required_by: {type: array, items: {type: string}, description: Names of installed plugins that need this one}
+        update:
+          type: object
+          nullable: true
+          description: The newest compatible release if it is newer. Always null for manual files
+          required: [version_id, version_name]
+          properties: {version_id: {type: string}, version_name: {type: string}}
+        installed_at: {type: string, format: date-time}
+    InstancePlugins:
+      type: object
+      required: [kind, items, staged, other_files]
+      properties:
+        kind: {type: string, enum: [plugin, mod], description: mod for fabric and forge}
+        items: {type: array, items: {$ref: '#/components/schemas/InstalledPlugin'}, description: What runs now}
+        staged:
+          type: object
+          nullable: true
+          description: A change that is not active. failed means the instance did not start with it
+          required: [state, error, items]
+          properties:
+            state: {type: string, enum: [staged, failed]}
+            error: {type: string, nullable: true}
+            items: {type: array, items: {$ref: '#/components/schemas/InstalledPlugin'}, description: The complete list after the change}
+        other_files:
+          type: array
+          nullable: true
+          description: Files that came with an import. The platform shows but never changes them. Null while the host is offline
+          items: {type: string}
+    PluginChanges:
+      type: object
+      additionalProperties: false
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [action, source, project_id]
+            properties:
+              action: {type: string, enum: [install, update, enable, disable, remove]}
+              source: {$ref: '#/components/schemas/PluginOrigin'}
+              project_id: {type: string}
+              version_id: {type: string, description: Required for install and update}
+        restart: {type: boolean, default: false, description: Restart now to apply the change}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 30}
+
+    ImportCreate:
+      type: object
+      additionalProperties: false
+      description: Send filename and size_bytes for an upload, or folder_item for something in the host's import folder.
+      required: [host_id, content]
+      properties:
+        host_id: {type: string, format: uuid}
+        content: {type: string, enum: [world, server, proxy]}
+        filename: {type: string, pattern: '\.(zip|tar\.gz)$'}
+        size_bytes: {type: integer, format: int64, minimum: 1}
+        folder_item: {$ref: '#/components/schemas/FolderItem'}
+    FolderItem: {type: string, maxLength: 255, pattern: '^[^/\x00-\x1f]+$', description: 'Name directly inside the import folder. The names . and .. are refused'}
+    ImportInspection:
+      type: object
+      required: [unpacked_bytes, worlds, warnings, proxy]
+      properties:
+        proxy: {type: object, nullable: true, allOf: [{$ref: '#/components/schemas/ProxyFileInfo'}]}
+        unpacked_bytes: {type: integer, format: int64}
+        worlds:
+          type: array
+          items:
+            type: object
+            required: [path, minecraft_version]
+            properties:
+              path: {type: string}
+              minecraft_version: {type: string, nullable: true, description: Read from level.dat. Null when too old to say}
+        warnings: {type: array, items: {type: string}}
+    Import:
+      type: object
+      required: [source, id, host_id, content, filename, size_bytes, received_bytes, state, upload_url, inspection, error, instance_id, created_at, expires_at]
+      properties:
+        id: {type: string, format: uuid}
+        host_id: {type: string, format: uuid}
+        content: {type: string, enum: [world, server, proxy]}
+        source: {type: string, enum: [upload, folder]}
+        filename: {type: string, description: Archive name or folder item}
+        size_bytes: {type: integer, format: int64, nullable: true, description: Null for a folder item until it is inspected}
+        received_bytes: {type: integer, format: int64}
+        state: {type: string, enum: [uploading, inspecting, ready, rejected, consumed, expired]}
+        upload_url: {type: string, nullable: true, description: Null for a folder item}
+        inspection:
+          type: object
+          nullable: true
+          allOf: [{$ref: '#/components/schemas/ImportInspection'}]
+        error:
+          nullable: true
+          type: object
+          required: [code, message]
+          properties: {code: {type: string}, message: {type: string}}
+        instance_id: {type: string, format: uuid, nullable: true}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+    ImportList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Import'}}}}

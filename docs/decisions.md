@@ -1,0 +1,52 @@
+# Decisions and assumptions
+
+## Settled
+
+- Go for the API and the host agent, React for the web UI, PostgreSQL for data.
+- Paper is the recommended server. Fabric and Forge 1.14 or newer are also supported, because they work with a Velocity proxy. Vanilla is not supported.
+- Velocity is the only proxy type.
+- Hosts connect through WireGuard unless they already share a private network.
+- Deleted data can be restored for 7 days. Backups come in phase 3.
+- Operators and Admins can read logs. Viewers cannot.
+- Plugin management is in the first release, with Hangar, Modrinth and CurseForge. It covers Fabric and Forge mods and Velocity plugins too, and only Admins can change them.
+- An Admin can upload a plugin by hand when a source does not allow the download. The 100 MB limit on that is a guess.
+- Admins can change all server settings after deployment.
+- The agent is installed by hand with one command from the console, never over SSH.
+- Adding a Velocity proxy also lists every server behind it, and Admins can assign several servers to a proxy at once.
+- Servers behind an imported proxy are brought in one at a time, with a short stop for each.
+- Logs of all servers and proxies are kept for at least 30 days, also after a server is removed.
+- CPU, RAM and disk use are monitored, with history.
+- The console asks an Admin for the CurseForge API key when they first use CurseForge.
+- Changing a server's Minecraft version or type waits until backups exist, in phase 3.
+- The 30-day logs cover console output and crash reports, but not separate log files that plugins write.
+- Logging pauses when a host has under 2 GB of free disk, which can leave a gap in the 30 days.
+- Operators can force kill a server, after a warning about data loss.
+- Only Admins can edit groups, but Operators can restart them.
+- Every account must use multi-factor authentication.
+- A world upload can be up to 4 GB, and a whole server archive up to 20 GB.
+- Hosts run Ubuntu LTS, Debian or Rocky Linux.
+
+## Assumptions to check
+
+The contracts work with these guesses, and each can change without a redesign.
+
+| # | Assumption | Where it shows |
+| --- | --- | --- |
+| A3 | Cross-host servers use ports 25600 to 25699 on the private address, and those are free | `hosts.backend_port_min` and `backend_port_max` |
+| A5 | A server sits behind at most one proxy | `proxy_backends` |
+| A6 | An unfinished upload is deleted after 24 hours | `imports.expires_at` |
+| A7 | The agent uses port 9443, enrollment tokens last 1 hour and certificates last 90 days | `agent-protocol.md` |
+| A8 | "All server settings" includes text settings files of the server, its plugins and its mods | `saveConfigFile` |
+| A10 | Log retention and performance history are in the first release, and history is also kept for 30 days | `updateRetention` |
+| A11 | Logs stay on each host, so losing a host loses its logs | `agent-protocol.md`, Logs |
+| A12 | Agent and control plane logs are kept for 30 days too | `log_sets` |
+| A14 | Viewers can see performance history | `getInstanceMetrics` |
+| A15 | Hosts in a WireGuard network get addresses from 10.213.0.0/24 and use UDP port 51820. The range can be changed until the first such host is enrolled. A small root helper on each host applies the list of hosts | `configureNetwork` |
+| A16 | Large worlds can be copied from a fixed import folder on the host instead of uploaded | `listImportFolder` |
+| A17 | A failed change to a proxy's servers puts the servers and proxies back as they were | `Batch.rollback` |
+
+**CurseForge needs an API key** that you apply for. When an Admin first uses CurseForge, the console asks for it, tries it against CurseForge and saves it only if it works. CurseForge's terms restrict saving data from its API, so the platform keeps only the ids and file details of an installed CurseForge file. Whether that is allowed is a question for CurseForge.
+
+**Tested outside these files:** the host agent prototype stopped real Paper servers cleanly on Docker and rootless Podman.
+
+**Not tested yet:** the installer, WireGuard, the firewall rule and starting again after a reboot. These need a real host and belong to M4 and M5. The plugin contracts follow the three sites' documentation and other tools' use of them, and have not been tried against the live sites.

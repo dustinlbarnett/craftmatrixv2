@@ -1,0 +1,13 @@
+// Package contracts embeds the M0 contracts so that code and tests can load them.
+package contracts
+
+import _ "embed"
+
+//go:embed api.openapi.yaml
+var API []byte
+
+//go:embed agent.openapi.yaml
+var Agent []byte
+
+//go:embed db/0001_init.sql
+var Schema string

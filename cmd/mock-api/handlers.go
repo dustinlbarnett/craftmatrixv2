@@ -1,0 +1,790 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"time"
+
+	"craftmatrix/internal/mocklog"
+
+	"github.com/robfig/cron/v3"
+)
+
+func orDefault(in obj, key string, def any) any {
+	if v, ok := in[key]; ok && v != nil {
+		return v
+	}
+	return def
+}
+
+func (m *mock) list(table string, keep func(obj) bool) obj {
+	items := []obj{}
+	for _, o := range m.t[table] {
+		if keep == nil || keep(o) {
+			items = append(items, o)
+		}
+	}
+	return obj{"items": items}
+}
+
+// page returns newest first. The cursor is simply an offset.
+func (m *mock) page(q *req, table string, keep func(obj) bool) obj {
+	all := m.list(table, keep)["items"].([]obj)
+	slices.Reverse(all)
+	limit, start := 50, 0
+	if n, err := strconv.Atoi(q.URL.Query().Get("limit")); err == nil {
+		limit = n
+	}
+	if n, err := strconv.Atoi(q.URL.Query().Get("cursor")); err == nil && n >= 0 {
+		start = min(n, len(all))
+	}
+	end := min(start+limit, len(all))
+	var next any
+	if end < len(all) {
+		next = strconv.Itoa(end)
+	}
+	return obj{"items": all[start:end], "next_cursor": next}
+}
+
+func matches(q *req, o obj, fields map[string]string) bool {
+	for param, field := range fields {
+		if v := q.URL.Query().Get(param); v != "" && fmt.Sprint(o[field]) != v {
+			return false
+		}
+	}
+	return true
+}
+
+func confirmName(q *req, want any) {
+	if q.URL.Query().Get("confirm_name") != want {
+		stop(409, "confirmation_mismatch", "The name does not match")
+	}
+}
+
+func (m *mock) lastAdmin(u obj) {
+	for _, o := range m.t["users"] {
+		if o["id"] != u["id"] && o["role"] == "admin" && o["disabled"] == false {
+			return
+		}
+	}
+	if u["role"] == "admin" {
+		stop(409, "last_admin", "This is the last active admin")
+	}
+}
+
+func (m *mock) hostView(h obj) obj {
+	if c, ok := h["capacity"].(obj); ok {
+		sum := 0
+		for _, i := range m.t["instances"] {
+			if i["host_id"] == h["id"] && i["state"] != "removed" {
+				sum += toInt(i["memory_mb"])
+			}
+		}
+		c["memory_allocated_mb"] = sum
+	}
+	return h
+}
+
+func toInt(v any) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case float64:
+		return int(n)
+	}
+	return 0
+}
+
+func (m *mock) problems(h obj, memory int, port any, diskMB int) []string {
+	out := []string{}
+	if h["status"] != "online" {
+		return append(out, "host_offline")
+	}
+	c := m.hostView(h)["capacity"].(obj)
+	if toInt(c["memory_total_mb"])-toInt(c["memory_allocated_mb"]) < memory {
+		out = append(out, "not_enough_memory")
+	}
+	if toInt(c["disk_free_mb"]) < diskMB {
+		out = append(out, "not_enough_disk")
+	}
+	if port != nil {
+		for _, i := range m.t["instances"] {
+			if i["host_id"] == h["id"] && i["host_port"] != nil && toInt(i["host_port"]) == toInt(port) {
+				return append(out, "port_used")
+			}
+		}
+	}
+	return out
+}
+
+// create handles both deployInstance and deployImport.
+func (m *mock) create(q *req, hostID, kind, source string, vol obj) obj {
+	in := q.in
+	m.unique("instances", "name", in["name"], nil)
+	tpl, host := m.find("templates", in["template_id"].(string)), m.find("hosts", hostID)
+	if tpl["kind"] == "server" && in["eula_accepted"] != true {
+		stop(409, "eula_not_accepted", "Accept the Minecraft EULA first")
+	}
+	direct := in["exposure"] == "direct"
+	port := in["host_port"]
+	if direct && port == nil {
+		stop(400, "invalid_request", "Direct exposure needs host_port")
+	}
+	if !direct {
+		port = nil
+		if tpl["kind"] == "proxy" {
+			stop(409, "wrong_state", "A proxy needs direct exposure")
+		}
+	}
+	join, _ := in["proxy"].(obj)
+	if join != nil && direct {
+		stop(409, "wrong_state", "A server behind a proxy must be proxy_only")
+	}
+	memory := orDefault(in, "memory_mb", tpl["memory_mb"])
+	for _, p := range m.problems(host, toInt(memory), port, 0) {
+		code := map[string]string{"host_offline": "host_offline", "port_used": "port_unavailable"}[p]
+		if code == "" {
+			code = "insufficient_capacity"
+		}
+		stop(409, code, "The host cannot fit this instance: "+p)
+	}
+	var proxy obj
+	if join != nil {
+		proxy = m.find("proxies", join["proxy_id"].(string))
+		m.available(m.find("instances", proxy["id"].(string)))
+		if join["entry"] == nil && backend(proxy, "alias", join["alias"]) != nil {
+			stop(409, "name_taken", "That name is already used on this proxy")
+		}
+	}
+	inst := obj{"id": newID(), "name": in["name"], "kind": tpl["kind"], "software": tpl["software"],
+		"minecraft_version": tpl["minecraft_version"], "host_id": hostID, "template_id": tpl["id"], "volume_id": nil,
+		"source": source, "state": "creating", "observed_at": nil, "memory_mb": memory,
+		"cpu_limit": orDefault(in, "cpu_limit", tpl["cpu_limit"]), "settings": orDefault(in, "settings", tpl["settings"]),
+		"exposure": in["exposure"], "host_port": port, "proxy_id": nil, "players": nil, "usage": nil, "active_job_id": nil, "created_at": now()}
+	if vol == nil {
+		vol = m.add("volumes", obj{"id": newID(), "host_id": hostID, "label": in["name"], "created_at": now(),
+			"template_id": tpl["id"], "minecraft_version": tpl["minecraft_version"], "size_mb": 850, "delete_after": nil})
+	}
+	vol["state"], vol["instance_id"], inst["volume_id"] = "attached", inst["id"], vol["id"]
+	checkSettings(inst["settings"].(obj), tpl["kind"], nil)
+	m.add("instances", inst)
+	m.newConfig(inst, nameOf(q.user), tpl["stop_timeout_seconds"])
+	m.players[inst["id"].(string)] = &mocklog.Players{Whitelist: mocklog.Strings(in["initial_whitelist"]), Operators: mocklog.Strings(in["initial_operators"])}
+	if tpl["kind"] == "proxy" {
+		m.add("proxies", obj{"id": inst["id"], "revision": 1, "applied_revision": 1, "backends": []obj{}, "forced_hosts": []any{}})
+	}
+	if proxy == nil {
+		return obj{"instance": inst, "job": m.single(q, kind, inst, nil), "batch": nil}
+	}
+	by := nameOf(q.user)
+	first := m.newJob(kind, inst, nil, by, "waiting", func() { m.lockForwardingMod(inst, true) })
+	m.audit("user", q.user, q.op, "instance", inst, "accepted")
+	second := m.proxyJob(proxy, by, func() { m.attach(proxy, inst, join) })
+	b := m.batch("deploy_with_proxy", inst["name"].(string), by, []obj{first, second})
+	return obj{"instance": inst, "job": first, "batch": b}
+}
+
+func (m *mock) proxyJob(proxy obj, by string, apply func()) obj {
+	proxy["revision"] = toInt(proxy["revision"]) + 1
+	rev := proxy["revision"]
+	return m.newJob("configure_proxy", m.find("instances", proxy["id"].(string)), nil, by, "waiting", func() {
+		apply()
+		proxy["applied_revision"] = rev
+	})
+}
+
+func forwardingMod(software any) any {
+	switch software {
+	case "fabric":
+		return "fabricproxy-lite"
+	case "forge":
+		return "proxy-compatible-forge"
+	}
+	return nil
+}
+
+func (m *mock) template(in obj) obj {
+	m.find("images", in["image_id"].(string))
+	if in["kind"] == "server" && orDefault(in, "minecraft_version", nil) == nil {
+		stop(400, "invalid_request", "Servers need minecraft_version")
+	}
+	if (in["kind"] == "proxy") != (in["software"] == "velocity") {
+		stop(400, "invalid_request", "The software does not match the kind")
+	}
+	oldest := map[string]string{"paper": "1.13", "fabric": "1.13", "forge": "1.14"}[in["software"].(string)]
+	if oldest != "" && compareVersions(in["minecraft_version"].(string), oldest) < 0 {
+		stop(409, "unsupported_software", "The oldest supported version is "+oldest)
+	}
+	return obj{"name": in["name"], "kind": in["kind"], "software": in["software"],
+		"minecraft_version": orDefault(in, "minecraft_version", nil), "image_id": in["image_id"], "memory_mb": in["memory_mb"],
+		"cpu_limit": orDefault(in, "cpu_limit", nil), "stop_timeout_seconds": orDefault(in, "stop_timeout_seconds", 120),
+		"settings": orDefault(in, "settings", obj{}), "forwarding_mod": forwardingMod(in["software"])}
+}
+
+func (m *mock) schedule(q *req) obj {
+	in, t := q.in, q.in["target"].(obj)
+	m.find(t["type"].(string)+"s", t["id"].(string))
+	loc, err := time.LoadLocation(in["timezone"].(string))
+	if err != nil {
+		stop(400, "invalid_request", "Unknown time zone")
+	}
+	c, err := cron.ParseStandard(in["cron"].(string))
+	if err != nil {
+		stop(400, "invalid_request", "Bad cron expression: "+err.Error())
+	}
+	enabled := orDefault(in, "enabled", true)
+	var next any
+	if enabled == true {
+		next = ts(c.Next(time.Now().In(loc)))
+	}
+	return obj{"name": in["name"], "target": t, "cron": in["cron"], "timezone": in["timezone"], "enabled": enabled,
+		"warning_seconds": orDefault(in, "warning_seconds", 300), "next_run_at": next, "updated_by": nameOf(q.user)}
+}
+
+func (m *mock) group(in obj) obj {
+	for _, id := range in["instance_ids"].([]any) {
+		if m.find("instances", id.(string))["state"] == "removed" {
+			stop(409, "wrong_state", "A member was removed")
+		}
+	}
+	return obj{"name": in["name"], "instance_ids": in["instance_ids"]}
+}
+
+func merge(dst, src obj) obj {
+	for k, v := range src {
+		dst[k] = v
+	}
+	return dst
+}
+
+func (m *mock) handlers() map[string]handlerFunc {
+	h := map[string]handlerFunc{}
+
+	// Identity and audit
+	h["getSetupStatus"] = func(*req) any { return obj{"needed": false} }
+	h["createFirstAdmin"] = func(*req) any { stop(409, "conflict", "An admin already exists"); return nil }
+	h["login"] = func(q *req) any {
+		for _, u := range m.t["users"] {
+			if u["username"] == q.in["username"] && u["disabled"] == false && q.in["password"] == mockPassword {
+				next := "enter_mfa"
+				if u["mfa_enabled"] != true {
+					next = "enroll_mfa"
+				}
+				return m.startSession(q, u, next)
+			}
+		}
+		stop(401, "unauthenticated", "Wrong user name or password")
+		return nil
+	}
+	h["verifyMfa"] = func(q *req) any {
+		if q.in["code"] != mockCode {
+			stop(401, "unauthenticated", "Wrong code")
+		}
+		s := m.sessionOf(q.Request)
+		if s.next == "enroll_mfa" {
+			stop(409, "wrong_state", "Set up multi-factor authentication first")
+		}
+		s.next = "none"
+		m.audit("user", q.user, "login", "user", q.user, "succeeded")
+		return s.view()
+	}
+	h["startMfaEnrollment"] = func(q *req) any {
+		return obj{"secret": "JBSWY3DPEHPK3PXP", "otpauth_uri": "otpauth://totp/CraftMatrix:" + nameOf(q.user) + "?secret=JBSWY3DPEHPK3PXP&issuer=CraftMatrix"}
+	}
+	h["confirmMfaEnrollment"] = func(q *req) any {
+		if q.in["code"] != mockCode {
+			stop(401, "unauthenticated", "Wrong code")
+		}
+		q.user["mfa_enabled"] = true
+		m.sessionOf(q.Request).next = "none"
+		return obj{"recovery_codes": []string{"mock-aaaa-1111", "mock-bbbb-2222"}}
+	}
+	h["getSession"] = func(q *req) any { return m.sessionOf(q.Request).view() }
+	h["logout"] = func(q *req) any {
+		c, _ := q.Cookie("cm_session")
+		delete(m.sessions, c.Value)
+		return nil
+	}
+	h["changeOwnPassword"] = func(q *req) any {
+		if q.in["current_password"] != mockPassword {
+			stop(401, "unauthenticated", "Wrong password")
+		}
+		return nil // the mock keeps its fixed password
+	}
+	h["listUsers"] = func(*req) any { return m.list("users", nil) }
+	h["createUser"] = func(q *req) any {
+		m.unique("users", "username", q.in["username"], nil)
+		u := m.add("users", user(q.in["username"].(string), q.in["role"].(string), false))
+		m.audit("user", q.user, q.op, "user", u, "succeeded")
+		return u
+	}
+	h["updateUser"] = func(q *req) any {
+		u := m.find("users", q.id())
+		if q.in["disabled"] == true || q.in["role"] != nil && q.in["role"] != "admin" {
+			m.lastAdmin(u)
+		}
+		m.audit("user", q.user, q.op, "user", u, "succeeded")
+		return merge(u, q.in)
+	}
+	h["deleteUser"] = func(q *req) any {
+		u := m.find("users", q.id())
+		m.lastAdmin(u)
+		m.audit("user", q.user, q.op, "user", u, "succeeded")
+		m.drop("users", func(o obj) bool { return o["id"] == q.id() })
+		return nil
+	}
+	h["resetUserCredentials"] = func(q *req) any {
+		u := m.find("users", q.id())
+		if q.in["clear_mfa"] == true {
+			u["mfa_enabled"] = false
+		}
+		m.audit("user", q.user, q.op, "user", u, "succeeded")
+		return nil
+	}
+	h["listAuditEvents"] = func(q *req) any {
+		from, to := q.URL.Query().Get("from"), q.URL.Query().Get("to")
+		return m.page(q, "audit", func(o obj) bool {
+			at, _ := time.Parse(time.RFC3339Nano, o["occurred_at"].(string))
+			if t, err := time.Parse(time.RFC3339, from); err == nil && at.Before(t) {
+				return false
+			}
+			if t, err := time.Parse(time.RFC3339, to); err == nil && at.After(t) {
+				return false
+			}
+			return matches(q, o, map[string]string{"actor_id": "actor_id", "target_id": "target_id", "action": "action"})
+		})
+	}
+
+	// Hosts
+	h["listHosts"] = func(*req) any {
+		for _, o := range m.t["hosts"] {
+			m.hostView(o)
+		}
+		return m.list("hosts", nil)
+	}
+	h["createHost"] = func(q *req) any {
+		m.unique("hosts", "name", q.in["name"], nil)
+		host := m.newHost(q)
+		m.audit("user", q.user, q.op, "host", host, "succeeded")
+		return m.openEnrollment(q, host)
+	}
+	h["getHost"] = func(q *req) any { return m.hostView(m.find("hosts", q.id())) }
+	h["updateHost"] = func(q *req) any {
+		host := m.find("hosts", q.id())
+		if q.in["name"] != nil {
+			m.unique("hosts", "name", q.in["name"], q.id())
+		}
+		if n := host["network"].(obj); n["mode"] == "wireguard" && q.in["private_address"] != nil {
+			stop(400, "invalid_request", "The control plane picks the address for WireGuard")
+		} else if e, ok := q.in["wireguard_endpoint"]; ok {
+			if n["mode"] != "wireguard" {
+				stop(400, "invalid_request", "This host does not use WireGuard")
+			}
+			n["endpoint"] = e
+			delete(q.in, "wireguard_endpoint")
+		}
+		return merge(host, q.in)
+	}
+	h["deleteHost"] = func(q *req) any {
+		host := m.find("hosts", q.id())
+		for _, i := range m.t["instances"] {
+			if i["host_id"] == q.id() && i["state"] != "removed" {
+				stop(409, "host_not_empty", "The host still has instances")
+			}
+		}
+		for _, v := range m.t["volumes"] {
+			if v["host_id"] == q.id() && v["state"] != "deleted" && q.URL.Query().Get("abandon_volumes") != "true" {
+				stop(409, "host_not_empty", "The host still has retained volumes")
+			}
+		}
+		m.audit("user", q.user, q.op, "host", host, "succeeded")
+		m.drop("hosts", func(o obj) bool { return o["id"] == q.id() })
+		m.drop("volumes", func(o obj) bool { return o["host_id"] == q.id() })
+		return nil
+	}
+	h["renewEnrollmentToken"] = func(q *req) any { return m.openEnrollment(q, m.find("hosts", q.id())) }
+	m.wireguardHandlers(h)
+	h["getInstallCommand"] = func(q *req) any { return m.installCommand(q.Request, m.find("hosts", q.id())) }
+	h["downloadInstallFile"] = func(*req) any { return nil } // served by m.installFile
+	h["enrollHost"] = func(q *req) any {
+		host := m.find("hosts", q.id())
+		if code := m.tryEnroll(host); code != "" {
+			stop(409, code, "Simulated failure: "+code)
+		}
+		m.audit("user", q.user, q.op, "host", host, "succeeded")
+		return m.hostView(host)
+	}
+
+	// Catalog
+	h["listImages"] = func(*req) any { return m.list("images", nil) }
+	h["approveImage"] = func(q *req) any {
+		m.unique("images", "reference", q.in["reference"], nil)
+		return m.add("images", obj{"id": newID(), "reference": q.in["reference"], "kind": q.in["kind"]})
+	}
+	h["deleteImage"] = func(q *req) any {
+		m.find("images", q.id())
+		for _, t := range m.t["templates"] {
+			if t["image_id"] == q.id() {
+				stop(409, "in_use", "A template uses this image")
+			}
+		}
+		m.drop("images", func(o obj) bool { return o["id"] == q.id() })
+		return nil
+	}
+	h["listTemplates"] = func(*req) any {
+		return m.list("templates", func(o obj) bool { return !m.archived[o["id"].(string)] })
+	}
+	h["createTemplate"] = func(q *req) any {
+		m.unique("templates", "name", q.in["name"], nil)
+		return m.add("templates", merge(obj{"id": newID()}, m.template(q.in)))
+	}
+	h["replaceTemplate"] = func(q *req) any {
+		t := m.find("templates", q.id())
+		m.unique("templates", "name", q.in["name"], q.id())
+		return merge(t, m.template(q.in))
+	}
+	h["archiveTemplate"] = func(q *req) any {
+		m.find("templates", q.id())
+		m.archived[q.id()] = true
+		return nil
+	}
+	h["checkPlacement"] = func(q *req) any {
+		items := []obj{}
+		for _, host := range m.t["hosts"] {
+			p := m.problems(host, toInt(q.in["memory_mb"]), q.in["host_port"], toInt(q.in["disk_mb"]))
+			items = append(items, obj{"host_id": host["id"], "fits": len(p) == 0, "problems": p})
+		}
+		return obj{"items": items}
+	}
+
+	// Instances
+	h["listInstances"] = func(q *req) any {
+		return m.list("instances", func(o obj) bool {
+			return o["state"] != "removed" && matches(q, o, map[string]string{"host_id": "host_id", "kind": "kind"})
+		})
+	}
+	h["getInstance"] = func(q *req) any { return m.find("instances", q.id()) }
+	h["deployInstance"] = func(q *req) any {
+		id, ok := q.in["volume_id"].(string)
+		if !ok {
+			return m.create(q, q.in["host_id"].(string), "deploy", "new", nil)
+		}
+		v, tpl := m.find("volumes", id), m.find("templates", q.in["template_id"].(string))
+		if v["state"] != "retained" || v["host_id"] != q.in["host_id"] {
+			stop(409, "wrong_state", "The volume is not free on this host")
+		}
+		checkVersion(v["minecraft_version"], tpl["minecraft_version"], q.in["accept_world_upgrade"])
+		return m.create(q, q.in["host_id"].(string), "deploy", "existing_volume", v)
+	}
+	h["removeInstance"] = func(q *req) any {
+		inst := m.find("instances", q.id())
+		confirmName(q, inst["name"])
+		m.available(inst)
+		for _, p := range m.t["proxies"] {
+			if p["id"] == q.id() && len(p["backends"].([]obj)) > 0 {
+				stop(409, "in_use", "The proxy still has servers")
+			}
+		}
+		vol := m.find("volumes", inst["volume_id"].(string))
+		done := func() {
+			vol["state"], vol["instance_id"] = "retained", nil
+			m.removeInstance(inst)
+		}
+		if inst["proxy_id"] == nil {
+			return obj{"instance": inst, "job": m.single(q, "remove", inst, done), "batch": nil}
+		}
+		if q.URL.Query().Get("confirm_restarts") != "true" {
+			stop(409, "confirmation_mismatch", "The proxy restarts too, so confirm_restarts is needed")
+		}
+		proxy, by := m.find("proxies", inst["proxy_id"].(string)), nameOf(q.user)
+		m.available(m.find("instances", proxy["id"].(string)))
+		first := m.proxyJob(proxy, by, func() {
+			proxy["backends"], inst["proxy_id"] = without(proxy["backends"].([]obj), inst["id"]), nil
+		})
+		second := m.newJob("remove", inst, nil, by, "waiting", done)
+		m.audit("user", q.user, q.op, "instance", inst, "accepted")
+		return obj{"instance": inst, "job": second, "batch": m.batch("remove_with_proxy", inst["name"].(string), by, []obj{first, second})}
+	}
+	action := func(kind string, from ...string) handlerFunc {
+		return func(q *req) any {
+			inst := m.find("instances", q.id())
+			if !slices.Contains(from, inst["state"].(string)) {
+				stop(409, "wrong_state", fmt.Sprintf("Cannot %s an instance that is %s", kind, inst["state"]))
+			}
+			return m.single(q, kind, inst, nil)
+		}
+	}
+	h["startInstance"] = action("start", "stopped", "crashed")
+	h["stopInstance"] = action("stop", "running", "unhealthy")
+	h["restartInstance"] = action("restart", "running", "unhealthy")
+	h["killInstance"] = action("kill", "running", "unhealthy", "starting", "stopping")
+	h["setInstanceExposure"] = func(q *req) any {
+		inst := m.find("instances", q.id())
+		direct := q.in["exposure"] == "direct"
+		switch {
+		case inst["kind"] != "server":
+			stop(409, "wrong_state", "Only servers have this setting")
+		case direct && inst["proxy_id"] != nil:
+			stop(409, "already_behind_proxy", "Take the server out from behind its proxy first")
+		case direct && q.in["host_port"] == nil:
+			stop(400, "invalid_request", "Direct exposure needs host_port")
+		case direct && slices.Contains(m.problems(m.find("hosts", inst["host_id"].(string)), 0, q.in["host_port"], 0), "port_used"):
+			stop(409, "port_unavailable", "That port is used")
+		}
+		exposure, port := q.in["exposure"], q.in["host_port"]
+		if !direct {
+			port = nil
+		}
+		return m.single(q, "configure_instance", inst, func() { inst["exposure"], inst["host_port"] = exposure, port })
+	}
+
+	// Volumes
+	h["listVolumes"] = func(q *req) any {
+		return m.list("volumes", func(o obj) bool { return matches(q, o, map[string]string{"state": "state"}) })
+	}
+	h["deleteVolume"] = func(q *req) any {
+		v := m.find("volumes", q.id())
+		confirmName(q, v["label"])
+		if q.URL.Query().Get("immediately") == "true" {
+			if v["state"] != "pending_deletion" {
+				stop(409, "wrong_state", "Mark the volume for deletion first")
+			}
+			v["delete_after"] = now()
+			go m.runJob(m.newJob("delete_volume", nil, v, nameOf(q.user), "queued", func() { v["state"] = "deleted" }))
+		} else {
+			if v["state"] != "retained" {
+				stop(409, "wrong_state", "Only retained volumes can be deleted")
+			}
+			v["state"], v["delete_after"] = "pending_deletion", ts(time.Now().AddDate(0, 0, 7))
+		}
+		m.audit("user", q.user, q.op, "volume", v, "accepted")
+		return v
+	}
+	h["restoreVolume"] = func(q *req) any {
+		v := m.find("volumes", q.id())
+		if v["state"] != "pending_deletion" {
+			stop(409, "wrong_state", "The volume is not waiting for deletion")
+		}
+		v["state"], v["delete_after"] = "retained", nil
+		m.audit("user", q.user, q.op, "volume", v, "succeeded")
+		return v
+	}
+
+	// Proxies
+	m.proxyHandlers(h)
+
+	// Groups and schedules
+	h["listGroups"] = func(*req) any { return m.list("groups", nil) }
+	h["createGroup"] = func(q *req) any {
+		m.unique("groups", "name", q.in["name"], nil)
+		return m.add("groups", merge(obj{"id": newID()}, m.group(q.in)))
+	}
+	h["replaceGroup"] = func(q *req) any {
+		g := m.find("groups", q.id())
+		m.unique("groups", "name", q.in["name"], q.id())
+		return merge(g, m.group(q.in))
+	}
+	h["deleteGroup"] = func(q *req) any {
+		m.find("groups", q.id())
+		m.drop("groups", func(o obj) bool { return o["id"] == q.id() })
+		m.drop("schedules", func(o obj) bool { return o["target"].(obj)["id"] == q.id() })
+		return nil
+	}
+	h["restartGroup"] = func(q *req) any {
+		g := m.find("groups", q.id())
+		b := m.groupRestart(g, nameOf(q.user))
+		m.audit("user", q.user, q.op, "group", g, "accepted")
+		return b
+	}
+	h["listSchedules"] = func(*req) any { return m.list("schedules", nil) }
+	h["createSchedule"] = func(q *req) any {
+		m.unique("schedules", "name", q.in["name"], nil)
+		return m.add("schedules", merge(obj{"id": newID()}, m.schedule(q)))
+	}
+	h["replaceSchedule"] = func(q *req) any {
+		s := m.find("schedules", q.id())
+		m.unique("schedules", "name", q.in["name"], q.id())
+		return merge(s, m.schedule(q))
+	}
+	h["deleteSchedule"] = func(q *req) any {
+		m.find("schedules", q.id())
+		m.drop("schedules", func(o obj) bool { return o["id"] == q.id() })
+		return nil
+	}
+	h["listScheduleRuns"] = func(q *req) any {
+		m.find("schedules", q.id())
+		return m.list("runs", func(o obj) bool { return o["schedule_id_internal"] == q.id() })
+	}
+
+	// Jobs
+	h["listJobs"] = func(q *req) any {
+		return m.page(q, "jobs", func(o obj) bool {
+			return matches(q, o, map[string]string{"instance_id": "instance_id", "batch_id": "batch_id", "state": "state"})
+		})
+	}
+	h["getJob"] = func(q *req) any { return m.find("jobs", q.id()) }
+	h["getBatch"] = func(q *req) any { return m.find("batches", q.id()) }
+	h["cancelBatch"] = func(q *req) any {
+		b := m.find("batches", q.id())
+		for _, j := range b["jobs"].([]obj) {
+			if j["state"] == "waiting" {
+				j["state"], j["finished_at"] = "canceled", now()
+			}
+		}
+		return b
+	}
+	h["streamEvents"] = func(*req) any { return nil } // served by m.events
+
+	m.pluginHandlers(h)
+	m.logHandlers(h)
+	m.settingsHandlers(h)
+
+	// Import
+	h["listImports"] = func(*req) any { return m.list("imports", nil) }
+	h["getImport"] = func(q *req) any { return m.find("imports", q.id()) }
+	h["createImport"] = func(q *req) any {
+		host := m.find("hosts", q.in["host_id"].(string))
+		if host["status"] != "online" {
+			stop(409, "host_offline", "The host is not reachable")
+		}
+		id := newID()
+		i := obj{"id": id, "host_id": host["id"], "content": q.in["content"], "source": "folder", "filename": q.in["folder_item"],
+			"size_bytes": nil, "received_bytes": int64(0), "state": "uploading", "upload_url": nil,
+			"inspection": nil, "error": nil, "instance_id": nil, "created_at": now(), "expires_at": ts(time.Now().Add(24 * time.Hour))}
+		if item, ok := q.in["folder_item"].(string); ok {
+			if !mocklog.InFolder(item) {
+				stop(404, "not_found", "That is not in the import folder")
+			}
+			m.inspect(m.add("imports", i), 1<<20)
+			return i
+		}
+		if q.in["filename"] == nil || q.in["size_bytes"] == nil {
+			stop(400, "invalid_request", "Give filename and size_bytes, or folder_item")
+		}
+		size, limit := int64(q.in["size_bytes"].(float64)), int64(20<<30)
+		if q.in["content"] == "world" {
+			limit = 4 << 30
+		}
+		if size > limit {
+			stop(413, "too_large", "The archive is over the limit")
+		}
+		i["source"], i["filename"], i["size_bytes"], i["upload_url"] = "upload", q.in["filename"], size, "/api/v1/uploads/"+id
+		return m.add("imports", i)
+	}
+	h["listImportFolder"] = func(q *req) any {
+		if m.find("hosts", q.id())["status"] != "online" {
+			stop(409, "host_offline", "The host is not reachable")
+		}
+		return mocklog.ImportFolder()
+	}
+	h["cancelImport"] = func(q *req) any {
+		m.find("imports", q.id())
+		m.drop("imports", func(o obj) bool { return o["id"] == q.id() })
+		return nil
+	}
+	h["getUploadOffset"] = func(q *req) any {
+		i := m.find("imports", q.id())
+		head := q.w.Header()
+		head.Set("Tus-Resumable", "1.0.0")
+		head.Set("Cache-Control", "no-store")
+		head.Set("Upload-Offset", fmt.Sprint(i["received_bytes"]))
+		head.Set("Upload-Length", fmt.Sprint(i["size_bytes"]))
+		return nil
+	}
+	h["uploadChunk"] = func(q *req) any {
+		i := m.find("imports", q.id())
+		have, size := i["received_bytes"].(int64), i["size_bytes"].(int64)
+		if off, _ := strconv.ParseInt(q.Header.Get("Upload-Offset"), 10, 64); off != have {
+			stop(409, "offset_mismatch", fmt.Sprintf("The upload is at %d", have))
+		}
+		// Reading must not block other requests, so the lock is released.
+		m.mu.Unlock()
+		n, _ := io.Copy(io.Discard, io.LimitReader(q.Body, size-have+1))
+		m.mu.Lock()
+		if have+n > size {
+			stop(413, "too_large", "More bytes than announced")
+		}
+		i["received_bytes"] = have + n
+		if have+n == size {
+			m.inspect(i, size)
+		}
+		m.publish("import", i)
+		q.w.Header().Set("Tus-Resumable", "1.0.0")
+		q.w.Header().Set("Upload-Offset", fmt.Sprint(have+n))
+		return nil
+	}
+	h["deployImport"] = func(q *req) any {
+		i, tpl := m.find("imports", q.id()), m.find("templates", q.in["template_id"].(string))
+		if i["state"] != "ready" {
+			stop(409, "wrong_state", "The archive is not ready")
+		}
+		worlds := i["inspection"].(obj)["worlds"].([]obj)
+		if len(worlds) > 0 {
+			checkVersion(worlds[0]["minecraft_version"], tpl["minecraft_version"], q.in["accept_world_upgrade"])
+		}
+		if (i["content"] == "proxy") != (tpl["kind"] == "proxy") {
+			stop(409, "wrong_state", "The template does not fit the imported files")
+		}
+		info, _ := i["inspection"].(obj)["proxy"].(obj)
+		if info != nil && info["forwarding_mode"] != "modern" && q.in["accept_forwarding_change"] != true {
+			stop(409, "forwarding_change_not_confirmed", "The servers behind this proxy must switch to modern forwarding first")
+		}
+		if to, ok := q.in["replaces_backend"].(obj); ok {
+			entry := backend(m.find("proxies", to["proxy_id"].(string)), "id", to["backend_id"])
+			if entry == nil || entry["server_id"] != nil || q.in["proxy"] != nil {
+				stop(409, "wrong_state", "That is not an outside entry of this proxy")
+			}
+			q.in["proxy"] = obj{"proxy_id": to["proxy_id"], "alias": entry["alias"], "entry": entry}
+		}
+		out := m.create(q, i["host_id"].(string), "import", "imported", nil)
+		if info != nil {
+			m.addOutside(out["instance"].(obj)["id"], info)
+		}
+		i["state"], i["instance_id"] = "consumed", out["instance"].(obj)["id"]
+		m.publish("import", i)
+		return out
+	}
+	return h
+}
+
+func (m *mock) inspect(i obj, size int64) {
+	i["state"] = "inspecting"
+	code := m.failNext["inspect"]
+	delete(m.failNext, "inspect")
+	time.AfterFunc(m.step, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if code != "" {
+			i["state"], i["error"] = "rejected", obj{"code": code, "message": "Simulated failure: " + code}
+		} else {
+			i["state"], i["size_bytes"], i["inspection"] = "ready", size, mocklog.Inspection(i["content"].(string), size)
+		}
+		m.publish("import", i)
+	})
+}
+
+func checkVersion(world, target, accepted any) {
+	w, ok1 := world.(string)
+	t, ok2 := target.(string)
+	if !ok1 || !ok2 {
+		return
+	}
+	switch c := compareVersions(w, t); {
+	case c > 0:
+		stop(409, "world_downgrade", "The world was saved by a newer Minecraft version")
+	case c < 0 && accepted != true:
+		stop(409, "world_upgrade_not_confirmed", "Loading the world on a newer version cannot be undone")
+	}
+}
+
+// compareVersions compares dotted numbers such as 1.21.4.
+func compareVersions(a, b string) int {
+	parse := func(s string) (out [4]int) {
+		fmt.Sscanf(s, "%d.%d.%d.%d", &out[0], &out[1], &out[2], &out[3])
+		return
+	}
+	x, y := parse(a), parse(b)
+	return slices.Compare(x[:], y[:])
+}

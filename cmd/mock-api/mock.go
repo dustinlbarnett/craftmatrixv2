@@ -1,0 +1,339 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"craftmatrix/contracts"
+	"craftmatrix/internal/mocklog"
+	"craftmatrix/internal/speccheck"
+
+	"github.com/getkin/kin-openapi/openapi3"
+)
+
+const (
+	mockPassword = "mock-password"
+	mockCode     = "000000"
+)
+
+type obj = map[string]any
+
+type session struct {
+	user obj
+	csrf string
+	next string
+}
+
+type mock struct {
+	mu       sync.Mutex
+	step     time.Duration
+	t        map[string][]obj // table name to rows, oldest first
+	sessions map[string]*session
+	failNext map[string]string // job type to error code
+	subs     map[chan string]bool
+	auditSeq int
+	keep     obj // retention settings
+	// All by instance id.
+	revisions map[string][]obj
+	subnet    string // WireGuard range
+	files     map[string]mocklog.Files
+	players   map[string]*mocklog.Players
+	archived  map[string]bool   // template ids
+	plugins   map[string][]obj  // volume id to the plugins in use
+	staged    map[string]obj    // volume id to a change that is not in use
+	uploads   map[string]bool   // file name and SHA-256 of uploaded plugins
+	onDone    map[string]func() // job id to its effect on success
+}
+
+func newMock(step time.Duration) *mock {
+	m := &mock{step: step}
+	m.reset()
+	return m
+}
+
+func newID() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+func ts(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+func now() string           { return ts(time.Now()) }
+
+// problem stops a handler with an error response.
+type problem struct {
+	status    int
+	code, msg string
+}
+
+func stop(status int, code, msg string) { panic(problem{status, code, msg}) }
+
+func (m *mock) find(table, id string) obj {
+	for _, o := range m.t[table] {
+		if o["id"] == id {
+			return o
+		}
+	}
+	stop(404, "not_found", "No such item in "+table)
+	return nil
+}
+
+func (m *mock) add(table string, o obj) obj {
+	m.t[table] = append(m.t[table], o)
+	return o
+}
+
+func (m *mock) drop(table string, match func(obj) bool) {
+	kept := []obj{}
+	for _, o := range m.t[table] {
+		if !match(o) {
+			kept = append(kept, o)
+		}
+	}
+	m.t[table] = kept
+}
+
+func (m *mock) unique(table, field string, value any, exceptID any) {
+	for _, o := range m.t[table] {
+		if o["id"] != exceptID && o["state"] != "removed" && strings.EqualFold(fmt.Sprint(o[field]), fmt.Sprint(value)) {
+			stop(409, "name_taken", "That name is already used")
+		}
+	}
+}
+
+func (m *mock) publish(event string, o obj) {
+	b, _ := json.Marshal(o)
+	for ch := range m.subs {
+		select {
+		case ch <- fmt.Sprintf("event: %s\ndata: %s\n\n", event, b):
+		default: // a slow reader misses events, as the contract allows
+		}
+	}
+}
+
+func (m *mock) audit(actorType string, user obj, action, targetType string, target obj, outcome string) {
+	m.auditSeq++
+	e := obj{"id": m.auditSeq, "occurred_at": now(), "actor_type": actorType, "actor_id": nil, "actor_name": actorType,
+		"source_ip": nil, "action": action, "target_type": nil, "target_id": nil, "target_name": nil,
+		"outcome": outcome, "job_id": nil, "details": obj{}}
+	if user != nil {
+		e["actor_id"], e["actor_name"], e["source_ip"] = user["id"], user["username"], "127.0.0.1"
+	}
+	if target != nil {
+		e["target_type"], e["target_id"] = targetType, target["id"]
+		for _, f := range []string{"name", "label", "username", "filename", "reference"} {
+			if n, ok := target[f]; ok {
+				e["target_name"] = n
+			}
+		}
+	}
+	m.add("audit", e)
+}
+
+// req is what a handler receives. Its result is sent as JSON.
+type req struct {
+	*http.Request
+	w    http.ResponseWriter
+	in   obj
+	user obj
+	op   string
+}
+
+func (r *req) id() string { return r.PathValue("id") }
+
+func (m *mock) sessionOf(r *http.Request) *session {
+	c, err := r.Cookie("cm_session")
+	if err != nil {
+		return nil
+	}
+	return m.sessions[c.Value]
+}
+
+var rank = map[string]int{"viewer": 1, "operator": 2, "admin": 3}
+
+func (m *mock) authorize(r *http.Request, op *openapi3.Operation) (int, string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	need := fmt.Sprint(op.Extensions["x-min-role"])
+	if need == "public" {
+		return 0, ""
+	}
+	s := m.sessionOf(r)
+	if s == nil {
+		return 401, "unauthenticated"
+	}
+	if r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("X-CSRF-Token") != s.csrf {
+		return 403, "csrf_failed"
+	}
+	if need == "session" {
+		return 0, ""
+	}
+	if s.next != "none" {
+		return 403, "mfa_required"
+	}
+	if rank[s.user["role"].(string)] < rank[need] {
+		m.audit("user", s.user, op.OperationID, "", nil, "denied")
+		return 403, "forbidden"
+	}
+	return 0, ""
+}
+
+func (m *mock) handler() (http.Handler, error) {
+	c, err := speccheck.New(contracts.API)
+	if err != nil {
+		return nil, err
+	}
+	c.Authorize = m.authorize
+	mux := http.NewServeMux()
+	handlers := m.handlers()
+	streams := map[string]http.HandlerFunc{"streamEvents": m.events, "streamLogs": m.followLogs, "downloadLogs": m.downloadLogs, "downloadInstallFile": m.installFile}
+	for path, item := range c.Doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			h := handlers[op.OperationID]
+			if h == nil {
+				return nil, fmt.Errorf("the mock does not implement %s", op.OperationID)
+			}
+			delete(handlers, op.OperationID)
+			success := 200
+			for code := range op.Responses.Map() {
+				if n, err := strconv.Atoi(code); err == nil {
+					success = n
+				}
+			}
+			serve := m.serve(op.OperationID, success, h)
+			if s := streams[op.OperationID]; s != nil {
+				serve = s
+			}
+			mux.HandleFunc(method+" /api/v1"+path, serve)
+		}
+	}
+	for id := range handlers {
+		return nil, fmt.Errorf("%s is not in the contract", id)
+	}
+	root := http.NewServeMux()
+	root.Handle("/api/v1/", c.Wrap(mux))
+	root.Handle("/__mock/", m.controls())
+	return root, nil
+}
+
+type handlerFunc func(*req) any
+
+func (m *mock) serve(op string, success int, h handlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := &req{Request: r, w: w, op: op, in: obj{}}
+		if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			json.NewDecoder(r.Body).Decode(&q.in)
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if s := m.sessionOf(r); s != nil {
+			q.user = s.user
+		}
+		defer func() {
+			if p := recover(); p != nil {
+				e, ok := p.(problem)
+				if !ok {
+					panic(p)
+				}
+				speccheck.WriteError(w, e.status, e.code, e.msg)
+			}
+		}()
+		out := h(q)
+		if success == 204 || r.Method == "HEAD" {
+			w.WriteHeader(success)
+			return
+		}
+		speccheck.WriteJSON(w, success, out)
+	}
+}
+
+func (m *mock) startSession(q *req, user obj, next string) obj {
+	b := make([]byte, 32)
+	rand.Read(b)
+	tok := base64.RawURLEncoding.EncodeToString(b)
+	s := &session{user: user, csrf: newID(), next: next}
+	m.sessions[tok] = s
+	http.SetCookie(q.w, &http.Cookie{Name: "cm_session", Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	return s.view()
+}
+
+func (s *session) view() obj {
+	return obj{"user": s.user, "csrf_token": s.csrf, "next_step": s.next, "expires_at": ts(time.Now().Add(12 * time.Hour))}
+}
+
+func (m *mock) events(w http.ResponseWriter, r *http.Request) {
+	ch := make(chan string, 256)
+	m.mu.Lock()
+	m.subs[ch] = true
+	m.mu.Unlock()
+	defer func() { m.mu.Lock(); delete(m.subs, ch); m.mu.Unlock() }()
+	w.Header().Set("Content-Type", "text/event-stream")
+	fmt.Fprint(w, ": connected\n\n")
+	for {
+		http.NewResponseController(w).Flush()
+		select {
+		case <-r.Context().Done():
+			return
+		case e := <-ch:
+			fmt.Fprint(w, e)
+		}
+	}
+}
+
+func (m *mock) downloadLogs(w http.ResponseWriter, r *http.Request) {
+	mocklog.Download(w, r.URL.Query())
+}
+
+func (m *mock) followLogs(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	for {
+		l := mocklog.Line(time.Now())
+		b, _ := json.Marshal(l)
+		fmt.Fprintf(w, "id: %s\nevent: log\ndata: %s\n\n", l["time"], b)
+		http.NewResponseController(w).Flush()
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(m.step):
+		}
+	}
+}
+
+// controls let a person or test cause situations. They are not in the contract.
+func (m *mock) controls() http.Handler {
+	mux := http.NewServeMux()
+	handle := func(pattern string, f func(in obj, r *http.Request)) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			in := obj{}
+			json.NewDecoder(r.Body).Decode(&in)
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			defer func() {
+				if p := recover(); p != nil {
+					http.Error(w, fmt.Sprint(p), 400)
+				}
+			}()
+			f(in, r)
+			w.WriteHeader(204)
+		})
+	}
+	handle("POST /__mock/fail-next", func(in obj, _ *http.Request) {
+		m.failNext[in["type"].(string)] = in["code"].(string)
+	})
+	handle("POST /__mock/hosts/{id}/status", func(in obj, r *http.Request) {
+		h := m.find("hosts", r.PathValue("id"))
+		h["status"] = in["status"].(string)
+		m.publish("host", h)
+	})
+	handle("POST /__mock/schedules/{id}/run", func(_ obj, r *http.Request) { m.runSchedule(m.find("schedules", r.PathValue("id"))) })
+	handle("POST /__mock/reset", func(obj, *http.Request) { m.reset() })
+	return mux
+}

@@ -1,0 +1,72 @@
+-- Checks the rules the schema enforces. Run on an empty database after
+-- 0001_init.sql, with psql -v ON_ERROR_STOP=1. Leaves nothing behind.
+BEGIN;
+CREATE FUNCTION pg_temp.must_fail(what text, stmt text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    BEGIN
+        EXECUTE stmt;
+        SET CONSTRAINTS ALL IMMEDIATE;
+    EXCEPTION WHEN integrity_constraint_violation OR raise_exception THEN
+        RETURN;
+    END;
+    RAISE EXCEPTION USING MESSAGE = 'allowed but must fail: ' || what, ERRCODE = 'assert_failure';
+END $$;
+
+INSERT INTO hosts (id, name, agent_address) VALUES
+    ('00000000-0000-4000-8000-00000000000a', 'a', 'a'), ('00000000-0000-4000-8000-00000000000b', 'b', 'b');
+INSERT INTO approved_images (id, reference, kind) VALUES
+    ('00000000-0000-4000-8000-000000000011', 'server', 'server'), ('00000000-0000-4000-8000-000000000012', 'proxy', 'proxy');
+INSERT INTO templates (id, name, kind, software, minecraft_version, image_id, memory_mb) VALUES
+    ('00000000-0000-4000-8000-000000000021', 'fabric', 'server', 'fabric', '1.21.4', '00000000-0000-4000-8000-000000000011', 2048),
+    ('00000000-0000-4000-8000-000000000022', 'velocity', 'proxy', 'velocity', NULL, '00000000-0000-4000-8000-000000000012', 512);
+INSERT INTO volumes (id, host_id, engine_name, label)
+    SELECT ('00000000-0000-4000-8000-00000000003' || n)::uuid, '00000000-0000-4000-8000-00000000000a', 'v' || n, 'v' || n FROM generate_series(1, 5) n;
+INSERT INTO instances (id, host_id, template_id, volume_id, name, kind, software, image_reference, source, exposure, eula_accepted_at) VALUES
+    ('00000000-0000-4000-8000-000000000041', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000021', '00000000-0000-4000-8000-000000000031', 's1', 'server', 'fabric', 'x', 'new', 'proxy_only', now()),
+    ('00000000-0000-4000-8000-000000000042', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000022', '00000000-0000-4000-8000-000000000032', 'p1', 'proxy', 'velocity', 'x', 'new', 'direct', NULL),
+    ('00000000-0000-4000-8000-000000000043', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000022', '00000000-0000-4000-8000-000000000033', 'p2', 'proxy', 'velocity', 'x', 'new', 'direct', NULL);
+INSERT INTO instance_ports VALUES ('00000000-0000-4000-8000-000000000042', '00000000-0000-4000-8000-00000000000a', 'game', 25565, 25565, 'tcp', 'public');
+INSERT INTO proxy_configs (proxy_id, forwarding_secret_enc) VALUES ('00000000-0000-4000-8000-000000000042', 'x'), ('00000000-0000-4000-8000-000000000043', 'x');
+INSERT INTO proxy_backends (proxy_id, server_id, alias) VALUES ('00000000-0000-4000-8000-000000000042', '00000000-0000-4000-8000-000000000041', 's1');
+INSERT INTO jobs (type, host_id, instance_id, state, requester_name) VALUES ('restart', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041', 'running', 'x');
+
+SELECT pg_temp.must_fail('two active jobs on one instance', $$INSERT INTO jobs (type, host_id, instance_id, requester_name) VALUES ('stop', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041', 'x')$$);
+SELECT pg_temp.must_fail('failed job without an error code', $$UPDATE jobs SET state = 'failed', finished_at = now()$$);
+SELECT pg_temp.must_fail('server behind two proxies', $$INSERT INTO proxy_backends (proxy_id, server_id, alias) VALUES ('00000000-0000-4000-8000-000000000043', '00000000-0000-4000-8000-000000000041', 's1')$$);
+SELECT pg_temp.must_fail('proxy behind a proxy', $$INSERT INTO proxy_backends (proxy_id, server_id, alias) VALUES ('00000000-0000-4000-8000-000000000043', '00000000-0000-4000-8000-000000000042', 'p')$$);
+SELECT pg_temp.must_fail('port used twice on a host', $$INSERT INTO instance_ports VALUES ('00000000-0000-4000-8000-000000000043', '00000000-0000-4000-8000-00000000000a', 'game', 25565, 25565, 'tcp', 'public')$$);
+SELECT pg_temp.must_fail('port row on the wrong host', $$INSERT INTO instance_ports VALUES ('00000000-0000-4000-8000-000000000043', '00000000-0000-4000-8000-00000000000b', 'game', 25565, 25565, 'tcp', 'public')$$);
+SELECT pg_temp.must_fail('server without the EULA', $$UPDATE instances SET eula_accepted_at = NULL WHERE name = 's1'$$);
+SELECT pg_temp.must_fail('vanilla template', $$UPDATE templates SET software = 'vanilla' WHERE name = 'fabric'$$);
+SELECT pg_temp.must_fail('proxy image on a server template', $$UPDATE templates SET image_id = '00000000-0000-4000-8000-000000000012' WHERE name = 'fabric'$$);
+SELECT pg_temp.must_fail('schedule with two targets or none', $$INSERT INTO schedules (name, cron, timezone, next_run_at) VALUES ('x', '0 4 * * *', 'UTC', now())$$);
+SELECT pg_temp.must_fail('pending deletion without a date', $$UPDATE volumes SET state = 'pending_deletion' WHERE label = 'v5'$$);
+INSERT INTO plugin_syncs (volume_id) VALUES ('00000000-0000-4000-8000-000000000031');
+INSERT INTO volume_plugins (volume_id, list, source, project_id, version_id, file_name, size_bytes, sha256) VALUES ('00000000-0000-4000-8000-000000000031', 'active', 'curseforge', '1', '1', 'x.jar', 1, repeat('a', 64));
+SELECT pg_temp.must_fail('a key for a source that needs none', $$UPDATE plugin_sources SET api_key_enc = 'x' WHERE source = 'hangar'$$);
+SELECT pg_temp.must_fail('plugin file outside its folder', $$INSERT INTO volume_plugins (volume_id, list, source, project_id, version_id, file_name, size_bytes, sha256) VALUES ('00000000-0000-4000-8000-000000000031', 'active', 'hangar', 'x', '1', '../x.jar', 1, repeat('a', 64))$$);
+SELECT create_metric_partition('2026-01-01');
+INSERT INTO metric_samples VALUES ('2026-01-01 00:00Z', '00000000-0000-4000-8000-00000000000a', NULL, 1, 2, 10, 20, 5);
+SELECT pg_temp.must_fail('the same host minute twice', $$INSERT INTO metric_samples VALUES ('2026-01-01 00:00Z', '00000000-0000-4000-8000-00000000000a', NULL, 1, 2, 10, 20, 5)$$);
+SELECT pg_temp.must_fail('public WireGuard range', $$UPDATE wireguard_settings SET subnet = '8.8.8.0/24'$$);
+SELECT pg_temp.must_fail('logs kept under 30 days', $$UPDATE retention_settings SET log_days = 29$$);
+INSERT INTO log_sets (id, source, host_id, instance_id) VALUES ('00000000-0000-4000-8000-000000000041', 'instance', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041');
+SELECT pg_temp.must_fail('deleting an instance that has logs', $$DELETE FROM instances WHERE name = 's1'$$);
+SELECT pg_temp.must_fail('WireGuard key on a shared network', $$INSERT INTO hosts (name, agent_address, network_mode, wireguard_public_key) VALUES ('wg', '192.0.2.99', 'shared', repeat('A', 43) || '=')$$);
+INSERT INTO proxy_backends (proxy_id, alias, outside_address, outside_port) VALUES ('00000000-0000-4000-8000-000000000042', 'Old Lobby', 'localhost', 25566);
+SELECT pg_temp.must_fail('entry with neither server nor address', $$INSERT INTO proxy_backends (proxy_id, alias) VALUES ('00000000-0000-4000-8000-000000000042', 'x')$$);
+SELECT pg_temp.must_fail('entry with both server and address', $$UPDATE proxy_backends SET outside_address = 'a', outside_port = 1 WHERE alias = 's1'$$);
+SELECT pg_temp.must_fail('same name in other case', $$INSERT INTO proxy_backends (proxy_id, alias, outside_address, outside_port) VALUES ('00000000-0000-4000-8000-000000000042', 'old lobby', 'b', 1)$$);
+SELECT pg_temp.must_fail('quote in a name', $$INSERT INTO proxy_backends (proxy_id, alias, outside_address, outside_port) VALUES ('00000000-0000-4000-8000-000000000042', 'a"b', 'b', 1)$$);
+INSERT INTO settings_revisions (instance_id, number, state, memory_mb) VALUES ('00000000-0000-4000-8000-000000000041', 1, 'active', 2048), ('00000000-0000-4000-8000-000000000041', 2, 'pending', 4096);
+SELECT pg_temp.must_fail('two pending settings revisions', $$INSERT INTO settings_revisions (instance_id, number, memory_mb) VALUES ('00000000-0000-4000-8000-000000000041', 3, 4096)$$);
+SELECT pg_temp.must_fail('two active settings revisions', $$UPDATE settings_revisions SET state = 'active' WHERE number = 2$$);
+INSERT INTO audit_events (actor_type, actor_name, action, outcome) VALUES ('system', 'system', 'x', 'accepted');
+SELECT pg_temp.must_fail('changing the audit log', $$DELETE FROM audit_events$$);
+DO $$ BEGIN
+    ASSERT (SELECT forwarding_mod FROM templates WHERE name = 'fabric') = 'fabricproxy-lite';
+END $$;
+-- Removing a server frees its name and volume.
+UPDATE instances SET removed_at = now(), observed_state = 'removed', volume_id = NULL WHERE name = 'p2';
+ROLLBACK;
+\echo constraints ok

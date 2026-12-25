@@ -1,0 +1,323 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"slices"
+	"strings"
+)
+
+const mockBadKey = "bad-key" // the mock refuses this key and accepts any other
+
+// project is one entry in the mock catalog. Real sources have their own ids.
+type project struct {
+	source, id, name, summary string
+	software                  []string
+	needs                     string // id of a required project
+	manual                    bool
+}
+
+var catalog = []project{
+	{"hangar", "ViaVersion/ViaVersion", "ViaVersion", "Lets newer clients join older servers", []string{"paper", "velocity"}, "", false},
+	{"hangar", "ViaVersion/ViaBackwards", "ViaBackwards", "Lets older clients join newer servers", []string{"paper", "velocity"}, "ViaVersion/ViaVersion", false},
+	{"hangar", "mock/ExternalOnly", "ExternalOnly", "Hosted on the author's own site", []string{"paper"}, "", true},
+	{"modrinth", "mock-luckperms", "LuckPerms", "Permissions", []string{"paper", "fabric", "forge", "velocity"}, "", false},
+	{"modrinth", "mock-lithium", "Lithium", "Server performance", []string{"fabric"}, "", false},
+	{"curseforge", "100001", "WorldEdit", "Edits many blocks at once", []string{"paper", "fabric", "forge"}, "", false},
+	{"curseforge", "100002", "NoThirdParty", "The author does not allow other tools to distribute it", []string{"paper"}, "", true},
+}
+
+func (m *mock) seedPlugins() {
+	for _, s := range []string{"hangar", "modrinth", "curseforge"} {
+		m.add("sources", obj{"id": s, "source": s, "enabled": true, "needs_key": s == "curseforge", "key_set": false})
+	}
+}
+
+func (p project) url() string { return "https://example.invalid/" + p.source + "/" + p.id }
+
+func (p project) file(version string) string { return p.name + "-" + version + ".jar" }
+
+func sourceView(o obj) obj {
+	return obj{"source": o["source"], "enabled": o["enabled"], "needs_key": o["needs_key"], "key_set": o["key_set"]}
+}
+
+func keyMissing(o obj) bool { return o["needs_key"] == true && o["key_set"] != true }
+
+func (m *mock) usable(source string) {
+	o := m.find("sources", source)
+	if o["enabled"] != true {
+		stop(409, "source_unavailable", "This source is turned off")
+	}
+	if keyMissing(o) {
+		stop(409, "source_key_missing", "This source needs an API key")
+	}
+}
+
+func (m *mock) lookup(source, id any) project {
+	m.usable(source.(string))
+	p, ok := inCatalog(source, id)
+	if !ok {
+		stop(404, "not_found", "No such project")
+	}
+	return p
+}
+
+func has(list []obj, source, id string) bool {
+	return slices.ContainsFunc(list, func(o obj) bool { return o["source"] == source && o["project_id"] == id })
+}
+
+func (m *mock) pluginHandlers(h map[string]handlerFunc) {
+	installed := func(inst obj) []obj {
+		if v, ok := inst["volume_id"].(string); ok {
+			return m.plugins[v]
+		}
+		return nil
+	}
+	h["listPluginSources"] = func(*req) any {
+		items := []obj{}
+		for _, o := range m.t["sources"] {
+			items = append(items, sourceView(o))
+		}
+		return obj{"items": items}
+	}
+	h["updatePluginSource"] = func(q *req) any {
+		o := m.find("sources", q.PathValue("source"))
+		if key := q.in["api_key"]; key != nil {
+			if o["needs_key"] != true {
+				stop(400, "invalid_request", "This source needs no key")
+			}
+			if key == mockBadKey {
+				stop(409, "source_key_rejected", "The source refused this key")
+			}
+			o["key_set"] = true
+		}
+		o["enabled"] = q.in["enabled"]
+		m.audit("user", q.user, q.op, "plugin_source", o, "succeeded")
+		return sourceView(o)
+	}
+	h["listInstancePlugins"] = func(q *req) any {
+		inst := m.find("instances", q.id())
+		view := func(list []obj) []obj {
+			items := []obj{}
+			for _, p := range list {
+				v := merge(obj{"update": nil, "required_by": requiredBy(list, p)}, p)
+				if p["version_id"] == "1.0.0" {
+					v["update"] = obj{"version_id": "1.1.0", "version_name": "1.1.0"}
+				}
+				items = append(items, v)
+			}
+			return items
+		}
+		kind := "plugin"
+		if inst["software"] == "fabric" || inst["software"] == "forge" {
+			kind = "mod"
+		}
+		out := obj{"kind": kind, "items": view(installed(inst)), "staged": nil, "other_files": []string{}}
+		if s := m.staged[inst["volume_id"].(string)]; s != nil {
+			out["staged"] = obj{"state": s["state"], "error": s["error"], "items": view(s["items"].([]obj))}
+		}
+		return out
+	}
+	h["searchPlugins"] = func(q *req) any {
+		inst, items := m.find("instances", q.id()), []obj{}
+		query, only := strings.ToLower(q.URL.Query().Get("q")), q.URL.Query().Get("source")
+		if only != "" {
+			m.usable(only)
+		}
+		unavailable := []obj{}
+		for _, o := range m.t["sources"] {
+			if only == "" && o["enabled"] == true && keyMissing(o) {
+				unavailable = append(unavailable, obj{"source": o["source"], "reason": "key_missing"})
+			}
+		}
+		for i, p := range catalog {
+			src := m.find("sources", p.source)
+			if only != "" && only != p.source || src["enabled"] != true || keyMissing(src) ||
+				!slices.Contains(p.software, inst["software"].(string)) || !strings.Contains(strings.ToLower(p.name+" "+p.summary), query) {
+				continue
+			}
+			items = append(items, obj{"source": p.source, "project_id": p.id, "name": p.name, "summary": p.summary, "url": p.url(),
+				"downloads": 1000 * (i + 1), "installed": has(installed(inst), p.source, p.id)})
+		}
+		return obj{"items": items, "next_cursor": nil, "unavailable": unavailable}
+	}
+	h["listPluginVersions"] = func(q *req) any {
+		inst, p := m.find("instances", q.id()), m.lookup(q.URL.Query().Get("source"), q.URL.Query().Get("project_id"))
+		items := []obj{}
+		if slices.Contains(p.software, inst["software"].(string)) {
+			for _, v := range []string{"1.1.0", "1.0.0"} {
+				deps := []obj{}
+				if p.needs != "" {
+					d := m.lookup(p.source, p.needs)
+					deps = append(deps, obj{"source": d.source, "project_id": d.id, "name": d.name, "required": true, "installed": has(installed(inst), d.source, d.id)})
+				}
+				var manual any
+				if p.manual {
+					manual = p.url()
+				}
+				items = append(items, obj{"version_id": v, "name": v, "channel": "release", "published_at": now(), "size_bytes": 1 << 20,
+					"manual_url": manual, "dependencies": deps})
+			}
+		}
+		return obj{"items": items}
+	}
+	h["uploadPluginFile"] = func(q *req) any {
+		h := sha256.New()
+		n, _ := io.Copy(h, io.LimitReader(q.Body, 100<<20+1))
+		if n > 100<<20 {
+			stop(413, "too_large", "The file is over 100 MB")
+		}
+		name, sum := q.URL.Query().Get("file_name"), hex.EncodeToString(h.Sum(nil))
+		m.uploads[name+sum] = true
+		return obj{"project_id": name, "version_id": sum, "size_bytes": n}
+	}
+	h["discardPluginChanges"] = func(q *req) any {
+		inst := m.find("instances", q.id())
+		vol := inst["volume_id"].(string)
+		if m.staged[vol] == nil {
+			stop(409, "wrong_state", "There is no staged change")
+		}
+		return m.single(q, "sync_plugins", inst, func() { delete(m.staged, vol) })
+	}
+	h["changePlugins"] = func(q *req) any {
+		inst := m.find("instances", q.id())
+		m.available(inst)
+		vol := inst["volume_id"].(string)
+		next := slices.Clone(installed(inst))
+		if s := m.staged[vol]; s != nil && s["state"] == "staged" {
+			next = slices.Clone(s["items"].([]obj))
+		}
+		for _, c := range q.in["changes"].([]any) {
+			next = m.change(inst, next, c.(obj))
+		}
+		for _, o := range next {
+			if p, ok := inCatalog(o["source"], o["project_id"]); ok && p.needs != "" && !has(next, p.source, p.needs) {
+				stop(409, "missing_dependency", p.name+" needs "+p.needs)
+			}
+		}
+		more := []string{}
+		if inst["state"] == "stopped" {
+			more = []string{"write_plugins"}
+		} else if q.in["restart"] == true {
+			more = []string{"warn_players", "save_world", "stop", "write_plugins", "start", "health_check"}
+		}
+		m.staged[vol] = obj{"state": "staged", "error": nil, "items": next}
+		j := m.single(q, "sync_plugins", inst, nil)
+		for _, n := range more {
+			j["steps"] = append(j["steps"].([]obj), obj{"name": n, "state": "pending", "message": nil})
+		}
+		return j
+	}
+}
+
+func inCatalog(source, id any) (project, bool) {
+	i := slices.IndexFunc(catalog, func(p project) bool { return p.source == source && p.id == id })
+	if i < 0 {
+		return project{}, false
+	}
+	return catalog[i], true
+}
+
+func requiredBy(list []obj, item obj) []string {
+	names := []string{}
+	for _, o := range list {
+		if p, ok := inCatalog(o["source"], o["project_id"]); ok && p.needs != "" && p.source == item["source"] && p.needs == item["project_id"] {
+			names = append(names, p.name)
+		}
+	}
+	return names
+}
+
+func (m *mock) change(inst obj, next []obj, in obj) []obj {
+	source, id := in["source"].(string), in["project_id"].(string)
+	action, v := in["action"].(string), ""
+	at := slices.IndexFunc(next, func(o obj) bool { return o["source"] == source && o["project_id"] == id })
+	if (action == "install") != (at < 0) {
+		stop(409, "wrong_state", "Cannot "+action+" "+id)
+	}
+	if at >= 0 && next[at]["locked"] == true && (action == "remove" || action == "disable") {
+		stop(409, "plugin_locked", "The proxy needs this mod")
+	}
+	switch action {
+	case "remove":
+		return slices.Delete(next, at, at+1)
+	case "enable", "disable":
+		next[at] = merge(merge(obj{}, next[at]), obj{"enabled": action == "enable"})
+		return next
+	}
+	if v, _ = in["version_id"].(string); v == "" {
+		stop(400, "invalid_request", "version_id is needed")
+	}
+	o := obj{"source": source, "project_id": id, "version_id": v, "enabled": true, "locked": false, "installed_at": now()}
+	if source == "manual" {
+		if !m.uploads[id+v] {
+			stop(404, "not_found", "Upload the file first")
+		}
+		merge(o, obj{"name": id, "url": nil, "version_name": nil, "file_name": id})
+	} else {
+		p := m.lookup(source, id)
+		switch {
+		case v != "1.0.0" && v != "1.1.0":
+			stop(404, "not_found", "No such version")
+		case !slices.Contains(p.software, inst["software"].(string)):
+			stop(409, "plugin_incompatible", p.name+" does not support this server type")
+		case p.manual:
+			stop(409, "plugin_manual_download", p.name+" has to be downloaded from its own page")
+		}
+		merge(o, obj{"name": p.name, "url": p.url(), "version_name": v, "file_name": p.file(v)})
+	}
+	if at < 0 {
+		return append(next, o)
+	}
+	o["enabled"], o["locked"] = next[at]["enabled"], next[at]["locked"]
+	next[at] = o
+	return next
+}
+
+// addPluginStep shows that a start also applies staged plugins.
+func (m *mock) addPluginStep(j, inst obj) {
+	if inst == nil || j["type"] == "sync_plugins" || inst["volume_id"] == nil {
+		return
+	}
+	s := m.staged[inst["volume_id"].(string)]
+	steps := j["steps"].([]obj)
+	at := slices.IndexFunc(steps, func(o obj) bool { return o["name"] == "start" })
+	if s != nil && s["state"] == "staged" && at >= 0 {
+		j["steps"] = slices.Insert(steps, at, obj{"name": "write_plugins", "state": "pending", "message": nil})
+	}
+}
+
+func (m *mock) pluginsApplied(inst obj) {
+	vol := inst["volume_id"].(string)
+	if s := m.staged[vol]; s != nil {
+		m.plugins[vol] = s["items"].([]obj)
+		delete(m.staged, vol)
+	}
+}
+
+func (m *mock) pluginsFailed(inst obj) {
+	if s := m.staged[inst["volume_id"].(string)]; s != nil {
+		s["state"], s["error"] = "failed", "The server did not start with these plugins"
+	}
+}
+
+// lockForwardingMod adds or unlocks the mod that Fabric and Forge need behind a
+// proxy. It reports whether the server needs one.
+func (m *mock) lockForwardingMod(inst obj, locked bool) bool {
+	id, ok := forwardingMod(inst["software"]).(string)
+	if !ok {
+		return false
+	}
+	vol := inst["volume_id"].(string)
+	list := slices.Clone(m.plugins[vol])
+	at := slices.IndexFunc(list, func(o obj) bool { return o["project_id"] == id })
+	if at >= 0 {
+		list[at] = merge(merge(obj{}, list[at]), obj{"locked": locked, "enabled": true})
+	} else if locked {
+		list = append(list, obj{"source": "modrinth", "project_id": id, "name": id, "url": "https://example.invalid/modrinth/" + id,
+			"version_id": "1.1.0", "version_name": "1.1.0", "file_name": id + "-1.1.0.jar", "enabled": true, "locked": true, "installed_at": now()})
+	}
+	m.plugins[vol] = list
+	return true
+}
