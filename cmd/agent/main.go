@@ -24,10 +24,12 @@ import (
 	"craftmatrix/internal/agent/core"
 	"craftmatrix/internal/agent/core/install"
 	"craftmatrix/internal/agent/core/netd"
+	"craftmatrix/internal/agent/observe"
 	"craftmatrix/internal/agent/ops"
 	"craftmatrix/internal/agent/ops/engine"
 	"craftmatrix/internal/agent/ops/volume"
 	"craftmatrix/internal/agent/unpack"
+	"craftmatrix/internal/observe/logstore"
 )
 
 const usage = `Usage: craftmatrix-agent <command>
@@ -124,6 +126,9 @@ func run(config string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	ownLog := logstore.NewTee(slog.NewTextHandler(os.Stderr, nil))
+	slog.SetDefault(slog.New(ownLog))
+
 	opsDir, err := c.StatePath("operations")
 	if err != nil {
 		return err
@@ -155,12 +160,20 @@ func run(config string) error {
 		return err
 	}
 	defer uploads.Close()
-	backend, err := ops.New(ops.Options{Engine: eng, StateDir: c.StateDir, Binary: self, PrivateAddress: network.PrivateAddress, Import: importer{uploads}})
+	var backend *ops.Ops
+	monitoring, err := observe.New(observe.Options{Socket: c.EngineSocket, StateDir: c.StateDir,
+		VolumeSizeMB: func(id string) (int64, bool) { return backend.VolumeSizeMB(id) },
+		EngineDir:    func(ctx context.Context) string { i, _ := backend.Engine(ctx); return i.DataDir }})
+	if err != nil {
+		return err
+	}
+	backend, err = ops.New(ops.Options{Engine: eng, StateDir: c.StateDir, Binary: self, PrivateAddress: network.PrivateAddress,
+		Import: importer{uploads}, BeforeRemove: monitoring.BeforeRemove})
 	if err != nil {
 		return err
 	}
 	server, err := core.NewServer(ctx, core.Options{Config: c, Backend: backend, Operations: operations, Network: network,
-		Routes: []func(*http.ServeMux){uploads.Register}})
+		Routes: []func(*http.ServeMux){uploads.Register, monitoring.Routes}})
 	if errors.Is(err, core.ErrNoIdentity) {
 		slog.Info(err.Error())
 		<-ctx.Done()
@@ -172,6 +185,11 @@ func run(config string) error {
 	if err != nil {
 		return err
 	}
+	recorded := make(chan struct{})
+	go func() {
+		defer close(recorded)
+		monitoring.Run(ctx, server.HostID(), ownLog)
+	}()
 	go func() {
 		for ctx.Err() == nil {
 			if _, err := backend.Engine(ctx); err == nil {
@@ -186,7 +204,10 @@ func run(config string) error {
 	}()
 	err = server.Serve(ctx, l)
 	operations.Wait()
-	if ctx.Err() != nil && hostStops() {
+	asked := ctx.Err() != nil // before stop, which ends ctx in any case
+	stop()
+	<-recorded
+	if asked && hostStops() {
 		slog.Info("the host shuts down, so all servers are stopped cleanly")
 		c, cancel := context.WithTimeout(context.Background(), install.ShutdownTime)
 		defer cancel()
