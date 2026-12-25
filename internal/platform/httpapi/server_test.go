@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -75,11 +76,26 @@ func TestFailures(t *testing.T) {
 	}
 }
 
+type countingReader struct {
+	io.Reader
+	n int
+}
+
+func (r *countingReader) Read(b []byte) (int, error) {
+	n, err := r.Reader.Read(b)
+	r.n += n
+	return n, err
+}
+
 // Uploads reach their handler as a stream, without a limit.
 func TestBinaryBodyIsNotRead(t *testing.T) {
 	const size = 9 << 20
+	body := &countingReader{Reader: strings.NewReader(strings.Repeat("x", size))}
 	var got int
 	h := serve(t, "admin", nil, map[string]httpapi.Stream{"uploadChunk": func(q *httpapi.Request) error {
+		if body.n != 0 {
+			t.Errorf("%d bytes were read before the handler", body.n)
+		}
 		b := make([]byte, 1<<20)
 		for {
 			n, err := q.Body.Read(b)
@@ -92,7 +108,7 @@ func TestBinaryBodyIsNotRead(t *testing.T) {
 		q.W.WriteHeader(204)
 		return nil
 	}})
-	r := httptest.NewRequest("PATCH", "/api/v1/uploads/00000000-0000-4000-8000-000000000001", strings.NewReader(strings.Repeat("x", size)))
+	r := httptest.NewRequest("PATCH", "/api/v1/uploads/00000000-0000-4000-8000-000000000001", body)
 	r.Header.Set("Content-Type", "application/offset+octet-stream")
 	r.Header.Set("Upload-Offset", "0")
 	r.Header.Set("Tus-Resumable", "1.0.0")

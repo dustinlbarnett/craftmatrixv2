@@ -1,0 +1,138 @@
+import { expect, ids, test } from "./console";
+
+const proxy = `/servers/${ids.proxy}/proxy`;
+
+test("renames, reorders and takes out servers behind a proxy", async ({ ui, page }) => {
+  await ui.enter(proxy);
+  await ui.field("Name for players").first().fill("hub");
+  await page.getByRole("checkbox", { name: "Players can land here" }).nth(1).check();
+  await ui.button("Move survival up").click();
+  await ui.button("Add domain").click();
+  await ui.field("Domain").fill("hub.example.com");
+  await ui.field("Server").selectOption("hub");
+  await ui.button("Review changes").click();
+  await expect(page.getByRole("list", { name: "Restarts" })).toContainText("main-proxy");
+  await expect(ui.button("Apply")).toBeDisabled();
+  await ui.check(/will be disconnected|These restart now/).check();
+  await ui.button("Apply").click();
+  await expect(ui.text("Everything is done.")).toBeVisible();
+
+  await ui.open(proxy);
+  await expect(ui.field("Name for players").first()).toHaveValue("survival");
+  await expect(ui.field("Domain")).toHaveValue("hub.example.com");
+  await ui.button("Take out survival").click();
+  await expect(ui.text("Leaves this proxy: survival")).toBeVisible();
+  await ui.button("Review changes").click();
+  await ui.choice("On its own port").check();
+  await ui.field("Port for survival").fill("25580");
+  await ui.check(/will be disconnected|These restart now/).check();
+  await ui.button("Apply").click();
+  await expect(ui.text("Everything is done.")).toBeVisible();
+
+  await ui.open(`/servers/${ids.survival}/settings`);
+  await ui.field("Port").fill("25581");
+  await ui.button("Change").click();
+  await ui.dialog(/change how players join/).getByRole("button", { name: "Restart" }).click();
+  await expect(ui.button("Change")).toBeDisabled();
+  await expect(ui.button("Restart")).toBeEnabled();
+
+  await ui.open(proxy);
+  await ui.button("Add servers").click();
+  await ui.check(/survival.*Its own port will close/).check();
+  await ui.button("Add").click();
+  await expect(ui.link("survival")).toBeVisible();
+});
+
+test("puts everything back when a proxy change fails", async ({ ui }) => {
+  await ui.enter(proxy);
+  await ui.button("Take out survival").click();
+  await ui.button("Review changes").click();
+  await ui.check(/will be disconnected|These restart now/).check();
+  await ui.failNext("configure_instance", "config_rolled_back");
+  await ui.button("Apply").click();
+  await expect(ui.text("A step failed, so nothing has changed")).toBeVisible();
+});
+
+test("restarts a group in order, and cancels the rest", async ({ ui, page }) => {
+  await ui.enter("/groups");
+  await ui.button("New group").click();
+  await ui.field("Name").fill("Games");
+  await ui.field("Add a server").selectOption("survival");
+  await ui.field("Add a server").selectOption("lobby");
+  await ui.button("Move lobby up").click();
+  await ui.button("Save").click();
+  await expect(ui.row(/Games lobby, then survival/)).toBeVisible();
+
+  await ui.button("Restart Everything").click();
+  await ui.button("Restart group").click();
+  await expect(ui.heading("Restart group Everything")).toBeVisible();
+  await ui.button("Cancel the rest").click();
+  await expect(page.getByRole("list", { name: "Jobs" })).toContainText("Canceled");
+  await ui.link("Activity").first().click();
+  await expect(ui.row(/^Restart/).first()).toBeVisible();
+});
+
+test("schedules restarts and shows past runs", async ({ ui, page }) => {
+  await ui.enter("/groups", "operator");
+  await expect(ui.button("New group")).toBeHidden();
+  await ui.button("New schedule").click();
+  await ui.field("Name").fill("Weekend");
+  await ui.field("Restart").selectOption("lobby");
+  await ui.field("How often").selectOption("On certain days");
+  await ui.field("Time").fill("05:30");
+  await ui.check("Monday").uncheck();
+  await ui.check("Saturday").check();
+  await ui.check("Sunday").check();
+  await ui.button("Save").click();
+  await expect(ui.row(/Weekend lobby Sunday and Saturday at 05:30/)).toBeVisible();
+  await page.getByRole("switch", { name: "Weekend is on" }).click();
+  await expect(ui.row(/Weekend.*Paused/)).toBeVisible();
+  await ui.button("Delete Weekend").click();
+  await ui.button("Delete schedule").click();
+  await expect(ui.row(/Weekend/)).toBeHidden();
+
+  await page.request.post(`/__mock/schedules/${ids.schedule}/run`);
+  await ui.button("Past runs of Nightly restart").click();
+  await expect(ui.row(/Started/)).toBeVisible();
+  await ui.button("Details").click();
+  await expect(ui.heading("Restart group Everything")).toBeVisible();
+});
+
+test("manages templates and images", async ({ ui }) => {
+  await ui.enter("/templates");
+  await ui.button("Approve image").click();
+  await ui.field("Image").fill("docker.io/itzg/minecraft-server:java17");
+  await ui.button("Approve").click();
+  await expect(ui.row(/java17 Servers/)).toBeVisible();
+  await ui.button("New template").click();
+  await ui.field("Name").fill("Forge 1.20.1");
+  await ui.field("Type").selectOption("Forge");
+  await ui.field("Minecraft version").fill("1.20.1");
+  await ui.field("Image").selectOption("docker.io/itzg/minecraft-server:java17");
+  await ui.button("Save").click();
+  await expect(ui.row(/^Forge 1.20.1 Forge 1.20.1 4 GB/)).toBeVisible();
+  await ui.button("Edit Forge 1.20.1").click();
+  await ui.field("Memory").fill("8192");
+  await ui.button("Save").click();
+  await expect(ui.row(/^Forge 1.20.1 Forge 1.20.1 8 GB/)).toBeVisible();
+  await ui.button("Remove Forge 1.20.1").click();
+  await ui.button("Remove template").click();
+  await expect(ui.row(/^Forge/)).toBeHidden();
+});
+
+test("changes platform settings", async ({ ui, page }) => {
+  await ui.enter("/settings");
+  await ui.field("Logs").fill("60");
+  await ui.button("Save").first().click();
+  await expect(ui.field("Logs")).toHaveValue("60");
+  await expect(ui.button("Save").first()).toBeDisabled();
+  await ui.field("Logs").fill("45");
+  await ui.button("Save").first().click();
+  await ui.button("Save and delete").click();
+  await expect(ui.dialog("Delete older data?")).toBeHidden();
+  await ui.field("Address range").fill("10.77.0.0/24");
+  await ui.button("Save").last().click();
+  await expect(ui.button("Save").last()).toBeDisabled();
+  await page.getByRole("switch", { name: "Use Hangar" }).click();
+  await expect(page.getByRole("switch", { name: "Use Hangar" })).not.toBeChecked();
+});

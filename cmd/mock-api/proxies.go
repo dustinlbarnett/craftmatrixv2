@@ -70,7 +70,7 @@ func (m *mock) proxyView(p obj) obj {
 				v["state"] = "ready_to_import"
 			}
 			for _, i := range m.t["instances"] {
-				if b["host_id"] != nil && i["host_id"] == b["host_id"] && i["host_port"] != nil && toInt(i["host_port"]) == toInt(b["port"]) {
+				if b["host_id"] != nil && i["kind"] == "server" && i["host_id"] == b["host_id"] && i["host_port"] != nil && toInt(i["host_port"]) == toInt(b["port"]) {
 					v["known_server_id"] = i["id"]
 				}
 			}

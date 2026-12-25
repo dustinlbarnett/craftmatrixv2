@@ -1,0 +1,57 @@
+import type { Schema } from "@/api/client";
+import { tidy } from "@/lib/settings";
+
+/** What a person fills in to create a server, for a new one and for an import. */
+export type Plan = {
+  templateId: string;
+  name: string;
+  memory: number | null;
+  cpu: number | null;
+  settings: Schema["InstanceSettings"];
+  exposure: Schema["Exposure"];
+  port: number | null;
+  proxyId: string;
+  alias: string;
+  landing: boolean;
+  proxyRestart: boolean;
+  eula: boolean;
+  upgrade: boolean;
+  forwarding: boolean;
+};
+
+export const emptyPlan: Plan = {
+  templateId: "", name: "", memory: null, cpu: null, settings: {}, exposure: "proxy_only", port: 25565,
+  proxyId: "", alias: "", landing: false, proxyRestart: false, eula: false, upgrade: false, forwarding: false,
+};
+
+/** Fills a plan with what a template says. */
+export function withTemplate(plan: Plan, t: Schema["Template"]): Plan {
+  return {
+    ...plan, templateId: t.id, memory: t.memory_mb, cpu: t.cpu_limit, settings: { ...t.settings },
+    exposure: t.kind === "proxy" ? "direct" : plan.exposure, proxyId: t.kind === "proxy" ? "" : plan.proxyId, eula: t.kind === "proxy" ? false : plan.eula,
+  };
+}
+
+const namePattern = /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/;
+export const nameProblem = (name: string, taken: string[]): string | null =>
+  !name ? null : !namePattern.test(name) ? "Use 2 to 40 small letters, digits and dashes. It cannot start or end with a dash." : taken.includes(name) ? "Another server has this name." : null;
+
+/** The parts of a request that deploying and importing share. */
+export function toRequest(plan: Plan, t: Schema["Template"]) {
+  const joins = t.kind === "server" && plan.exposure === "proxy_only" && plan.proxyId;
+  return {
+    name: plan.name,
+    template_id: t.id,
+    exposure: plan.exposure,
+    host_port: plan.exposure === "direct" ? plan.port : null,
+    memory_mb: plan.memory ?? t.memory_mb,
+    cpu_limit: plan.cpu,
+    settings: tidy(plan.settings),
+    eula_accepted: t.kind === "server" && plan.eula,
+    accept_world_upgrade: plan.upgrade,
+    ...(joins ? { proxy: { proxy_id: plan.proxyId, alias: plan.alias.trim() || plan.name, landing: plan.landing, confirm_restarts: true as const } } : {}),
+  };
+}
+
+export const playerNames = (text: string): string[] => [...new Set(text.split(/[\s,]+/).filter(Boolean))];
+export const badNames = (names: string[]): string[] => names.filter((n) => !/^[A-Za-z0-9_]{3,16}$/.test(n));

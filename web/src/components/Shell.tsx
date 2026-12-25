@@ -1,0 +1,90 @@
+import { Dialog as Radix } from "radix-ui";
+import { Menu as MenuIcon, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { NavLink } from "react-router";
+import { icons, type IconName } from "./icons";
+import css from "./Shell.module.css";
+
+export type NavItem = { to: string; label: string; icon: IconName };
+export type NavGroup = { label?: string; items: NavItem[] };
+
+export function Brand() {
+  return (
+    <span className={css.brand}>
+      <svg viewBox="0 0 14 14" width="22" height="22" aria-hidden="true">
+        <path className={css.mark} d="M0 0h6.5v6.5H0zM7.5 7.5H14V14H7.5z" />
+        <path className={css.markSoft} d="M7.5 0H14v6.5H7.5zM0 7.5h6.5V14H0z" />
+      </svg>
+      CraftMatrix
+    </span>
+  );
+}
+
+function Nav({ groups, onPick }: { groups: NavGroup[]; onPick?: () => void }) {
+  return (
+    <nav aria-label="Main" className={css.nav}>
+      {groups.map((group, i) => (
+        <div key={group.label ?? i} role="group" aria-label={group.label} className={css.group}>
+          {group.label && <span className={css.groupLabel}>{group.label}</span>}
+          {group.items.map((item) => {
+            const Icon = icons[item.icon];
+            return (
+              <NavLink key={item.to} to={item.to} className={css.link} onClick={onPick}>
+                <Icon size={17} aria-hidden="true" />
+                {item.label}
+              </NavLink>
+            );
+          })}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+/** The frame around every signed-in screen. */
+export function AppShell(props: { nav: NavGroup[]; account: ReactNode; notice?: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={css.shell}>
+      <a className={css.skip} href="#content">Skip to content</a>
+      <aside className={css.side}>
+        <Brand />
+        <Nav groups={props.nav} />
+        <div className={css.account}>{props.account}</div>
+      </aside>
+      <header className={css.top}>
+        <Brand />
+        <Radix.Root open={open} onOpenChange={setOpen}>
+          <Radix.Trigger className={css.menuButton} aria-label="Open menu"><MenuIcon size={20} /></Radix.Trigger>
+          <Radix.Portal>
+            <Radix.Overlay className={css.overlay} />
+            <Radix.Content className={css.drawer} aria-describedby={undefined}>
+              <Radix.Title className={css.hidden}>Menu</Radix.Title>
+              <Radix.Close className={css.menuButton} aria-label="Close menu"><X size={20} /></Radix.Close>
+              <Nav groups={props.nav} onPick={() => setOpen(false)} />
+              <div className={css.account}>{props.account}</div>
+            </Radix.Content>
+          </Radix.Portal>
+        </Radix.Root>
+      </header>
+      <main id="content" className={css.main} tabIndex={-1}>
+        {props.notice && <div className={css.notice}>{props.notice}</div>}
+        {props.children}
+      </main>
+    </div>
+  );
+}
+
+/** One centered panel, for signing in and first setup. */
+export function GateLayout({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
+  return (
+    <div className={css.gate}>
+      <div className={css.gateBand}><Brand /></div>
+      <main className={css.gatePanel}>
+        <h1 className={css.gateTitle}>{title}</h1>
+        {description && <p className={css.gateText}>{description}</p>}
+        {children}
+      </main>
+    </div>
+  );
+}
