@@ -18,12 +18,14 @@ import (
 const ToolCommand = "volume-tool"
 
 // ToolLabel marks the short-lived containers, so that leftovers can be removed.
+// Its value is the owner.
 const ToolLabel = "craftmatrix.tool"
 
 // Client runs the tool for the agent.
 type Client struct {
 	Engine *engine.Engine
 	Binary string // the agent program on this host. It must be statically linked
+	Owner  string // tells the containers of two agents on one engine apart
 }
 
 // Volume is a data volume, and a local image to run the tool with. The image
@@ -37,7 +39,7 @@ func (c *Client) container(ctx context.Context, v Volume, command string) (strin
 	name := fmt.Sprintf("cm-tool-%d", time.Now().UnixNano())
 	return name, c.Engine.Create(ctx, name, map[string]any{
 		"Image": v.Image, "Entrypoint": []string{"/craftmatrix-agent"}, "Cmd": []string{command},
-		"User": "0:0", "WorkingDir": "/", "Labels": map[string]string{ToolLabel: "1"},
+		"User": "0:0", "WorkingDir": "/", "Labels": map[string]string{ToolLabel: c.Owner},
 		"Healthcheck": map[string]any{"Test": []string{"NONE"}},
 		"HostConfig": map[string]any{
 			"Binds":       []string{c.Binary + ":/craftmatrix-agent:ro", v.Name + ":" + dataDir},
@@ -144,11 +146,14 @@ func (c *Client) PutTar(ctx context.Context, v Volume, r io.Reader) error {
 	return c.Engine.PutTar(ctx, name, dataDir, r)
 }
 
-// RemoveLeftovers deletes tool containers of an agent that stopped midway.
-func (c *Client) RemoveLeftovers(ctx context.Context) error {
+// RemoveLeftovers deletes tool containers that this agent created before the
+// given time, which is when it was last stopped midway.
+func (c *Client) RemoveLeftovers(ctx context.Context, before time.Time) error {
 	list, err := c.Engine.List(ctx, map[string][]string{"label": {ToolLabel}})
 	for _, s := range list {
-		err = errors.Join(err, c.Engine.Remove(ctx, s.ID))
+		if s.Labels[ToolLabel] == c.Owner && s.Created < before.Unix() {
+			err = errors.Join(err, c.Engine.Remove(ctx, s.ID))
+		}
 	}
 	return err
 }

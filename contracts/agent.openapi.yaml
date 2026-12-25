@@ -597,7 +597,7 @@ components:
         action: {type: string, enum: [configure_proxy]}
         instance_id: {type: string, format: uuid}
         revision: {type: integer, minimum: 1}
-        forwarding_secret: {type: string, minLength: 16}
+        forwarding_secret: {type: string, minLength: 1, description: "At least 16 characters when the platform creates it. An imported proxy keeps its own, and those that Velocity creates have 12"}
         backends:
           type: array
           items:

@@ -266,11 +266,12 @@ func (e *Engine) Inspect(ctx context.Context, name string) (c Container, err err
 
 // Summary is one line of a container list.
 type Summary struct {
-	ID     string `json:"Id"`
-	Names  []string
-	State  string
-	Labels map[string]string
-	Mounts []struct{ Type, Name string }
+	ID      string `json:"Id"`
+	Names   []string
+	State   string
+	Labels  map[string]string
+	Created int64
+	Mounts  []struct{ Type, Name string }
 }
 
 // List returns all containers, also stopped ones. filters can be nil.

@@ -59,6 +59,7 @@ type Ops struct {
 	volumes sync.Map
 	// recovering holds the instances that Recover has not looked at yet.
 	recovering sync.Map
+	begin      time.Time
 	info       struct {
 		sync.Mutex
 		engine.Info
@@ -77,7 +78,7 @@ func New(o Options) (*Ops, error) {
 	if err != nil {
 		return nil, err
 	}
-	ops := &Ops{Options: o, engine: o.Engine, store: s, files: &volume.Client{Engine: o.Engine, Binary: o.Binary},
+	ops := &Ops{Options: o, engine: o.Engine, store: s, files: &volume.Client{Engine: o.Engine, Binary: o.Binary, Owner: o.StateDir}, begin: time.Now(),
 		seen: monitor{live: map[string]live{}, outside: map[string][]core.OutsideServer{}, sizes: map[string]int64{}, busy: map[string]string{}}}
 	for _, r := range s.all() {
 		ops.recovering.Store(r.ID, true)
@@ -576,7 +577,7 @@ func (o *Ops) startContainer(ctx context.Context, id string) error {
 // Recover brings every instance into a known state after the agent was
 // stopped, and starts servers after a reboot.
 func (o *Ops) Recover(ctx context.Context) {
-	if err := o.files.RemoveLeftovers(ctx); err != nil {
+	if err := o.files.RemoveLeftovers(ctx, o.begin); err != nil {
 		slog.Warn("old tool containers could not be removed", "error", err)
 	}
 	boot := bootID()
@@ -600,6 +601,9 @@ func bootID() string {
 func (o *Ops) reconcile(ctx context.Context, startAll bool) {
 	var wg sync.WaitGroup
 	for _, r := range o.store.all() {
+		if _, old := o.recovering.Load(r.ID); !old {
+			continue // deployed since the agent started, so an operation takes care of it
+		}
 		wg.Go(func() {
 			defer o.recovering.Delete(r.ID)
 			log := slog.With("instance", r.ID, "name", r.Spec.Name)
