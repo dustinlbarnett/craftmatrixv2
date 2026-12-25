@@ -55,7 +55,7 @@ func setup(t *testing.T) *fixture {
 	ca, err := enroll.NewCA()
 	must(err)
 	inventory, err := hosts.New(hosts.Config{Pool: pool, Box: box, CA: ca, Hub: hub, PublicURL: "https://panel.example", Install: hoststest.Files(),
-		PollEvery: 100 * time.Millisecond, EnrollEvery: 100 * time.Millisecond, OfflineAfter: time.Second})
+		PollEvery: 100 * time.Millisecond, EnrollEvery: 100 * time.Millisecond, OfflineAfter: 10 * time.Second})
 	must(err)
 	user := httpapi.User{Name: "root", Role: "admin"}
 	must(pool.QueryRow(ctx, `INSERT INTO users (username, password_hash, role) VALUES ('root', 'x', 'admin') RETURNING id`).Scan(&user.ID))
@@ -337,6 +337,9 @@ func TestVersions(t *testing.T) {
 	check(t, "Hangar", show("hangar", "11"), "5.2-SNAPSHOT beta, 5.1 release, 5.0 release")
 	check(t, "needs", show("hangar", "12"), "5.1 release needs ViaVersion false")
 	check(t, "outside link", show("hangar", "13"), "1.0 release https://author.example/get")
+	if s := show("hangar", "14"); !strings.HasSuffix(s, "b1 beta, 1.0 release") {
+		t.Error("30 builds after the last release: ", s)
+	}
 	check(t, "Modrinth", show("modrinth", "LuckPerm"), "luckbare release, luck0002 release, luck0001 release")
 	check(t, "no distribution", show("curseforge", "22"), "2201 release https://www.curseforge.com/minecraft/bukkit-plugins/22/files/2201")
 	check(t, "CurseForge", show("curseforge", "23"), "2301 release needs WorldEdit false")

@@ -48,3 +48,5 @@ go addons.Run(ctx) // deletes old files
 ## Tests
 
 `go test ./internal/plugins/` runs against real mock agents, the real lifecycle module and stand-ins for the three sites. It needs PostgreSQL 16 in `CRAFTMATRIX_TEST_DATABASE_URL`, and skips almost everything without it.
+
+`CRAFTMATRIX_LIVE_SITES=1 go test -v -run TestLiveSites ./internal/plugins/` asks the real Hangar and Modrinth and downloads a few files. CurseForge needs a key and has not been tried for real.

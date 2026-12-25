@@ -157,22 +157,30 @@ func (h *hangar) releases(ctx context.Context, t target, _, projectID string) ([
 		return nil, err
 	}
 	platform := h.platform(t)
-	q := url.Values{"platform": {platform}, "limit": {"25"}, "offset": {"0"}}
-	if t.Version != "" {
-		q.Set("platformVersion", t.Version)
-	}
-	var in struct {
-		Result []hangarVersion `json:"result"`
-	}
-	if err := h.call(ctx, h.base+"/projects/"+projectID+"/versions?"+q.Encode(), "", nil, &in); err != nil {
-		return nil, err
-	}
-	out := []release{}
-	for _, v := range in.Result {
-		if v.fits(t, platform) {
-			if r, ok := h.convert(v, projectID, p.URL, platform); ok {
-				out = append(out, r)
+	out, stable := []release{}, false
+	// A page has 25 versions at most. Some projects publish that many builds
+	// between two releases, so look further back until there is a release.
+	for page := 0; page < 4 && !stable; page++ {
+		q := url.Values{"platform": {platform}, "limit": {"25"}, "offset": {strconv.Itoa(25 * page)}}
+		if t.Version != "" {
+			q.Set("platformVersion", t.Version)
+		}
+		var in struct {
+			Result []hangarVersion `json:"result"`
+		}
+		if err := h.call(ctx, h.base+"/projects/"+projectID+"/versions?"+q.Encode(), "", nil, &in); err != nil {
+			return nil, err
+		}
+		for _, v := range in.Result {
+			if v.fits(t, platform) {
+				if r, ok := h.convert(v, projectID, p.URL, platform); ok {
+					out = append(out, r)
+					stable = stable || r.Channel == "release"
+				}
 			}
+		}
+		if len(in.Result) < 25 {
+			break
 		}
 	}
 	newestFirst(out)

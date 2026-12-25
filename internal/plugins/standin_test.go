@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -44,7 +45,7 @@ type standInVersion struct {
 
 // The projects. Ids have the form that each site uses.
 var standInNames = map[string]string{
-	"hangar 11": "ViaVersion", "hangar 12": "ViaBackwards", "hangar 13": "Elsewhere",
+	"hangar 11": "ViaVersion", "hangar 12": "ViaBackwards", "hangar 13": "Elsewhere", "hangar 14": "Busy",
 	"modrinth LuckPerm": "LuckPerms", "modrinth ClientOn": "Shaders", "modrinth Rivalxxx": "Rival",
 	"modrinth 8dI2tmqs": "FabricProxy-Lite", "modrinth P7dR8mSH": "Fabric API", "modrinth vDyrHl8l": "Proxy Compatible Forge",
 	"curseforge 21": "WorldEdit", "curseforge 22": "NoTools", "curseforge 23": "WorldGuard",
@@ -75,6 +76,10 @@ const goodKey = "$2a$10$good"
 
 func newStandIn(t *testing.T) *standIn {
 	x := &standIn{key: goodKey, files: map[string][]byte{}, damaged: map[string]bool{}, down: map[string]int{}, header: http.Header{}, agents: map[string]bool{}}
+	x.extra = []standInVersion{{source: "hangar", project: "14", id: "1.0", software: []string{"paper"}}}
+	for n := range 30 {
+		x.extra = append(x.extra, standInVersion{source: "hangar", project: "14", id: fmt.Sprint("b", n+1), channel: "Beta", software: []string{"paper"}})
+	}
 	x.Server = httptest.NewServer(x)
 	t.Cleanup(x.Close)
 	return x
@@ -240,7 +245,10 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				list = append(list, version(v))
 			}
 			if len(parts) == 3 {
-				send(obj{"pagination": obj{"count": len(list)}, "result": list})
+				slices.Reverse(list) // newest first
+				from, _ := strconv.Atoi(q.Get("offset"))
+				from = min(from, len(list))
+				send(obj{"pagination": obj{"count": len(list)}, "result": list[from:min(from+25, len(list))]})
 			} else if len(list) == 0 {
 				fail(404)
 			} else {
