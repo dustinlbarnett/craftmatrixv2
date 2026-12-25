@@ -34,7 +34,7 @@ To remove the agent, run `sudo craftmatrix-agent uninstall`. Worlds and stored l
 ### What it changes
 
 - Packages from the system's own sources: `nftables`, the engine if there is none, and what rootless Podman needs.
-- The user `craftmatrix`. With Podman it gets an ID range, a session without login (`loginctl enable-linger`), its Podman socket, and `Delegate=` for `user@<uid>.service`, so that memory limits work. With Docker, the service has the group `docker`, which is as powerful as root.
+- The user `craftmatrix`. With Podman it gets an ID range, a session without login (`loginctl enable-linger`), its Podman socket, and `Delegate=` for `user@<uid>.service`, so that memory limits work. The empty folder `/var/lib/cni` keeps Podman 4 from hiding `/var/lib` while it sets up networks. With Docker, the service has the group `docker`, which is as powerful as root.
 - `/usr/local/bin/craftmatrix-agent`, two services in `/etc/systemd/system`, settings in `/etc/craftmatrix`, data in `/var/lib/craftmatrix`, and the WireGuard key in `/var/lib/craftmatrix-net`.
 - The agent port and the WireGuard port in ufw or firewalld, if one is active. With Podman also 25565-25599 for players and the backend range, which the agent's own rule guards. Docker opens the ports of its containers by itself.
 
@@ -54,3 +54,5 @@ CM_TEST_HOST_IMAGE=cm-host-debian13 CM_TEST_HOST_ENGINE=podman go test -run Test
 `StubServer.java` stands in for Minecraft in most tests. It speaks the real status and RCON protocols, and can refuse to start or stop. `TestRealForwarding` uses the real Paper and Velocity.
 
 `TestInstaller` uses a container that boots systemd as its clean host, so it shares the kernel of the test machine. It cannot test WireGuard, SELinux or memory limits.
+
+`TestWireGuard` installs the agent over SSH on a machine with its own kernel, connects a second WireGuard host in a network namespace, and restarts the machine. Use an empty virtual machine, because it changes and removes things there. Its variables are described in `wireguard_test.go`.

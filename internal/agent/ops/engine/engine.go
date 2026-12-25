@@ -262,7 +262,11 @@ func (e *Engine) EnsureNetwork(ctx context.Context, name string, labels, options
 	if len(options) > 0 {
 		in["Options"] = options
 	}
-	return e.do(ctx, "POST", "/networks/create", in, nil)
+	err = e.do(ctx, "POST", "/networks/create", in, nil)
+	if err != nil && e.do(ctx, "GET", "/networks/"+url.PathEscape(name), nil, nil) == nil {
+		return nil // another operation was faster
+	}
+	return err
 }
 
 // NetworkLabels returns the labels of a network.
