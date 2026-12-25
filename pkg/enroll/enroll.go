@@ -186,11 +186,55 @@ type agentState struct {
 	enrolled bool
 }
 
+// Identity is an enrolled agent's certificate and key, as kept on disk.
+type Identity struct {
+	HostID         string `json:"host_id"`
+	CertificatePEM string `json:"certificate_pem"`
+	KeyPEM         string `json:"key_pem"`
+	CAPEM          string `json:"ca_pem"`
+}
+
 // Agent holds the agent's side: its token or its certificate.
 type Agent struct {
+	// Save, if set, stores a new certificate before the agent uses it. If it
+	// fails, the agent keeps its old certificate or keeps waiting.
+	Save func(Identity) error
+
 	token   Token
 	state   atomic.Pointer[agentState]
 	pending atomic.Pointer[ecdsa.PrivateKey]
+}
+
+// LoadAgent restores an enrolled agent after a restart.
+func LoadAgent(id Identity) (*Agent, error) {
+	pair, err := tls.X509KeyPair([]byte(id.CertificatePEM), []byte(id.KeyPEM))
+	if err != nil {
+		return nil, err
+	}
+	ca, err := parsePEM([]byte(id.CAPEM))
+	if err != nil {
+		return nil, err
+	}
+	if id.HostID == "" {
+		return nil, errors.New("the stored identity has no host id")
+	}
+	sum := sha256.Sum256(ca.Raw)
+	a := &Agent{token: Token{HostID: id.HostID, CASHA256: sum[:]}}
+	a.state.Store(&agentState{cert: pair, ca: ca, enrolled: true})
+	return a, nil
+}
+
+// ExpiresAt is the end of the signed certificate, or false before enrollment.
+func (a *Agent) ExpiresAt() (time.Time, bool) {
+	st := a.state.Load()
+	if !st.enrolled {
+		return time.Time{}, false
+	}
+	leaf, err := x509.ParseCertificate(st.cert.Certificate[0])
+	if err != nil {
+		return time.Time{}, false
+	}
+	return leaf.NotAfter, true
 }
 
 // NewAgent prepares an agent that waits for enrollment.
@@ -279,6 +323,16 @@ func (a *Agent) Install(certPEM, caPEM []byte) error {
 	}
 	if err := verify(cert, ca, hostURNPrefix+a.token.HostID, x509.ExtKeyUsageServerAuth); err != nil {
 		return err
+	}
+	if a.Save != nil {
+		der, err := x509.MarshalPKCS8PrivateKey(key)
+		if err != nil {
+			return err
+		}
+		keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+		if err := a.Save(Identity{HostID: a.token.HostID, CertificatePEM: CertPEM(cert.Raw), KeyPEM: keyPEM, CAPEM: CertPEM(ca.Raw)}); err != nil {
+			return fmt.Errorf("could not store the certificate: %w", err)
+		}
 	}
 	a.state.Store(&agentState{cert: tls.Certificate{Certificate: [][]byte{cert.Raw}, PrivateKey: key}, ca: ca, enrolled: true})
 	a.pending.Store(nil)

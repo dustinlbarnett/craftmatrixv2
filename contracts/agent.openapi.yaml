@@ -606,7 +606,7 @@ components:
             required: [alias, address, port, default_order]
             properties:
               alias: {$ref: '#/components/schemas/Alias'}
-              address: {type: string, description: "Container name on the shared network, or the other host's private address"}
+              address: {type: string, description: "Container name on the shared network, which is cm- followed by the instance id, or the other host's private address"}
               port: {type: integer, minimum: 1, maximum: 65535}
               default_order: {type: integer, nullable: true}
               outside: {type: boolean, default: false, description: Not run by the platform. The agent checks once a minute whether it answers}

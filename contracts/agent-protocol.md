@@ -120,8 +120,10 @@ The control plane installs that mod like any other, before the server joins the 
 
 | Server is on | `network` in the server's spec | `address` in the proxy's list |
 | --- | --- | --- |
-| The proxy's host | `bind: none`, and both share `proxy_network` | The server's container name |
+| The proxy's host | `bind: none`, and both share `proxy_network` | The server's container name, `cm-` followed by its instance id |
 | Another host | `bind: private` with a port from the host's backend range | That host's private address |
+
+The agent names every container `cm-<instance id>`, so the control plane can work the address out itself, and renaming an instance does not affect its proxy.
 
 On a shared network, the agent reads its private address from its own configuration file, which the installer writes. With WireGuard it is `own_address`. The installer also adds the firewall rule that opens the backend range to the private network only. The agent has no firewall or network rights.
 
