@@ -16,7 +16,7 @@ go servers.Run(ctx) // schedules, volumes whose undo period is over, first templ
 
 **For M6 (imports).** `CreateImported(q, tx, in)` creates the server or proxy and its `import` job in the caller's transaction. Call `AfterCommit` with the result after the commit. M6 writes the audit event. `Config.ImportDone` runs with every outcome of the job, in the transaction that stores it. If the import fails, the new instance and its volume are gone again, and the entry in `replaces_backend` stays an outside entry.
 
-**For M9 (plugins).** `Config.Mods` manages the mod that Fabric and Forge servers need behind a proxy. Without it, these servers cannot join a proxy, and the API says `no_forwarding_mod` or `missing_dependency`. Paper needs no mod. `Config.Started` runs after every job that can have started an instance.
+**For M9 (plugins).** `Config.Mods` manages the mod that Fabric and Forge servers need behind a proxy. Without it, these servers cannot join a proxy, and the API says `no_forwarding_mod` or `missing_dependency`. Paper needs no mod. `Join` and `Leave` can return a `sync_plugins` job, which runs directly before the restart of that server, also when an assignment is undone. `Config.Started` runs after every job that can have started an instance.
 
 ## Rules
 

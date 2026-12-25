@@ -26,16 +26,20 @@ import (
 type ForwardingMods interface {
 	// Available reports whether there is a mod for this server.
 	Available(ctx context.Context, q db.Querier, software, minecraftVersion string) (bool, error)
-	// AddNew records the mod for a volume that is about to be created.
-	AddNew(ctx context.Context, tx pgx.Tx, volumeID, software, minecraftVersion string) error
+	// AddNew runs for every new Fabric or Forge server. Behind a proxy it
+	// records the mod for the volume. Otherwise it turns off a mod that a
+	// reused volume still has from its time behind a proxy.
+	AddNew(ctx context.Context, tx pgx.Tx, volumeID, software, minecraftVersion string, behindProxy bool) error
 	// NewFiles sends the files recorded by AddNew to the host, before the
-	// deploy or import that installs them.
+	// deploy or import that installs them. The list can be empty.
 	NewFiles(ctx context.Context, q db.Querier, hostID, volumeID string) ([]PluginFile, error)
 	// Join locks the mod of a server that joins a proxy. It returns the
 	// sync_plugins job that stages it, or nil if the mod is already installed.
 	Join(ctx context.Context, tx pgx.Tx, instanceID string) (*jobs.NewJob, error)
-	// Leave unlocks the mod again.
-	Leave(ctx context.Context, tx pgx.Tx, instanceID string) error
+	// Leave unlocks the mod again. It returns the sync_plugins job that turns
+	// it off, or nil if there is nothing to send. Without that, the server
+	// would turn away everybody who does not come through the proxy.
+	Leave(ctx context.Context, tx pgx.Tx, instanceID string) (*jobs.NewJob, error)
 }
 
 // PluginFile has the schema of the same name in the agent API.
@@ -57,8 +61,10 @@ type Config struct {
 	// ImportDone may be nil. It runs with the outcome of every import job.
 	ImportDone func(ctx context.Context, tx pgx.Tx, uploadID string, succeeded bool) error
 	// Started may be nil. It runs after every job that can have started an
-	// instance, so that M9 learns which plugins are in use.
-	Started func(ctx context.Context, tx pgx.Tx, instanceID string, o jobs.Outcome) error
+	// instance, so that M9 learns which plugins are in use. For deploy and
+	// import it runs with every outcome. The instance may be removed by then,
+	// but the job still names the volume.
+	Started func(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcome) error
 
 	// Timing. Zero uses the default.
 	CheckEvery time.Duration // schedules and due volumes, 10 seconds

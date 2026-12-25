@@ -42,6 +42,8 @@ type fakeMods struct {
 	mu     sync.Mutex
 	none   bool
 	locked map[string]bool // by instance
+	added  []bool          // behindProxy of each new server
+	ended  []string        // jobs given to Started
 }
 
 func (m *fakeMods) Available(context.Context, db.Querier, string, string) (bool, error) {
@@ -49,7 +51,12 @@ func (m *fakeMods) Available(context.Context, db.Querier, string, string) (bool,
 	defer m.mu.Unlock()
 	return !m.none, nil
 }
-func (m *fakeMods) AddNew(context.Context, pgx.Tx, string, string, string) error { return nil }
+func (m *fakeMods) AddNew(_ context.Context, _ pgx.Tx, _, _, _ string, behindProxy bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.added = append(m.added, behindProxy)
+	return nil
+}
 func (m *fakeMods) NewFiles(context.Context, db.Querier, string, string) ([]PluginFile, error) {
 	return []PluginFile{}, nil
 }
@@ -61,10 +68,17 @@ func (m *fakeMods) Join(ctx context.Context, tx pgx.Tx, id string) (*jobs.NewJob
 	err := tx.QueryRow(ctx, `SELECT host_id FROM instances WHERE id = $1`, id).Scan(&host)
 	return &jobs.NewJob{Type: "sync_plugins", HostID: host, InstanceID: id}, err
 }
-func (m *fakeMods) Leave(_ context.Context, _ pgx.Tx, id string) error {
+func (m *fakeMods) Leave(ctx context.Context, tx pgx.Tx, id string) (*jobs.NewJob, error) {
+	job, err := m.Join(ctx, tx, id)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.locked, id)
+	return job, err
+}
+func (m *fakeMods) started(_ context.Context, _ pgx.Tx, j jobs.Job, o jobs.Outcome) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ended = append(m.ended, fmt.Sprint(j.Type, " ", o.State, " ", j.VolumeID != nil))
 	return nil
 }
 
@@ -94,7 +108,7 @@ func setup(t *testing.T) *fixture {
 	runner.Register("sync_plugins", jobs.Action{Request: func(_ context.Context, _ db.Querier, j jobs.Job) (any, error) {
 		return obj{"action": "sync_plugins", "instance_id": j.InstanceID, "revision": 1, "plugins": []any{}, "restart": false, "warning_seconds": 0}, nil
 	}, Done: func(context.Context, pgx.Tx, jobs.Job, jobs.Outcome) error { return nil }})
-	f.Service = New(Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: f.inventory, Mods: f.mods, CheckEvery: time.Hour,
+	f.Service = New(Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: f.inventory, Mods: f.mods, Started: f.mods.started, CheckEvery: time.Hour,
 		ImportDone: func(_ context.Context, _ pgx.Tx, id string, ok bool) error {
 			f.imports <- fmt.Sprint(id, " ", ok)
 			return nil
@@ -318,6 +332,7 @@ func TestFailedDeploymentLeavesNothing(t *testing.T) {
 	id := try("image_pull_failed", direct(25570))
 	equal(t, "instance", f.get(t, id)["state"], any("removed"))
 	equal(t, "volumes", len(f.list(t, "/volumes")), 1)
+	equal(t, "started", f.mods.ended, []string{"deploy succeeded true", "deploy failed true"})
 	equal(t, "deleted volumes", len(f.list(t, "/volumes?state=deleted")), 1)
 
 	// The name and port are free again. Behind a proxy, the list is untouched.
@@ -578,7 +593,7 @@ func codes(preview obj) (out []string) {
 
 func TestProxy(t *testing.T) {
 	f := setup(t)
-	one, _ := f.host(t, "one", "10.0.0.1")
+	one, a1 := f.host(t, "one", "10.0.0.1")
 	two, _ := f.host(t, "two", "10.0.0.2")
 	main := f.deploy(t, "main", f.velocity, one, direct(25565))
 	other := f.deploy(t, "other", f.velocity, two, direct(25565))
@@ -643,6 +658,27 @@ func TestProxy(t *testing.T) {
 	equal(t, "jobs", done, []string{"configure_proxy main succeeded", "configure_instance sky succeeded", "configure_proxy other succeeded"})
 	equal(t, "old list", f.servers(t, main), "free=cm-"+free+":25565/1")
 	equal(t, "new list", f.servers(t, other), "sky=cm-"+sky+":25565/-")
+	equal(t, "new servers with a mod", f.mods.added, []bool{true, false})
+
+	// A server that leaves turns its mod off, and on again if that fails.
+	for _, id := range []string{main, free} {
+		f.waitState(t, id, "running")
+	}
+	leave := func() obj {
+		return f.assignment(t, main, []obj{}, []string{}, obj{"removed": []obj{{"server_id": free, "exposure": "direct", "host_port": 25580}}})
+	}
+	a1.Control(t, "fail-next", obj{"action": "configure_instance", "code": "engine_error"})
+	state, done = f.batch(t, f.Must(t, "PUT", path, leave()))
+	equal(t, "batch", state, "failed succeeded")
+	equal(t, "jobs", done, []string{"configure_proxy main succeeded", "sync_plugins free succeeded", "configure_instance free failed",
+		"sync_plugins free succeeded", "configure_instance free succeeded", "configure_proxy main succeeded"})
+	equal(t, "locked mods", f.mods.locked, map[string]bool{free: true})
+	for _, id := range []string{main, free} {
+		f.waitState(t, id, "running")
+	}
+	state, _ = f.batch(t, f.Must(t, "PUT", path, leave()))
+	equal(t, "batch", state, "succeeded")
+	equal(t, "locked mods", len(f.mods.locked), 0)
 	equal(t, "domains", len(f.Must(t, "GET", path, nil)["forced_hosts"].([]any)), 0)
 
 	// Remove a server, and then its proxy.
@@ -704,7 +740,7 @@ func TestFailedAssignmentGoesBack(t *testing.T) {
 	equal(t, "batch", state, "failed succeeded")
 	equal(t, "jobs", done, []string{"configure_proxy other succeeded", "configure_instance sky succeeded", "sync_plugins free succeeded", "configure_instance free succeeded",
 		"configure_proxy main failed", "configure_instance lobby skipped",
-		"configure_instance free succeeded", "configure_instance sky succeeded", "configure_proxy other succeeded"})
+		"sync_plugins free succeeded", "configure_instance free succeeded", "configure_instance sky succeeded", "configure_proxy other succeeded"})
 	check()
 
 	// The last step fails without saying how far it came.
@@ -712,7 +748,7 @@ func TestFailedAssignmentGoesBack(t *testing.T) {
 	a1.Control(t, "fail-next", obj{"action": "configure_instance", "code": "config_rolled_back"}) // free, the first on this host
 	state, done = f.batch(t, f.Must(t, "PUT", path, b))
 	equal(t, "batch", state, "failed succeeded")
-	equal(t, "undone", done[len(done)-2:], []string{"configure_instance sky succeeded", "configure_proxy other succeeded"})
+	equal(t, "undone", done[len(done)-3:], []string{"configure_instance sky succeeded", "configure_proxy other succeeded", "sync_plugins free succeeded"})
 	check()
 
 	// A host is lost halfway. The rest goes back at once, and its part when it

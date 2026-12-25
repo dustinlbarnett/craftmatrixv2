@@ -580,8 +580,12 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, p *plan, by jobs.Request
 			return none, err
 		}
 		if needsMod(i.Software) && s.Mods != nil {
-			if err := s.Mods.Leave(ctx, tx, i.ID); err != nil {
+			sync, err := s.Mods.Leave(ctx, tx, i.ID)
+			if err != nil {
 				return none, err
+			}
+			if sync != nil {
+				list = append(list, *sync)
 			}
 		}
 		add("configure_instance", i)
@@ -623,7 +627,7 @@ func (s *Service) rollback(ctx context.Context, tx pgx.Tx, b jobs.Batch, done []
 			return nil, err
 		}
 	}
-	var undo, later []jobs.NewJob
+	var resend []jobs.NewJob
 	resent := map[string]bool{}
 	for _, j := range slices.Backward(done) {
 		if j.Type == "sync_plugins" {
@@ -637,16 +641,7 @@ func (s *Service) rollback(ctx context.Context, tx pgx.Tx, b jobs.Batch, done []
 			continue
 		}
 		resent[*j.InstanceID] = true
-		n := jobs.NewJob{Type: j.Type, HostID: j.HostID, InstanceID: *j.InstanceID, Params: params{}}
-		var online bool
-		if err := tx.QueryRow(ctx, `SELECT status = 'online' FROM hosts WHERE id = $1`, j.HostID).Scan(&online); err != nil {
-			return nil, err
-		}
-		if online {
-			undo = append(undo, n)
-		} else {
-			later = append(later, n)
-		}
+		resend = append(resend, jobs.NewJob{Type: j.Type, HostID: j.HostID, InstanceID: *j.InstanceID, Params: params{}})
 	}
 	for _, p := range before.Proxies {
 		if err := storeEntries(ctx, tx, p.ID, p.Entries); err != nil {
@@ -659,28 +654,66 @@ func (s *Service) rollback(ctx context.Context, tx pgx.Tx, b jobs.Batch, done []
 			return nil, err
 		}
 	}
-	if s.Mods != nil {
-		for _, id := range before.Joined {
-			if mod, err := usesMod(ctx, tx, id); err != nil {
-				return nil, err
-			} else if mod {
-				if err := s.Mods.Leave(ctx, tx, id); err != nil {
-					return nil, err
-				}
-			}
+	mods, err := s.undoMods(ctx, tx, before)
+	if err != nil {
+		return nil, err
+	}
+	var all []jobs.NewJob
+	for _, n := range resend {
+		// The mod changes with the restart that follows.
+		if at := slices.IndexFunc(mods, func(m jobs.NewJob) bool { return m.InstanceID == n.InstanceID }); at >= 0 {
+			all = append(all, mods[at])
+			mods = slices.Delete(mods, at, at+1)
 		}
-		for _, id := range before.Left {
-			if mod, err := usesMod(ctx, tx, id); err != nil {
-				return nil, err
-			} else if mod {
-				// The mod never left, so there is nothing to send.
-				if _, err := s.Mods.Join(ctx, tx, id); err != nil {
-					return nil, err
-				}
-			}
+		all = append(all, n)
+	}
+	// The other servers did not restart, but a mod may already wait for the
+	// next time they do.
+	all = append(all, mods...)
+
+	offline, err := column[string](ctx, tx, `SELECT id::text FROM hosts WHERE status <> 'online'`)
+	if err != nil {
+		return nil, err
+	}
+	var undo, later []jobs.NewJob
+	for _, n := range all {
+		if slices.Contains(offline, n.HostID) {
+			later = append(later, n)
+		} else {
+			undo = append(undo, n)
 		}
 	}
 	return append(undo, later...), nil
+}
+
+// undoMods takes the mod away from servers that had joined, and gives it back
+// to those that had left.
+func (s *Service) undoMods(ctx context.Context, tx pgx.Tx, before snapshot) ([]jobs.NewJob, error) {
+	if s.Mods == nil {
+		return nil, nil
+	}
+	var out []jobs.NewJob
+	for n, id := range slices.Concat(before.Joined, before.Left) {
+		mod, err := usesMod(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if !mod {
+			continue
+		}
+		change := s.Mods.Join
+		if n < len(before.Joined) {
+			change = s.Mods.Leave
+		}
+		sync, err := change(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if sync != nil {
+			out = append(out, *sync)
+		}
+	}
+	return out, nil
 }
 
 func usesMod(ctx context.Context, q db.Querier, id string) (bool, error) {

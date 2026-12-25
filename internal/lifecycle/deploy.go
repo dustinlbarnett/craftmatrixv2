@@ -261,8 +261,8 @@ func (s *Service) create(q *httpapi.Request, tx pgx.Tx, in creation) (out Accept
 			return out, err
 		}
 	}
-	if proxy != nil && needsMod(t.Software) {
-		if err := s.Mods.AddNew(ctx, tx, volume, t.Software, *t.Version); err != nil {
+	if needsMod(t.Software) && s.Mods != nil {
+		if err := s.Mods.AddNew(ctx, tx, volume, t.Software, *t.Version, proxy != nil); err != nil {
 			return out, err
 		}
 	}

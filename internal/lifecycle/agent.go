@@ -153,15 +153,17 @@ func (s *Service) requestCreate(ctx context.Context, q db.Querier, j jobs.Job, p
 		return nil, err
 	}
 	body := obj{"action": j.Type, "instance_id": j.InstanceID, "spec": spec, "eula_accepted": true}
-	if p.Join != nil && needsMod(spec.Software) {
-		if s.Mods == nil {
-			return nil, errNoMod(spec.Software)
-		}
+	if p.Join != nil && needsMod(spec.Software) && s.Mods == nil {
+		return nil, errNoMod(spec.Software)
+	}
+	if needsMod(spec.Software) && s.Mods != nil {
 		files, err := s.Mods.NewFiles(ctx, q, j.HostID, *j.VolumeID)
 		if err != nil {
 			return nil, err
 		}
-		body["plugins"] = files
+		if len(files) > 0 {
+			body["plugins"] = files
+		}
 	}
 	if j.Type == "import" {
 		body["upload_id"], body["world"] = p.UploadID, p.World
@@ -396,10 +398,14 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 	if err != nil {
 		return err
 	}
-	if s.Started != nil && (worked || o.State == jobs.Failed) {
+	if s.Started != nil {
 		switch j.Type {
-		case "deploy", "import", "start", "restart", "configure_instance", "configure_proxy":
-			return s.Started(ctx, tx, *j.InstanceID, o)
+		case "deploy", "import":
+			return s.Started(ctx, tx, j, o)
+		case "start", "restart", "configure_instance", "configure_proxy":
+			if worked || o.State == jobs.Failed {
+				return s.Started(ctx, tx, j, o)
+			}
 		}
 	}
 	return nil
