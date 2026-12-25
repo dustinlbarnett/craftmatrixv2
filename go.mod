@@ -3,6 +3,7 @@ module craftmatrix
 go 1.26.0
 
 require (
+	github.com/BurntSushi/toml v1.6.0
 	github.com/getkin/kin-openapi v0.154.0
 	github.com/jackc/pgx/v5 v5.14.0
 	github.com/riverqueue/river v0.51.3
