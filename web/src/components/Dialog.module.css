@@ -1,0 +1,8 @@
+.overlay { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; overflow-y: auto; padding: var(--space-4); background: var(--color-overlay); }
+.dialog { width: min(32rem, 100%); padding: var(--space-5); background: var(--color-surface); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-panel); box-shadow: var(--shadow-overlay); outline: none; }
+.wide { width: min(48rem, 100%); }
+.header { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-4); margin-bottom: var(--space-2); }
+.title { font-family: var(--font-heading); font-size: var(--text-large); font-weight: var(--weight-strong); line-height: 1.35; overflow-wrap: anywhere; }
+.close { display: grid; place-items: center; width: 2rem; height: 2rem; flex: none; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-text-muted); cursor: pointer; }
+.close:hover { background: var(--color-surface-hover); }
+.description { color: var(--color-text-muted); margin-bottom: var(--space-4); }

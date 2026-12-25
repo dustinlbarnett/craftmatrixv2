@@ -1,0 +1,51 @@
+const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+const units: [Intl.RelativeTimeFormatUnit, number][] = [["day", 86_400], ["hour", 3_600], ["minute", 60]];
+
+/** "5 minutes ago" or "in 2 hours". */
+export function ago(value: string, now = Date.now()): string {
+  const seconds = (new Date(value).getTime() - now) / 1000;
+  for (const [unit, size] of units) {
+    if (Math.abs(seconds) >= size) return relative.format(Math.trunc(seconds / size), unit);
+  }
+  return seconds > 1 ? "in a moment" : "just now";
+}
+
+const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+export const when = (value: string) => dateTime.format(new Date(value));
+
+const number = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
+export const num = (value: number) => number.format(value);
+
+/** Megabytes as people say them: "850 MB", "4 GB", "1.2 TB". */
+export function megabytes(mb: number): string {
+  if (mb < 1024) return `${num(Math.round(mb))} MB`;
+  if (mb < 1024 * 1024) return `${num(mb / 1024)} GB`;
+  return `${num(mb / 1024 / 1024)} TB`;
+}
+
+export function bytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${num(n / 1024)} KB`;
+  return megabytes(n / 1024 / 1024);
+}
+
+/** "1.9 of 4 GB", without repeating a unit both share. */
+export function ofMegabytes(value: number, max: number): string {
+  const [a, b] = [megabytes(value), megabytes(max)];
+  const [amount, unit] = a.split(" ");
+  return unit === b.split(" ")[1] ? `${amount} of ${b}` : `${a} of ${b}`;
+}
+
+export function duration(seconds: number): string {
+  if (seconds === 0) return "none";
+  if (seconds < 60) return count(seconds, "second");
+  const minutes = Math.floor(seconds / 60);
+  return seconds % 60 ? `${count(minutes, "minute")} ${count(seconds % 60, "second")}` : count(minutes, "minute");
+}
+
+export function count(n: number, one: string, many = `${one}s`): string {
+  return `${num(n)} ${n === 1 ? one : many}`;
+}
+
+/** "a", "a and b", "a, b and c". */
+export const listed = (items: string[]) => new Intl.ListFormat("en-GB").format(items);

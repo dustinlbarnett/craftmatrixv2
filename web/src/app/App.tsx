@@ -1,0 +1,110 @@
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
+import { ApiError, api, call, codeOf, messageOf, queries, setCsrf, useAction, useLiveUpdates, whenSignedOut } from "@/api";
+import { AppShell, Button, EmptyState, GateLayout, LinkButton, Loading, Menu, Notice, Page, ToastProvider } from "@/components";
+import { getMode, setMode, type Mode } from "@/theme";
+import { SignIn } from "@/features/auth/SignIn";
+import { navigation, screens } from "./screens";
+import { allows, SessionContext, useUser } from "./session";
+
+const client = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 15_000,
+      retry: (failures, error) => failures < 2 && (!(error instanceof ApiError) || error.code === "network" || error.status >= 500),
+    },
+  },
+});
+
+export function App() {
+  return (
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/sign-in" element={<SignIn />} />
+            <Route element={<SignedIn />}>
+              <Route index element={<Navigate to="/servers" replace />} />
+              {screens.map((s) => <Route key={s.path} path={s.path} element={<Allowed role={s.role ?? "viewer"}>{s.element}</Allowed>}>{s.children}</Route>)}
+              <Route path="*" element={<NotFound />} />
+            </Route>
+          </Routes>
+        </BrowserRouter>
+      </ToastProvider>
+    </QueryClientProvider>
+  );
+}
+
+function SignedIn() {
+  const queryClient = useQueryClient();
+  const location = useLocation();
+  const session = useQuery(queries.session());
+  useEffect(() => {
+    whenSignedOut(() => void queryClient.invalidateQueries({ queryKey: ["session"] }));
+  }, [queryClient]);
+
+  if (session.isPending) return <Loading label="Opening the console" />;
+  if (session.isError && codeOf(session.error) !== "unauthenticated") {
+    return (
+      <GateLayout title="No connection" description={messageOf(session.error)}>
+        <Button kind="primary" onClick={() => void session.refetch()}>Try again</Button>
+      </GateLayout>
+    );
+  }
+  if (session.isError || session.data.next_step !== "none") {
+    return <Navigate to="/sign-in" state={{ from: location.pathname + location.search }} replace />;
+  }
+  setCsrf(session.data.csrf_token);
+  return <SessionContext value={session.data}><Frame /></SessionContext>;
+}
+
+function Frame() {
+  const user = useUser();
+  const connected = useLiveUpdates();
+  const groups = navigation
+    .map((g) => ({ ...g, items: g.items.filter((i) => allows(user.role, i.role ?? "viewer")) }))
+    .filter((g) => g.items.length > 0);
+  return (
+    <AppShell
+      nav={groups}
+      account={<AccountMenu />}
+      notice={!connected && <Notice tone="warn" title="Live updates are interrupted">What you see may be out of date. The console is trying to reconnect.</Notice>}
+    >
+      <Outlet />
+    </AppShell>
+  );
+}
+
+function AccountMenu() {
+  const user = useUser();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const signOut = useAction(() => call(api.DELETE("/auth/session")), {
+    onSuccess: () => {
+      queryClient.clear();
+      void navigate("/sign-in");
+    },
+  });
+  const mode = getMode();
+  const look = (value: Mode, label: string) => ({ label, icon: mode === value ? ("done" as const) : undefined, onSelect: () => setMode(value) });
+  return (
+    <Menu label={`Account: ${user.username}`} text={user.username} icon="account" onNav items={[
+      { label: "Your account", icon: "key", onSelect: () => void navigate("/account") },
+      "separator",
+      look("system", "Match device"), look("light", "Light"), look("dark", "Dark"),
+      "separator",
+      { label: "Sign out", icon: "signOut", onSelect: () => signOut.mutate() },
+    ]} />
+  );
+}
+
+function Allowed({ role, children }: { role: Parameters<typeof allows>[1]; children: React.ReactNode }) {
+  const user = useUser();
+  if (allows(user.role, role)) return children;
+  return <Page title="Not available"><EmptyState title={`This page needs the ${role} role`}>Ask an admin if you need access.</EmptyState></Page>;
+}
+
+function NotFound() {
+  return <Page title="Page not found"><EmptyState title="There is nothing at this address" actions={<LinkButton to="/servers" kind="primary">Go to servers</LinkButton>} /></Page>;
+}
