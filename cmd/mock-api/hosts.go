@@ -1,0 +1,127 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"craftmatrix/internal/mocklog"
+)
+
+const installScript = "#!/bin/sh\necho 'This is the mock installer. It changes nothing.'\n"
+
+func (m *mock) installCommand(r *http.Request, host obj) obj {
+	network := host["network"].(obj)["mode"].(string)
+	if network == "wireguard" {
+		network += " --subnet " + m.subnet
+	}
+	from := "http://" + r.Host
+	return obj{
+		"command": fmt.Sprintf("curl -fsSLO %s/api/v1/install/install.sh && echo '%s  install.sh' | sha256sum -c && sudo sh install.sh --from %s --network %s",
+			from, mocklog.Sum(installScript), from, network),
+		"bundles": []obj{
+			{"arch": "amd64", "file": "craftmatrix-install-amd64.tar.gz", "sha256": mocklog.Sum(installScript)},
+			{"arch": "arm64", "file": "craftmatrix-install-arm64.tar.gz", "sha256": mocklog.Sum(installScript)},
+		},
+	}
+}
+
+func (m *mock) installFile(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Write([]byte(installScript))
+}
+
+// openEnrollment gives a host a new token and, like the real control plane,
+// connects by itself a little later.
+func (m *mock) openEnrollment(q *req, host obj) obj {
+	expires := ts(time.Now().Add(time.Hour))
+	if host["status"] == "pending" {
+		host["enrollment"] = obj{"state": "waiting_for_agent", "message": nil, "token_expires_at": expires, "last_tried_at": nil}
+		go func() {
+			time.Sleep(10 * m.step)
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			m.tryEnroll(host)
+		}()
+	}
+	return obj{"host": host, "token": "cme1.mock-token", "expires_at": expires, "install": m.installCommand(q.Request, host)}
+}
+
+// tryEnroll returns the error code, or "" if the host is enrolled.
+func (m *mock) tryEnroll(host obj) string {
+	e, waiting := host["enrollment"].(obj)
+	if !waiting {
+		return ""
+	}
+	code := m.failNext["enroll"]
+	delete(m.failNext, "enroll")
+	if code != "" {
+		e["last_tried_at"] = now()
+		if code == "enrollment_failed" {
+			e["state"], e["message"] = "failed", "The agent has a different token"
+		}
+	} else {
+		merge(host, online())
+		if n := host["network"].(obj); n["mode"] == "wireguard" {
+			n["public_key"], n["up_to_date"] = "bW9ja21vY2ttb2NrbW9ja21vY2ttb2NrbW9ja21vY2s=", true
+		}
+	}
+	m.publish("host", host)
+	return code
+}
+
+// freeAddress returns the first unused address in the WireGuard range.
+func (m *mock) freeAddress() string {
+	for n := 1; n < 255; n++ {
+		a := strings.TrimSuffix(m.subnet, "0/24") + strconv.Itoa(n)
+		if !slices.ContainsFunc(m.t["hosts"], func(h obj) bool { return h["private_address"] == a }) {
+			return a
+		}
+	}
+	stop(409, "conflict", "The WireGuard range is full")
+	return ""
+}
+
+func (m *mock) wireguardHandlers(h map[string]handlerFunc) {
+	locked := func() bool {
+		return slices.ContainsFunc(m.t["hosts"], func(h obj) bool {
+			return h["network"].(obj)["mode"] == "wireguard" && h["status"] != "pending"
+		})
+	}
+	h["getWireguardSettings"] = func(*req) any { return obj{"subnet": m.subnet, "locked": locked()} }
+	h["updateWireguardSettings"] = func(q *req) any {
+		if locked() {
+			stop(409, "in_use", "A WireGuard host is already enrolled")
+		}
+		m.subnet = q.in["subnet"].(string)
+		for _, host := range m.t["hosts"] {
+			if host["network"].(obj)["mode"] == "wireguard" {
+				host["private_address"] = m.freeAddress()
+				m.publish("host", host)
+			}
+		}
+		m.audit("user", q.user, q.op, "", nil, "succeeded")
+		return obj{"subnet": m.subnet, "locked": false}
+	}
+}
+
+func (m *mock) newHost(q *req) obj {
+	in := q.in
+	network, private := obj{"mode": in["network_mode"], "public_key": nil, "endpoint": nil, "up_to_date": true}, in["private_address"]
+	if in["network_mode"] == "wireguard" {
+		if private != nil {
+			stop(400, "invalid_request", "The control plane picks the address for WireGuard")
+		}
+		network["endpoint"] = orDefault(in, "wireguard_endpoint", fmt.Sprintf("%s:51820", in["agent_address"]))
+		network["up_to_date"] = false
+		private = m.freeAddress()
+	}
+	return m.add("hosts", obj{"id": newID(), "name": in["name"], "agent_address": in["agent_address"],
+		"agent_port": orDefault(in, "agent_port", 9443), "private_address": private, "network": network,
+		"backend_port_min": orDefault(in, "backend_port_min", 25600), "backend_port_max": orDefault(in, "backend_port_max", 25699),
+		"status": "pending", "enrollment": nil, "checks": []obj{}, "agent_outdated": false,
+		"usage": nil, "last_seen_at": nil, "agent_version": nil, "engine": nil, "capacity": nil})
+}

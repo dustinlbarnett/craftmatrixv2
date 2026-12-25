@@ -1,0 +1,40 @@
+# First release feature map
+
+Each feature from phases 1 and 2 of the design, with the API operation, agent call or action, and tables that cover it. `contracts/contracts_test.go` fails if a name here does not exist, or if an API operation, agent action or table is missing from this page.
+
+## Phase 1: Core
+
+| Feature | API operations | Agent | Stored data |
+| --- | --- | --- | --- |
+| Host enrollment and private network | `createHost`, `renewEnrollmentToken`, `enrollHost`, `updateHost`, `deleteHost`, `getWireguardSettings`, `updateWireguardSettings` | `beginEnrollment`, `completeEnrollment`, `requestCertificateRenewal`, `installCertificate`, `configureNetwork` | `hosts`, `wireguard_settings`, `host_enrollment_tokens`, `agent_certificates` |
+| Agent installer, updates and host checks | `getInstallCommand`, `downloadInstallFile`, `getHost` | `getStatus` | `hosts` |
+| Inventory | `listHosts`, `getHost`, `listInstances`, `getInstance`, `listVolumes` | `getStatus` | `hosts`, `instances`, `instance_ports`, `volumes` |
+| Status and live updates | `streamEvents`, `getInstance`, `getHost` | `getStatus` | `instances`, `hosts` |
+| First sign-in and local accounts | `getSetupStatus`, `createFirstAdmin`, `login`, `logout`, `getSession`, `changeOwnPassword`, `listUsers`, `createUser`, `updateUser`, `deleteUser`, `resetUserCredentials` | None needed | `users`, `sessions`, `login_throttles` |
+| Multi-factor authentication | `verifyMfa`, `startMfaEnrollment`, `confirmMfaEnrollment` | None needed | `users`, `user_recovery_codes`, `sessions` |
+| Approved images and templates | `listImages`, `approveImage`, `deleteImage`, `listTemplates`, `createTemplate`, `replaceTemplate`, `archiveTemplate` | None needed | `approved_images`, `templates` |
+| Template deployment | `checkPlacement`, `deployInstance` | `deploy` | `instances`, `settings_revisions`, `instance_ports`, `volumes`, `jobs`, `job_steps` |
+| Import of worlds and servers | `createImport`, `listImports`, `getImport`, `cancelImport`, `getUploadOffset`, `uploadChunk`, `deployImport` | `createUpload`, `getUpload`, `writeUploadChunk`, `deleteUpload`, `import` | `imports`, `instances`, `volumes`, `jobs` |
+| Restart | `restartInstance` | `restart` | `jobs`, `job_steps` |
+| Job progress and history | `listJobs`, `getJob` | `startOperation`, `getOperation`, `listOperations`, `acknowledgeOperation` | `jobs`, `job_steps` |
+| Audit log | `listAuditEvents` | None needed | `audit_events` |
+
+## Phase 2: Operations
+
+| Feature | API operations | Agent | Stored data |
+| --- | --- | --- | --- |
+| Start, stop and force kill | `startInstance`, `stopInstance`, `killInstance` | `start`, `stop`, `kill` | `jobs`, `instances` |
+| Remove a server | `removeInstance` | `remove`, `configure_proxy` | `instances`, `volumes`, `jobs`, `job_batches` |
+| Delete data, with undo | `listVolumes`, `deleteVolume`, `restoreVolume` | `delete_volume` | `volumes`, `jobs` |
+| Reuse retained data | `deployInstance` | `deploy` | `volumes`, `instances` |
+| Assign, move, rename, reorder and remove servers on a proxy | `getProxyConfig`, `previewProxyServers`, `assignProxyServers` | `configure_proxy`, `configure_instance` | `proxy_configs`, `proxy_backends`, `job_batches`, `jobs` |
+| Bring in a Velocity proxy with every server behind it | `createImport`, `listImportFolder`, `deployImport`, `getProxyConfig`, `setProxyAddressHost` | `readImportFolder`, `createUpload`, `readForwardingSecret`, `import`, `configure_proxy`, `getStatus` | `imports`, `proxy_configs`, `proxy_backends`, `instances` |
+| Direct or proxy-only access | `setInstanceExposure` | `configure_instance` | `instances`, `instance_ports` |
+| Group restarts | `listGroups`, `createGroup`, `replaceGroup`, `deleteGroup`, `restartGroup`, `getBatch`, `cancelBatch` | `restart` | `groups`, `group_members`, `job_batches`, `jobs` |
+| Scheduled restarts | `listSchedules`, `createSchedule`, `replaceSchedule`, `deleteSchedule`, `listScheduleRuns` | `restart` | `schedules`, `schedule_runs`, `jobs`, `job_batches` |
+| Change server settings, now or at the next restart | `getInstanceSettings`, `saveInstanceSettings`, `discardInstanceSettings`, `listSettingsRevisions` | `configure_instance` | `settings_revisions`, `jobs` |
+| Whitelist, operators and bans | `listPlayers`, `changePlayers` | `readPlayers`, `manage_players` | The server's own files. `jobs` and `audit_events` record changes |
+| Edit server and plugin settings files | `listConfigFiles`, `readConfigFile`, `saveConfigFile`, `discardConfigFile` | `listConfigFiles`, `readConfigFile`, `stageConfigFile`, `discardConfigFile` | Files on the host. `audit_events` records changes |
+| Log viewing, search and download, kept 30 days or more | `listLogSets`, `readLogLines`, `downloadLogs`, `streamLogs`, `getRetention`, `updateRetention` | `listLogSets`, `readLogs`, `downloadLogs`, `followLogs`, `updateAgentSettings` | `log_sets`, `retention_settings`. The lines stay in files on the host |
+| Performance monitoring and history: CPU, RAM and disk | `getHostMetrics`, `getInstanceMetrics`, `getRetention`, `updateRetention` | `readMetrics` | `metric_samples`, `retention_settings` |
+| Plugin and mod management from Hangar, Modrinth and CurseForge | `listPluginSources`, `updatePluginSource`, `searchPlugins`, `listPluginVersions`, `listInstancePlugins`, `changePlugins`, `discardPluginChanges`, `uploadPluginFile` | `storePluginFile`, `listPluginFiles`, `sync_plugins` | `plugin_sources`, `plugin_syncs`, `volume_plugins`, `jobs` |

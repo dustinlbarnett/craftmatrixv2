@@ -1,0 +1,837 @@
+openapi: 3.0.3
+info:
+  title: CraftMatrix host agent API
+  version: 0.1.0-draft
+  description: Called only by the control plane, over mutual TLS. Read agent-protocol.md first.
+servers:
+  - url: /v1
+paths:
+  /enrollment/begin:
+    post:
+      operationId: beginEnrollment
+      x-module: M4
+      summary: Get the agent's certificate request and its proof that it holds the token
+      description: Only available while the agent waits for enrollment.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/EnrollmentBegin'}}}}
+      responses:
+        '200': {description: Certificate request, content: {application/json: {schema: {$ref: '#/components/schemas/EnrollmentOffer'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /enrollment/complete:
+    post:
+      operationId: completeEnrollment
+      x-module: M4
+      summary: Install the signed certificate. The token stops working
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CertificateInstall'}}}}
+      responses:
+        '204': {description: Enrolled}
+        default: {$ref: '#/components/responses/Error'}
+  /certificate:
+    post:
+      operationId: requestCertificateRenewal
+      x-module: M4
+      summary: Create a new key and certificate request
+      responses:
+        '200': {description: Certificate request, content: {application/json: {schema: {$ref: '#/components/schemas/CertificateRequest'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: installCertificate
+      x-module: M4
+      summary: Switch to the renewed certificate
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CertificateInstall'}}}}
+      responses:
+        '204': {description: Installed}
+        default: {$ref: '#/components/responses/Error'}
+  /status:
+    get:
+      operationId: getStatus
+      x-module: M4
+      summary: Host capacity and the state of every managed instance
+      responses:
+        '200': {description: Status, content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /operations:
+    get:
+      operationId: listOperations
+      x-module: M4
+      summary: Operations not yet acknowledged, used after a reconnect
+      responses:
+        '200': {description: Operations, content: {application/json: {schema: {$ref: '#/components/schemas/OperationList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /operations/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      operationId: startOperation
+      x-module: M5
+      summary: Start an action. The id is the control plane's job id
+      description: |
+        Repeating the same request returns the existing operation and starts
+        nothing. The same id with a different body returns `operation_mismatch`.
+        A second operation on a busy instance returns `instance_busy`.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/OperationRequest'}}}}
+      responses:
+        '200': {description: Already known, content: {application/json: {schema: {$ref: '#/components/schemas/Operation'}}}}
+        '202': {description: Started, content: {application/json: {schema: {$ref: '#/components/schemas/Operation'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    get:
+      operationId: getOperation
+      x-module: M4
+      summary: Progress or result
+      description: With `after_revision`, waits until the operation has a higher revision or the wait ends.
+      parameters:
+        - {name: after_revision, in: query, schema: {type: integer, minimum: 0}}
+        - {name: wait_seconds, in: query, schema: {type: integer, minimum: 0, maximum: 30, default: 0}}
+      responses:
+        '200': {description: Operation, content: {application/json: {schema: {$ref: '#/components/schemas/Operation'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: acknowledgeOperation
+      x-module: M4
+      summary: Forget a finished operation once its result is stored
+      responses:
+        '204': {description: Forgotten}
+        default: {$ref: '#/components/responses/Error'}
+  /log-sets:
+    get:
+      operationId: listLogSets
+      x-module: M10
+      summary: Every log set on this host, including those of removed instances
+      responses:
+        '200': {description: Log sets, content: {application/json: {schema: {$ref: '#/components/schemas/LogSetList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /log-sets/{id}/lines:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readLogs
+      x-module: M10
+      summary: The newest matching lines, oldest first
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: q, in: query, description: 'Plain text to find, ignoring case', schema: {type: string, minLength: 1, maxLength: 200}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 5000, default: 500}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Log lines, content: {application/json: {schema: {$ref: '#/components/schemas/LogPage'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /log-sets/{id}/download:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: downloadLogs
+      x-module: M10
+      summary: A time range as compressed text
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+      responses:
+        '200': {description: Gzip of plain text lines, content: {application/gzip: {schema: {type: string, format: binary}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /log-sets/{id}/stream:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: followLogs
+      x-module: M10
+      summary: New lines as server-sent `log` events, continuing after Last-Event-ID
+      responses:
+        '200': {description: Event stream, content: {text/event-stream: {schema: {type: string}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /metrics:
+    get:
+      operationId: readMetrics
+      x-module: M10
+      summary: Buffered samples newer than a time, oldest first
+      parameters:
+        - {name: after, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 20000, default: 5000}}
+      responses:
+        '200': {description: Samples, content: {application/json: {schema: {$ref: '#/components/schemas/MetricSampleList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /settings:
+    put:
+      operationId: updateAgentSettings
+      x-module: M10
+      summary: Settings the control plane sends after each connect and change
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AgentSettings'}}}}
+      responses:
+        '204': {description: Stored on the host}
+        default: {$ref: '#/components/responses/Error'}
+  /network:
+    put:
+      operationId: configureNetwork
+      x-module: M4
+      summary: Send the complete list of hosts in the WireGuard network
+      description: |
+        Repeating it is safe. The agent passes the list to the root helper and
+        answers when it is applied. Hosts missing from the list lose access.
+        Fails with `wrong_network_mode` on a shared private network.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NetworkConfig'}}}}
+      responses:
+        '204': {description: Applied}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/players:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readPlayers
+      x-module: M5
+      summary: Whitelist, operators and bans from the server's own files
+      responses:
+        '200': {description: Players, content: {application/json: {schema: {$ref: '#/components/schemas/PlayerLists'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/config-files:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listConfigFiles
+      x-module: M5
+      summary: Editable text files in the data volume
+      responses:
+        '200': {description: Files, content: {application/json: {schema: {$ref: '#/components/schemas/ConfigFileList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/config-files/content:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readConfigFile
+      x-module: M5
+      summary: Read one file
+      parameters:
+        - {name: path, in: query, required: true, schema: {$ref: '#/components/schemas/ConfigPath'}}
+        - {name: version, in: query, schema: {$ref: '#/components/schemas/ConfigFileVersion'}}
+      responses:
+        '200': {description: File, content: {application/json: {schema: {$ref: '#/components/schemas/ConfigFile'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: stageConfigFile
+      x-module: M5
+      summary: Keep a new text for the next start
+      parameters:
+        - {name: path, in: query, required: true, schema: {$ref: '#/components/schemas/ConfigPath'}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ConfigFileSave'}}}}
+      responses:
+        '200': {description: Waiting for a start, content: {application/json: {schema: {$ref: '#/components/schemas/ConfigFile'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: discardConfigFile
+      x-module: M5
+      summary: Drop a waiting or failed text
+      parameters:
+        - {name: path, in: query, required: true, schema: {$ref: '#/components/schemas/ConfigPath'}}
+      responses:
+        '204': {description: Dropped}
+        default: {$ref: '#/components/responses/Error'}
+  /import-folder:
+    get:
+      operationId: readImportFolder
+      x-module: M6
+      summary: Directories and archives directly inside the import folder
+      responses:
+        '200': {description: Result, content: {application/json: {schema: {$ref: '#/components/schemas/ImportFolder'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /uploads/{id}/forwarding-secret:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readForwardingSecret
+      x-module: M6
+      summary: The secret of an inspected proxy that uses modern forwarding
+      description: The control plane stores it encrypted, and never logs or returns it.
+      responses:
+        '200': {description: Result, content: {application/json: {schema: {$ref: '#/components/schemas/ForwardingSecret'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /uploads/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      operationId: createUpload
+      x-module: M6
+      summary: Reserve space for an archive, or pick an item from the import folder. The id is the import id
+      description: |
+        A folder item goes straight to `inspecting`. It is read in place, and only
+        the `unpack` step of the import copies it. Nothing in the folder changes.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UploadCreate'}}}}
+      responses:
+        '201': {description: Reserved, content: {application/json: {schema: {$ref: '#/components/schemas/Upload'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    get:
+      operationId: getUpload
+      x-module: M6
+      summary: Bytes received, and the inspection result once complete
+      responses:
+        '200': {description: Upload, content: {application/json: {schema: {$ref: '#/components/schemas/Upload'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: writeUploadChunk
+      x-module: M6
+      summary: Append bytes at the current offset. The last byte starts inspection
+      parameters:
+        - {name: Upload-Offset, in: header, required: true, schema: {type: integer, format: int64, minimum: 0}}
+      requestBody: {required: true, content: {application/offset+octet-stream: {schema: {type: string, format: binary}}}}
+      responses:
+        '204':
+          description: Stored
+          headers:
+            Upload-Offset: {schema: {type: integer, format: int64}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: deleteUpload
+      x-module: M6
+      summary: Delete the archive
+      responses:
+        '204': {description: Deleted}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/plugin-files:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listPluginFiles
+      x-module: M5
+      summary: The .jar files in the instance's plugins or mods folder
+      responses:
+        '200': {description: Files, content: {application/json: {schema: {$ref: '#/components/schemas/PluginFileList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /plugin-files/{sha256}:
+    parameters:
+      - {name: sha256, in: path, required: true, schema: {$ref: '#/components/schemas/Sha256'}}
+    put:
+      operationId: storePluginFile
+      x-module: M5
+      summary: Send a file before `sync_plugins` uses it. Refused if the content does not match the hash
+      description: Safe to repeat. The agent deletes files that no operation used within 24 hours.
+      requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+      responses:
+        '204': {description: Stored}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+  responses:
+    Error:
+      description: Any failure to accept the request
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [invalid_request, not_found, instance_busy, operation_mismatch, operation_running, offset_mismatch, hash_mismatch, stale_file, file_not_allowed,
+                 too_large, not_enough_disk, not_enrolled, already_enrolled, bad_certificate, wrong_network_mode, network_failed, internal]
+        message: {type: string}
+    EnrollmentBegin:
+      type: object
+      additionalProperties: false
+      required: [host_id, nonce]
+      properties:
+        host_id: {type: string, format: uuid}
+        nonce: {type: string, format: byte, description: 32 random bytes from the control plane}
+    EnrollmentOffer:
+      type: object
+      required: [csr_pem, proof, wireguard_public_key]
+      properties:
+        csr_pem: {type: string}
+        proof: {type: string, format: byte, description: See agent-protocol.md}
+        wireguard_public_key: {type: string, nullable: true, pattern: '^[A-Za-z0-9+/]{43}=$', description: Null on a shared private network}
+    CertificateRequest:
+      type: object
+      required: [csr_pem]
+      properties: {csr_pem: {type: string}}
+    CertificateInstall:
+      type: object
+      additionalProperties: false
+      required: [certificate_pem, ca_pem]
+      properties: {certificate_pem: {type: string}, ca_pem: {type: string}}
+    HostCheck:
+      type: object
+      required: [name, result, message]
+      properties:
+        name: {type: string, enum: [linux_version, systemd, disk_space, ports, clock, internet, engine, memory_limits, firewall, private_network]}
+        result: {type: string, enum: [pass, warn, fail]}
+        message: {type: string, nullable: true, description: What is wrong and how to fix it}
+    NetworkConfig:
+      type: object
+      additionalProperties: false
+      required: [revision, own_address, subnet, peers]
+      properties:
+        revision: {type: string, maxLength: 64, description: Identifies this list. Returned in Status}
+        own_address: {type: string, format: ipv4}
+        subnet: {type: string, description: 'All addresses are inside it, such as 10.213.0.0/24'}
+        peers:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [host_id, public_key, endpoint, address]
+            properties:
+              host_id: {type: string, format: uuid}
+              public_key: {type: string, pattern: '^[A-Za-z0-9+/]{43}=$'}
+              endpoint: {type: string}
+              address: {type: string, format: ipv4, description: The only address accepted from this host}
+    Status:
+      type: object
+      required: [checks, network_revision, host_id, agent_version, engine, cpu_count, memory_total_mb, memory_free_mb, disk_total_mb, disk_free_mb, used_ports, certificate_expires_at, instances]
+      properties:
+        host_id: {type: string, format: uuid}
+        agent_version: {type: string}
+        checks: {type: array, items: {$ref: '#/components/schemas/HostCheck'}}
+        network_revision: {type: string, nullable: true, description: Null until a list was applied}
+        engine:
+          type: object
+          required: [name, version, rootless]
+          properties:
+            name: {type: string, enum: [docker, podman]}
+            version: {type: string}
+            rootless: {type: boolean}
+        cpu_count: {type: integer}
+        memory_total_mb: {type: integer}
+        memory_free_mb: {type: integer}
+        disk_total_mb: {type: integer, format: int64}
+        disk_free_mb: {type: integer, format: int64}
+        used_ports: {type: array, items: {type: integer}}
+        certificate_expires_at: {type: string, format: date-time, nullable: true}
+        instances: {type: array, items: {$ref: '#/components/schemas/InstanceStatus'}}
+    InstanceStatus:
+      type: object
+      required: [instance_id, state, desired_state, players, volume_size_mb, plugins_revision, outside_servers]
+      properties:
+        instance_id: {type: string, format: uuid}
+        state: {type: string, enum: [creating, starting, running, stopping, stopped, unhealthy, crashed]}
+        desired_state: {type: string, enum: [running, stopped], description: Stored on the host and used after a reboot}
+        players:
+          type: object
+          nullable: true
+          required: [online, max]
+          properties: {online: {type: integer}, max: {type: integer}}
+        volume_size_mb: {type: integer, format: int64, nullable: true}
+        plugins_revision: {type: integer, description: Plugin list now in use. 0 if none was ever sent}
+        outside_servers:
+          type: array
+          description: For a proxy with outside servers. Empty otherwise
+          items:
+            type: object
+            required: [alias, online, version]
+            properties: {alias: {type: string}, online: {type: boolean}, version: {type: string, nullable: true}}
+    Settings:
+      type: object
+      description: Same fields as InstanceSettings in api.openapi.yaml. The agent rejects unknown fields and locked entries.
+      additionalProperties: false
+      properties:
+        motd: {type: string, maxLength: 200, description: Welcome message}
+        max_players: {type: integer, minimum: 1, maximum: 1000}
+        difficulty: {type: string, enum: [peaceful, easy, normal, hard]}
+        gamemode: {type: string, enum: [survival, creative, adventure, spectator]}
+        pvp: {type: boolean}
+        hardcore: {type: boolean}
+        whitelist_enabled: {type: boolean}
+        seed: {type: string, maxLength: 64, description: New worlds only. It cannot change after deployment}
+        view_distance: {type: integer, minimum: 3, maximum: 32}
+        properties:
+          type: object
+          description: Any other server.properties entry of a server
+          maxProperties: 100
+          additionalProperties: {type: string, maxLength: 1000, pattern: '^[^\r\n]*$'}
+    InstanceSpec:
+      type: object
+      description: The complete wanted state of one container.
+      additionalProperties: false
+      required: [name, kind, software, minecraft_version, image, memory_mb, cpu_limit, stop_timeout_seconds, settings, volume_name, network, forwarding_secret]
+      properties:
+        name: {type: string}
+        kind: {type: string, enum: [server, proxy]}
+        software: {type: string, enum: [paper, fabric, forge, velocity]}
+        minecraft_version: {type: string, nullable: true}
+        image: {type: string}
+        memory_mb: {type: integer, minimum: 256}
+        cpu_limit: {type: number, nullable: true}
+        stop_timeout_seconds: {type: integer, minimum: 10, maximum: 1800}
+        settings: {$ref: '#/components/schemas/Settings'}
+        volume_name: {type: string}
+        network:
+          type: object
+          additionalProperties: false
+          required: [bind, host_port, proxy_network]
+          properties:
+            bind:
+              type: string
+              enum: [public, private, none]
+              description: private uses the address set by the agent installer. none publishes nothing.
+            host_port: {type: integer, nullable: true}
+            proxy_network: {type: string, nullable: true, description: Container network shared by a proxy and its servers on this host}
+        forwarding_secret: {type: string, nullable: true, description: Set for a proxy and for servers behind one. The agent then turns account checks off on the server}
+    PlayerName: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}
+    PlayerLists:
+      type: object
+      required: [whitelist, operators, bans]
+      properties:
+        whitelist: {type: array, items: {type: string}}
+        operators: {type: array, items: {type: string}}
+        bans:
+          type: array
+          items:
+            type: object
+            required: [name, reason]
+            properties: {name: {type: string}, reason: {type: string, nullable: true}}
+    PlayerChange:
+      type: object
+      additionalProperties: false
+      required: [action, name]
+      properties:
+        action: {type: string, enum: [whitelist_add, whitelist_remove, operator_add, operator_remove, ban, unban]}
+        name: {$ref: '#/components/schemas/PlayerName'}
+        reason: {type: string, maxLength: 100, description: For a ban}
+    ConfigPath: {type: string, minLength: 1, maxLength: 300, description: 'Path inside the data volume, such as plugins/LuckPerms/config.yml'}
+    ConfigFileVersion: {type: string, enum: [current, waiting, previous, failed], default: current}
+    ConfigFileList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [path, size_bytes, modified_at, versions]
+            properties:
+              path: {type: string}
+              size_bytes: {type: integer}
+              modified_at: {type: string, format: date-time}
+              versions: {type: array, items: {$ref: '#/components/schemas/ConfigFileVersion'}, description: Versions that can be read}
+    ConfigFile:
+      type: object
+      required: [path, version, content, sha256]
+      properties:
+        path: {type: string}
+        version: {$ref: '#/components/schemas/ConfigFileVersion'}
+        content: {type: string, description: Secrets that the platform manages are replaced by a fixed marker}
+        sha256: {type: string}
+    ConfigFileSave:
+      type: object
+      additionalProperties: false
+      required: [based_on, content]
+      properties:
+        based_on: {type: string, description: SHA-256 of the text the change is based on}
+        content: {type: string, maxLength: 1048576}
+    VolumeSource:
+      type: object
+      additionalProperties: false
+      required: [create]
+      properties:
+        create: {type: boolean, description: False uses the existing volume named in the spec. Only a created volume is deleted on failure}
+    OperationRequest:
+      oneOf:
+        - {$ref: '#/components/schemas/DeployRequest'}
+        - {$ref: '#/components/schemas/ImportRequest'}
+        - {$ref: '#/components/schemas/SimpleRequest'}
+        - {$ref: '#/components/schemas/StopRequest'}
+        - {$ref: '#/components/schemas/ConfigureInstanceRequest'}
+        - {$ref: '#/components/schemas/ConfigureProxyRequest'}
+        - {$ref: '#/components/schemas/SyncPluginsRequest'}
+        - {$ref: '#/components/schemas/ManagePlayersRequest'}
+        - {$ref: '#/components/schemas/DeleteVolumeRequest'}
+      discriminator:
+        propertyName: action
+        mapping:
+          deploy: '#/components/schemas/DeployRequest'
+          import: '#/components/schemas/ImportRequest'
+          start: '#/components/schemas/SimpleRequest'
+          kill: '#/components/schemas/SimpleRequest'
+          remove: '#/components/schemas/StopRequest'
+          stop: '#/components/schemas/StopRequest'
+          restart: '#/components/schemas/StopRequest'
+          configure_instance: '#/components/schemas/ConfigureInstanceRequest'
+          configure_proxy: '#/components/schemas/ConfigureProxyRequest'
+          sync_plugins: '#/components/schemas/SyncPluginsRequest'
+          manage_players: '#/components/schemas/ManagePlayersRequest'
+          delete_volume: '#/components/schemas/DeleteVolumeRequest'
+    DeployRequest:
+      type: object
+      additionalProperties: false
+      required: [action, instance_id, spec, volume, eula_accepted]
+      properties:
+        action: {type: string, enum: [deploy]}
+        instance_id: {type: string, format: uuid}
+        spec: {$ref: '#/components/schemas/InstanceSpec'}
+        volume: {$ref: '#/components/schemas/VolumeSource'}
+        plugins: {type: array, items: {$ref: '#/components/schemas/PluginFile'}, description: 'Files to add before the first start, such as the forwarding mod'}
+        initial_whitelist: {type: array, maxItems: 1000, items: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}}
+        initial_operators: {type: array, maxItems: 100, items: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}}
+        eula_accepted: {type: boolean}
+    ImportRequest:
+      type: object
+      additionalProperties: false
+      required: [action, instance_id, spec, upload_id, world, eula_accepted]
+      properties:
+        action: {type: string, enum: [import]}
+        instance_id: {type: string, format: uuid}
+        spec: {$ref: '#/components/schemas/InstanceSpec'}
+        upload_id: {type: string, format: uuid}
+        world: {type: string, nullable: true}
+        plugins: {type: array, items: {$ref: '#/components/schemas/PluginFile'}, description: 'Files to add before the first start, such as the forwarding mod'}
+        eula_accepted: {type: boolean}
+    SimpleRequest:
+      type: object
+      additionalProperties: false
+      required: [action, instance_id]
+      properties:
+        action: {type: string, enum: [start, kill]}
+        instance_id: {type: string, format: uuid}
+    StopRequest:
+      type: object
+      additionalProperties: false
+      required: [action, instance_id, warning_seconds]
+      properties:
+        action: {type: string, enum: [stop, restart, remove]}
+        instance_id: {type: string, format: uuid}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600}
+        message: {type: string, maxLength: 200, nullable: true}
+    ConfigureInstanceRequest:
+      type: object
+      additionalProperties: false
+      required: [action, instance_id, spec, start, warning_seconds]
+      properties:
+        action: {type: string, enum: [configure_instance]}
+        instance_id: {type: string, format: uuid}
+        spec: {$ref: '#/components/schemas/InstanceSpec'}
+        start: {type: boolean, description: Whether a stopped instance starts afterwards. A running one always does}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600}
+    ConfigureProxyRequest:
+      type: object
+      description: Always the complete list, never a change to it.
+      additionalProperties: false
+      required: [action, instance_id, revision, forwarding_secret, backends, forced_hosts]
+      properties:
+        action: {type: string, enum: [configure_proxy]}
+        instance_id: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+        forwarding_secret: {type: string, minLength: 16}
+        backends:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [alias, address, port, default_order]
+            properties:
+              alias: {$ref: '#/components/schemas/Alias'}
+              address: {type: string, description: "Container name on the shared network, which is cm- followed by the instance id, or the other host's private address"}
+              port: {type: integer, minimum: 1, maximum: 65535}
+              default_order: {type: integer, nullable: true}
+              outside: {type: boolean, default: false, description: Not run by the platform. The agent checks once a minute whether it answers}
+        forced_hosts: {type: array, items: {$ref: '#/components/schemas/ForcedHost'}}
+    Sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+    PluginFileList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [file_name, managed]
+            properties:
+              file_name: {type: string}
+              managed: {type: boolean, description: Installed by the platform}
+    PluginFile:
+      type: object
+      additionalProperties: false
+      required: [file_name, sha256, enabled]
+      properties:
+        file_name: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._+-]{0,120}\.jar$'}
+        sha256: {$ref: '#/components/schemas/Sha256'}
+        enabled: {type: boolean}
+    SyncPluginsRequest:
+      type: object
+      description: Always the complete list of platform-installed files, never a change to it.
+      additionalProperties: false
+      required: [action, instance_id, revision, plugins, restart, warning_seconds]
+      properties:
+        action: {type: string, enum: [sync_plugins]}
+        instance_id: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+        plugins: {type: array, items: {$ref: '#/components/schemas/PluginFile'}}
+        restart: {type: boolean, description: False only stages the files on a running instance}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600}
+    ManagePlayersRequest:
+      type: object
+      additionalProperties: false
+      required: [action, instance_id, changes]
+      properties:
+        action: {type: string, enum: [manage_players]}
+        instance_id: {type: string, format: uuid}
+        changes: {type: array, minItems: 1, maxItems: 100, items: {$ref: '#/components/schemas/PlayerChange'}}
+    DeleteVolumeRequest:
+      type: object
+      additionalProperties: false
+      required: [action, volume_name]
+      properties:
+        action: {type: string, enum: [delete_volume]}
+        volume_name: {type: string}
+    Operation:
+      type: object
+      required: [id, action, instance_id, state, revision, progress, steps, error, result, started_at, finished_at]
+      properties:
+        id: {type: string, format: uuid}
+        action: {type: string, enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume]}
+        instance_id: {type: string, format: uuid, nullable: true}
+        state: {type: string, enum: [running, succeeded, failed]}
+        revision: {type: integer, description: Goes up on every change}
+        progress: {type: integer, minimum: 0, maximum: 100}
+        steps:
+          type: array
+          items:
+            type: object
+            required: [name, state, message]
+            properties:
+              name: {type: string}
+              state: {type: string, enum: [pending, running, succeeded, failed, skipped]}
+              message: {type: string, nullable: true}
+        error:
+          type: object
+          nullable: true
+          required: [code, message, log_tail]
+          properties:
+            code: {$ref: '#/components/schemas/OperationErrorCode'}
+            message: {type: string}
+            log_tail: {type: array, items: {type: string}, maxItems: 100}
+        result:
+          type: object
+          nullable: true
+          properties:
+            image_digest: {type: string}
+            applied_revision: {type: integer, description: Proxy configuration now in use}
+            plugins_revision: {type: integer, description: Set when a start applied staged plugins}
+        started_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time, nullable: true}
+    OperationErrorCode:
+      type: string
+      enum: [image_pull_failed, port_unavailable, not_enough_disk, start_failed, health_check_failed, stop_timeout,
+             container_missing, volume_missing, volume_in_use, archive_invalid, config_rolled_back, plugin_file_missing, plugin_file_conflict, not_running, command_failed, engine_error,
+             agent_restarted, internal]
+    OperationList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Operation'}}}}
+    LogLine:
+      type: object
+      required: [time, stream, text]
+      properties:
+        time: {type: string, format: date-time}
+        stream: {type: string, enum: [stdout, stderr, crash_report]}
+        text: {type: string}
+    LogGap:
+      type: object
+      description: A time without logs
+      required: [from, to, reason]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time, nullable: true, description: Null while it lasts}
+        reason: {type: string, enum: [low_disk, agent_stopped]}
+    LogPage:
+      type: object
+      required: [items, next_cursor, gaps]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/LogLine'}}
+        next_cursor: {type: string, nullable: true}
+        gaps: {type: array, items: {$ref: '#/components/schemas/LogGap'}, description: Gaps inside the time these lines cover}
+    LogSetList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, first_day, last_day, size_bytes, gaps]
+            properties:
+              id: {type: string, format: uuid, description: 'Instance id, or the host id for the agent''s own logs'}
+              first_day: {type: string, format: date, nullable: true}
+              last_day: {type: string, format: date, nullable: true}
+              size_bytes: {type: integer, format: int64, description: Compressed}
+              gaps: {type: array, items: {$ref: '#/components/schemas/LogGap'}}
+    MetricSampleList:
+      type: object
+      required: [items, more]
+      properties:
+        more: {type: boolean, description: Ask again after the last time}
+        items:
+          type: array
+          items:
+            type: object
+            required: [time, instance_id, cpu_cores, memory_mb, disk_used_mb]
+            properties:
+              time: {type: string, format: date-time}
+              instance_id: {type: string, format: uuid, nullable: true, description: Null for the whole host}
+              cpu_cores: {type: number, description: Average since the previous sample}
+              memory_mb: {type: integer}
+              disk_used_mb: {type: integer, format: int64, nullable: true, description: The last volume measurement for an instance}
+    AgentSettings:
+      type: object
+      additionalProperties: false
+      required: [log_days]
+      properties:
+        log_days: {type: integer, minimum: 30, maximum: 365}
+    Alias: {type: string, pattern: '^[^\x00-\x1f\x7f"\\]{1,64}$'}
+    FolderItem: {type: string, maxLength: 255, pattern: '^[^/\x00-\x1f]+$'}
+    ProxyFileInfo:
+      type: object
+      description: What velocity.toml lists. The forwarding secret is never part of it
+      required: [backends, landing, forced_hosts, forwarding_mode]
+      properties:
+        backends:
+          type: array
+          items:
+            type: object
+            required: [alias, address, port]
+            properties: {alias: {type: string}, address: {type: string}, port: {type: integer}}
+        landing: {type: array, items: {type: string}, description: Names in the order players are sent to them}
+        forced_hosts: {type: array, items: {$ref: '#/components/schemas/ForcedHost'}}
+        forwarding_mode: {type: string, enum: [modern, legacy, bungeeguard, none]}
+    ForcedHost:
+      type: object
+      additionalProperties: false
+      required: [domain, aliases]
+      properties:
+        domain: {type: string, maxLength: 253, pattern: '^[A-Za-z0-9.*_-]+$'}
+        aliases: {type: array, minItems: 1, items: {$ref: '#/components/schemas/Alias'}}
+    ImportFolder:
+      type: object
+      required: [path, items]
+      properties:
+        path: {type: string, description: Where the folder is on the host}
+        items:
+          type: array
+          items:
+            type: object
+            required: [name, kind, modified_at]
+            properties:
+              name: {type: string}
+              kind: {type: string, enum: [directory, archive]}
+              modified_at: {type: string, format: date-time}
+    ForwardingSecret: {type: object, required: [secret], properties: {secret: {type: string, format: password}}}
+    UploadCreate:
+      type: object
+      additionalProperties: false
+      description: Either filename and size_bytes, or folder_item
+      required: [content]
+      properties:
+        content: {type: string, enum: [world, server, proxy]}
+        filename: {type: string, pattern: '\.(zip|tar\.gz)$'}
+        size_bytes: {type: integer, format: int64, minimum: 1}
+        folder_item: {$ref: '#/components/schemas/FolderItem'}
+    Upload:
+      type: object
+      required: [id, size_bytes, received_bytes, state, inspection, error]
+      properties:
+        id: {type: string, format: uuid}
+        size_bytes: {type: integer, format: int64, nullable: true}
+        received_bytes: {type: integer, format: int64}
+        state: {type: string, enum: [uploading, inspecting, ready, rejected]}
+        inspection:
+          type: object
+          nullable: true
+          required: [unpacked_bytes, worlds, warnings, proxy]
+          properties:
+            proxy: {type: object, nullable: true, allOf: [{$ref: '#/components/schemas/ProxyFileInfo'}]}
+            unpacked_bytes: {type: integer, format: int64}
+            worlds:
+              type: array
+              items:
+                type: object
+                required: [path, minecraft_version]
+                properties: {path: {type: string}, minecraft_version: {type: string, nullable: true}}
+            warnings: {type: array, items: {type: string}}
+        error:
+          type: object
+          nullable: true
+          required: [code, message]
+          properties: {code: {type: string}, message: {type: string}}

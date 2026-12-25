@@ -1,0 +1,201 @@
+# Agent protocol
+
+Draft 0.1. The exact requests and responses are in [agent.openapi.yaml](agent.openapi.yaml). This page covers the rules that a schema cannot express.
+
+## Connection
+
+- The control plane always connects to the agent. The agent never connects to the control plane.
+- Transport is HTTPS with JSON over TLS 1.3, on port 9443 by default.
+- Both sides present certificates signed by the platform's own certificate authority (CA). They check the identity inside the certificate, not the host name.
+
+| Side | Identity in the certificate (URI name) | The other side checks |
+| --- | --- | --- |
+| Control plane | `urn:craftmatrix:control-plane` | The agent refuses any other identity, including another agent's |
+| Agent | `urn:craftmatrix:host:<host id>` | The control plane refuses a certificate for a different host |
+
+## Enrollment
+
+The one-time token carries the host id, a random 32-byte secret and the SHA-256 of the CA certificate. It expires after one hour.
+
+1. An Admin creates the host in the console, runs the install command on it and pastes the token when asked. The installer passes the token to the agent through standard input, never as an argument. The agent listens with a temporary self-signed certificate.
+2. The control plane connects with its own certificate and sends the CA certificate along. The agent checks that the CA matches the token, so only the real control plane is accepted.
+3. The control plane calls `beginEnrollment` with a random nonce. The agent returns a certificate request (CSR), a proof, and its WireGuard public key if it uses one.
+4. The proof is HMAC-SHA256, keyed with the secret, over four values joined in this order: the nonce, SHA-256 of the CSR in DER form, SHA-256 of the agent's temporary certificate, and the host id as text. The control plane compares it using the certificate it actually saw, so a machine in the middle cannot pass. This also protects the WireGuard key, which arrives over the same connection.
+5. The control plane signs the certificate, stores it with the WireGuard key, and only then calls `completeEnrollment`. The agent stores it, drops the temporary certificate and refuses further enrollment.
+
+The control plane starts step 2 by itself, every 5 seconds while a token is open. No answer is `agent_unreachable` and simply means waiting. An answer that fails a check is `enrollment_failed`. A failed try does not use up the token.
+
+Certificates last 90 days, and the control plane renews them through `/certificate` when 30 days remain. `pkg/enroll` implements steps 2 to 5 for both sides, so M2 and M4 can share it.
+
+### Installer
+
+- **Command.** It downloads `install.sh` to a file, compares it with the SHA-256 in the command, and only then runs it. Example:
+
+  ```
+  curl -fsSLO https://panel.example/api/v1/install/install.sh && echo "<sha256>  install.sh" | sha256sum -c && sudo sh install.sh --from https://panel.example --network wireguard --subnet 10.213.0.0/24
+  ```
+- **Agent file.** `install.sh` contains the SHA-256 of each agent file and refuses any other.
+- **Repeating.** Running it again repairs or updates an enrolled agent, keeps its certificate and WireGuard key, and does not ask for a token.
+- **Checks.** Problems found before the agent runs appear in the terminal only. The agent repeats the checks at each start and once a day, and returns them as `checks` in its status. `memory_limits` is `warn` when the engine cannot enforce them, which happens on rootless Podman without cgroups v2 delegation.
+
+### WireGuard between hosts
+
+Used unless the hosts share a private network.
+
+- The addresses come from one range, 10.213.0.0/24 by default. The installer stops if the host already uses any of it, apart from `craftmatrix0`. An Admin can then pick another range, until the first WireGuard host is enrolled.
+- The installer creates the key. The private key stays on the host, readable by root only.
+- The control plane gives each host an address, and sends the complete list with `configureNetwork` whenever a host is enrolled, changed or deleted. A host that was offline has an old `network_revision` in its status, and gets the list then.
+- A small root helper applies the list, only to the interface `craftmatrix0`. It checks every key and address, and accepts from each host only that host's single address inside `subnet`. It takes requests only from the agent's user.
+- The firewall rule for the backend range matches the interface `craftmatrix0`. On a shared network, it matches the subnet that the installer asks for.
+
+## Operations
+
+Every action that changes something is an operation. Its id is the control plane's job id.
+
+- **Starting is safe to repeat.** If the control plane gets no answer, it sends the same request again.
+- **One at a time.** The agent refuses a second operation on a busy instance, even if the control plane's own check missed it.
+- **Following.** The control plane calls `getOperation` with `after_revision` and `wait_seconds=20` in a loop.
+- **Lost connection.** The agent finishes on its own. The control plane marks the job `disconnected`, and reads the result after reconnecting.
+- **Acknowledging.** After storing the result, the control plane deletes the operation. The agent otherwise keeps results for 7 days.
+- **Agent restart.** The agent records operations on disk. One that was interrupted becomes `failed` with `agent_restarted`, and the next status shows the real instance state. The agent does not continue it.
+
+### Steps
+
+Step names are stable, so the UI can translate them.
+
+| Action | Steps | Notes |
+| --- | --- | --- |
+| `deploy` | `pull_image`, `create_volume`, `write_config`, `create_container`, `start`, `health_check` | On failure, removes the container, and the volume only if this operation created it |
+| `import` | `pull_image`, `create_volume`, `unpack`, `write_config`, `create_container`, `start`, `health_check` | Replaces imported RCON, port and proxy settings. Deletes the archive on success |
+| `start` | `start`, `health_check` | |
+| `stop` | `warn_players`, `save_world`, `stop` | Never kills. A timeout is `stop_timeout` |
+| `restart` | `warn_players`, `save_world`, `stop`, `start`, `health_check` | |
+| `kill` | `kill` | Only sent for an explicit force stop |
+| `remove` | `warn_players`, `save_world`, `stop`, `remove_container` | Keeps the volume |
+| `configure_instance` | `warn_players`, `save_world`, `stop`, `write_config`, `create_container`, `start`, `health_check` | Takes the complete spec. Always keeps the volume. If the server does not come back, restores the previous spec and fails with `config_rolled_back` |
+| `manage_players` | `run_commands` | Needs a running server, otherwise `not_running` |
+| `configure_proxy` | `write_config`, `stop`, `start`, `health_check` | Takes the complete server list and the domains that lead to certain servers. If the proxy does not come back, restores the last configuration and fails with `config_rolled_back` |
+| `sync_plugins` | `check_files`, then with a restart `warn_players`, `save_world`, `stop`, `write_plugins`, `start`, `health_check` | Takes the complete list. See Plugins and mods |
+| `delete_volume` | `delete_volume` | Refuses a volume that a container uses |
+
+For a stopped instance, `configure_proxy` and `configure_instance` with `start: false` skip the stop, start and health check steps, and the instance stays stopped. Proxies skip `warn_players` and `save_world`, because the console warns the person first.
+
+### Clean stop and wanted state
+
+These rules come from tests in the host agent prototype, on Docker and rootless Podman.
+
+- **Never use the engine's stop call.** It kills the server when its timeout ends. The agent waits after each of these, and moves on only if the command could not be delivered:
+  1. `stop` through `rcon-cli`.
+  2. `stop` through the image's console pipe. Game servers are created with `CREATE_CONSOLE_IN_PIPE=true`, and the agent runs `mc-send-to-console stop` as user 1000. It returns no reply.
+  3. SIGTERM through the engine's kill endpoint, as a last resort. Paper kept running after it when RCON was enabled but broken, and it is ignored while the image is still starting up. Proxies use only this step.
+- **On timeout, the operation fails** with `stop_timeout` and the server is left as it is. A force kill is always a separate request.
+- **Set the image's `STOP_DURATION` well above `stop_timeout_seconds`.** The image otherwise kills the server itself 60 seconds after SIGTERM.
+- **Use the restart policy `on-failure`.** With `unless-stopped`, both engines started the server again after a clean stop.
+- **Store the wanted state on the host.** `deploy`, `import`, `start` and `restart` set it to running, and `stop` and `kill` set it to stopped. After a host reboot, the agent starts the instances that should be running, even if the control plane is down.
+
+### Changing settings
+
+- **Waiting changes stay in the control plane.** While a settings revision waits, the next start or restart from the console is sent as `configure_instance` with the new spec, also for group and scheduled restarts. The job keeps its own type, `start` or `restart`.
+- **A host reboot or crash** starts the server with the old spec, and the change keeps waiting.
+- **Rollback:** the agent keeps the previous spec until the new one passes its health check.
+- **`server.properties`:** the agent sets the fields and `properties` from the spec at each start, and leaves other entries as they are. It refuses locked entries itself, too. The list is in `InstanceSettings`.
+- **Players:** the server's own files are the source of truth, so changes made in the game are kept. `initial_whitelist` and `initial_operators` are used only for the first start on a new volume.
+- **Configuration files:** the agent keeps a waiting text on the host and applies it at the next start from any cause, in a `write_files` step before `start`. It keeps the previous copy, and restores it if the health check fails.
+- **File limits:** the agent resolves the real path and refuses links and anything outside the data volume. It also refuses `server.properties`, `velocity.toml`, `forwarding.secret`, `eula.txt`, the player lists and the RCON files, because they are managed in other ways.
+- **Secrets in files:** Paper and the forwarding mods keep the forwarding secret in a settings file. When such a file is read, the agent replaces the managed values with a marker. When it is written, the agent puts its own values back.
+
+### Server commands
+
+The agent runs `rcon-cli` inside the container through the engine's exec call. It uses a fixed set of commands: `list`, `say`, `save-all flush`, `stop`, and for players `whitelist add`, `whitelist remove`, `op`, `deop`, `ban` and `pardon`. The control plane can only supply player names, which must match the name pattern, and warning and ban texts, which are passed with control characters removed. The prototype confirmed this on Docker 29.10 and rootless Podman 4.9, using the real image with a stand-in server file. It still needs a test with a real Minecraft server.
+
+No request mentions RCON. The image creates a random password at each start, and `rcon-cli` finds it inside the container, so the control plane never holds one.
+
+### Forwarding support by server type
+
+When `forwarding_secret` is set, `write_config` turns account checks off on the server and sets up Velocity modern forwarding. Paper supports it directly. Fabric needs the FabricProxy-Lite mod and Forge needs ProxyCompatibleForge.
+
+The control plane installs that mod like any other, before the server joins the proxy: in `plugins` for a new server, or with a staged `sync_plugins` that the following `configure_instance` applies. It is locked while the server is behind a proxy.
+
+### Proxy networking
+
+| Server is on | `network` in the server's spec | `address` in the proxy's list |
+| --- | --- | --- |
+| The proxy's host | `bind: none`, and both share `proxy_network` | The server's container name, `cm-` followed by its instance id |
+| Another host | `bind: private` with a port from the host's backend range | That host's private address |
+
+The agent names every container `cm-<instance id>`, so the control plane can work the address out itself, and renaming an instance does not affect its proxy.
+
+On a shared network, the agent reads its private address from its own configuration file, which the installer writes. With WireGuard it is `own_address`. The installer also adds the firewall rule that opens the backend range to the private network only. The agent has no firewall or network rights.
+
+An outside server, which an imported proxy lists but the platform does not run, keeps its own address in the proxy's list. An address such as `localhost` means the old proxy's machine, so the control plane replaces it with the private address of the host that the Admin picks. The agent writes names as quoted TOML keys.
+
+### Importing a proxy
+
+1. The inspection reads `velocity.toml` and returns the servers, landing order, forced hosts and forwarding mode. The secret is not in the inspection. The control plane fetches it with `readForwardingSecret` and stores it encrypted.
+2. The proxy keeps its secret if it already uses modern forwarding. Otherwise the control plane creates a new one, and the Admin must confirm that every outside server is switched over first.
+3. The control plane sends the `import` action, then `configure_proxy` with the complete list.
+
+### Import folder
+
+The folder is fixed when the agent is installed, `/var/lib/craftmatrix/import` by default. The agent lists only its direct contents, reads only regular files inside the chosen item, and refuses links that lead out of it. It never changes the folder. The old server must be stopped first, so that its world is complete.
+
+### Changing a proxy's servers
+
+`assignProxyServers` needs no action of its own. The batch sends, in this order:
+
+1. `configure_proxy` to each other proxy that loses a server.
+2. For each server that joins, `sync_plugins` if it needs a forwarding mod, then `configure_instance` with the new secret and network.
+3. `configure_proxy` to this proxy, once.
+4. `configure_instance` for each server that leaves, which turns account checks on again before it gets a direct port.
+
+A changed address waits in the control plane like a settings revision, and the next restart from the console sends it with `configure_proxy`.
+
+The control plane saves the previous settings before the first step. If a step fails, it sends the same actions with those settings, in reverse order, to everything already changed. Group restarts do not do this. They stop and skip the rest.
+
+### Plugins and mods
+
+Paper and Velocity load files from `plugins`. Fabric and Forge load them from `mods`. The agent picks the folder.
+
+1. The control plane finds the exact file on Hangar, Modrinth or CurseForge and downloads it. It checks the size and the strongest hash the source publishes, then computes a SHA-256. A file that does not match, or has no published hash, is refused with `download_mismatch`. Files an Admin uploads have only the SHA-256.
+2. The control plane sends the file with `storePluginFile`. The agent checks the SHA-256 again.
+3. The control plane starts `sync_plugins` with the complete list. A missing file fails with `plugin_file_missing`, before anything else happens.
+4. The agent stages the files and never replaces files under a running server. With `restart: true` it restarts the server now. A stopped server gets the files at once and stays stopped.
+5. Otherwise the files wait for the next start from any cause: `start`, `restart`, `configure_instance`, `configure_proxy` or a host reboot. That operation gains a `write_plugins` step before `start`.
+6. If the health check then fails, the agent restores the previous files, starts the server with them and fails the operation with `config_rolled_back`. The staged list is dropped on the host, and the control plane shows it as failed.
+
+- After each start the agent reports the `plugins_revision` in use, in the operation's result and in the status.
+- Hosts never contact the three sites, and never hold the CurseForge API key.
+- A disabled plugin keeps its file, renamed so that the server does not load it. Removing a plugin keeps its settings folder.
+- The agent changes only files it installed itself. If a new file has the name of another one, the operation fails with `plugin_file_conflict`.
+- Plugins run with the server's full rights inside its container. The hash check proves that the file is the published one, not that it is safe.
+
+## Reads
+
+- **Status:** the control plane calls `getStatus` every 10 seconds. After 30 seconds without an answer, the host shows as offline and its instances as `unknown`.
+
+## Logs
+
+The agent keeps the logs of every server and proxy on the host for at least 30 days. The control plane reads them when asked and stores only an index of what exists.
+
+- **Capture:** the agent follows each container's output and writes compressed daily files in its own folder, apart from the container and the volume. Logs therefore survive a restart, a recreated container, a removed server and a control plane outage.
+- **No lost lines:** the agent reads the last output before it removes or recreates a container. After an agent restart it continues from the engine's own log, which it limits to about 60 MB per container.
+- **Crash reports:** new ones are copied in as lines with the stream `crash_report`. Log files that a plugin writes for itself are not covered.
+- **Expiry:** the agent deletes a daily file only when it is older than `log_days`, which cannot be set below 30.
+- **Low disk:** under 2 GB free, capture pauses and a gap with the reason `low_disk` is recorded. Logs that have not expired are never deleted to make room. The placement check reserves 500 MB per instance for logs.
+- **Other logs:** the agent keeps its own logs under the host id. The control plane keeps its own logs the same way, on its own volume.
+- **Removed host:** its logs stay on that machine and can no longer be read from the console.
+
+## Performance history
+
+- Every 30 seconds the agent measures CPU and RAM for the host and each running instance. Host disk use is measured each time, and volume sizes every 15 minutes, because scanning a large world is slow.
+- The agent buffers samples for 24 hours. The control plane calls `readMetrics` every minute with the time of the last sample it stored, so an outage of up to a day leaves no gap.
+- The control plane stores one row per minute with the average and peak, for 30 days by default. Reading the same samples twice is safe, because a minute is written again as a whole.
+- CPU is counted in cores in use, so 1.5 means one and a half cores.
+
+## Uploads
+
+The browser speaks tus 1.0.0 to the control plane, which passes each chunk to `writeUploadChunk` at the same offset and keeps no copy. After the last byte, the agent inspects the archive: it checks the format, unsafe paths, links and unpacked size, and reads each world's version from `level.dat`. The admin sees that result before anything starts. Unfinished uploads expire after 24 hours.
+
+## Versions
+
+The path starts with `/v1`. New optional response fields can be added at any time, and the control plane ignores fields it does not know. The agent rejects unknown request fields, so the control plane must check `agent_version` before it uses a new one.
