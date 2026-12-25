@@ -1,5 +1,25 @@
 # Identity and audit (M1)
 
-Local accounts, multi-factor authentication, roles, sessions and the audit log.
+Local accounts, multi-factor authentication, roles, sessions and the audit log. Owns `users`, `user_recovery_codes`, `sessions`, `login_throttles` and `audit_events`.
 
-Not built yet.
+## Interface
+
+- `identity.Service` implements `httpapi.Auth`, `Handlers()` and `Run(ctx)`, which removes expired sessions.
+- `audit.Event` is how every module writes to the audit log. Nothing else inserts into `audit_events`.
+
+## Rules
+
+| Topic | Rule |
+| --- | --- |
+| First admin | Needs the setup token, which is logged at each start until an account exists |
+| Order of sign-in | Password, code, change of a temporary password, setup of the second factor. A session reaches only `/auth/*` until all are done |
+| Sessions | 12 hours, 2 hours without use, and 15 minutes to finish signing in. Only hashes are stored |
+| Roles | Read for every request, so a changed role or disabled account counts at once |
+| Passwords | Argon2id with 64 MiB and 3 passes, at most 4 at the same time |
+| Codes | TOTP, one step of tolerance, each code once. 10 recovery codes with 80 random bits |
+| Failed tries | After 5 for an account or 30 for an address in 15 minutes, each further one doubles the wait, from 30 seconds to 15 minutes |
+| Last admin | The last active admin cannot be removed, disabled or demoted |
+
+A right password does not clear the count while the code is missing. Otherwise a stolen password would allow endless guesses of the code.
+
+The audit log records failed sign-ins without the typed name if no such account exists, because people type passwords into that field.
