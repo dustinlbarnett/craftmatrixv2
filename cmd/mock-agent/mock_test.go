@@ -111,7 +111,7 @@ func TestOperations(t *testing.T) {
 	if m.instances[inst].State != "stopped" {
 		t.Fatal("configuring a stopped server must not start it")
 	}
-	r := run(obj{"action": "configure_proxy", "instance_id": inst, "revision": 3, "forwarding_secret": "0123456789abcdef",
+	r := run(obj{"action": "configure_proxy", "instance_id": inst, "revision": 3, "forwarding_secret": "0123456789ab",
 		"backends": []obj{{"alias": "a", "address": "10.0.0.1", "port": 25600, "default_order": 1},
 			{"alias": "Old Lobby", "address": "192.0.2.9", "port": 25566, "default_order": nil, "outside": true}},
 		"forced_hosts": []obj{{"domain": "play.example.com", "aliases": []string{"Old Lobby"}}}}, "succeeded")
