@@ -23,6 +23,8 @@ import (
 	"craftmatrix/internal/imports"
 	"craftmatrix/internal/jobs"
 	"craftmatrix/internal/lifecycle"
+	"craftmatrix/internal/observe"
+	"craftmatrix/internal/observe/logstore"
 	"craftmatrix/internal/platform/db"
 	"craftmatrix/internal/platform/events"
 	"craftmatrix/internal/platform/httpapi"
@@ -51,6 +53,16 @@ func setting(name, fallback string) string {
 
 func run(ctx context.Context) error {
 	dataDir := setting("DATA_DIR", "/var/lib/craftmatrix")
+	ownLogs, err := logstore.Open(logstore.Options{Dir: filepath.Join(dataDir, "logs")})
+	if err != nil {
+		return err
+	}
+	ownLog := logstore.NewTee(slog.NewTextHandler(os.Stderr, nil))
+	slog.SetDefault(slog.New(ownLog))
+	logCtx, endLog := context.WithCancel(context.Background())
+	var logging sync.WaitGroup
+	logging.Go(func() { ownLog.Run(logCtx, ownLogs.Set(observe.ControlPlane)) })
+	defer func() { endLog(); logging.Wait() }() // after everything that could log
 	var proxies []netip.Prefix
 	for s := range strings.FieldsSeq(strings.ReplaceAll(setting("TRUSTED_PROXIES", ""), ",", " ")) {
 		p, err := netip.ParsePrefix(s)
@@ -107,6 +119,9 @@ func run(ctx context.Context) error {
 	inventory.OnRemove(servers.HostRemoved)
 	inventory.Observe(servers.Observe)
 	inventory.Observe(addons.Observe)
+	monitoring := observe.New(observe.Config{Pool: pool, Hub: hub, Agents: inventory, Auth: accounts, Own: ownLogs})
+	inventory.OnRemove(monitoring.HostRemoved)
+	inventory.OnOnline(monitoring.HostOnline)
 
 	api, err := httpapi.New(httpapi.Config{Auth: accounts, TrustedProxies: proxies})
 	if err != nil {
@@ -118,7 +133,8 @@ func run(ctx context.Context) error {
 	api.Handle(servers.Handlers())
 	api.Handle(addons.Handlers())
 	api.Handle(uploads.Handlers())
-	for _, streams := range []map[string]httpapi.Stream{inventory.Streams(), runner.Streams(), uploads.Streams()} {
+	api.Handle(monitoring.Handlers())
+	for _, streams := range []map[string]httpapi.Stream{inventory.Streams(), runner.Streams(), uploads.Streams(), monitoring.Streams()} {
 		for op, h := range streams {
 			api.HandleStream(op, h)
 		}
@@ -138,6 +154,7 @@ func run(ctx context.Context) error {
 	parts.Go(func() { uploads.Run(ctx) })
 	parts.Go(func() { servers.Run(ctx) })
 	parts.Go(func() { addons.Run(ctx) })
+	parts.Go(func() { monitoring.Run(ctx) })
 	parts.Go(func() {
 		if err := runner.Run(ctx); err != nil {
 			stop(err)
