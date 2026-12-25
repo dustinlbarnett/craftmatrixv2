@@ -13,7 +13,7 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8080", "address to serve on")
 	step := flag.Duration("step", 500*time.Millisecond, "time each job step takes")
 	flag.Parse()
-	h, err := newMock(*step).handler()
+	h, err := newServer(*step)
 	if err != nil {
 		log.Fatal(err)
 	}

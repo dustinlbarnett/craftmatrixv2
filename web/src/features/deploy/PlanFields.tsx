@@ -1,0 +1,108 @@
+import { useQuery } from "@tanstack/react-query";
+import { api, call, queries, type Schema } from "@/api";
+import { CheckboxField, ChoiceField, EmptyState, FieldRow, LinkButton, Loading, Notice, NumberField, SelectField, Stack, Text, TextField, TextLink } from "@/components";
+import { megabytes } from "@/lib/format";
+import { worldFit } from "@/lib/version";
+import { AccessFields } from "../servers/SettingsTab";
+import { whoIsOn } from "../servers/ServerActions";
+import { softwareNames } from "../words";
+import { nameProblem, withTemplate, type Plan } from "./plan";
+
+type Props = { plan: Plan; onChange: (plan: Plan) => void };
+type Template = Schema["Template"];
+
+export function TemplateFields({ plan, onChange, kind }: Props & { kind?: Schema["InstanceKind"] }) {
+  const templates = useQuery(queries.templates());
+  const instances = useQuery(queries.instances());
+  const list = templates.data?.filter((t) => !kind || t.kind === kind) ?? [];
+  const problem = nameProblem(plan.name, instances.data?.map((i) => i.name) ?? []);
+  if (templates.isPending) return <Loading />;
+  if (list.length === 0) return <EmptyState title="No template fits" actions={<LinkButton to="/templates" kind="primary">Go to templates</LinkButton>}>A template sets the server type and Minecraft version.</EmptyState>;
+  return (
+    <Stack>
+      <ChoiceField label="Template" value={plan.templateId || null} onChange={(id) => onChange(withTemplate(plan, list.find((t) => t.id === id)!))}
+        options={list.map((t) => ({ value: t.id, label: t.name, description: [t.kind === "proxy" ? "Proxy that leads players to your servers" : `${softwareNames[t.software]} server`, megabytes(t.memory_mb), t.software === "paper" ? "recommended" : null].filter(Boolean).join(", ") }))} />
+      <TextField label="Name" value={plan.name} onChange={(name) => onChange({ ...plan, name })} error={problem} hint="Small letters, digits and dashes, such as survival" maxLength={40} required />
+    </Stack>
+  );
+}
+
+export function ResourceFields({ plan, onChange }: Props) {
+  return (
+    <FieldRow>
+      <NumberField label="Memory" unit="MB" value={plan.memory} onChange={(memory) => onChange({ ...plan, memory })} min={256} step={256} required />
+      <NumberField label="CPU limit" unit="cores" value={plan.cpu} onChange={(cpu) => onChange({ ...plan, cpu })} min={0.1} step={0.1} hint="Empty means no limit" optional />
+    </FieldRow>
+  );
+}
+
+const problems: Record<Schema["PlacementResultList"]["items"][number]["problems"][number], string> = {
+  host_offline: "It is offline", not_enough_memory: "Not enough memory left", not_enough_disk: "Not enough disk space", port_used: "The port is in use there",
+};
+
+export function usePlacement(plan: Plan, diskMb?: number) {
+  const body = { memory_mb: Math.max(256, plan.memory ?? 256), host_port: plan.exposure === "direct" ? plan.port : null, disk_mb: diskMb ?? null };
+  return useQuery({ queryKey: ["hosts", "placement", body], queryFn: () => call(api.POST("/placement-checks", { body })), staleTime: 0 });
+}
+
+/** Lets the person pick a host. One that cannot fit the server says why. */
+export function HostField({ plan, hostId, onHost, only }: { plan: Plan; hostId: string; onHost: (id: string) => void; only?: string }) {
+  const hosts = useQuery(queries.hosts());
+  const placement = usePlacement(plan);
+  if (!hosts.data || !placement.data) return <Loading label="Checking which hosts have room" />;
+  if (hosts.data.length === 0) return <EmptyState title="No hosts yet" actions={<LinkButton to="/hosts/new" kind="primary">Add host</LinkButton>} />;
+  return (
+    <ChoiceField label="Host" value={hostId || null} onChange={onHost} hint={only && "The data is on this host, so the server has to run there too."} options={hosts.data.filter((h) => !only || h.id === only).map((h) => {
+      const result = placement.data.items.find((r) => r.host_id === h.id);
+      const c = h.capacity;
+      return {
+        value: h.id, label: h.name, disabled: !result?.fits,
+        description: result && !result.fits ? result.problems.map((p) => problems[p]).join(". ")
+          : c && `${megabytes(c.memory_total_mb - c.memory_allocated_mb)} memory and ${megabytes(c.disk_free_mb)} disk free`,
+      };
+    })} />
+  );
+}
+
+/** How players get in, directly or through one of the proxies. */
+export function JoinFields({ plan, onChange, kind }: Props & { kind: Schema["InstanceKind"] }) {
+  const instances = useQuery(queries.instances());
+  const proxies = instances.data?.filter((i) => i.kind === "proxy") ?? [];
+  const proxy = proxies.find((p) => p.id === plan.proxyId);
+  return (
+    <Stack>
+      <AccessFields proxy={kind === "proxy"} exposure={plan.exposure} onExposure={(exposure) => onChange({ ...plan, exposure })} port={plan.port} onPort={(port) => onChange({ ...plan, port })} />
+      {kind === "server" && plan.exposure === "proxy_only" && (
+        <>
+          <SelectField label="Proxy" value={plan.proxyId} onChange={(proxyId) => onChange({ ...plan, proxyId, proxyRestart: false })} placeholder="None for now" options={proxies.map((p) => ({ value: p.id, label: p.name }))}
+            hint={!plan.proxyId && "Players cannot join until the server has a proxy. You can add it later"} />
+          {proxy && (
+            <>
+              <TextField label="Name for players" value={plan.alias} onChange={(alias) => onChange({ ...plan, alias })} placeholder={plan.name} maxLength={64} hint="They type /server and this name" optional />
+              <CheckboxField label="Players can land here" hint="It goes to the end of the landing servers" checked={plan.landing} onChange={(landing) => onChange({ ...plan, landing })} />
+              <CheckboxField label={`Restart ${proxy.name} when the server is ready`} hint={whoIsOn(proxy, "restarts")} checked={plan.proxyRestart} onChange={(proxyRestart) => onChange({ ...plan, proxyRestart })} required />
+            </>
+          )}
+        </>
+      )}
+    </Stack>
+  );
+}
+
+export function EulaField({ plan, onChange }: Props) {
+  return <CheckboxField label={<>I accept the <TextLink to="https://www.minecraft.net/eula">Minecraft EULA</TextLink></>} checked={plan.eula} onChange={(eula) => onChange({ ...plan, eula })} required />;
+}
+
+/** Warns when a world meets another Minecraft version. */
+export function WorldVersion({ world, template, plan, onChange }: Props & { world: string | null | undefined; template: Template }) {
+  const fit = worldFit(world, template.minecraft_version);
+  if (template.kind === "proxy" || fit === "same") return null;
+  if (fit === "unknown") return <Text tone="muted">The world does not say which Minecraft version saved it. Keep the original until you have checked it here.</Text>;
+  if (fit === "downgrade") return <Notice tone="bad" title={`This world is from Minecraft ${world}`}>It cannot be loaded on the older {template.minecraft_version}. Choose a template with {world} or newer.</Notice>;
+  return (
+    <Stack gap="tight">
+      <Notice tone="warn" title={`The world is upgraded from Minecraft ${world} to ${template.minecraft_version}`}>This cannot be undone. Keep a copy of the original.</Notice>
+      <CheckboxField label="Upgrade the world" checked={plan.upgrade} onChange={(upgrade) => onChange({ ...plan, upgrade })} required />
+    </Stack>
+  );
+}

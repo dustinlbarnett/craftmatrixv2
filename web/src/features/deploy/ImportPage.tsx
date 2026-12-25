@@ -1,0 +1,236 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
+import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
+import {
+  Button, CheckboxField, ChoiceField, EmptyState, EntryList, Facts, FileField, Form, FormActions, LinkButton, List, Loading, Notice, Page, Progress, Row, Section, SelectField, Stack, Text, Time, WizardSteps,
+} from "@/components";
+import { bytes, count } from "@/lib/format";
+import { worldFit } from "@/lib/version";
+import { QueryView } from "../QueryView";
+import { whoIsOn } from "../servers/ServerActions";
+import { Summary } from "./DeployPage";
+import { emptyPlan, nameProblem, toRequest, type Plan } from "./plan";
+import { EulaField, JoinFields, ResourceFields, TemplateFields, usePlacement, WorldVersion } from "./PlanFields";
+import { useUpload } from "./upload";
+
+type Import = Schema["Import"];
+type Content = Import["content"];
+
+const steps = ["What to import", "Files", "Server"];
+const contents: Record<Content, { label: string; description: string; limit: number }> = {
+  world: { label: "A world", description: "Only the world folder. It gets a new server. Up to 4 GB.", limit: 4 },
+  server: { label: "A whole server", description: "World, plugins and settings. Up to 20 GB.", limit: 20 },
+  proxy: { label: "A Velocity proxy", description: "Its settings and plugins. Every server behind it is listed too, and you import those after it.", limit: 20 },
+};
+const parent = { to: "/servers", label: "Servers" };
+
+export function ImportPage() {
+  const [search, setSearch] = useSearchParams();
+  const id = search.get("id");
+  return (
+    <Page title="Import" parent={parent} description="Bring in a world or server that you already have. The original is not changed.">
+      {id ? <Running id={id} /> : <Start onCreated={(created) => setSearch((s) => { s.set("id", created.id); return s; }, { replace: true })} />}
+    </Page>
+  );
+}
+
+/** Kept outside React, because a file cannot be stored in the address. */
+let chosen: { importId: string; file: File } | null = null;
+
+function Start({ onCreated }: { onCreated: (i: Import) => void }) {
+  const [search] = useSearchParams();
+  const wanted = search.get("content") as Content | null;
+  const hosts = useQuery(queries.hosts());
+  const imports = useQuery(queries.imports());
+  const [content, setContent] = useState<Content>(wanted && wanted in contents ? wanted : "world");
+  const [hostId, setHostId] = useState(search.get("host") ?? "");
+  const [from, setFrom] = useState<"upload" | "folder">("upload");
+  const [file, setFile] = useState<File | null>(null);
+  const [item, setItem] = useState("");
+  const folder = useQuery({ queryKey: ["host", hostId, "import-folder"], queryFn: () => call(api.GET("/hosts/{id}/import-folder", { params: { path: { id: hostId } } })), enabled: from === "folder" && hostId !== "" });
+  const limit = contents[content].limit;
+  const problem = !file ? null : !/\.(zip|tar\.gz)$/.test(file.name) ? "Pack the folder as a .zip or .tar.gz file." : file.size > limit * 1024 ** 3 ? `The file is over ${limit} GB. Put it in the import folder on the host instead.` : null;
+  const create = useAction(() => call(api.POST("/imports", { body: { host_id: hostId, content, ...(from === "folder" ? { folder_item: item } : { filename: file!.name, size_bytes: file!.size }) } })), {
+    quiet: true, changes: [["imports"]],
+    onSuccess: (created) => {
+      if (file && from === "upload") chosen = { importId: created.id, file };
+      onCreated(created);
+    },
+  });
+  const open = imports.data?.filter((i) => ["uploading", "inspecting", "ready"].includes(i.state)) ?? [];
+  return (
+    <>
+      <WizardSteps steps={steps} current={0} />
+      {open.length > 0 && (
+        <Section title="Not finished yet">
+          <EntryList label="Unfinished imports" entries={open.map((i) => ({
+            key: i.id, title: i.filename, note: <>{contents[i.content].label}, deleted <Time value={i.expires_at} /></>, end: <Button small onClick={() => onCreated(i)} label={`Continue with ${i.filename}`}>Continue</Button>,
+          }))} />
+        </Section>
+      )}
+      <Section>
+        <Form onSubmit={() => create.mutate()}>
+          <ChoiceField label="What do you have?" value={content} onChange={setContent} options={(Object.keys(contents) as Content[]).map((c) => ({ value: c, label: contents[c].label, description: contents[c].description }))} />
+          <SelectField label="Host" value={hostId} onChange={(h) => { setHostId(h); setItem(""); }} placeholder="Choose a host" hint="The files go straight to it, and the server runs there" required
+            options={(hosts.data ?? []).map((h) => ({ value: h.id, label: h.status === "online" ? h.name : `${h.name} (not connected)`, disabled: h.status !== "online" }))} />
+          <ChoiceField inline label="Where are the files?" value={from} onChange={setFrom} options={[
+            { value: "upload", label: "On this computer", description: "Upload one archive" },
+            { value: "folder", label: "On the host", description: "Copied from its import folder. Best for large worlds" },
+          ]} />
+          {from === "upload"
+            ? <><FileField label="Archive" accept=".zip,.gz" file={file} onChange={setFile} hint="Stop the old server first, so that the world is complete" />{problem && <Notice tone="bad">{problem}</Notice>}</>
+            : !hostId ? <Text tone="muted">Choose a host to see its import folder.</Text> : (
+              <QueryView query={folder}>
+                {(f) => f.items.length === 0
+                  ? <EmptyState title="The import folder is empty">{`Copy the server's folder to ${f.path} on the host.`}</EmptyState>
+                  : <ChoiceField label={`In ${f.path}`} value={item || null} onChange={setItem} options={f.items.map((x) => ({ value: x.name, label: x.name, description: <>{x.kind === "archive" ? "Archive" : "Folder"}, <Time value={x.modified_at} /></> }))} />}
+              </QueryView>
+            )}
+          {create.error && <Notice tone="bad">{messageOf(create.error)}</Notice>}
+          <FormActions><LinkButton to="/servers">Cancel</LinkButton><Button submit kind="primary" busy={create.isPending} disabled={!hostId || (from === "upload" ? !file || problem !== null : !item)}>Continue</Button></FormActions>
+        </Form>
+      </Section>
+    </>
+  );
+}
+
+function Running({ id }: { id: string }) {
+  const query = useQuery({ ...queries.import(id), refetchInterval: (q) => (q.state.data?.state === "inspecting" ? 2_000 : false) });
+  return (
+    <QueryView query={query}>
+      {(i) => (
+        <>
+          <WizardSteps steps={steps} current={i.state === "ready" ? 2 : 1} />
+          {i.state === "uploading" && i.source === "upload" && <Sending item={i} />}
+          {(i.state === "inspecting" || (i.state === "uploading" && i.source === "folder")) && <Section><Loading label="Checking the files" /></Section>}
+          {i.state === "rejected" && <Ended item={i} title="These files cannot be used">{i.error?.message}</Ended>}
+          {i.state === "expired" && <Ended item={i} title="This import has expired">Unfinished imports are deleted after 24 hours.</Ended>}
+          {i.state === "consumed" && <Section><EmptyState title="This import is done" actions={i.instance_id && <LinkButton kind="primary" to={`/servers/${i.instance_id}`}>Open the server</LinkButton>} /></Section>}
+          {i.state === "ready" && <Configure item={i} />}
+        </>
+      )}
+    </QueryView>
+  );
+}
+
+function useCancel(id: string) {
+  const navigate = useNavigate();
+  return useAction(() => call(api.DELETE("/imports/{id}", { params: { path: { id } } })), { changes: [["imports"]], done: "The import was canceled", onSuccess: () => void navigate("/import") });
+}
+
+function Ended({ item, title, children }: { item: Import; title: string; children: React.ReactNode }) {
+  const cancel = useCancel(item.id);
+  return <Section><EmptyState title={title} actions={<Button kind="primary" onClick={() => cancel.mutate()}>Start again</Button>}>{children}</EmptyState></Section>;
+}
+
+function Sending({ item }: { item: Import }) {
+  const upload = useUpload();
+  const cancel = useCancel(item.id);
+  const [file, setFile] = useState<File | null>(chosen?.importId === item.id ? chosen.file : null);
+  const size = item.size_bytes ?? 1;
+  const wrong = file !== null && (file.name !== item.filename || file.size !== item.size_bytes);
+  const idle = upload.state === "idle";
+  return (
+    <Section title={`Upload ${item.filename}`}>
+      <Stack>
+        {idle && !(chosen?.importId === item.id) && <FileField label="Choose the same file again to go on" accept=".zip,.gz" file={file} onChange={setFile} />}
+        {wrong && <Notice tone="bad">{`This is not the file that you started with. That was ${item.filename} with ${bytes(size)}.`}</Notice>}
+        {upload.state !== "idle" && <Progress label={`${bytes(upload.sent)} of ${bytes(size)}`} value={(upload.sent / size) * 100} />}
+        {idle && item.received_bytes > 0 && <Text tone="muted">{`${bytes(item.received_bytes)} of ${bytes(size)} is on the host already.`}</Text>}
+        {upload.state === "sending" && <Text tone="muted">Keep this page open. If the connection drops, the upload goes on where it stopped.</Text>}
+        {upload.error && <Notice tone="warn" title="The upload is paused">{upload.error}</Notice>}
+        <Row spread>
+          <Button kind="quiet" onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel import</Button>
+          {idle && <Button kind="primary" icon="import" disabled={!file || wrong} onClick={() => upload.send(file!, item)}>Start upload</Button>}
+          {upload.state === "sending" && <Button icon="pause" onClick={upload.pause}>Pause</Button>}
+          {upload.state === "paused" && <Button kind="primary" onClick={upload.resume}>Resume</Button>}
+        </Row>
+      </Stack>
+    </Section>
+  );
+}
+
+const modes = { modern: "Modern", legacy: "Legacy", bungeeguard: "BungeeGuard", none: "None" };
+
+function Configure({ item }: { item: Import }) {
+  const navigate = useNavigate();
+  const [search] = useSearchParams();
+  const cancel = useCancel(item.id);
+  const hosts = useQuery(queries.hosts());
+  const instances = useQuery(queries.instances());
+  const templates = useQuery(queries.templates());
+  const proxyId = item.content === "proxy" ? null : search.get("proxy");
+  const target = useQuery({ ...queries.proxy(proxyId ?? ""), enabled: proxyId !== null });
+  // The entry of an imported proxy that this server takes over.
+  const entry = target.data?.backends.find((b) => b.id === search.get("backend") && !b.server_id);
+  const oldProxy = instances.data?.find((i) => i.id === proxyId);
+  const [plan, setPlan] = useState<Plan>(emptyPlan);
+  const [world, setWorld] = useState("");
+  const template = templates.data?.find((t) => t.id === plan.templateId);
+  const kind = item.content === "proxy" ? ("proxy" as const) : ("server" as const);
+  const found = item.inspection!;
+  const used = found.worlds.find((w) => w.path === world) ?? found.worlds[0];
+  const placement = usePlacement(plan);
+  const place = placement.data?.items.find((r) => r.host_id === item.host_id);
+  const oldForwarding = found.proxy !== null && found.proxy?.forwarding_mode !== "modern";
+  const deploy = useAction(() => {
+    const { proxy, ...request } = toRequest(entry ? { ...plan, exposure: "proxy_only" } : plan, template!);
+    return call(api.POST("/imports/{id}/deploy", {
+      params: { path: { id: item.id } },
+      body: {
+        ...request, world: found.worlds.length > 1 ? used!.path : null, accept_forwarding_change: plan.forwarding,
+        ...(entry ? { replaces_backend: { proxy_id: proxyId!, backend_id: entry.id, confirm_restarts: true as const } } : proxy ? { proxy } : {}),
+      },
+    }));
+  }, {
+    quiet: true, changes: [["instances"], ["hosts"], ["imports"], ["instance"]],
+    onSuccess: (out) => void navigate(out.batch ? `/activity/batches/${out.batch.id}` : `/servers/${out.instance.id}`),
+  });
+  if (proxyId && target.isPending) return <Loading />;
+  const fields = { plan, onChange: setPlan };
+  const ready = template && plan.name && !nameProblem(plan.name, instances.data?.map((i) => i.name) ?? []) && place?.fits && worldFit(used?.minecraft_version, template.minecraft_version) !== "downgrade";
+  return (
+    <Stack gap="loose">
+      <Section title="What was found">
+        <Stack>
+          <Facts items={[
+            { label: "File", value: item.filename },
+            { label: "Size when unpacked", value: bytes(found.unpacked_bytes) },
+            ...(used ? [{ label: count(found.worlds.length, "world"), value: used.minecraft_version ? `Minecraft ${used.minecraft_version}` : "Version not known" }] : []),
+            ...(found.proxy ? [{ label: "Servers behind it", value: String(found.proxy.backends.length) }, { label: "Player forwarding", value: modes[found.proxy.forwarding_mode] }] : []),
+          ]} />
+          {found.proxy && <EntryList label="Servers behind this proxy" entries={found.proxy.backends.map((b) => ({ key: b.alias, title: b.alias, note: `${b.address}:${b.port}`, end: found.proxy!.landing[0] === b.alias && <Text tone="muted">Players land here first</Text> }))} />}
+          {found.warnings.length > 0 && <Notice tone="warn" title="Check these"><List items={found.warnings} /></Notice>}
+        </Stack>
+      </Section>
+      <Section title={kind === "proxy" ? "The new proxy" : "The new server"}>
+        <Form onSubmit={() => deploy.mutate()}>
+          {found.worlds.length > 1 && <SelectField label="World to use" value={used!.path} onChange={setWorld} options={found.worlds.map((w) => ({ value: w.path, label: `${w.path}${w.minecraft_version ? `, Minecraft ${w.minecraft_version}` : ""}` }))} />}
+          <TemplateFields {...fields} kind={kind} />
+          {template && (
+            <>
+              <WorldVersion {...fields} world={used?.minecraft_version} template={template} />
+              <ResourceFields {...fields} />
+              {entry ? (
+                <CheckboxField required label={`Restart ${oldProxy?.name ?? "the proxy"} when the server is ready`} checked={plan.proxyRestart} onChange={(proxyRestart) => setPlan({ ...plan, proxyRestart })}
+                  hint={`It takes over from ${entry.alias} and keeps that name and place. ${oldProxy ? whoIsOn(oldProxy, "restarts") : ""}`} />
+              ) : <JoinFields {...fields} kind={kind} />}
+              {place && !place.fits && <Notice tone="bad">This host has no room for it, or the port is in use there. Lower the memory or choose another port.</Notice>}
+              {oldForwarding && (
+                <Stack gap="tight">
+                  <Notice tone="warn" title="This proxy does not use modern forwarding yet">The new proxy does. Servers behind it refuse players until they are switched over too, so do that before players use the new proxy.</Notice>
+                  <CheckboxField required label="Switch to modern forwarding" checked={plan.forwarding} onChange={(forwarding) => setPlan({ ...plan, forwarding })} />
+                </Stack>
+              )}
+              <Summary plan={entry ? { ...plan, exposure: "proxy_only", alias: entry.alias } : plan} template={template} host={hosts.data?.find((h) => h.id === item.host_id)?.name ?? ""} proxy={entry ? oldProxy?.name : instances.data?.find((i) => i.id === plan.proxyId)?.name} />
+              {kind === "server" && <EulaField {...fields} />}
+            </>
+          )}
+          {deploy.error && <Notice tone="bad">{messageOf(deploy.error)}</Notice>}
+          <FormActions><Button onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel import</Button><Button submit kind="primary" busy={deploy.isPending} disabled={!ready}>Import</Button></FormActions>
+        </Form>
+      </Section>
+    </Stack>
+  );
+}

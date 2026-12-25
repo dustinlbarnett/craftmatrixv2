@@ -1,0 +1,114 @@
+import { describe, expect, test } from "vitest";
+import type { Schema } from "@/api/client";
+import { badNames, emptyPlan, nameProblem, playerNames, toRequest, withTemplate } from "./deploy/plan";
+import { consoleLines } from "./logs/lines";
+import { planInstall } from "./plugins/resolve";
+import { differs, freeAlias, leaving, toAssignment, toDraft } from "./proxies/draft";
+import { byProxy } from "./servers/tree";
+
+const template = { id: "t", name: "Paper", kind: "server", software: "paper", minecraft_version: "1.21.4", memory_mb: 4096, cpu_limit: null, settings: { max_players: 20 } } as Schema["Template"];
+
+describe("deploy plan", () => {
+  test("starts from the template and asks for the proxy only when one is chosen", () => {
+    const plan = { ...withTemplate(emptyPlan, template), name: "creative", eula: true };
+    expect(toRequest(plan, template)).toMatchObject({ name: "creative", memory_mb: 4096, exposure: "proxy_only", host_port: null, eula_accepted: true });
+    expect(toRequest(plan, template)).not.toHaveProperty("proxy");
+    expect(toRequest({ ...plan, proxyId: "p", landing: true }, template).proxy).toEqual({ proxy_id: "p", alias: "creative", landing: true, confirm_restarts: true });
+    expect(toRequest({ ...plan, proxyId: "p", exposure: "direct" }, template)).not.toHaveProperty("proxy");
+  });
+  test("a proxy always gets a public port and needs no EULA", () => {
+    const plan = withTemplate({ ...emptyPlan, eula: true, proxyId: "p" }, { ...template, kind: "proxy" });
+    expect(plan).toMatchObject({ exposure: "direct", proxyId: "", eula: false });
+  });
+  test("checks names", () => {
+    expect(nameProblem("survival", ["survival"])).toMatch(/Another/);
+    for (const bad of ["A", "Survival", "-x", "x-"]) expect(nameProblem(bad, [])).toMatch(/small letters/);
+    expect(nameProblem("survival-2", ["survival"])).toBeNull();
+    expect(playerNames("Steve, Alex\nSteve")).toEqual(["Steve", "Alex"]);
+    expect(badNames(["Steve", "a;b", "ab"])).toEqual(["a;b", "ab"]);
+  });
+});
+
+describe("plugin plan", () => {
+  const version = (id: string, dependencies: Schema["PluginVersion"]["dependencies"] = [], manual: string | null = null, channel = "release") =>
+    ({ version_id: id, name: id, channel, published_at: "", size_bytes: 1, manual_url: manual, dependencies }) as Schema["PluginVersion"];
+  const need = (project_id: string, more = {}) => ({ source: "hangar", project_id, name: project_id, required: true, installed: false, ...more }) as Schema["PluginVersion"]["dependencies"][number];
+  const read = (all: Record<string, Schema["PluginVersion"][]>) => async (_: string, id: string) => all[id] ?? [];
+
+  test("brings in what is needed, deepest first and only once", async () => {
+    const all = { b: [version("b-beta", [], null, "beta"), version("b2", [need("c")])], c: [version("c1", [need("a")])] };
+    const plan = await planInstall("install", { source: "hangar", project_id: "a" }, version("a1", [need("b"), need("c"), need("d", { installed: true }), need("e", { required: false })]), read(all));
+    expect(plan.changes.map((c) => ("version_id" in c ? c.version_id : null))).toEqual(["c1", "b2", "a1"]);
+    expect(plan.missing).toEqual([]);
+  });
+  test("reports what the platform cannot download", async () => {
+    const plan = await planInstall("update", { source: "hangar", project_id: "a" }, version("a1", [need("b")]), read({ b: [version("b1", [], "https://example.invalid/b")] }));
+    expect(plan.missing).toEqual([{ name: "b", url: "https://example.invalid/b" }]);
+    expect(plan.changes).toHaveLength(1);
+  });
+});
+
+describe("proxy draft", () => {
+  const backend = (id: string, alias: string, server: string | null, order: number | null) => ({ id, alias, server_id: server, default_order: order }) as Schema["ProxyBackend"];
+  const config = {
+    revision: 7, applied_revision: 7, proxy_id: "p", forced_hosts: [{ domain: "s.example.com", aliases: ["SURVIVAL"] }],
+    backends: [backend("1", "survival", "s", null), backend("2", "lobby", "l", 1), backend("3", "old", null, 2)],
+  } as unknown as Schema["ProxyConfig"];
+  const yes = { moves: true, restarts: true };
+
+  test("puts landing servers first, and sends back the same list unchanged", () => {
+    const draft = toDraft(config);
+    expect(draft.entries.map((e) => e.alias)).toEqual(["lobby", "old", "survival"]);
+    expect(differs(config, draft)).toBe(false);
+    expect(toAssignment(config, draft, {}, yes)).toMatchObject({
+      based_on: 7, landing: ["lobby", "old"], removed: [], forced_hosts: [{ domain: "s.example.com", aliases: ["survival"] }],
+      backends: [{ alias: "lobby", server_id: "l" }, { alias: "old", backend_id: "3" }, { alias: "survival", server_id: "s" }],
+    });
+  });
+  test("a renamed server keeps its domain", () => {
+    const draft = toDraft(config);
+    draft.entries[2]!.alias = "smp";
+    expect(toAssignment(config, draft, {}, yes).forced_hosts).toEqual([{ domain: "s.example.com", aliases: ["smp"] }]);
+    expect(differs(config, draft)).toBe(true);
+  });
+  test("a server that leaves takes its domain along and says how players reach it", () => {
+    const draft = toDraft(config);
+    draft.entries.pop();
+    expect(leaving(config, draft)).toEqual(["s"]);
+    const sent = toAssignment(config, draft, { s: { exposure: "direct", port: 25580 } }, yes);
+    expect(sent.removed).toEqual([{ server_id: "s", exposure: "direct", host_port: 25580 }]);
+    expect(sent.forced_hosts).toEqual([]);
+  });
+  test("the order matters only between landing servers", () => {
+    const draft = toDraft(config);
+    const [lobby, old, survival] = draft.entries;
+    expect(differs(config, { ...draft, entries: [survival!, lobby!, old!] })).toBe(false);
+    expect(differs(config, { ...draft, entries: [old!, lobby!, survival!] })).toBe(true);
+  });
+  test("new names never clash", () => expect(freeAlias("Lobby", toDraft(config).entries)).toBe("Lobby-2"));
+});
+
+describe("log lines", () => {
+  const line = (time: string, text: string, stream = "stdout") => ({ time, text, stream }) as Schema["LogLine"];
+  const page = (items: Schema["LogLine"][], gaps: Schema["LogGap"][] = []) => ({ items, gaps, next_cursor: null }) as unknown as Schema["LogPage"];
+
+  test("joins older pages with live lines, without repeats", () => {
+    const pages = [page([line("2026-01-01T00:00:03Z", "c")]), page([line("2026-01-01T00:00:01Z", "a"), line("2026-01-01T00:00:01Z", "a")])];
+    const live = [line("2026-01-01T00:00:03Z", "c"), line("2026-01-01T00:00:04Z", "d")];
+    const out = consoleLines(pages, live);
+    expect(out.map((l) => l.text)).toEqual(["a", "a", "c", "d"]);
+    expect(new Set(out.map((l) => l.key)).size).toBe(4);
+  });
+  test("marks problems and gaps", () => {
+    const gap = { from: "2026-01-01T00:00:02Z", to: "2026-01-01T00:00:05Z", reason: "low_disk" } as Schema["LogGap"];
+    const out = consoleLines([page([line("2026-01-01T00:00:01Z", "[main/WARN]: slow"), line("2026-01-01T00:00:06Z", "[main/ERROR]: no")], [gap])], []);
+    expect(out.map((l) => l.tone)).toEqual(["warn", "muted", "bad"]);
+    expect(out[1]!.text).toContain("free disk");
+  });
+});
+
+test("servers are listed under their proxy", () => {
+  const i = (id: string, kind: string, proxy_id: string | null = null) => ({ id, name: id, kind, proxy_id }) as Schema["Instance"];
+  const rows = byProxy([i("z", "server", "p"), i("alone", "server"), i("p", "proxy"), i("elsewhere", "server", "other-host")]);
+  expect(rows.map((r) => [r.instance.id, r.nested])).toEqual([["p", false], ["z", true], ["alone", false], ["elsewhere", false]]);
+});

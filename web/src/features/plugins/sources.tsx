@@ -1,0 +1,24 @@
+import { useState } from "react";
+import { api, call, messageOf, useAction, type Schema } from "@/api";
+import { Button, Dialog, Form, FormActions, Notice, Text, TextField, TextLink } from "@/components";
+
+export const sourceNames: Record<Schema["PluginOrigin"], string> = { hangar: "Hangar", modrinth: "Modrinth", curseforge: "CurseForge", manual: "Uploaded" };
+
+/** Asks for the CurseForge key. It is only saved when CurseForge accepts it. */
+export function KeyDialog({ rejected, onSaved, onClose }: { rejected?: boolean; onSaved?: () => void; onClose: () => void }) {
+  const [key, setKey] = useState("");
+  const save = useAction(() => call(api.PUT("/plugin-sources/{source}", { params: { path: { source: "curseforge" } }, body: { enabled: true, api_key: key.trim() } })), {
+    quiet: true, changes: [["plugin-sources"], ["plugin-search"], ["plugin-versions"]], done: "CurseForge accepted the key", onSuccess: () => { onSaved?.(); onClose(); },
+  });
+  return (
+    <Dialog title="CurseForge needs an API key" onClose={onClose}
+      description={<>{rejected && "CurseForge no longer accepts the saved key. "}<TextLink to="https://console.curseforge.com/">Apply for a key at CurseForge</TextLink>. They review each request, so it can take a while. Hangar and Modrinth work without a key.</>}>
+      <Form onSubmit={() => save.mutate()}>
+        <TextField label="API key" type="password" value={key} onChange={setKey} required autoFocus />
+        <Text tone="muted" size="small">The key is tried first, then stored encrypted. It is never shown again.</Text>
+        {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending}>Check and save</Button></FormActions>
+      </Form>
+    </Dialog>
+  );
+}

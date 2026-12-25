@@ -60,7 +60,7 @@ func setup(t *testing.T) *fixture {
 	user := httpapi.User{Name: "root", Role: "admin"}
 	must(pool.QueryRow(ctx, `INSERT INTO users (username, password_hash, role) VALUES ('root', 'x', 'admin') RETURNING id`).Scan(&user.ID))
 	auth := apitest.Auth{User: user}
-	runner, err := jobs.New(jobs.Config{Pool: pool, Hub: hub, Agents: inventory, Auth: auth, RetryEvery: 50 * time.Millisecond, OfflineAfter: 500 * time.Millisecond})
+	runner, err := jobs.New(jobs.Config{Pool: pool, Hub: hub, Agents: inventory, Auth: auth, RetryEvery: 50 * time.Millisecond, OfflineAfter: 10 * time.Second})
 	must(err)
 	f := &fixture{sites: newStandIn(t), templates: map[string]string{}}
 	f.Service, err = New(Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, Dir: t.TempDir(), UserAgent: "CraftMatrix/test"})

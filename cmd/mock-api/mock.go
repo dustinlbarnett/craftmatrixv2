@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"craftmatrix/contracts"
@@ -28,7 +29,7 @@ type obj = map[string]any
 type session struct {
 	user obj
 	csrf string
-	next string
+	mfa  bool // whether this session has passed multi-factor authentication
 }
 
 type mock struct {
@@ -46,6 +47,7 @@ type mock struct {
 	files     map[string]mocklog.Files
 	players   map[string]*mocklog.Players
 	archived  map[string]bool   // template ids
+	temporary map[string]bool   // ids of users who must choose a new password
 	plugins   map[string][]obj  // volume id to the plugins in use
 	staged    map[string]obj    // volume id to a change that is not in use
 	uploads   map[string]bool   // file name and SHA-256 of uploaded plugins
@@ -54,7 +56,7 @@ type mock struct {
 
 func newMock(step time.Duration) *mock {
 	m := &mock{step: step}
-	m.reset()
+	m.seed()
 	return m
 }
 
@@ -176,7 +178,7 @@ func (m *mock) authorize(r *http.Request, op *openapi3.Operation) (int, string) 
 	if need == "session" {
 		return 0, ""
 	}
-	if s.next != "none" {
+	if m.next(s) != "none" {
 		return 403, "mfa_required"
 	}
 	if rank[s.user["role"].(string)] < rank[need] {
@@ -184,6 +186,29 @@ func (m *mock) authorize(r *http.Request, op *openapi3.Operation) (int, string) 
 		return 403, "forbidden"
 	}
 	return 0, ""
+}
+
+// newServer serves a mock, and replaces it with a new one on reset. Jobs that
+// still run then finish on the old one, where nobody sees them.
+func newServer(step time.Duration) (http.Handler, error) {
+	h, err := newMock(step).handler()
+	if err != nil {
+		return nil, err
+	}
+	var current atomic.Pointer[http.Handler]
+	current.Store(&h)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { (*current.Load()).ServeHTTP(w, r) })
+	mux.HandleFunc("POST /__mock/reset", func(w http.ResponseWriter, _ *http.Request) {
+		h, err := newMock(step).handler()
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		current.Store(&h)
+		w.WriteHeader(204)
+	})
+	return mux, nil
 }
 
 func (m *mock) handler() (http.Handler, error) {
@@ -255,18 +280,31 @@ func (m *mock) serve(op string, success int, h handlerFunc) http.HandlerFunc {
 	}
 }
 
-func (m *mock) startSession(q *req, user obj, next string) obj {
+func (m *mock) startSession(q *req, user obj) obj {
 	b := make([]byte, 32)
 	rand.Read(b)
 	tok := base64.RawURLEncoding.EncodeToString(b)
-	s := &session{user: user, csrf: newID(), next: next}
+	s := &session{user: user, csrf: newID()}
 	m.sessions[tok] = s
 	http.SetCookie(q.w, &http.Cookie{Name: "cm_session", Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-	return s.view()
+	return m.view(s)
 }
 
-func (s *session) view() obj {
-	return obj{"user": s.user, "csrf_token": s.csrf, "next_step": s.next, "expires_at": ts(time.Now().Add(12 * time.Hour))}
+// next is what the session must do before it can use the rest of the API.
+func (m *mock) next(s *session) string {
+	switch {
+	case s.user["mfa_enabled"] == true && !s.mfa:
+		return "enter_mfa"
+	case m.temporary[s.user["id"].(string)]:
+		return "change_password"
+	case s.user["mfa_enabled"] != true:
+		return "enroll_mfa"
+	}
+	return "none"
+}
+
+func (m *mock) view(s *session) obj {
+	return obj{"user": s.user, "csrf_token": s.csrf, "next_step": m.next(s), "expires_at": ts(time.Now().Add(12 * time.Hour))}
 }
 
 func (m *mock) events(w http.ResponseWriter, r *http.Request) {
@@ -334,6 +372,5 @@ func (m *mock) controls() http.Handler {
 		m.publish("host", h)
 	})
 	handle("POST /__mock/schedules/{id}/run", func(_ obj, r *http.Request) { m.runSchedule(m.find("schedules", r.PathValue("id"))) })
-	handle("POST /__mock/reset", func(obj, *http.Request) { m.reset() })
 	return mux
 }

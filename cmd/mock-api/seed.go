@@ -34,13 +34,14 @@ const (
 	schedule  = "00000000-0000-4000-8000-000000000501"
 )
 
-func (m *mock) reset() {
+func (m *mock) seed() {
 	m.t = map[string][]obj{}
 	m.sessions, m.failNext, m.subs = map[string]*session{}, map[string]string{}, map[chan string]bool{}
 	m.plugins, m.staged, m.uploads = map[string][]obj{}, map[string]obj{}, map[string]bool{}
 	m.revisions, m.files, m.players = map[string][]obj{}, map[string]mocklog.Files{}, map[string]*mocklog.Players{}
 	m.subnet = "10.213.0.0/24"
 	m.keep = obj{"log_days": 30, "metric_days": 30}
+	m.temporary = map[string]bool{}
 	m.archived, m.onDone, m.auditSeq = map[string]bool{}, map[string]func(){}, 0
 	for _, r := range []string{"admin", "operator", "viewer"} {
 		m.add("users", user(r, r, true))

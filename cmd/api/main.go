@@ -20,6 +20,7 @@ import (
 
 	"craftmatrix/internal/hosts"
 	"craftmatrix/internal/identity"
+	"craftmatrix/internal/imports"
 	"craftmatrix/internal/jobs"
 	"craftmatrix/internal/lifecycle"
 	"craftmatrix/internal/platform/db"
@@ -91,14 +92,18 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	uploads := imports.New(imports.Config{Pool: pool, Hub: hub, Agents: inventory})
 	inventory.OnRemove(runner.HostRemoved)
+	inventory.OnRemove(uploads.HostRemoved)
 	inventory.OnOnline(runner.HostOnline)
 	addons, err := plugins.New(plugins.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory,
 		Dir: filepath.Join(dataDir, "plugins"), UserAgent: "CraftMatrix/" + version})
 	if err != nil {
 		return err
 	}
-	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, Mods: addons, Started: addons.Started})
+	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory,
+		ImportDone: uploads.ImportDone, Mods: addons, Started: addons.Started})
+	uploads.Deployer = importDeployer{servers}
 	inventory.OnRemove(servers.HostRemoved)
 	inventory.Observe(servers.Observe)
 	inventory.Observe(addons.Observe)
@@ -112,7 +117,8 @@ func run(ctx context.Context) error {
 	api.Handle(runner.Handlers())
 	api.Handle(servers.Handlers())
 	api.Handle(addons.Handlers())
-	for _, streams := range []map[string]httpapi.Stream{inventory.Streams(), runner.Streams()} {
+	api.Handle(uploads.Handlers())
+	for _, streams := range []map[string]httpapi.Stream{inventory.Streams(), runner.Streams(), uploads.Streams()} {
 		for op, h := range streams {
 			api.HandleStream(op, h)
 		}
@@ -129,6 +135,7 @@ func run(ctx context.Context) error {
 	parts.Go(func() { hub.Run(ctx) })
 	parts.Go(func() { accounts.Run(ctx) })
 	parts.Go(func() { inventory.Run(ctx) })
+	parts.Go(func() { uploads.Run(ctx) })
 	parts.Go(func() { servers.Run(ctx) })
 	parts.Go(func() { addons.Run(ctx) })
 	parts.Go(func() {
