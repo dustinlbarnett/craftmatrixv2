@@ -1,0 +1,76 @@
+#!/bin/sh
+# Installs, updates or repairs the CraftMatrix host agent.
+# It fetches the agent program, checks its SHA-256 and lets it do the rest.
+# Copy the full command from the console: Hosts, Add host.
+set -eu
+
+version='@VERSION@'
+sha256_amd64='@SHA256_AMD64@'
+sha256_arm64='@SHA256_ARM64@'
+
+fail() {
+	echo "Error: $*" >&2
+	exit 1
+}
+
+[ "$(id -u)" = 0 ] || fail "the installer needs root. Run it with sudo"
+[ "$(uname -s)" = Linux ] || fail "the agent runs only on Linux"
+case $(uname -m) in
+x86_64 | amd64) arch=amd64 expected=$sha256_amd64 ;;
+aarch64 | arm64) arch=arm64 expected=$sha256_arm64 ;;
+*) fail "the processor type $(uname -m) is not supported. The agent needs x86-64 or ARM64" ;;
+esac
+
+from=
+previous=
+for argument in "$@"; do
+	case $argument in
+	--from=*) from=${argument#--from=} ;;
+	esac
+	[ "$previous" != --from ] || from=$argument
+	previous=$argument
+done
+
+file=craftmatrix-agent-linux-$arch
+work=
+cleanup() { [ -z "$work" ] || rm -rf "$work"; }
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+# Some hosts do not allow programs in /tmp.
+for place in /tmp /var/tmp /root; do
+	work=$(mktemp -d "$place/craftmatrix.XXXXXX") || continue
+	printf '#!/bin/sh\n' >"$work/test"
+	chmod 700 "$work/test"
+	if "$work/test" 2>/dev/null; then break; fi
+	rm -rf "$work"
+	work=
+done
+[ -n "$work" ] || fail "no folder for temporary programs was found"
+
+# A bundle has the agent next to this script.
+beside=$(dirname "$0")/$file
+if [ -f "$beside" ]; then
+	cp "$beside" "$work/agent"
+elif [ -n "$from" ]; then
+	url=${from%/}/api/v1/install/$file
+	echo "Downloading the agent $version from $from"
+	if command -v curl >/dev/null; then
+		curl -fsSL --retry 3 -o "$work/agent" "$url" || fail "$url could not be downloaded"
+	elif command -v wget >/dev/null; then
+		wget -q -O "$work/agent" "$url" || fail "$url could not be downloaded"
+	else
+		fail "neither curl nor wget is installed"
+	fi
+else
+	fail "the agent program is missing. Add --from with the address of the control plane, or download the bundle for $arch from the console"
+fi
+
+actual=$(sha256sum "$work/agent" | cut -d ' ' -f 1)
+if [ "$actual" != "$expected" ]; then
+	fail "the agent program is not the one that belongs to this installer, so it was not run.
+Copy the command from the console again. If this happens again, something between this host and the control plane changes downloads"
+fi
+
+chmod 700 "$work/agent"
+"$work/agent" install "$@"
