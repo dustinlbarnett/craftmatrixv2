@@ -4,6 +4,7 @@ package hoststest
 import (
 	"bytes"
 	"encoding/json"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -37,15 +38,20 @@ type Agent struct {
 	stopped bool
 }
 
-// FreePort returns a port on 127.0.0.1 that nothing uses.
+// FreePort returns a port on 127.0.0.1 that nothing uses. Linux gives outgoing
+// connections ports from 32768 on, so one from there could be taken again
+// before the agent listens on it.
 func FreePort(t testing.TB) int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 100 {
+		port := 20000 + rand.IntN(12000)
+		if l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port)); err == nil {
+			l.Close()
+			return port
+		}
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	t.Fatal("no free port")
+	return 0
 }
 
 // Start runs an agent that waits for enrollment with a token. It stops with
@@ -58,6 +64,7 @@ func Start(t testing.TB, port int, token string) *Agent {
 	}
 	a := &Agent{Port: port, control: "127.0.0.1:" + strconv.Itoa(FreePort(t))}
 	a.cmd = exec.Command(bin, "-listen", "127.0.0.1:"+strconv.Itoa(port), "-control", a.control, "-token", token, "-step", "20ms")
+	a.cmd.Stderr = os.Stderr // says why it ended, if it does
 	if err := a.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
