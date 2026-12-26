@@ -109,3 +109,33 @@ jobs:
         run: |
           for h in one two; do sudo docker exec cm-e2e-$h journalctl -u craftmatrix-agent -u craftmatrix-net --no-pager -n 100 || true; done
           sudo ./craftmatrix status || true
+
+  # The images that ./craftmatrix install downloads, for each commit on main that
+  # passed everything above.
+  images:
+    if: github.event_name == 'push'
+    needs: [go, contracts, web, web-browser, install]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the version counts the commits
+      - name: Build and publish
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | sudo docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          sudo docker buildx create --use
+          for name in api caddy; do
+            sudo docker buildx build --platform linux/amd64,linux/arm64 -f deploy/Dockerfile --target $name \
+              --build-arg "VERSION=$(./craftmatrix version)" -t "ghcr.io/$GITHUB_REPOSITORY_OWNER/craftmatrix-$name:$GITHUB_SHA" --push .
+          done
+      - name: Install from the published images
+        run: |
+          sudo ./craftmatrix install --yes --address 127.0.0.1 | tee install.log
+          if grep "built here" install.log; then exit 1; fi
+          sudo docker logout ghcr.io

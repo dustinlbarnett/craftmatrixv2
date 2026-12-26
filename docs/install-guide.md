@@ -18,8 +18,8 @@ This guide sets up CraftMatrix from nothing. You install the **control plane** o
 | --- | --- | --- |
 | Linux | Any that runs Docker Engine | Ubuntu LTS from 22.04, Debian from 12, or Rocky Linux from 9 |
 | Processor | x86-64 or ARM64 | x86-64 or ARM64 |
-| Memory | 2 GB | 2 GB, plus the memory of your servers. The Paper template uses 4 GB |
-| Free disk | 5 GB | 10 GB for each server is a good start |
+| Memory | 1 GB, or 2 GB to build it yourself | 2 GB, plus the memory of your servers. The Paper template uses 4 GB |
+| Free disk | 2 GB, or 5 GB to build it yourself | 10 GB for each server is a good start |
 | Access | root or `sudo` | root or `sudo` |
 | Other | `git` | `curl` |
 
@@ -56,7 +56,7 @@ cd craftmatrix
 sudo ./craftmatrix install
 ```
 
-It asks for the address, shows what it is about to do and asks you to confirm. If Docker is missing on Ubuntu or Debian, it offers to install it. On other systems, [install Docker Engine](https://docs.docker.com/engine/install/) first. The first installation takes a few minutes, because it builds the platform on your machine. It ends like this:
+It asks for the address, shows what it is about to do and asks you to confirm. If Docker is missing on Ubuntu or Debian, it offers to install it. On other systems, [install Docker Engine](https://docs.docker.com/engine/install/) first. It then downloads the finished images of your version. If there are none, it builds them on your machine, which takes a few minutes. To always build them yourself, add `--build`. It ends like this:
 
 ```
 The control plane runs. Open https://192.168.1.10
@@ -205,7 +205,7 @@ This replaces everything the control plane knows. Hosts reconnect by themselves.
 sudo ./craftmatrix update
 ```
 
-It makes a backup, downloads the newest version, builds it and restarts the control plane. Game servers keep running.
+It makes a backup, downloads the newest version and restarts the control plane. Game servers keep running. Finished images appear up to half an hour after a change. Until then, the update builds them on your machine.
 
 If an update changes the agent, the console marks those hosts. Open the host, choose **Update or repair the agent**, and run the command on the host. Game servers keep running then, too.
 
@@ -232,6 +232,7 @@ If an update changes the agent, the console marks those hosts. Open the host, ch
 | `Docker Compose 2 is missing` | Install the package `docker-compose-v2` (Ubuntu) or `docker-compose-plugin` (Docker's own packages) |
 | `another program uses port 443` | Stop that program, or choose another port, such as `--https-port 8443`. A public certificate needs 80 and 443 |
 | `there are only ... MB free for Docker` | Free up disk space. `sudo docker system prune` removes what no container uses |
+| `It could not be downloaded, so it is built here` | Nothing to fix. The images of this version are not published yet, or the machine cannot reach `ghcr.io` |
 | `the build failed` | Read the lines above it. Usually the machine has no internet access or too little memory. Run the command again |
 | `the control plane did not start` | The last messages are above the error. `sudo ./craftmatrix logs` shows more |
 | `a database of an earlier installation is still here` | The settings in `deploy/.env` are gone. Restore a backup, or delete the old data as the message says |
