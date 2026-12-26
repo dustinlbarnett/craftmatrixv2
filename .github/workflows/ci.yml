@@ -104,8 +104,53 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Install the control plane and two game hosts, and use them
         run: sudo env "PATH=$PATH" "HOME=$HOME" CI=true CM_TEST_KEEP=1 deploy/test/run.sh
+      - name: Install as the README says, with the images from above
+        run: |
+          for name in craftmatrix-api craftmatrix-caddy; do sudo docker tag $name ghcr.io/dustinlbarnett/$name:latest; done
+          sudo ./craftmatrix uninstall --yes --delete-data
+          sudo deploy/test/readme.sh
       - name: Show what went wrong
         if: failure()
         run: |
           for h in one two; do sudo docker exec cm-e2e-$h journalctl -u craftmatrix-agent -u craftmatrix-net --no-pager -n 100 || true; done
           sudo ./craftmatrix status || true
+
+  # The images that ./craftmatrix install downloads, for each commit on main that
+  # passed everything above.
+  images:
+    if: github.event_name == 'push'
+    needs: [go, contracts, web, web-browser, install]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the version counts the commits
+      - name: Build and publish
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | sudo docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          sudo docker buildx create --use
+          for name in api caddy; do
+            sudo docker buildx build --platform linux/amd64,linux/arm64 -f deploy/Dockerfile --target $name \
+              --build-arg "VERSION=$(./craftmatrix version)" -t "ghcr.io/$GITHUB_REPOSITORY_OWNER/craftmatrix-$name:$GITHUB_SHA" --push .
+          done
+      - name: Install from the published images
+        shell: bash # stops when a command before a pipe fails
+        run: |
+          sudo ./craftmatrix install --yes --address 127.0.0.1 | tee install.log
+          if grep "built here" install.log; then exit 1; fi
+          sudo ./craftmatrix uninstall --yes --delete-data
+      - name: Offer them as the latest version
+        run: |
+          for name in api caddy; do
+            image=ghcr.io/$GITHUB_REPOSITORY_OWNER/craftmatrix-$name
+            sudo docker buildx imagetools create -t "$image:latest" "$image:$GITHUB_SHA"
+          done
+      - run: sudo deploy/test/readme.sh
+      - if: always()
+        run: sudo docker logout ghcr.io

@@ -1,5 +1,5 @@
 # The control plane. `./craftmatrix install` writes the settings to deploy/.env,
-# builds the images and starts this. See docs/install-guide.md.
+# downloads or builds the images and starts this. See docs/install-guide.md.
 name: craftmatrix
 
 x-service: &service

@@ -7,6 +7,8 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 settings=$here/deploy/.env
 docs=https://docs.docker.com/engine/install/
+# The pipeline publishes the images of each version here, tagged with its commit.
+images=${CRAFTMATRIX_IMAGES:-ghcr.io/dustinlbarnett}
 
 usage() {
 	cat <<EOF
@@ -21,6 +23,7 @@ Usage: sudo ./craftmatrix <command>
   restore <file>  Replace everything with a backup, also on a new machine
   start, stop     Start or stop the control plane. Game servers are not affected
   uninstall       Remove the control plane. Add --delete-data to delete its data
+  version         Show the version in this folder
 
 Options of install, which asks for what is missing:
   --address NAME       Domain or IP address of the console
@@ -30,6 +33,9 @@ Options of install, which asks for what is missing:
   --https-port PORT    Default 443
   --http-port PORT     Default 80
   --yes                Do not ask
+
+install, update and restore download the finished images of this version. If
+there are none, or with --build, they build them here.
 EOF
 }
 
@@ -76,7 +82,7 @@ version() {
 # Runs git as the owner of this folder, so that root leaves no files behind.
 repository() {
 	owner=$(stat -c %U "$here")
-	if [ "$owner" = root ] || [ "$owner" = UNKNOWN ]; then
+	if [ "$owner" = "$(id -un)" ] || [ "$owner" = UNKNOWN ]; then
 		git -c "safe.directory=$here" -C "$here" "$@"
 	else
 		runuser -u "$owner" -- git -C "$here" "$@"
@@ -130,12 +136,45 @@ check_port() {
 	[ -z "$(ss -Hltn "sport = :$1")" ] || fail "another program uses port $1. Stop it, or choose another port with --$2-port. To see which one: sudo ss -ltnp 'sport = :$1'"
 }
 
-build_and_start() {
+# free_disk <MB>
+free_disk() {
+	free=$(df -Pm "$(docker info -f '{{.DockerRootDir}}' 2>/dev/null | xargs -I{} sh -c 'test -d {} && echo {} || echo /')" | awk 'NR == 2 {print $4}')
+	[ "$free" -ge "$1" ] || fail "there are only $free MB free for Docker. This needs $1 MB"
+}
+
+# Downloads the images of exactly this commit. Fails if this folder has changes
+# of its own, or if there are no images for it.
+download_images() {
+	[ -z "$build" ] || return 1
+	commit=$(repository rev-parse HEAD 2>/dev/null) || return 1
+	[ -z "$(repository status --porcelain --untracked-files=no)" ] || {
+		say "The files in this folder were changed, so the images are built here"
+		return 1
+	}
+	say "Downloading version $CRAFTMATRIX_VERSION"
+	for name in craftmatrix-api craftmatrix-caddy; do
+		docker pull -q "$images/$name:$commit" >/dev/null 2>&1 || {
+			say "It could not be downloaded, so it is built here"
+			return 1
+		}
+	done
+	# Compose knows the images by the same names as the ones built here.
+	for name in craftmatrix-api craftmatrix-caddy; do
+		docker tag "$images/$name:$commit" "$name" || return 1
+		docker rmi "$images/$name:$commit" >/dev/null
+	done
+}
+
+get_images() {
 	CRAFTMATRIX_VERSION=$(version)
 	export CRAFTMATRIX_VERSION
+	free_disk 1500
+	! download_images || return 0
+	free_disk 5000
+	memory=$(awk '/^MemTotal/ {m = $2} /^SwapTotal/ {s = $2} END {print int((m + s) / 1024)}' /proc/meminfo)
+	[ "$memory" -ge 1900 ] || warn "this machine has $memory MB of memory and swap. The build needs about 2 GB and may stop"
 	say "Building version $CRAFTMATRIX_VERSION. The first time takes a few minutes"
-	compose build || fail "the build failed. Its last lines are above. Nothing was started"
-	start
+	compose build || fail "the build failed. Its last lines are above. Run the same command again"
 }
 
 start() {
@@ -161,10 +200,7 @@ install() {
 	[ "$(uname -s)" = Linux ] || fail "the control plane runs on Linux"
 	case $(uname -m) in x86_64 | aarch64) ;; *) fail "the processor type $(uname -m) is not supported" ;; esac
 	check_docker
-	memory=$(awk '/^MemTotal/ {m = $2} /^SwapTotal/ {s = $2} END {print int((m + s) / 1024)}' /proc/meminfo)
-	[ "$memory" -ge 1900 ] || warn "this machine has $memory MB of memory and swap. The build needs about 2 GB and may stop"
-	free=$(df -Pm "$(docker info -f '{{.DockerRootDir}}' 2>/dev/null | xargs -I{} sh -c 'test -d {} && echo {} || echo /')" | awk 'NR == 2 {print $4}')
-	[ "$free" -ge 5000 ] || fail "there are only $free MB free for Docker. The build needs 5 GB"
+	free_disk 1500
 
 	old=$(setting CRAFTMATRIX_HOST)
 	if [ -z "$address" ]; then
@@ -220,7 +256,8 @@ install() {
 	confirm "Install the control plane?"
 
 	write_settings
-	build_and_start
+	get_images
+	start
 	say
 	say "The control plane runs. Open $url"
 	if [ "$certificate" = private ]; then
@@ -290,10 +327,7 @@ restore() {
 	chmod 600 "$settings.new"
 	mv "$settings.new" "$settings"
 	compose down --volumes
-	CRAFTMATRIX_VERSION=$(version)
-	export CRAFTMATRIX_VERSION
-	say "Building version $CRAFTMATRIX_VERSION"
-	compose build || fail "the build failed. Its last lines are above. Run the same command again"
+	get_images
 	compose up -d --no-build --wait db
 	compose exec -T db pg_restore -U craftmatrix -d craftmatrix --exit-on-error --single-transaction <"$work/database" || fail "the database could not be restored"
 	compose run --rm --no-deps -T --entrypoint tar api -C /var/lib/craftmatrix -xf - <"$work/keys.tar"
@@ -310,10 +344,14 @@ update() {
 		repository rev-parse 2>/dev/null || fail "this folder is not a git clone. Download the new version over it, then run: sudo ./craftmatrix install --yes"
 		repository pull --ff-only || fail "the new version could not be downloaded. The old one still runs"
 		# The new version of this script continues.
-		exec "$here/craftmatrix" update --downloaded
+		exec "$here/craftmatrix" update --downloaded ${build:+--build}
 	fi
-	build_and_start
-	docker image prune -f --filter label=com.docker.compose.project="$(project)" >/dev/null
+	get_images
+	start
+	# Built images have the first label, downloaded ones only the second.
+	for label in com.docker.compose.project="$(project)" org.opencontainers.image.title=CraftMatrix; do
+		docker image prune -f --filter "label=$label" >/dev/null
+	done
 	say "Version $CRAFTMATRIX_VERSION runs. The console shows the hosts whose agent needs an update"
 }
 
@@ -343,7 +381,7 @@ installed_or_volumes() {
 
 command=${1:-help}
 [ $# = 0 ] || shift
-yes='' delete='' address='' certificate='' https='' http='' rest=''
+yes='' delete='' build='' address='' certificate='' https='' http='' rest=''
 while [ $# -gt 0 ]; do
 	case $1 in
 	--address | --certificate | --https-port | --http-port)
@@ -358,6 +396,7 @@ while [ $# -gt 0 ]; do
 		;;
 	--yes) yes=1 ;;
 	--delete-data) delete=1 ;;
+	--build) build=1 ;;
 	--downloaded) rest=$1 ;;
 	-*) fail "unknown option $1. Run ./craftmatrix to see all" ;;
 	*) rest=$1 ;;
@@ -368,6 +407,10 @@ done
 case $command in
 help | -h | --help)
 	usage
+	exit
+	;;
+version)
+	say "$(version)"
 	exit
 	;;
 install | status | token | logs | update | backup | restore | start | stop | uninstall) ;;
