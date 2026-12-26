@@ -51,7 +51,7 @@ cmd/agent/testdata/hosts/build.sh debian:13
 CM_TEST_HOST_IMAGE=cm-host-debian13 CM_TEST_HOST_ENGINE=podman go test -run TestInstaller ./cmd/agent
 ```
 
-`StubServer.java` stands in for Minecraft in most tests. It speaks the real status and RCON protocols, and can refuse to start or stop. `TestRealForwarding` uses the real Paper and Velocity.
+`StubServer.java` stands in for Minecraft in most tests. It speaks the real status and RCON protocols, and can refuse to start or stop. `TestRealForwarding` uses the real Paper and Velocity, and `TestRealFabric` the real Fabric with FabricProxy-Lite.
 
 `TestInstaller` uses a container that boots systemd as its clean host, so it shares the kernel of the test machine. It cannot test WireGuard, SELinux or memory limits.
 

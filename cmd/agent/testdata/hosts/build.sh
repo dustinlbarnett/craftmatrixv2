@@ -34,7 +34,7 @@ chmod 755 "$work/boot"
 for image in "$@"; do
 	name=cm-host-$(echo "${image##*/}" | tr -d ':')
 	case $image in
-	rocky*) setup='dnf install -y -q systemd procps-ng iproute kmod util-linux && dnf clean all' ;;
+	rocky*) setup='dnf install -y -q systemd procps-ng iproute kmod util-linux && dnf clean all && setcap cap_setuid=ep /usr/bin/newuidmap && setcap cap_setgid=ep /usr/bin/newgidmap' ;; # the base image lost them
 	*) setup='apt-get -q update && DEBIAN_FRONTEND=noninteractive apt-get -q -y install systemd systemd-sysv dbus libpam-systemd curl ca-certificates procps iproute2 kmod' ;;
 	esac
 	cat >"$work/Dockerfile" <<EOF
