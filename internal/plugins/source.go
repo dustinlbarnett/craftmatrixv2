@@ -1,0 +1,116 @@
+package plugins
+
+import (
+	"cmp"
+	"context"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// target is what a plugin has to run on.
+type target struct {
+	Software string // paper, fabric, forge or velocity
+	Version  string // Minecraft version, empty for a proxy
+}
+
+func (t target) mods() bool { return t.Software == "fabric" || t.Software == "forge" }
+
+// project is a plugin or mod on a source.
+type project struct {
+	ID, Name, Summary, URL string
+	Downloads              int64
+}
+
+// release is one version of a project.
+type release struct {
+	ID, Name, Channel string
+	Published         time.Time
+	Needs             []need
+	Conflicts         []string // project ids that the author says do not work with it
+
+	// The file. ManualURL is set if the platform may not or cannot download it.
+	FileName, URL string
+	Size          int64
+	Hash          string // hex, the strongest one that the source publishes
+	HashKind      string // sha512, sha256, sha1 or md5
+	ManualURL     string
+}
+
+// need is a dependency.
+type need struct {
+	ProjectID string // empty if the source only gives a name
+	Name      string
+	Required  bool
+}
+
+// news is what a source says about an installed plugin.
+type news struct {
+	Name, URL, VersionName string
+	Update                 *update
+}
+
+type update struct {
+	VersionID   string `json:"version_id"`
+	VersionName string `json:"version_name"`
+}
+
+// source is one of the three sites. Its errors may be shown to people.
+type source interface {
+	site() *web
+	// supports reports whether the source has anything for this software.
+	supports(t target) bool
+	// search returns a page of projects, and whether there are more.
+	search(ctx context.Context, t target, key, text string, offset int) (list []project, more bool, err error)
+	// releases returns the compatible versions that have a .jar file, newest first.
+	releases(ctx context.Context, t target, key, projectID string) ([]release, error)
+	// release returns one version. fits is false if it does not run on t.
+	release(ctx context.Context, t target, key, projectID, versionID string) (p project, r release, fits bool, err error)
+	// projects returns the names of projects. Unknown ones are left out.
+	projects(ctx context.Context, key string, ids []string) (map[string]project, error)
+	// news looks up installed plugins, by project id. It returns what it could
+	// find, also with an error.
+	news(ctx context.Context, t target, key string, list []item) (map[string]news, error)
+}
+
+const pageSize = 20
+
+func newestFirst(list []release) {
+	slices.SortStableFunc(list, func(a, b release) int { return b.Published.Compare(a.Published) })
+}
+
+// newer finds the newest release if it is newer than the installed version.
+// list has the newest first. A version that is not in it is too old for the
+// list, or does not fit this server. Without a checksum it could not be
+// installed, so it is not offered either.
+func newer(list []release, installed string) *update {
+	for _, r := range list {
+		if r.ID == installed {
+			return nil
+		}
+		if r.Channel == "release" && (r.Hash != "" || r.ManualURL != "") {
+			return &update{r.ID, r.Name}
+		}
+	}
+	return nil
+}
+
+const maxName = 121 // before .jar
+
+var badInName = regexp.MustCompile(`[^A-Za-z0-9._+-]+`)
+
+func isJar(name string) bool { return strings.HasSuffix(strings.ToLower(name), ".jar") }
+
+// jarName turns a published file name into one that the contract accepts.
+func jarName(name, prefix string) string {
+	name = prefix + strings.TrimLeft(badInName.ReplaceAllString(name[:len(name)-len(".jar")], "-"), "._+-")
+	return cmp.Or(name[:min(len(name), maxName)], "plugin") + ".jar"
+}
+
+var notInWord = regexp.MustCompile(`[^a-z0-9]+`)
+
+// word reduces a name to compare it with others.
+func word(name string) string {
+	return notInWord.ReplaceAllString(strings.TrimSuffix(strings.ToLower(name), ".jar"), "")
+}
