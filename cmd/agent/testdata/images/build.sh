@@ -3,8 +3,11 @@
 #   localhost/cm-test-stub    the real server image with StubServer as the server
 #   localhost/cm-test-proxy   the real proxy image with a Velocity jar inside
 #   localhost/cm-test-paper   the real server image with a Paper jar inside (only if PAPER_JAR is set)
+#   localhost/cm-test-fabric  the real server image with a Fabric server inside (only if FABRIC_DIR is set).
+#                             FABRIC_DIR is a folder where Fabric's server launcher, as fabric.jar, ran once up
+#                             to the EULA, with Fabric API and FabricProxy-Lite in mods/
 # The jars are built in because the test machine may not let containers download.
-# Usage: ENGINE=docker VELOCITY_JAR=/path/velocity.jar [PAPER_JAR=...] ./build.sh   (needs a JDK 17+)
+# Usage: ENGINE=docker VELOCITY_JAR=/path/velocity.jar [PAPER_JAR=...] [FABRIC_DIR=...] ./build.sh   (needs a JDK 17+)
 set -eu
 cd "$(dirname "$0")"
 work=$(mktemp -d)
@@ -58,4 +61,25 @@ COPY start /image/scripts/start-deployPaper
 RUN chmod -R a+rX /paper-cache
 EOF
   "$engine" build -q -t localhost/cm-test-paper "$work/paper"
+fi
+
+if [ -n "${FABRIC_DIR:-}" ]; then
+  mkdir "$work/fabric"
+  cp -r "$FABRIC_DIR" "$work/fabric/cache"
+  # What the first run wrote for itself. The agent has to write these.
+  (cd "$work/fabric/cache" && rm -rf config logs eula.txt server.properties)
+  cat >"$work/fabric/start" <<'EOF'
+#!/bin/bash
+cp -rn /fabric-cache/. /data/
+export CUSTOM_SERVER=/data/fabric.jar VERSION=${VERSION/LATEST/1.21.11}
+exec /image/scripts/start-deployCustom "$@"
+EOF
+  chmod 755 "$work/fabric/start"
+  cat >"$work/fabric/Dockerfile" <<'EOF'
+FROM docker.io/itzg/minecraft-server:latest
+COPY cache /fabric-cache
+COPY start /image/scripts/start-deployFabric
+RUN chmod -R a+rX /fabric-cache
+EOF
+  "$engine" build -q -t localhost/cm-test-fabric "$work/fabric"
 fi

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/zlib"
+	"crypto/md5"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -76,18 +77,32 @@ func login(port int, name string) (refused string, err error) {
 	}
 }
 
+// uuidOf is what the proxy gives players without a Mojang account. It only gets
+// into the server's log when the server believes the proxy.
+func uuidOf(name string) string {
+	b := md5.Sum([]byte("OfflinePlayer:" + name))
+	b[6], b[8] = b[6]&0x0f|0x30, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
 // TestRealForwarding puts the real Paper behind the real Velocity.
-func TestRealForwarding(t *testing.T) {
+func TestRealForwarding(t *testing.T) { realForwarding(t, "paper") }
+
+// TestRealFabric does the same with the real Fabric, Fabric API and FabricProxy-Lite.
+func TestRealFabric(t *testing.T) { realForwarding(t, "fabric") }
+
+func realForwarding(t *testing.T, software string) {
+	image := "localhost/cm-test-" + software
 	a := start(t)
 	proxy, server := newID(61), newID(62)
 	wipe(t, proxy, server)
 	engineCall(t, "DELETE", "/networks/cm-test-net2", nil)
 	t.Cleanup(func() { engineCall(t, "DELETE", "/networks/cm-test-net2", nil) })
-	if engineCall(t, "GET", "/images/localhost/cm-test-paper/json", nil) != 200 {
-		t.Skip("the image localhost/cm-test-paper was not built")
+	if engineCall(t, "GET", "/images/"+image+"/json", nil) != 200 {
+		t.Skip("the image " + image + " was not built")
 	}
 	a.ok(deploy(server, with(spec(server, 25600), func(o obj) {
-		o["image"], o["memory_mb"], o["forwarding_secret"] = "localhost/cm-test-paper", 2048, secret
+		o["software"], o["image"], o["memory_mb"], o["forwarding_secret"] = software, image, 2048, secret
 		o["network"] = obj{"bind": "private", "host_port": a.port + 2, "proxy_network": "cm-test-net2"}
 		o["settings"].(obj)["whitelist_enabled"] = false
 	})))
@@ -133,10 +148,10 @@ func TestRealForwarding(t *testing.T) {
 		})
 	}
 	restart(`sed -i 's/online-mode = true/online-mode = false/' /server/velocity.toml && grep -q 'online-mode = false' /server/velocity.toml`)
-	joined("Bob", "UUID of player Bob is")
+	joined("Bob", uuidOf("Bob"))
 	restart(`echo wrong > /server/forwarding.secret`)
 	joined("Carol", "Carol")
-	if strings.Contains(a.logs(server), "UUID of player Carol") {
+	if strings.Contains(a.logs(server), uuidOf("Carol")) {
 		t.Error("the server accepts a proxy with the wrong secret")
 	}
 	a.ok(obj{"action": "stop", "instance_id": server, "warning_seconds": 0})

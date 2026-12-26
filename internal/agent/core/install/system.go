@@ -90,10 +90,11 @@ func (i *installer) podmanVersion() error {
 		if i.release["ID"] == "ubuntu" && i.release["VERSION_ID"] == "22.04" {
 			v = "3.4"
 		}
-	} else if out, err := i.sh("podman", "version", "--format", "{{.Client.Version}}"); err != nil {
+	} else if out, err := i.sh("podman", "--version"); err != nil {
 		return err
 	} else {
-		v = strings.TrimSpace(out)
+		// Without --version, Podman would also open the storage of root.
+		v = strings.TrimPrefix(strings.TrimSpace(out), "podman version ")
 	}
 	if n, err := strconv.Atoi(strings.SplitN(v, ".", 2)[0]); err == nil && n < 4 {
 		return fmt.Errorf("Podman %s is too old, and the agent needs version 4 or newer. Use --engine docker on this host", v)
