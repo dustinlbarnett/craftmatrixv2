@@ -98,7 +98,8 @@ func setup(t *testing.T) *fixture {
 	must(err)
 	f := &fixture{mods: &fakeMods{locked: map[string]bool{}}, imports: make(chan string, 10)}
 	f.inventory, err = hosts.New(hosts.Config{Pool: pool, Box: box, CA: ca, Hub: hub, PublicURL: "https://panel.example", Install: hoststest.Files(),
-		PollEvery: 100 * time.Millisecond, EnrollEvery: 100 * time.Millisecond, OfflineAfter: time.Second})
+		// PostgreSQL needs a second to end a deadlock. A host must not count as offline by then.
+		PollEvery: 100 * time.Millisecond, EnrollEvery: 100 * time.Millisecond, OfflineAfter: 3 * time.Second})
 	must(err)
 	f.user = httpapi.User{Name: "root", Role: "admin"}
 	must(pool.QueryRow(ctx, `INSERT INTO users (username, password_hash, role) VALUES ('root', 'x', 'admin') RETURNING id`).Scan(&f.user.ID))
@@ -759,7 +760,7 @@ func TestFailedAssignmentGoesBack(t *testing.T) {
 	hoststest.Eventually(t, "the server on the other host", func() bool {
 		return f.sql(t, `SELECT state FROM jobs WHERE batch_id = $1 AND instance_id = $2 ORDER BY batch_position LIMIT 1`, out["id"], sky) == "succeeded"
 	})
-	a2.Control(t, "offline", obj{"seconds": 2})
+	a2.Control(t, "offline", obj{"seconds": 4})
 	state, done = f.batch(t, out)
 	equal(t, "batch", state, "failed succeeded")
 	equal(t, "undone", slices.Contains(done, "configure_proxy main succeeded"), true)

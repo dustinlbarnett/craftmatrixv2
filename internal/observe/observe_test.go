@@ -470,7 +470,8 @@ func TestWithMockAgent(t *testing.T) {
 	}
 	hub := events.NewHub()
 	inventory, err := hosts.New(hosts.Config{Pool: pool, Box: box, CA: ca, Hub: hub, PublicURL: "https://panel.example", Version: "0.1.0", Install: hoststest.Files(),
-		PollEvery: 100 * time.Millisecond, EnrollEvery: 100 * time.Millisecond, OfflineAfter: time.Second})
+		// PostgreSQL needs a second to end a deadlock. A host must not count as offline by then.
+		PollEvery: 100 * time.Millisecond, EnrollEvery: 100 * time.Millisecond, OfflineAfter: 3 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
