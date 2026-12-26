@@ -166,6 +166,7 @@ test("servers come back after their host restarts", async () => {
   const started = () => onHost("two", `${podman} inspect -f '{{.State.Running}} {{.State.StartedAt}}' cm-${id}`).catch(() => "");
   const before = await started();
   expect(before).toMatch(/^true /);
+  await page.goto("about:blank"); // Chromium ends open requests when this machine loses the network of the host
   await run("docker", ["restart", "-t", "120", "cm-e2e-two"]);
   await expect.poll(async () => { const now = await started(); return now.startsWith("true ") && now !== before; }, { timeout: 3 * 60_000 }).toBe(true);
   await page.goto("/servers");
