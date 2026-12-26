@@ -29,7 +29,7 @@ sudo deploy/test/run.sh
 
 It installs the control plane with `./craftmatrix install`, starts two clean Ubuntu hosts as containers with systemd, and then follows the guide in a real browser: first admin, one install command for a host with Docker and one with rootless Podman, a proxy with a server on each host, restart, settings, logs, a host restart, backup and restore, and removal. The steps are in `web/e2e-live/`.
 
-It needs Docker, Node.js, `npm ci` in `web/`, and the ports 80, 443, 19443 and 29443. It refuses to run in a folder with an installed control plane, and removes everything it made.
+It needs Docker, Node.js, `npm ci` in `web/`, and the ports 80, 443, 19443 and 29443. `CM_TEST_HTTP_PORT` and `CM_TEST_HTTPS_PORT` replace the first two. It refuses to run in a folder with an installed control plane, and removes everything it made.
 
 `test/readme.sh` takes the Compose file and the commands out of the main README and runs exactly those. It uses the images on the machine, or downloads them.
 

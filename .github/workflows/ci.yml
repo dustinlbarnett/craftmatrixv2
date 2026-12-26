@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# Some of GitHub's machines use port 443 themselves.
+env:
+  CM_TEST_HTTPS_PORT: 18443
+  CM_TEST_HTTP_PORT: 18080
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -103,12 +108,12 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
       - name: Install the control plane and two game hosts, and use them
-        run: sudo env "PATH=$PATH" "HOME=$HOME" CI=true CM_TEST_KEEP=1 deploy/test/run.sh
+        run: sudo --preserve-env=CM_TEST_HTTPS_PORT,CM_TEST_HTTP_PORT env "PATH=$PATH" "HOME=$HOME" CI=true CM_TEST_KEEP=1 deploy/test/run.sh
       - name: Install as the README says, with the images from above
         run: |
           for name in craftmatrix-api craftmatrix-caddy; do sudo docker tag $name ghcr.io/dustinlbarnett/$name:latest; done
           sudo ./craftmatrix uninstall --yes --delete-data
-          sudo deploy/test/readme.sh
+          sudo --preserve-env=CM_TEST_HTTPS_PORT,CM_TEST_HTTP_PORT deploy/test/readme.sh
       - name: Show what went wrong
         if: failure()
         run: |
@@ -142,7 +147,7 @@ jobs:
       - name: Install from the published images
         shell: bash # stops when a command before a pipe fails
         run: |
-          sudo ./craftmatrix install --yes --address 127.0.0.1 | tee install.log
+          sudo ./craftmatrix install --yes --address 127.0.0.1 --https-port $CM_TEST_HTTPS_PORT --http-port $CM_TEST_HTTP_PORT | tee install.log
           if grep "built here" install.log; then exit 1; fi
           sudo ./craftmatrix uninstall --yes --delete-data
       - name: Offer them as the latest version
@@ -151,6 +156,6 @@ jobs:
             image=ghcr.io/$GITHUB_REPOSITORY_OWNER/craftmatrix-$name
             sudo docker buildx imagetools create -t "$image:latest" "$image:$GITHUB_SHA"
           done
-      - run: sudo deploy/test/readme.sh
+      - run: sudo --preserve-env=CM_TEST_HTTPS_PORT,CM_TEST_HTTP_PORT deploy/test/readme.sh
       - if: always()
         run: sudo docker logout ghcr.io
