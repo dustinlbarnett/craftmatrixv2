@@ -58,12 +58,11 @@ services:
       POSTGRES_PASSWORD: ${CRAFTMATRIX_DATABASE_PASSWORD}
     volumes:
       - db:/var/lib/postgresql/data
-    healthcheck:
+    healthcheck: # start_interval would need Docker 25 or newer
       test: [CMD, pg_isready, -q, -U, craftmatrix, -h, 127.0.0.1]
       interval: 5s
       timeout: 5s
       start_period: 60s
-      start_interval: 1s
       retries: 10
     stop_grace_period: 60s
 
