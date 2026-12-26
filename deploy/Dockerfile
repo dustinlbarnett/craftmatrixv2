@@ -33,7 +33,7 @@ USER 10001:10001
 VOLUME /var/lib/craftmatrix
 EXPOSE 8080
 # --start-interval would need Docker 25 or newer.
-HEALTHCHECK --interval=5s --timeout=5s --start-period=60s CMD wget -q -O /dev/null http://127.0.0.1:8080/api/v1/setup
+HEALTHCHECK --interval=5s --timeout=5s --start-period=5m CMD wget -q -O /dev/null http://127.0.0.1:8080/api/v1/setup
 ENTRYPOINT ["/usr/local/bin/craftmatrix-api"]
 
 FROM caddy:2-alpine AS caddy

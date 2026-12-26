@@ -69,7 +69,7 @@ services:
     healthcheck: # start_interval would need Docker 25 or newer
       test: [CMD, pg_isready, -q, -U, craftmatrix, -h, 127.0.0.1]
       interval: 5s
-      start_period: 60s
+      start_period: 15m # the first start is slow on a small machine
       retries: 10
     stop_grace_period: 60s
 
