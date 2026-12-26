@@ -47,7 +47,7 @@ services:
       db: {condition: service_healthy}
     environment:
       CRAFTMATRIX_DATABASE_URL: postgres://craftmatrix:${CRAFTMATRIX_DATABASE_PASSWORD:?set it in .env}@db:5432/craftmatrix
-      CRAFTMATRIX_INSTALL_URL: http://${CRAFTMATRIX_HOST}
+      CRAFTMATRIX_INSTALL_URL: ${CRAFTMATRIX_INSTALL_URL:-http://${CRAFTMATRIX_HOST}}
       # Only Caddy can reach the API, from whatever private address Docker gave it.
       CRAFTMATRIX_TRUSTED_PROXIES: 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
     volumes:
@@ -66,11 +66,10 @@ services:
       POSTGRES_PASSWORD: ${CRAFTMATRIX_DATABASE_PASSWORD}
     volumes:
       - db:/var/lib/postgresql/data
-    healthcheck:
+    healthcheck: # start_interval would need Docker 25 or newer
       test: [CMD, pg_isready, -q, -U, craftmatrix, -h, 127.0.0.1]
       interval: 5s
       start_period: 60s
-      start_interval: 1s
       retries: 10
     stop_grace_period: 60s
 
@@ -88,7 +87,14 @@ echo "CRAFTMATRIX_DATABASE_PASSWORD=$(openssl rand -hex 24)" >> .env
 chmod 600 .env
 ```
 
-If the address is a public domain that points to this machine, add the line `CRAFTMATRIX_CERTIFICATE=public` to `.env` to get a certificate from Let's Encrypt. Otherwise the machine makes its own certificate, and your browser warns about it once.
+If the address is a public domain that points to this machine, add these two lines to `.env`, with your domain in the second. You then get a certificate from Let's Encrypt, and your game hosts download the agent over HTTPS:
+
+```
+CRAFTMATRIX_CERTIFICATE=public
+CRAFTMATRIX_INSTALL_URL=https://panel.example.com
+```
+
+Otherwise the machine makes its own certificate, and your browser warns about it once.
 
 **3.** Start it and show the setup token for the first admin:
 

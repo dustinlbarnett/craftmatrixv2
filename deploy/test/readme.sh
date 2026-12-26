@@ -35,7 +35,8 @@ sh -eu start.sh | tee out
 token=$(sed -n 's/.*setup_token=\([A-Z0-9]*\).*/\1/p' out)
 
 # The console, the installer for hosts, and the first admin.
-curl -ksSf "https://$address:$https/" | grep -q '<div id="root">'
+# Caddy may need a moment more, because it has no health check.
+curl -ksSf --retry 10 --retry-delay 1 --retry-connrefused "https://$address:$https/" | grep -q '<div id="root">'
 curl -sSf "http://$address:$http/api/v1/install/install.sh" | head -n 1 | grep -q '^#!'
 curl -ksSf -H 'Content-Type: application/json' -d "{\"setup_token\":\"$token\",\"username\":\"admin\",\"password\":\"$(openssl rand -hex 12)\"}" "https://$address:$https/api/v1/setup" >/dev/null
 curl -ksSf "https://$address:$https/api/v1/setup" | grep -q '"needed": *false'
