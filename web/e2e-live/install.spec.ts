@@ -15,8 +15,9 @@ const problems: string[] = [];
 test.beforeAll(async ({ browser, contextOptions, baseURL }) => {
   page = await (await browser.newContext({ ...contextOptions, baseURL })).newPage();
   page.on("pageerror", (e) => problems.push(e.message));
-  // A blocked file or style would show up here, too.
-  page.on("console", (m) => m.type() === "error" && !/status of 4\d\d/.test(m.text()) && problems.push(m.text()));
+  // A blocked file or style would show up here, too. The network changes because
+  // Docker runs on the same machine as this browser, not because of the console.
+  page.on("console", (m) => m.type() === "error" && !/status of 4\d\d|ERR_NETWORK_CHANGED/.test(m.text()) && problems.push(m.text()));
   page.on("response", (r) => r.status() >= 500 && problems.push(`${r.status()} ${r.url()}`));
   ui = new Console(page, "default");
 });
@@ -35,7 +36,11 @@ const openTab = (name: string) => page.getByRole("navigation", { name: "Sections
 async function signIn() {
   await ui.field("User name").fill("dustin");
   await ui.field("Password").fill(password);
-  await ui.button("Continue").click();
+  // Like a person, press again if the network changed at that moment.
+  await expect(async () => {
+    if (!(await ui.field("6-digit code").isVisible())) await ui.button("Continue").click({ timeout: 2_000 });
+    await expect(ui.field("6-digit code")).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
   // A code works once, so wait for one that was not used yet.
   const used = codeFor(key);
   await expect.poll(() => codeFor(key), { timeout: 35_000 }).not.toBe(used);
@@ -166,7 +171,6 @@ test("servers come back after their host restarts", async () => {
   const started = () => onHost("two", `${podman} inspect -f '{{.State.Running}} {{.State.StartedAt}}' cm-${id}`).catch(() => "");
   const before = await started();
   expect(before).toMatch(/^true /);
-  await page.goto("about:blank"); // Chromium ends open requests when this machine loses the network of the host
   await run("docker", ["restart", "-t", "120", "cm-e2e-two"]);
   await expect.poll(async () => { const now = await started(); return now.startsWith("true ") && now !== before; }, { timeout: 3 * 60_000 }).toBe(true);
   await page.goto("/servers");
