@@ -28,6 +28,7 @@ type Config struct {
 	Hub  *events.Hub
 
 	// PublicURL is where hosts download the installer, such as https://panel.example.
+	// Plain HTTP is fine, because the install command has the checksum.
 	PublicURL string
 	// Version of the control plane, compared with the agents.
 	Version string

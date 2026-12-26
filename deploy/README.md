@@ -1,5 +1,33 @@
 # Packaging and integration (M8)
 
-Compose files, Caddy setup, install guide and end-to-end tests.
+How the control plane is built, installed and tested as a whole. The [install guide](../docs/install-guide.md) is for the people who run it.
 
-Not built yet.
+| Path | Purpose |
+| --- | --- |
+| [`../craftmatrix`](../craftmatrix) | Installs, updates, backs up, restores and removes the control plane |
+| `compose.yaml` | The three containers: `caddy`, `api` and `db` |
+| `Dockerfile` | Builds the images `craftmatrix-caddy` and `craftmatrix-api` from this repository |
+| `Caddyfile` | HTTPS, the console's files, and `/api` |
+| `VERSION` | The next release. Between releases, the version is this plus `-dev.` and the number of commits |
+| `certs/` | Your own certificate, if you use one |
+| `test/` | The end-to-end test |
+
+## How it fits together
+
+- **Console.** The design has a container of its own for the console. Its files are in Caddy's image instead, because they need no program. `docs/install-guide.md` becomes `/guide.html`.
+- **Agent.** The API's image contains the result of `cmd/agent/installer/build.sh`, so a control plane always offers the agent of its own version. Hosts download it from `/api/v1/install/`. Nothing is fetched from another place.
+- **Private certificates.** Hosts do not trust a certificate that the control plane made itself. Their install command therefore uses plain HTTP on port 80, where Caddy serves only `/api/v1/install/` and sends everything else to HTTPS. The command holds the checksum of `install.sh`, which holds the checksum of the agent.
+- **Keys.** `secret.key` and `ca.pem` are in the volume `data`. A backup contains them, the database, `.env` and Caddy's certificates.
+- **Images** are built on the machine. No image or release is published.
+
+## End-to-end test
+
+```
+sudo deploy/test/run.sh
+```
+
+It installs the control plane with `./craftmatrix install`, starts two clean Ubuntu hosts as containers with systemd, and then follows the guide in a real browser: first admin, one install command for a host with Docker and one with rootless Podman, a proxy with a server on each host, restart, settings, logs, a host restart, backup and restore, and removal. The steps are in `web/e2e-live/`.
+
+It needs Docker, Node.js, `npm ci` in `web/`, and the ports 80, 443, 19443 and 29443. It refuses to run in a folder with an installed control plane, and removes everything it made.
+
+The hosts share the kernel of the test machine. So this does not test WireGuard, SELinux or a public certificate.

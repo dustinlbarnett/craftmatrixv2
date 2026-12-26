@@ -85,3 +85,27 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
           npm run e2e
+
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the version counts the commits
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: shellcheck craftmatrix deploy/test/*.sh
+      - name: Prepare the browser
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Install the control plane and two game hosts, and use them
+        run: sudo env "PATH=$PATH" "HOME=$HOME" CI=true CM_TEST_KEEP=1 deploy/test/run.sh
+      - name: Show what went wrong
+        if: failure()
+        run: |
+          for h in one two; do sudo docker exec cm-e2e-$h journalctl -u craftmatrix-agent -u craftmatrix-net --no-pager -n 100 || true; done
+          sudo ./craftmatrix status || true

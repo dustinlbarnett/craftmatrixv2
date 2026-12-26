@@ -1,0 +1,407 @@
+#!/bin/sh
+# Installs and looks after the CraftMatrix control plane on this machine.
+# Run it without a command to see what it can do. docs/install-guide.md explains
+# each step.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+settings=$here/deploy/.env
+docs=https://docs.docker.com/engine/install/
+
+usage() {
+	cat <<EOF
+Usage: sudo ./craftmatrix <command>
+
+  install         Set up the control plane, or change its settings
+  status          Show whether everything runs
+  token           Show the setup token for the first admin
+  logs [service]  Follow the logs of all services, or of api, caddy or db
+  update          Back up, get the newest version and start it
+  backup [file]   Save the database and keys in one file
+  restore <file>  Replace everything with a backup, also on a new machine
+  start, stop     Start or stop the control plane. Game servers are not affected
+  uninstall       Remove the control plane. Add --delete-data to delete its data
+
+Options of install, which asks for what is missing:
+  --address NAME       Domain or IP address of the console
+  --certificate KIND   public   from Let's Encrypt, needs a public domain
+                       private  made here, browsers warn about it once
+                       files    your own, in deploy/certs/cert.pem and key.pem
+  --https-port PORT    Default 443
+  --http-port PORT     Default 80
+  --yes                Do not ask
+EOF
+}
+
+say() { printf '%s\n' "$*"; }
+warn() { printf 'Warning: %s\n' "$*" >&2; }
+fail() {
+	printf 'Error: %s\n' "$*" >&2
+	exit 1
+}
+
+# ask <question> <default>
+ask() {
+	[ -t 0 ] || fail "there is no terminal to ask at. Add --address and --yes"
+	printf '%s [%s]: ' "$1" "$2" >&2
+	read -r answer || exit 1
+	printf '%s' "${answer:-$2}"
+}
+
+confirm() {
+	[ -z "$yes" ] || return 0
+	[ -t 0 ] || fail "there is no terminal to ask at: $1 Add --yes to go ahead"
+	printf '%s (y/n): ' "$1"
+	read -r answer || exit 1
+	case $answer in y | Y | yes | Yes) ;; *) fail "nothing was changed" ;; esac
+}
+
+compose() { docker compose --project-directory "$here/deploy" -f "$here/deploy/compose.yaml" "$@"; }
+
+setting() { [ ! -f "$settings" ] || sed -n "s/^$1=//p" "$settings"; }
+
+installed() { [ -f "$settings" ] || fail "the control plane is not installed. Run: sudo ./craftmatrix install"; }
+
+# The newest tag, or a number that grows with each change after the last release.
+version() {
+	base=$(cat "$here/deploy/VERSION")
+	tag=$(repository describe --exact-match --tags --match 'v[0-9]*' 2>/dev/null) && {
+		printf '%s' "${tag#v}"
+		return
+	}
+	count=$(repository rev-list --count HEAD 2>/dev/null) && base=$base-dev.$count
+	printf '%s' "$base"
+}
+
+# Runs git as the owner of this folder, so that root leaves no files behind.
+repository() {
+	owner=$(stat -c %U "$here")
+	if [ "$owner" = root ] || [ "$owner" = UNKNOWN ]; then
+		git -c "safe.directory=$here" -C "$here" "$@"
+	else
+		runuser -u "$owner" -- git -C "$here" "$@"
+	fi
+}
+
+check_docker() {
+	if ! command -v docker >/dev/null; then
+		# shellcheck source=/dev/null
+		. /etc/os-release
+		case " $ID ${ID_LIKE:-} " in *" debian "*) ;; *) fail "Docker is missing. Install Docker Engine from $docs and run this again" ;; esac
+		apt-get -q update >/dev/null || true
+		packages=docker.io
+		for p in docker-buildx docker-compose-v2 docker-compose; do
+			v=$(apt-cache policy "$p" | sed -n 's/^  Candidate: //p')
+			case $p:$v in
+			*:'' | *:'(none)' | docker-compose:1.*) ;;
+			docker-compose:*) case $packages in *docker-compose-v2*) ;; *) packages="$packages $p" ;; esac ;;
+			*) packages="$packages $p" ;;
+			esac
+		done
+		case $packages in *compose*) ;; *) fail "Docker is missing, and this system has no package for Docker Compose 2. Install Docker Engine from $docs and run this again" ;; esac
+		confirm "Docker is missing. Install $packages from the system's own packages?"
+		# shellcheck disable=SC2086 # several names
+		DEBIAN_FRONTEND=noninteractive apt-get -q -y install $packages
+	fi
+	docker compose version >/dev/null 2>&1 || fail "Docker Compose 2 is missing. Install the package docker-compose-plugin or docker-compose-v2, or see $docs"
+	docker info >/dev/null 2>&1 || {
+		systemctl enable --now docker >/dev/null 2>&1 || true
+		docker info >/dev/null 2>&1 || fail "Docker does not answer. Look at: systemctl status docker"
+	}
+}
+
+is_ip() { printf '%s' "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; }
+
+# Which certificate fits an address.
+certificate_for() {
+	if is_ip "$1"; then
+		echo private
+		return
+	fi
+	case $1 in
+	*.local | *.lan | *.internal | *.intranet | *.home | *.home.arpa | *.localdomain | *.test | localhost) echo private ;;
+	*.*) echo public ;;
+	*) echo private ;;
+	esac
+}
+
+check_port() {
+	command -v ss >/dev/null || return 0
+	[ -z "$(ss -Hltn "sport = :$1")" ] || fail "another program uses port $1. Stop it, or choose another port with --$2-port. To see which one: sudo ss -ltnp 'sport = :$1'"
+}
+
+build_and_start() {
+	CRAFTMATRIX_VERSION=$(version)
+	export CRAFTMATRIX_VERSION
+	say "Building version $CRAFTMATRIX_VERSION. The first time takes a few minutes"
+	compose build || fail "the build failed. Its last lines are above. Nothing was started"
+	start
+}
+
+start() {
+	compose up -d --no-build --remove-orphans --wait --wait-timeout 180 || {
+		compose logs --tail 20
+		fail "the control plane did not start. Its last messages are above"
+	}
+}
+
+setup_token() { compose logs --no-log-prefix api 2>/dev/null | sed -n 's/.*setup_token=\([^ ]*\).*/\1/p' | tail -n 1; }
+
+needs_admin() { compose exec -T api wget -q -O - http://127.0.0.1:8080/api/v1/setup | grep -q '"needed": *true'; }
+
+show_token() {
+	if needs_admin; then
+		say "Setup token for the first admin: $(setup_token)"
+	else
+		say "The first admin exists already, so there is no setup token"
+	fi
+}
+
+install() {
+	[ "$(uname -s)" = Linux ] || fail "the control plane runs on Linux"
+	case $(uname -m) in x86_64 | aarch64) ;; *) fail "the processor type $(uname -m) is not supported" ;; esac
+	check_docker
+	memory=$(awk '/^MemTotal/ {m = $2} /^SwapTotal/ {s = $2} END {print int((m + s) / 1024)}' /proc/meminfo)
+	[ "$memory" -ge 1900 ] || warn "this machine has $memory MB of memory and swap. The build needs about 2 GB and may stop"
+	free=$(df -Pm "$(docker info -f '{{.DockerRootDir}}' 2>/dev/null | xargs -I{} sh -c 'test -d {} && echo {} || echo /')" | awk 'NR == 2 {print $4}')
+	[ "$free" -ge 5000 ] || fail "there are only $free MB free for Docker. The build needs 5 GB"
+
+	old=$(setting CRAFTMATRIX_HOST)
+	if [ -z "$address" ]; then
+		guess=${old:-$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')}
+		if [ -n "$old" ] && [ -n "$yes" ]; then
+			address=$old
+		else
+			say "The console needs an address that your browser and your game hosts can reach."
+			say "Use a domain that points to this machine, or this machine's IP address."
+			address=$(ask "Address" "${guess:-localhost}")
+		fi
+	fi
+	address=$(printf '%s' "$address" | tr '[:upper:]' '[:lower:]')
+	printf '%s' "$address" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' || fail "\"$address\" is not a domain or an IPv4 address. Enter it without https:// and without a port"
+	if [ -z "$certificate" ] && [ "$address" = "$old" ]; then certificate=$(setting CRAFTMATRIX_CERTIFICATE); fi
+	certificate=${certificate:-$(certificate_for "$address")}
+	https=${https:-$(setting CRAFTMATRIX_HTTPS_PORT)}
+	http=${http:-$(setting CRAFTMATRIX_HTTP_PORT)}
+	https=${https:-443} http=${http:-80}
+	for p in "$https" "$http"; do
+		case $p in *[!0-9]* | '') fail "\"$p\" is not a port" ;; esac
+	done
+
+	case $certificate in
+	public)
+		! is_ip "$address" || fail "a public certificate needs a domain. Use --certificate private for an IP address"
+		getent hosts "$address" >/dev/null || warn "$address does not point anywhere yet. The console gets its certificate once it points to this machine and the ports 80 and 443 are open to the internet"
+		;;
+	private) ;;
+	files) for f in cert.pem key.pem; do [ -f "$here/deploy/certs/$f" ] || fail "deploy/certs/$f is missing"; done ;;
+	*) fail "unknown certificate \"$certificate\". Use public, private or files" ;;
+	esac
+	if [ "$https" != "$(setting CRAFTMATRIX_HTTPS_PORT)" ] || [ -z "$(compose ps -q caddy 2>/dev/null)" ]; then check_port "$https" https; fi
+	if [ "$http" != "$(setting CRAFTMATRIX_HTTP_PORT)" ] || [ -z "$(compose ps -q caddy 2>/dev/null)" ]; then check_port "$http" http; fi
+
+	url=https://$address
+	[ "$https" = 443 ] || url=$url:$https
+	from=$url
+	if [ "$certificate" = private ]; then
+		from=http://$address
+		[ "$http" = 80 ] || from=$from:$http
+	fi
+	password=$(setting CRAFTMATRIX_DATABASE_PASSWORD)
+	if [ -z "$password" ]; then
+		# A new password would not open the database of an earlier installation.
+		! docker volume inspect "$(project)_db" >/dev/null 2>&1 || fail "a database of an earlier installation is still here, but deploy/.env is gone. Restore a backup with: sudo ./craftmatrix restore <file>. To start from nothing, delete the old data with: sudo ./craftmatrix uninstall --delete-data"
+		password=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+	fi
+	say
+	say "Address:      $url"
+	say "Certificate:  $certificate"
+	say "Settings:     deploy/.env"
+	confirm "Install the control plane?"
+
+	write_settings
+	build_and_start
+	say
+	say "The control plane runs. Open $url"
+	if [ "$certificate" = private ]; then
+		say "Your browser warns about the certificate, because this machine made it. The install guide shows how to trust it."
+	fi
+	if needs_admin; then show_token; fi
+}
+
+project() { printf '%s' "${COMPOSE_PROJECT_NAME:-craftmatrix}"; }
+
+write_settings() {
+	(
+		umask 077
+		cat >"$settings.new" <<EOF
+# Written by ./craftmatrix install. Run that again to change something.
+CRAFTMATRIX_HOST=$address
+CRAFTMATRIX_CERTIFICATE=$certificate
+CRAFTMATRIX_PUBLIC_URL=$url
+CRAFTMATRIX_INSTALL_URL=$from
+CRAFTMATRIX_HTTPS_PORT=$https
+CRAFTMATRIX_HTTP_PORT=$http
+CRAFTMATRIX_DATABASE_PASSWORD=$password
+EOF
+	)
+	mv "$settings.new" "$settings"
+}
+
+# The files of a volume, read by a container that can see it.
+# shellcheck disable=SC2086 # several names
+save_files() { compose run --rm --no-deps -T --entrypoint tar "$1" -C "$2" -cf - $3; }
+
+backup() {
+	installed
+	before=$(umask)
+	umask 077
+	mkdir -p "$here/backups"
+	file=${1:-$here/backups/craftmatrix-$(date +%Y%m%d-%H%M%S).tar.gz}
+	work=$(mktemp -d "$here/backups/.new.XXXXXX")
+	trap 'rm -rf "$work"' EXIT
+	compose up -d --no-build --wait db >/dev/null 2>&1 || fail "the database does not start. Look at: sudo ./craftmatrix logs db"
+	compose exec -T db pg_dump -U craftmatrix -Fc craftmatrix >"$work/database" || fail "the database could not be saved"
+	save_files api /var/lib/craftmatrix "secret.key ca.pem" >"$work/keys.tar" 2>"$work/error" || fail "the keys could not be saved: $(cat "$work/error")"
+	save_files caddy /data caddy >"$work/caddy.tar" 2>"$work/error" || fail "the certificates could not be saved: $(cat "$work/error")"
+	rm "$work/error"
+	cp "$settings" "$work/settings"
+	tar -C "$work" -czf "$file.new" database keys.tar caddy.tar settings
+	mv "$file.new" "$file"
+	rm -rf "$work"
+	umask "$before"
+	trap - EXIT
+	say "Saved $file"
+	say "It contains all keys, so keep it private, and keep a copy on another machine."
+}
+
+restore() {
+	[ -n "${1:-}" ] || fail "say which file: sudo ./craftmatrix restore <file>"
+	[ -f "$1" ] || fail "$1 does not exist"
+	check_docker
+	work=$(mktemp -d)
+	trap 'rm -rf "$work"' EXIT
+	tar -C "$work" -xzf "$1" database keys.tar caddy.tar settings 2>/dev/null || fail "$1 is not a complete backup"
+	say "This deletes the control plane's current data on this machine and puts the backup in its place."
+	say "Game servers are not touched. If the control plane also runs on another machine, stop it there first."
+	confirm "Restore $1?"
+	[ ! -f "$settings" ] || compose down
+	cp "$work/settings" "$settings.new"
+	chmod 600 "$settings.new"
+	mv "$settings.new" "$settings"
+	compose down --volumes
+	CRAFTMATRIX_VERSION=$(version)
+	export CRAFTMATRIX_VERSION
+	say "Building version $CRAFTMATRIX_VERSION"
+	compose build || fail "the build failed. Its last lines are above. Run the same command again"
+	compose up -d --no-build --wait db
+	compose exec -T db pg_restore -U craftmatrix -d craftmatrix --exit-on-error --single-transaction <"$work/database" || fail "the database could not be restored"
+	compose run --rm --no-deps -T --entrypoint tar api -C /var/lib/craftmatrix -xf - <"$work/keys.tar"
+	compose run --rm --no-deps -T --entrypoint tar caddy -C /data -xf - <"$work/caddy.tar"
+	start
+	say "Restored. Open $(setting CRAFTMATRIX_PUBLIC_URL)"
+	say "If this machine has another address, run: sudo ./craftmatrix install --address <address>"
+}
+
+update() {
+	installed
+	if [ "${1:-}" != --downloaded ]; then
+		backup
+		repository rev-parse 2>/dev/null || fail "this folder is not a git clone. Download the new version over it, then run: sudo ./craftmatrix install --yes"
+		repository pull --ff-only || fail "the new version could not be downloaded. The old one still runs"
+		# The new version of this script continues.
+		exec "$here/craftmatrix" update --downloaded
+	fi
+	build_and_start
+	docker image prune -f --filter label=com.docker.compose.project="$(project)" >/dev/null
+	say "Version $CRAFTMATRIX_VERSION runs. The console shows the hosts whose agent needs an update"
+}
+
+uninstall() {
+	installed_or_volumes
+	if [ -n "$delete" ]; then
+		say "This deletes all accounts, hosts, settings, history and keys of the control plane. It cannot be undone without a backup."
+	else
+		say "This removes the control plane. Its data stays in Docker volumes, and its settings in deploy/.env."
+	fi
+	say "Game servers keep running. To remove an agent, run on its host: sudo craftmatrix-agent uninstall"
+	confirm "Uninstall?"
+	if [ -n "$delete" ]; then
+		compose down --rmi local --volumes
+		rm -f "$settings"
+	else
+		compose down --rmi local
+	fi
+	say "Removed"
+}
+
+# Compose needs values for all settings, even to delete things.
+installed_or_volumes() {
+	[ ! -f "$settings" ] || return 0
+	export CRAFTMATRIX_HOST=x CRAFTMATRIX_CERTIFICATE=private CRAFTMATRIX_PUBLIC_URL=x CRAFTMATRIX_INSTALL_URL=x CRAFTMATRIX_DATABASE_PASSWORD=x
+}
+
+command=${1:-help}
+[ $# = 0 ] || shift
+yes='' delete='' address='' certificate='' https='' http='' rest=''
+while [ $# -gt 0 ]; do
+	case $1 in
+	--address | --certificate | --https-port | --http-port)
+		[ $# -gt 1 ] || fail "$1 needs a value"
+		case $1 in
+		--address) address=$2 ;;
+		--certificate) certificate=$2 ;;
+		--https-port) https=$2 ;;
+		--http-port) http=$2 ;;
+		esac
+		shift
+		;;
+	--yes) yes=1 ;;
+	--delete-data) delete=1 ;;
+	--downloaded) rest=$1 ;;
+	-*) fail "unknown option $1. Run ./craftmatrix to see all" ;;
+	*) rest=$1 ;;
+	esac
+	shift
+done
+
+case $command in
+help | -h | --help)
+	usage
+	exit
+	;;
+install | status | token | logs | update | backup | restore | start | stop | uninstall) ;;
+*)
+	usage >&2
+	exit 2
+	;;
+esac
+[ "$(id -u)" = 0 ] || fail "this needs root. Run: sudo ./craftmatrix $command"
+
+case $command in
+install) install ;;
+status)
+	installed
+	compose ps
+	;;
+token)
+	installed
+	show_token
+	;;
+logs)
+	installed
+	compose logs --tail 200 -f ${rest:+"$rest"}
+	;;
+update) update "$rest" ;;
+backup) backup "$rest" ;;
+restore) restore "$rest" ;;
+start)
+	installed
+	start
+	;;
+stop)
+	installed
+	compose stop
+	;;
+uninstall) uninstall ;;
+esac
