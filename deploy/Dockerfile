@@ -27,7 +27,7 @@ RUN CGO_ENABLED=0 GOARCH=$TARGETARCH go build -trimpath -tags timetzdata -ldflag
 FROM alpine:3.23 AS api
 COPY --from=go /out/craftmatrix-api /usr/local/bin/
 COPY --from=go /out/install /usr/share/craftmatrix/install
-COPY --from=go --chown=10001:10001 /out/data/craftmatrix /var/lib/craftmatrix
+COPY --from=go --chown=10001:10001 /out/data/ /var/lib/
 LABEL org.opencontainers.image.title=CraftMatrix org.opencontainers.image.source=https://github.com/dustinlbarnett/craftmatrixv2
 USER 10001:10001
 VOLUME /var/lib/craftmatrix
