@@ -135,6 +135,7 @@ jobs:
               --build-arg "VERSION=$(./craftmatrix version)" -t "ghcr.io/$GITHUB_REPOSITORY_OWNER/craftmatrix-$name:$GITHUB_SHA" --push .
           done
       - name: Install from the published images
+        shell: bash # stops when a command before a pipe fails
         run: |
           sudo ./craftmatrix install --yes --address 127.0.0.1 | tee install.log
           if grep "built here" install.log; then exit 1; fi
