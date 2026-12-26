@@ -292,6 +292,12 @@ func (i *installer) startEngine() error {
 		return err
 	}
 	as := []string{"-u", User, "--", "env", "HOME=" + home, fmt.Sprintf("XDG_RUNTIME_DIR=/run/user/%d", uid), "systemctl", "--user"}
+	// By default, Podman keeps two processes for five minutes after each command
+	// that the agent runs in a container, such as every status ping.
+	conf := "# Written by the CraftMatrix installer\n[engine]\nexit_command_delay = 10\n"
+	if _, err := i.shIn(conf, "runuser", "-u", User, "--", "sh", "-c", "mkdir -p "+home+"/.config/containers/containers.conf.d && cat > "+home+"/.config/containers/containers.conf.d/craftmatrix.conf"); err != nil {
+		return err
+	}
 	if _, err := i.sh("runuser", append(as, "enable", "--now", "podman.socket")...); err != nil {
 		return err
 	}

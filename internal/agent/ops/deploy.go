@@ -118,7 +118,7 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 				return "", engineError(putErr)
 			}
 			if e := (*core.OpError)(nil); err != nil && !errors.As(err, &e) && ctx.Err() == nil {
-				err = core.Failf("archive_invalid", "%v", err)
+				err = core.Failf("engine_error", "The files could not be unpacked: %v", err)
 			}
 			return "", err
 		},

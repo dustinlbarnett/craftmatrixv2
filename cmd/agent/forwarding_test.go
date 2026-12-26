@@ -124,8 +124,8 @@ func TestRealForwarding(t *testing.T) {
 	}
 	joined := func(name, line string) {
 		t.Helper()
-		reason, err := login(a.port+1, name)
-		eventually(t, 10*time.Second, func() error {
+		eventually(t, time.Minute, func() error {
+			reason, err := login(a.port+1, name) // the proxy may still be starting
 			if log := a.logs(server); !strings.Contains(log, line) {
 				return fmt.Errorf("the server's log has no %q. The player got %q %v. Log:\n%s", line, reason, err, log[max(0, len(log)-1500):])
 			}

@@ -34,7 +34,7 @@ To remove the agent, run `sudo craftmatrix-agent uninstall`. Worlds and stored l
 ### What it changes
 
 - Packages from the system's own sources: `nftables`, the engine if there is none, and what rootless Podman needs.
-- The user `craftmatrix`. With Podman it gets an ID range, a session without login (`loginctl enable-linger`), its Podman socket, and `Delegate=` for `user@<uid>.service`, so that memory limits work. The empty folder `/var/lib/cni` keeps Podman 4 from hiding `/var/lib` while it sets up networks. With Docker, the service has the group `docker`, which is as powerful as root.
+- The user `craftmatrix`. With Podman it gets an ID range, a session without login (`loginctl enable-linger`), its Podman socket, and `Delegate=` for `user@<uid>.service`, so that memory limits work. The empty folder `/var/lib/cni` keeps Podman 4 from hiding `/var/lib` while it sets up networks. A setting for this user's Podman ends leftover processes after 10 seconds instead of 5 minutes. With Docker, the service has the group `docker`, which is as powerful as root.
 - `/usr/local/bin/craftmatrix-agent`, two services in `/etc/systemd/system`, settings in `/etc/craftmatrix`, data in `/var/lib/craftmatrix`, and the WireGuard key in `/var/lib/craftmatrix-net`.
 - The agent port and the WireGuard port in ufw or firewalld, if one is active. With Podman also 25565-25599 for players and the backend range, which the agent's own rule guards. Docker opens the ports of its containers by itself.
 

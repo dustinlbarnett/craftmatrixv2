@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -144,16 +145,21 @@ func run(config string) error {
 		return err
 	}
 	eng := engine.New(c.EngineSocket)
+	// Podman does not answer this while it takes in files, so ask only once.
+	var dataDir atomic.Value
 	uploads, err := unpack.Open(unpack.Config{StateDir: c.StateDir, ImportDir: c.ImportDir, VolumeFree: func() (int64, error) {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		i, err := eng.Info(ctx)
-		if err != nil {
-			return 0, err
+		if dataDir.Load() == nil {
+			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			i, err := eng.Info(ctx)
+			if err != nil {
+				return 0, err
+			}
+			dataDir.Store(i.DataDir)
 		}
 		// Docker's own folder is closed to the agent, but it can still be measured
 		// unless a folder above it is closed, too.
-		_, free, err := core.DiskSpace(i.DataDir, c.StateDir)
+		_, free, err := core.DiskSpace(dataDir.Load().(string), c.StateDir)
 		return free << 20, err
 	}})
 	if err != nil {
@@ -192,7 +198,8 @@ func run(config string) error {
 	}()
 	go func() {
 		for ctx.Err() == nil {
-			if _, err := backend.Engine(ctx); err == nil {
+			if i, err := backend.Engine(ctx); err == nil {
+				dataDir.Store(i.DataDir)
 				break
 			} else {
 				slog.Warn("waiting for the container engine", "error", err)

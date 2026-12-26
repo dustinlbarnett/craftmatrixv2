@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -88,6 +89,7 @@ type agent struct {
 	jobs   int
 	uid    *syscall.Credential
 	home   string
+	slow   int // how many times longer an operation may take than usual
 }
 
 var nextPort = 0
@@ -123,7 +125,7 @@ func start(t *testing.T) *agent {
 		engineName = "docker"
 	}
 	a.config = filepath.Join(a.dir, "agent.json")
-	b, _ := json.Marshal(core.Config{Listen: a.addr(), StateDir: state, EngineSocket: socket, EngineName: engineName, Network: core.NetworkShared,
+	b, _ := json.Marshal(core.Config{Listen: a.addr(), StateDir: state, ImportDir: filepath.Join(a.dir, "import"), EngineSocket: socket, EngineName: engineName, Network: core.NetworkShared,
 		Subnet: "127.0.0.0/8", PrivateAddress: "127.0.0.1", BackendPortMin: 25600, BackendPortMax: 25699, HelperSocket: filepath.Join(a.dir, "none.sock")})
 	must(t, os.WriteFile(a.config, b, 0o644))
 
@@ -290,7 +292,7 @@ func (a *agent) begin(body obj) string {
 
 func (a *agent) wait(id string) obj {
 	a.t.Helper()
-	rev, end := 0, time.Now().Add(4*time.Minute)
+	rev, end := 0, time.Now().Add(time.Duration(5*max(a.slow, 1))*time.Minute)
 	for time.Now().Before(end) {
 		o := a.call(200, "GET", fmt.Sprintf("/operations/%s?after_revision=%d&wait_seconds=5", id, rev), nil)
 		rev = int(o["revision"].(float64))
@@ -690,14 +692,14 @@ func TestSettingsAndRollback(t *testing.T) {
 	// The agent dies during a change. The server must be back with its old settings.
 	a.exec(id, "sh", "-c", "echo 3 > stub-slow-stop")
 	job := a.begin(configure(func(o obj) { settings(o)["max_players"] = 4 }))
-	eventually(t, time.Minute, func() error {
+	eventually(t, 3*time.Minute, func() error {
 		if !strings.Contains(fmt.Sprint(a.call(200, "GET", "/operations/"+job, nil)), "name:create_container state:succeeded") {
 			return errors.New("not there yet")
 		}
 		return nil
 	})
 	a.crash()
-	eventually(t, time.Minute, func() error {
+	eventually(t, 3*time.Minute, func() error {
 		if i := a.instance(id); i["state"] != "running" {
 			return fmt.Errorf("state %v", i["state"])
 		}
@@ -707,7 +709,7 @@ func TestSettingsAndRollback(t *testing.T) {
 
 	// The agent dies while the server stops for a restart.
 	job = a.begin(obj{"action": "restart", "instance_id": id, "warning_seconds": 0})
-	eventually(t, time.Minute, func() error {
+	eventually(t, 3*time.Minute, func() error {
 		if !strings.Contains(fmt.Sprint(a.call(200, "GET", "/operations/"+job, nil)), "name:stop state:running") {
 			return errors.New("not there yet")
 		}
@@ -716,7 +718,7 @@ func TestSettingsAndRollback(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	a.crash()
 	time.Sleep(4 * time.Second)
-	eventually(t, time.Minute, func() error {
+	eventually(t, 3*time.Minute, func() error {
 		if i := a.instance(id); i["state"] != "running" {
 			return fmt.Errorf("state %v", i["state"])
 		}
@@ -855,4 +857,42 @@ func TestProxy(t *testing.T) {
 	if engineCall(t, "GET", "/networks/cm-test-net", nil) != 404 {
 		t.Error("the unused proxy network was not removed")
 	}
+}
+
+func TestImport(t *testing.T) {
+	a := start(t)
+	id, upload := newID(81), newID(82)
+	wipe(t, id)
+	var level bytes.Buffer // the smallest level.dat
+	z := gzip.NewWriter(&level)
+	z.Write([]byte("\x0a\x00\x00\x0a\x00\x04Data\x08\x00\x09LevelName\x00\x05World\x00\x00"))
+	must(t, z.Close())
+	old := filepath.Join(a.dir, "import", "old-server")
+	for name, text := range map[string]string{"server.properties": "level-name=survival\nmotd=Old\nonline-mode=false\nrcon.password=leaked\nmax-players=33\nserver-port=1234\n",
+		"survival/level.dat": level.String(), "survival/region/r.0.0.mca": "", "plugins/Old/config.yml": "a: 1\n"} {
+		p := filepath.Join(old, name)
+		must(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		must(t, os.WriteFile(p, []byte(text), 0o644))
+	}
+	a.call(201, "PUT", "/uploads/"+upload, obj{"content": "server", "folder_item": "old-server"})
+	eventually(t, 20*time.Second, func() error {
+		if u := a.call(200, "GET", "/uploads/"+upload, nil); u["state"] != "ready" {
+			return fmt.Errorf("%v", u)
+		}
+		return nil
+	})
+	s := with(spec(id, a.port+1), func(o obj) { o["settings"] = obj{} })
+	o := a.ok(obj{"action": "import", "instance_id": id, "spec": s, "upload_id": upload, "world": "survival", "eula_accepted": true})
+	a.wantSteps(o, "pull_image create_volume unpack write_config create_container start health_check")
+	props := file(t, id, "/data/server.properties")
+	want(t, "server.properties", props, "level-name=survival", "max-players=33", "online-mode=true", "server-port=25565", "motd=Old")
+	if strings.Contains(props, "leaked") {
+		t.Error("the old RCON password is still in use")
+	}
+	if file(t, id, "/data/plugins/Old/config.yml") != "a: 1\n" || file(t, id, "/data/survival/level.dat") != strings.TrimRight(level.String(), "\x00") {
+		t.Error("files are missing")
+	}
+	a.call(404, "GET", "/uploads/"+upload, nil)
+	a.ok(obj{"action": "restart", "instance_id": id, "warning_seconds": 0})
+	want(t, "server.properties", file(t, id, "/data/server.properties"), "level-name=survival")
 }

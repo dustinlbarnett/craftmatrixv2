@@ -83,7 +83,10 @@ func (o *Ops) waitHealthy(ctx context.Context, r Record, note func(string)) erro
 			note(fmt.Sprintf("Answered after %d seconds", int(time.Since(begin).Seconds())))
 			return nil
 		case ierr == nil && crashed(c, first.State.StartedAt):
-			msg := fmt.Sprintf("The server ended while starting, with exit code %d", c.State.ExitCode)
+			msg := "The server ended while starting"
+			if !c.Up() && c.State.ExitCode != 0 { // the engine may already try again
+				msg += fmt.Sprintf(", with exit code %d", c.State.ExitCode)
+			}
 			if c.State.OOMKilled {
 				msg = "The server ran out of memory while starting. Give it more memory"
 			}
@@ -95,7 +98,7 @@ func (o *Ops) waitHealthy(ctx context.Context, r Record, note func(string)) erro
 				return ctx.Err()
 			}
 			return o.withLog(name, core.Failf("health_check_failed", "The server did not answer a status ping within %s", o.HealthTimeout))
-		case <-time.After(o.Poll):
+		case <-time.After(2 * o.Poll): // each ping starts a process in the container
 		}
 	}
 }

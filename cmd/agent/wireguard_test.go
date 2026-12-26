@@ -61,7 +61,7 @@ ip -n peer address add 10.213.0.2/24 dev wg0 && ip -n peer link set wg0 up`
 		t.Fatal(out)
 	}
 	host, port, _ := strings.Cut(os.Getenv("CM_TEST_SSH_AGENT"), ":")
-	a := &agent{t: t, host: host}
+	a := &agent{t: t, host: host, slow: 5} // an emulated processor is slow
 	a.port, _ = strconv.Atoi(port)
 	token := a.controlPlane()
 	key := make(chan string, 1)
@@ -143,7 +143,7 @@ ip -n peer address add 10.213.0.2/24 dev wg0 && ip -n peer link set wg0 up`
 		}
 		return nil
 	})
-	eventually(t, 5*time.Minute, func() error {
+	eventually(t, 20*time.Minute, func() error {
 		r, err := a.try("GET", "/status", nil)
 		if err == nil && !strings.Contains(string(r.body), `"state":"running"`) {
 			err = fmt.Errorf("%s", r.body)
