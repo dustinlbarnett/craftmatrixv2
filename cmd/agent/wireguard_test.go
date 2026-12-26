@@ -129,11 +129,11 @@ ip -n peer address add 10.213.0.2/24 dev wg0 && ip -n peer link set wg0 up`
 		t.Log(list...)
 		return nil
 	})
-	limit := sh(as + engine + " exec cm-" + id + " cat /sys/fs/cgroup/memory.max")
+	limit := sh("cat $(find /sys/fs/cgroup -type d -name \"*$(" + as + engine + " inspect -f '{{.Id}}' cm-" + id + " 2>/dev/null).scope\")/memory.max")
 	if limit == "max" || limit == "" {
 		t.Error("the server has no memory limit")
 	}
-	t.Log("memory limit in the container:", limit)
+	t.Log("memory limit of the container:", limit)
 
 	before := sh("cat /proc/sys/kernel/random/boot_id")
 	try(nil, "systemctl reboot")
