@@ -1,0 +1,145 @@
+package ops
+
+import (
+	"strings"
+	"testing"
+)
+
+const testSecret = "0123456789abcdef"
+
+func ptr[T any](v T) *T { return &v }
+
+func changed(t *testing.T, edits []edit, name string) string {
+	t.Helper()
+	for _, e := range edits {
+		if e.Path == name && e.Text != nil {
+			return *e.Text
+		}
+	}
+	t.Fatalf("%s is not changed", name)
+	return ""
+}
+
+func has(t *testing.T, text string, parts ...string) {
+	t.Helper()
+	for _, p := range parts {
+		if !strings.Contains(text, p) {
+			t.Errorf("no %q in:\n%s", p, text)
+		}
+	}
+}
+
+func TestServerConfig(t *testing.T) {
+	behind := Spec{Kind: "server", Software: "paper", MinecraftVersion: ptr("1.21.4"), ForwardingSecret: ptr(testSecret)}
+	alone := behind
+	alone.ForwardingSecret = nil
+
+	// Comments and settings of others stay.
+	files := map[string]string{"config/paper-global.yml": "# mine\nproxies:\n  velocity:\n    enabled: false # off\n    secret: ''\n  bungee-cord:\n    online-mode: true\nother: 1\n",
+		"spigot.yml": "settings:\n  bungeecord: true\n"}
+	e, err := serverConfig(behind, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := changed(t, e, "config/paper-global.yml")
+	has(t, text, "# mine", "enabled: true", "secret: "+testSecret, "bungee-cord", "other: 1")
+	has(t, changed(t, e, "spigot.yml"), "bungeecord: false")
+	files["config/paper-global.yml"], files["spigot.yml"] = text, changed(t, e, "spigot.yml")
+	if e, err := serverConfig(behind, files); err != nil || len(e) != 0 {
+		t.Error("a second pass changes something:", e, err)
+	}
+	e, err = serverConfig(alone, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text = changed(t, e, "config/paper-global.yml")
+	has(t, text, "enabled: false")
+	if strings.Contains(text, testSecret) {
+		t.Error("the secret stays after the server left the proxy")
+	}
+
+	behind.MinecraftVersion = ptr("1.18.2")
+	e, _ = serverConfig(behind, map[string]string{})
+	has(t, changed(t, e, "paper.yml"), "velocity-support", "enabled: true")
+	behind.Software, behind.MinecraftVersion = "fabric", ptr("1.21.4")
+	e, _ = serverConfig(behind, map[string]string{})
+	has(t, changed(t, e, "config/FabricProxy-Lite.toml"), "hackOnlineMode = true", testSecret)
+	behind.Software = "forge"
+	e, _ = serverConfig(behind, map[string]string{})
+	has(t, changed(t, e, "config/proxy-compatible-forge.toml"), "enabled = true", testSecret)
+
+	if _, err := serverConfig(Spec{Kind: "server", Software: "paper", ForwardingSecret: ptr(testSecret)}, map[string]string{"config/paper-global.yml": "a: [1"}); err == nil {
+		t.Error("a damaged file was overwritten")
+	}
+}
+
+func TestProxyConfig(t *testing.T) {
+	s := Spec{Kind: "proxy", Software: "velocity", ForwardingSecret: ptr(testSecret), Settings: Settings{MOTD: ptr(`a "b" \ c`)}}
+	c := &ProxyConfig{ForwardingSecret: "new-secret-123456", Backends: []Backend{{Alias: "b.c", Address: "fd00::1", Port: 25600, DefaultOrder: ptr(2)},
+		{Alias: "a", Address: "cm-x", Port: 25565, DefaultOrder: ptr(1)}, {Alias: "hidden", Address: "cm-y", Port: 25565}}}
+	e, err := proxyConfig(s, c, map[string]string{velocityFile: "config-version = \"2.7\"\nonline-mode = false\nforwarding-secret = \"old\"\n[servers]\nold = \"1.2.3.4:1\"\ntry = [\"old\"]\n[advanced]\ncompression-level = 5\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := changed(t, e, velocityFile)
+	has(t, text, `online-mode = true`, `"b.c" = "[fd00::1]:25600"`, `try = ["a", "b.c"]`, "compression-level = 5", `hidden = "cm-y:25565"`)
+	if strings.Contains(text, "old") {
+		t.Error("old entries stay:", text)
+	}
+	if got := changed(t, e, secretFile); got != "new-secret-123456" {
+		t.Error("secret:", got)
+	}
+	for _, bad := range []Backend{{Alias: "TRY", Address: "x"}, {Alias: "A", Address: "x"}, {Alias: "n", Address: "x\" y"}, {Alias: "n"}} {
+		if checkProxyConfig(ProxyConfig{Backends: []Backend{{Alias: "a", Address: "x"}, bad}}) == nil {
+			t.Errorf("%+v was accepted", bad)
+		}
+	}
+}
+
+func TestEditable(t *testing.T) {
+	for p, want := range map[string]bool{"bukkit.yml": true, "config/paper-global.yml": true, "plugins/A/lang/en.yml": true, "server.properties": false, "velocity.toml": false,
+		"forwarding.secret": false, "ops.json": false, ".rcon-cli.yaml": false, "plugins/.hidden/a.yml": false, "plugins/a.jar": false, "world/level.dat": false} {
+		if editable(p) != want {
+			t.Errorf("%s: %v", p, !want)
+		}
+	}
+	if s := putSecret(hideSecret("secret: "+testSecret, testSecret), testSecret); s != "secret: "+testSecret {
+		t.Error(s)
+	}
+	if strings.Contains(hideSecret("secret: "+testSecret, testSecret), testSecret) {
+		t.Error("the secret is visible")
+	}
+}
+
+func TestSpec(t *testing.T) {
+	good := func() Spec {
+		s := Spec{Kind: "server", Software: "paper", Image: "docker.io/itzg/minecraft-server:java21@sha256:" + strings.Repeat("a", 64), VolumeName: "cm-lobby", MemoryMB: 2048}
+		s.Network.Bind, s.Network.HostPort = "public", ptr(25565)
+		return s
+	}
+	if err := good().validate(); err != nil {
+		t.Error(err)
+	}
+	for name, change := range map[string]func(*Spec){
+		"a folder as volume":  func(s *Spec) { s.VolumeName = "/etc" },
+		"options in the name": func(s *Spec) { s.VolumeName = "a:ro" },
+		"velocity server":     func(s *Spec) { s.Software = "velocity" },
+		"an image option":     func(s *Spec) { s.Image = "--privileged" },
+		"no port":             func(s *Spec) { s.Network.HostPort = nil },
+		"a short secret":      func(s *Spec) { s.ForwardingSecret = ptr("short") },
+		"two lines":           func(s *Spec) { s.Settings.MOTD = ptr("a\nonline-mode=false") },
+		"account checks":      func(s *Spec) { s.Settings.Properties = map[string]string{"Online-Mode": "false"} },
+		"a smuggled entry":    func(s *Spec) { s.Settings.Properties = map[string]string{"pvp": "true\nonline-mode=false"} },
+	} {
+		s := good()
+		change(&s)
+		if s.validate() == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	for mb, most := range map[int]int{512: 256, 2048: 1600, 8192: 6144, 32768: 30720} {
+		if h := heap(mb); h <= 0 || h > most {
+			t.Errorf("heap(%d) = %d", mb, h)
+		}
+	}
+}
