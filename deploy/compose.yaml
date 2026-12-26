@@ -1,0 +1,73 @@
+# The control plane. `./craftmatrix install` writes the settings to deploy/.env,
+# builds the images and starts this. See docs/install-guide.md.
+name: craftmatrix
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: 20m, max-file: "3"}
+
+services:
+  caddy:
+    <<: *service
+    image: craftmatrix-caddy
+    build: {context: .., dockerfile: deploy/Dockerfile, target: caddy}
+    depends_on:
+      api: {condition: service_healthy}
+    ports:
+      - "${CRAFTMATRIX_HTTP_PORT:-80}:80"
+      - "${CRAFTMATRIX_HTTPS_PORT:-443}:443"
+      - "${CRAFTMATRIX_HTTPS_PORT:-443}:443/udp" # HTTP/3
+    environment:
+      CRAFTMATRIX_HOST: ${CRAFTMATRIX_HOST:?run ./craftmatrix install first}
+      CRAFTMATRIX_CERTIFICATE: ${CRAFTMATRIX_CERTIFICATE:?run ./craftmatrix install first}
+      CRAFTMATRIX_PUBLIC_URL: ${CRAFTMATRIX_PUBLIC_URL:?run ./craftmatrix install first}
+    volumes:
+      - caddy:/data
+      - ./certs:/certs:ro
+
+  api:
+    <<: *service
+    image: craftmatrix-api
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: api
+      args: {VERSION: "${CRAFTMATRIX_VERSION:-0.0.0}"}
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      CRAFTMATRIX_DATABASE_URL: postgres://craftmatrix:${CRAFTMATRIX_DATABASE_PASSWORD:?run ./craftmatrix install first}@db:5432/craftmatrix
+      CRAFTMATRIX_INSTALL_URL: ${CRAFTMATRIX_INSTALL_URL}
+      # Only Caddy can reach the API, from whatever private address Docker gave it.
+      CRAFTMATRIX_TRUSTED_PROXIES: 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+    volumes:
+      - data:/var/lib/craftmatrix
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+
+  db:
+    <<: *service
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: craftmatrix
+      POSTGRES_PASSWORD: ${CRAFTMATRIX_DATABASE_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -q, -U, craftmatrix, -h, 127.0.0.1]
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+      retries: 10
+    stop_grace_period: 60s
+
+volumes:
+  db:
+  data:
+  caddy:

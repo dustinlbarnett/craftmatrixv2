@@ -1,0 +1,212 @@
+import { expect, test, type Page } from "@playwright/test";
+import { Console } from "../e2e/console";
+import { addressOf, codeFor, onHost, ping, run } from "./lab";
+
+// Follows the install guide from the first sign-in to a removed host. The
+// control plane was installed by deploy/test/run.sh, and both hosts are clean.
+test.describe.configure({ mode: "serial" });
+
+const password = "correct horse battery";
+let page: Page;
+let ui: Console;
+let key = "";
+const problems: string[] = [];
+
+test.beforeAll(async ({ browser, contextOptions, baseURL }) => {
+  page = await (await browser.newContext({ ...contextOptions, baseURL })).newPage();
+  page.on("pageerror", (e) => problems.push(e.message));
+  // A blocked file or style would show up here, too.
+  page.on("console", (m) => m.type() === "error" && !/status of 4\d\d/.test(m.text()) && problems.push(m.text()));
+  page.on("response", (r) => r.status() >= 500 && problems.push(`${r.status()} ${r.url()}`));
+  ui = new Console(page, "default");
+});
+
+// eslint-disable-next-line no-empty-pattern -- Playwright wants a pattern here
+test.afterEach(async ({}, info) => {
+  if (info.status !== info.expectedStatus) await page.screenshot({ path: info.outputPath("page.png"), fullPage: true });
+  expect(problems).toEqual([]);
+});
+
+const running = (name: string) => expect(page.getByRole("row", { name: new RegExp(`^${name} .*Running`) })).toBeVisible({ timeout: 5 * 60_000 });
+
+/** Opens a tab of the server on screen. The main menu has links of the same names. */
+const openTab = (name: string) => page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name, exact: true }).click();
+
+async function signIn() {
+  await ui.field("User name").fill("dustin");
+  await ui.field("Password").fill(password);
+  await ui.button("Continue").click();
+  // A code works once, so wait for one that was not used yet.
+  const used = codeFor(key);
+  await expect.poll(() => codeFor(key), { timeout: 35_000 }).not.toBe(used);
+  await ui.field("6-digit code").fill(codeFor(key));
+  await ui.button("Sign in").click();
+}
+
+test("the installer's token creates the first admin", async () => {
+  const token = /first admin: (\S+)/.exec(await run("./craftmatrix", ["token"]))![1]!;
+  await page.goto("/");
+  await ui.field("Setup token").fill(token);
+  await ui.field("User name").fill("dustin");
+  await ui.field("New password").fill(password);
+  await ui.button("Create account").click();
+  await expect(ui.heading("Sign in")).toBeVisible();
+  await ui.field("User name").fill("dustin");
+  await ui.field("Password").fill(password);
+  await ui.button("Continue").click();
+  key = (await page.getByRole("figure", { name: "Key to type instead" }).locator("pre").textContent())!;
+  await ui.field("6-digit code from the app").fill(codeFor(key));
+  await ui.button("Turn on").click();
+  await ui.check("I saved these codes somewhere safe").check();
+  await ui.button("Go to the console").click();
+  await expect(ui.heading("Servers")).toBeVisible();
+  expect(await run("./craftmatrix", ["token"])).toContain("exists already");
+});
+
+test("the console opens the guide of this version", async () => {
+  await page.goto("/hosts/new");
+  const guide = page.waitForEvent("popup");
+  await ui.link("install guide").click();
+  const opened = await guide;
+  await expect(opened.getByRole("heading", { name: "Add a game host" })).toBeInViewport();
+  await opened.close();
+});
+
+for (const [host, engine, port, address] of [["one", "docker", "19443", "10.98.0.10"], ["two", "podman", "29443", "10.98.0.20"]] as const) {
+  test(`one command connects a clean host with ${engine}`, async () => {
+    await page.goto("/hosts");
+    await ui.link("Add host").first().click();
+    await ui.field("Name").fill(host);
+    await ui.field("Address").fill(new URL(test.info().project.use.baseURL!).hostname);
+    await ui.field("Agent port").fill(port);
+    await ui.choice(/Yes, use it/).check();
+    await ui.field("Private address of this host (optional)").fill(address);
+    await ui.button("Continue").click();
+    const command = (await page.getByRole("figure", { name: "Install command" }).locator("pre").textContent())!;
+    const token = (await page.getByRole("figure", { name: "One-time token" }).locator("pre").textContent())!;
+    // A person answers these questions at the terminal.
+    const answers = ` --yes --engine ${engine} --subnet 10.98.0.0/24`;
+    const out = await onHost(host, `cd /root && ${command.replace("sudo ", "")}${answers}`, `${token}\n`);
+    expect(out).toContain("Connected.");
+    await expect(ui.text(`${host} is connected`)).toBeVisible();
+    await ui.link("Open host").click();
+    await expect(page.getByRole("list", { name: "Agent checks" })).toContainText("Firewall");
+    await expect(page.getByRole("list", { name: "Agent checks" })).not.toContainText("Problem");
+    await expect(ui.text(engine === "docker" ? /^Docker / : /^Podman .*rootless/).first()).toBeVisible();
+    await expect(ui.text("There is a newer agent")).toBeHidden();
+    await run("deploy/test/hosts.sh", ["load", host]);
+  });
+}
+
+async function deploy(template: RegExp, name: string, host: string, join: () => Promise<void>) {
+  await page.goto("/deploy");
+  await ui.choice(template).check();
+  await ui.field("Name").fill(name);
+  await ui.button("Continue").click();
+  await join();
+  await ui.field("Memory").fill("1024");
+  await ui.choice(new RegExp(`^${host}`)).check();
+  await ui.button("Continue").click();
+  await ui.button("Continue").click();
+  if (!template.source.includes("Velocity")) await ui.check(/Minecraft EULA/).check();
+  await ui.button("Deploy").click();
+}
+
+test("deploys a proxy, a server beside it and one on the other host", async () => {
+  await deploy(/^Velocity/, "main-proxy", "one", () => ui.field("Port").fill("25565"));
+  await expect(ui.heading("main-proxy")).toBeVisible();
+  await page.goto("/servers");
+  await running("main-proxy");
+  for (const [name, host] of [["lobby", "one"], ["survival", "two"]] as const) {
+    await deploy(/^Paper/, name, host, async () => {
+      await ui.field("Proxy").selectOption("main-proxy");
+      await ui.check(/Players can land here/).check();
+      await ui.check(/Restart main-proxy when the server is ready/).check();
+    });
+    await expect(ui.text("Everything is done.")).toBeVisible({ timeout: 6 * 60_000 });
+  }
+  await page.goto("/servers");
+  for (const name of ["main-proxy", "lobby", "survival"]) await running(name);
+  expect((await ping(await addressOf("one"), 25565)).players.max).toBeGreaterThan(0);
+  await expect(ping(await addressOf("two"), 25600)).rejects.toThrow();
+});
+
+test("restarts, stops and starts a server", async () => {
+  await page.goto("/servers");
+  await ui.link("survival").click();
+  await ui.button("Restart").click();
+  await ui.dialog("Restart survival?").getByRole("button", { name: "Restart" }).click();
+  await expect(page.getByRole("list", { name: "Steps" })).toBeVisible();
+  await expect(ui.button("Stop")).toBeEnabled({ timeout: 4 * 60_000 });
+  await ui.button("Stop").click();
+  await ui.dialog("Stop survival?").getByRole("button", { name: "Stop" }).click();
+  await expect(ui.button("Start")).toBeVisible({ timeout: 4 * 60_000 });
+  await ui.button("Start").click();
+  await expect(ui.button("Restart")).toBeEnabled({ timeout: 4 * 60_000 });
+});
+
+test("changes settings, and shows files, logs and performance", async () => {
+  await openTab("Settings");
+  await ui.field("Welcome message (optional)").fill("Hello from the test");
+  await ui.button("Save and restart").click();
+  await ui.dialog(/Restart survival/).getByRole("button", { name: "Restart" }).click();
+  await expect(ui.button("Restart")).toBeDisabled();
+  await expect(ui.button("Restart")).toBeEnabled({ timeout: 4 * 60_000 });
+  await openTab("Files");
+  await expect(ui.link("config/paper-global.yml")).toBeVisible();
+  await openTab("Logs");
+  await expect(page.getByRole("log", { name: "Log of survival" })).toContainText("[init]");
+  await openTab("Performance");
+  await expect(page.getByRole("img", { name: /^Memory over time/ })).toBeVisible({ timeout: 3 * 60_000 });
+});
+
+test("servers come back after their host restarts", async () => {
+  const id = new URL(page.url()).pathname.split("/")[2];
+  const podman = "cd / && runuser -u craftmatrix -- env HOME=/var/lib/craftmatrix XDG_RUNTIME_DIR=/run/user/$(id -u craftmatrix) podman";
+  const started = () => onHost("two", `${podman} inspect -f '{{.State.Running}} {{.State.StartedAt}}' cm-${id}`).catch(() => "");
+  const before = await started();
+  expect(before).toMatch(/^true /);
+  await run("docker", ["restart", "-t", "120", "cm-e2e-two"]);
+  await expect.poll(async () => { const now = await started(); return now.startsWith("true ") && now !== before; }, { timeout: 3 * 60_000 }).toBe(true);
+  await page.goto("/servers");
+  await running("survival");
+});
+
+test("a backup restores the control plane, and hosts reconnect", async () => {
+  await run("./craftmatrix", ["backup", "backups/e2e.tar.gz"]);
+  await page.goto("about:blank"); // an open page would report that the console is gone
+  await run("./craftmatrix", ["uninstall", "--yes", "--delete-data"]);
+  expect((await ping(await addressOf("one"), 25565)).players.max).toBeGreaterThan(0);
+  await run("./craftmatrix", ["restore", "backups/e2e.tar.gz", "--yes"]);
+  await page.context().clearCookies();
+  await page.goto("/servers");
+  await signIn();
+  for (const name of ["main-proxy", "lobby", "survival"]) await running(name);
+});
+
+test("removes a server but keeps its world, then deletes that", async () => {
+  await ui.link("survival").click();
+  await ui.menu("More actions for survival", "Remove server");
+  await ui.field("Type survival to confirm").fill("survival");
+  await ui.check(/Also restart main-proxy/).check();
+  await ui.button("Remove server").click();
+  await expect(ui.row(/^survival/)).toBeHidden({ timeout: 4 * 60_000 });
+  await ui.link("Stored data").click();
+  await ui.button("Delete survival").click();
+  await ui.field("Type survival to confirm").fill("survival");
+  await ui.button("Delete in 7 days").click();
+  await ui.button("Delete survival now").click();
+  await ui.field("Type survival to confirm").fill("survival");
+  await ui.check(/cannot be undone/).check();
+  await ui.button("Delete for good").click();
+  await expect(ui.row(/^survival/)).toBeHidden();
+});
+
+test("removes an empty host, and its agent", async () => {
+  await page.goto("/hosts");
+  await ui.link("two").click();
+  await ui.menu("More actions for two", "Remove host");
+  await ui.button("Remove host").click();
+  await expect(ui.link("two")).toBeHidden();
+  await onHost("two", "craftmatrix-agent uninstall --yes --delete-data && test ! -e /etc/craftmatrix");
+});

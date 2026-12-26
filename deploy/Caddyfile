@@ -1,0 +1,64 @@
+# Serves the console and passes /api on to the API service. `./craftmatrix
+# install` writes the settings used here to deploy/.env.
+{
+	# Browsers send no server name when the address is an IP address.
+	default_sni {$CRAFTMATRIX_HOST}
+	auto_https disable_redirects
+	skip_install_trust
+}
+
+# A public domain: a certificate from Let's Encrypt or ZeroSSL, renewed by itself.
+(certificate_public) {
+	header Strict-Transport-Security "max-age=31536000"
+}
+
+# A private address: a certificate of this installation's own authority.
+(certificate_private) {
+	tls internal
+}
+
+# Your own certificate, in deploy/certs.
+(certificate_files) {
+	tls /certs/cert.pem /certs/key.pem
+}
+
+https://{$CRAFTMATRIX_HOST} {
+	import certificate_{$CRAFTMATRIX_CERTIFICATE}
+
+	handle /api/* {
+		# Event streams and uploads pass through without being collected first.
+		reverse_proxy api:8080
+	}
+
+	handle /assets/* {
+		root * /srv
+		encode
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		root * /srv
+		encode
+		header {
+			Cache-Control "no-cache"
+			Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+			Referrer-Policy "same-origin"
+			X-Content-Type-Options "nosniff"
+		}
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+http:// {
+	# Hosts do not know the authority of a private certificate, so they fetch the
+	# installer here. The command from the console holds the checksum of the
+	# installer, and the installer holds that of the agent.
+	handle /api/v1/install/* {
+		reverse_proxy api:8080
+	}
+	handle {
+		redir {$CRAFTMATRIX_PUBLIC_URL}{uri}
+	}
+}

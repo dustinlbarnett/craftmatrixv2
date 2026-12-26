@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -112,6 +114,24 @@ func (f *fixture) exec(t *testing.T, sql string, args ...any) {
 	}
 }
 
+func TestInstallCommandHasTheHostsOptions(t *testing.T) {
+	f := setup(t, nil)
+	for _, c := range []struct {
+		in   obj
+		want string
+	}{
+		{obj{}, " --network shared"},
+		{obj{"private_address": "10.0.0.7", "backend_port_min": 26000, "backend_port_max": 26010}, " --network shared --address 10.0.0.7 --backend-ports 26000-26010"},
+	} {
+		in := obj{"name": fmt.Sprint("host", len(c.in)), "agent_address": "192.0.2.1", "network_mode": "shared"}
+		maps.Copy(in, c.in)
+		h := f.Must(t, "POST", "/hosts", in)["host"].(obj)
+		if got := f.Must(t, "GET", "/hosts/"+h["id"].(string)+"/install-command", nil)["command"].(string); !strings.HasSuffix(got, "--from https://panel.example"+c.want) {
+			t.Errorf("got %s\nwant the end %s", got, c.want)
+		}
+	}
+}
+
 func TestEnrollByItself(t *testing.T) {
 	f := setup(t, nil)
 	live, stop := f.Hub.Subscribe()
@@ -128,7 +148,7 @@ func TestEnrollByItself(t *testing.T) {
 	}
 	command := out["install"].(obj)["command"].(string)
 	want := `curl -fsSLO https://panel.example/api/v1/install/install.sh && echo "` + f.install[installScript] +
-		`  install.sh" | sha256sum -c && sudo sh install.sh --from https://panel.example --network wireguard --subnet 10.213.0.0/24`
+		`  install.sh" | sha256sum -c && sudo sh install.sh --from https://panel.example --network wireguard --subnet 10.213.0.0/24 --port ` + strconv.Itoa(port)
 	if command != want || strings.Contains(command, out["token"].(string)) {
 		t.Errorf("got  %s\nwant %s", command, want)
 	}

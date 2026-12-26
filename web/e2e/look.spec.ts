@@ -4,7 +4,7 @@ import { expect, ids, test } from "./console";
 const lobby = `/servers/${ids.lobby}`;
 const pages = [
   "/servers", lobby, `${lobby}/performance`, `${lobby}/logs`, `${lobby}/plugins`, `${lobby}/players`, `${lobby}/settings`, `${lobby}/files?file=bukkit.yml`,
-  `/servers/${ids.proxy}/proxy`, "/hosts", `/hosts/${ids.hostA}`, "/hosts/new", "/deploy", "/import", "/groups", "/activity", "/logs", "/data", "/templates", "/users", "/audit", "/settings", "/account",
+  `/servers/${ids.proxy}/proxy`, "/hosts", `/hosts/${ids.hostA}`, "/hosts/new", "/deploy", "/import", "/groups", "/activity", "/logs", "/data", "/templates", "/users", "/audit", "/settings", "/account", "/guide.html",
 ];
 
 for (const mode of ["light", "dark"] as const) {

@@ -14,7 +14,8 @@
     "typecheck": "tsc -b",
     "lint": "eslint . && stylelint \"src/**/*.css\"",
     "test": "vitest run",
-    "e2e": "vite build && playwright test"
+    "e2e": "vite build && playwright test",
+    "e2e:live": "playwright test --config playwright.live.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^6.0.0",
@@ -40,6 +41,7 @@
     "@vitejs/plugin-react": "^6.4.0",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "marked": "^18.4.4",
     "openapi-typescript": "^7.13.0",
     "stylelint": "^18.3.0",
     "stylelint-declaration-strict-value": "^1.13.0",
