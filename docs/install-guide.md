@@ -301,6 +301,7 @@ CRAFTMATRIX_DATABASE_PASSWORD=
 | Packages: `nftables`, `iproute2`, and Docker or Podman if missing. For Podman also `uidmap`, `slirp4netns`, `iptables`, `dbus-user-session`, `aardvark-dns` and `netavark` | `apt install` or `dnf install`. The installer then skips them |
 | The user `craftmatrix`, without login. With Docker, its service has the group `docker` | `useradd --system --user-group --home-dir /var/lib/craftmatrix --shell /usr/sbin/nologin craftmatrix` |
 | With Podman: 65536 user IDs and group IDs, a session without login, its Podman socket, and the right to set memory limits | `usermod --add-subuids ... --add-subgids ...`, `loginctl enable-linger craftmatrix`, `systemctl --user enable --now podman.socket`, and `Delegate=` for `user@<id>.service` |
+| With Podman: the empty folder `/var/lib/cni`, so that Podman 4 can set up networks | `mkdir -p /var/lib/cni` |
 | The program `/usr/local/bin/craftmatrix-agent` | It is in the file from [the console](#a-host-that-cannot-download-from-the-control-plane) |
 | The services `craftmatrix-agent` and `craftmatrix-net`. The second has root rights and only handles the firewall rule and WireGuard | The files are in `/etc/systemd/system` |
 | Settings in `/etc/craftmatrix`, data in `/var/lib/craftmatrix`, the WireGuard key in `/var/lib/craftmatrix-net` | |
