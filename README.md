@@ -99,7 +99,7 @@ sudo docker compose logs api | grep setup_token
 
 Open `https://` and your address, and enter the token. The install guide goes on from there with [your account](docs/install-guide.md#install-the-control-plane) and the game hosts.
 
-To update, run `sudo docker compose pull` and then `sudo docker compose up -d --wait`. The volumes `db` and `data` belong together: `data` holds the key that opens the secrets in the database, so back up both. If Docker answers `denied` or `unauthorized`, the images are not public yet. Then use `./craftmatrix install`, which builds them instead.
+To update, run `sudo docker compose pull` and then `sudo docker compose up -d --wait`. The volumes `db` and `data` belong together: `data` holds the key that opens the secrets in the database, so back up both.
 
 The rest of this page is for people who work on the code. This repository holds the shared contracts, the mocks that check them, and one directory for each module.
 

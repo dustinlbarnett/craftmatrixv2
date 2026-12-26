@@ -18,7 +18,7 @@ How the control plane is built, installed and tested as a whole. The [install gu
 - **Agent.** The API's image contains the result of `cmd/agent/installer/build.sh`, so a control plane always offers the agent of its own version. Hosts download it from `/api/v1/install/`. Nothing is fetched from another place.
 - **Private certificates.** Hosts do not trust a certificate that the control plane made itself. Their install command therefore uses plain HTTP on port 80, where Caddy serves only `/api/v1/install/` and sends everything else to HTTPS. The command holds the checksum of `install.sh`, which holds the checksum of the agent.
 - **Keys.** `secret.key` and `ca.pem` are in the volume `data`. A backup contains them, the database, `.env` and Caddy's certificates.
-- **Images.** For each commit on `main` that passes all tests, the pipeline publishes `craftmatrix-api` and `craftmatrix-caddy` for x86-64 and ARM64 at `ghcr.io/dustinlbarnett`, tagged with the commit and as `latest`. `./craftmatrix` downloads the images of exactly the commit in its folder. If there are none, if tracked files were changed, or with `--build`, it builds them. GitHub creates each package as private, so its owner has to make it public once, in the package's settings.
+- **Images.** For each commit on `main` that passes all tests, the pipeline publishes `craftmatrix-api` and `craftmatrix-caddy` for x86-64 and ARM64 at `ghcr.io/dustinlbarnett`, tagged with the commit and as `latest`. `./craftmatrix` downloads the images of exactly the commit in its folder. If there are none, if tracked files were changed, or with `--build`, it builds them.
 - **Another registry.** `CRAFTMATRIX_IMAGES` replaces `ghcr.io/dustinlbarnett`, for a copy of this repository or a test.
 
 ## End-to-end test
@@ -29,7 +29,7 @@ sudo deploy/test/run.sh
 
 It installs the control plane with `./craftmatrix install`, starts two clean Ubuntu hosts as containers with systemd, and then follows the guide in a real browser: first admin, one install command for a host with Docker and one with rootless Podman, a proxy with a server on each host, restart, settings, logs, a host restart, backup and restore, and removal. The steps are in `web/e2e-live/`.
 
-It needs Docker, Node.js, `npm ci` in `web/`, and the ports 80, 443, 19443 and 29443. It refuses to run in a folder with an installed control plane, and removes everything it made.
+It needs Docker, Node.js, `npm ci` in `web/`, and the ports 80, 443, 19443 and 29443. `CM_TEST_HTTP_PORT` and `CM_TEST_HTTPS_PORT` replace the first two. It refuses to run in a folder with an installed control plane, and removes everything it made.
 
 `test/readme.sh` takes the Compose file and the commands out of the main README and runs exactly those. It uses the images on the machine, or downloads them.
 

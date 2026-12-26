@@ -133,7 +133,8 @@ certificate_for() {
 
 check_port() {
 	command -v ss >/dev/null || return 0
-	[ -z "$(ss -Hltn "sport = :$1")" ] || fail "another program uses port $1. Stop it, or choose another port with --$2-port. To see which one: sudo ss -ltnp 'sport = :$1'"
+	used=$(ss -Hltnp "sport = :$1")
+	[ -z "$used" ] || fail "another program uses port $1: $(printf '%s' "$used" | sed -n '1s/.*users:(("\([^"]*\)".*/\1/p'). Stop it, or choose another port with --$2-port. To see which one: sudo ss -ltnp 'sport = :$1'"
 }
 
 # free_disk <MB>
