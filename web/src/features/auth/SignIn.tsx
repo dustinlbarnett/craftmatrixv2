@@ -132,7 +132,7 @@ function FirstAdmin({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState("");
   const create = useAction(() => call(api.POST("/setup", { body: { setup_token: token.trim(), username, password } })), { quiet: true, onSuccess: onDone });
   return (
-    <GateLayout title="Create the first admin" description="The control plane printed a setup token in its log when it started.">
+    <GateLayout title="Create the first admin" description={<>The installer showed a setup token at the end. To see it again, run <Text mono>sudo ./craftmatrix token</Text> on the control plane.</>}>
       <Form onSubmit={() => create.mutate()}>
         <TextField label="Setup token" value={token} onChange={setToken} mono autoFocus required />
         <TextField label="User name" value={username} onChange={setUsername} autoComplete="username" pattern="[A-Za-z0-9._\-]{3,32}" hint="3 to 32 letters, digits, dots, dashes or underscores" required />

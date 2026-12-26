@@ -1,0 +1,311 @@
+# Install guide
+
+This guide sets up CraftMatrix from nothing. You install the **control plane** once, on one Linux machine. It holds the web console. Then you add each **game host**, which is a Linux machine that runs Minecraft servers.
+
+- [What you need](#what-you-need)
+- [Install the control plane](#install-the-control-plane)
+- [Add a game host](#add-a-game-host)
+- [Your first server](#your-first-server)
+- [Back up and restore](#back-up-and-restore)
+- [Update](#update)
+- [Change, move or remove](#change-move-or-remove)
+- [Problems and fixes](#problems-and-fixes)
+- [What the installers change](#what-the-installers-change)
+
+## What you need
+
+| | Control plane | Game host |
+| --- | --- | --- |
+| Linux | Any that runs Docker Engine | Ubuntu LTS from 22.04, Debian from 12, or Rocky Linux from 9 |
+| Processor | x86-64 or ARM64 | x86-64 or ARM64 |
+| Memory | 2 GB | 2 GB, plus the memory of your servers. The Paper template uses 4 GB |
+| Free disk | 5 GB | 10 GB for each server is a good start |
+| Access | root or `sudo` | root or `sudo` |
+| Other | `git` | `curl` |
+
+One machine can be both. A small setup needs nothing else.
+
+These connections must be possible. Everything else can stay closed.
+
+| From | To | Port | Needed for |
+| --- | --- | --- | --- |
+| Your browser | Control plane | 443 TCP | The console |
+| Game hosts | Control plane | 443 TCP, or 80 TCP with a private certificate | Downloading the agent, only during an installation or update |
+| The internet | Control plane | 80 and 443 TCP | Only for a public certificate |
+| Control plane | Game host | 9443 TCP | Managing the host |
+| Game host | Game host | 51820 UDP | WireGuard, only if a proxy and its servers are on different hosts |
+| Players | Game host | 25565 TCP, or the port you choose | Playing |
+| Both | The internet | 443 TCP | Downloading images, Minecraft, plugins and packages |
+
+If your hosts already share a private network and you use that instead of WireGuard, they need ports 25600 to 25699 TCP between each other, and not 51820.
+
+## Install the control plane
+
+**1. Choose its address.** Your browser and your game hosts must be able to reach it.
+
+| Address | Certificate | Good for |
+| --- | --- | --- |
+| A domain that points to the machine, such as `panel.example.com` | A public one, made and renewed for you | Reaching the console from anywhere. Ports 80 and 443 must be open to the internet |
+| The machine's IP address, or a name in your own network | One that the machine makes itself. Your browser warns once | A home or office network |
+
+**2. Download and install.** Run this on the machine:
+
+```
+git clone https://github.com/dustinlbarnett/craftmatrixv2.git craftmatrix
+cd craftmatrix
+sudo ./craftmatrix install
+```
+
+It asks for the address, shows what it is about to do and asks you to confirm. If Docker is missing on Ubuntu or Debian, it offers to install it. On other systems, [install Docker Engine](https://docs.docker.com/engine/install/) first. The first installation takes a few minutes, because it builds the platform on your machine. It ends like this:
+
+```
+The control plane runs. Open https://192.168.1.10
+Your browser warns about the certificate, because this machine made it. The install guide shows how to trust it.
+Setup token for the first admin: KXZINXTZCXLSZV4K2V2YPUH4TC
+```
+
+**3. Create your account.** Open the address. Enter the setup token, a user name and a password. Then sign in and scan the picture with an authenticator app, such as Google Authenticator, 1Password or Aegis.
+
+**Save the recovery codes.** If you lose your phone and there is no second admin, they are the only way in.
+
+To see the setup token again, run `sudo ./craftmatrix token`.
+
+### Trust a private certificate
+
+You only need this if the machine made its own certificate. You can also accept the browser's warning.
+
+Run this in the `craftmatrix` folder. It writes the file `craftmatrix-ca.crt`:
+
+```
+sudo docker compose --project-directory deploy cp caddy:/data/caddy/pki/authorities/local/root.crt craftmatrix-ca.crt
+```
+
+Copy that file to your computer and add it to the trusted root certificates:
+
+- **Windows:** open the file, choose Install Certificate, Local Machine, then the store Trusted Root Certification Authorities.
+- **macOS:** open the file in Keychain Access, then set it to Always Trust.
+- **Firefox:** Settings, Certificates, View Certificates, Authorities, Import.
+
+### Use your own certificate
+
+Put `cert.pem`, with the full chain, and `key.pem` into `deploy/certs/`, then run:
+
+```
+sudo ./craftmatrix install --certificate files
+```
+
+After you replace the files, run `sudo docker restart craftmatrix-caddy-1`.
+
+## Add a game host
+
+**1. Describe the host.** In the console, open **Hosts**, then **Add host**.
+
+- **Name** is only for you.
+- **Address** is where the control plane reaches the host. If the control plane runs on the same machine, enter that machine's IP address in your network, not `localhost`.
+- **Private network:** keep "No, set one up" unless your hosts already share a network that only you control. With one host, it makes no difference.
+
+**2. Run the command.** The console shows a command that looks like this. Copy it with the button and run it on the host:
+
+```
+curl -fsSLO https://panel.example.com/api/v1/install/install.sh && echo "3f1c...  install.sh" | sha256sum -c && sudo sh install.sh --from https://panel.example.com --network wireguard --subnet 10.213.0.0/24
+```
+
+It checks the host first. Then it lists every change and waits for your answer:
+
+```
+install.sh: OK
+Downloading the agent 0.1.0 from https://panel.example.com
+Checking this host
+
+The installer will make these changes:
+  - Install these packages from the system's own sources: docker.io nftables
+  - Create the user craftmatrix, which may use Docker. On any Linux system, that is as powerful as root
+  - Install /usr/local/bin/craftmatrix-agent and the services craftmatrix-agent and craftmatrix-net
+  - Write the settings to /etc/craftmatrix, and keep data in /var/lib/craftmatrix
+  - Accept the agent port 9443 from anywhere. Certificates keep everyone but the control plane out
+  - Create a WireGuard key and the connection craftmatrix0 on UDP port 51820, in the range 10.213.0.0/24
+  - Block the ports 25600-25699 for everything outside that connection
+  - Ask for the one-time token from the console, and wait for the control plane
+
+Continue? (y/n):
+```
+
+**3. Paste the token** from the console when the installer asks. It stays invisible while you paste. It works once and for one hour. The console can give you a new one.
+
+**4. Wait for "Connected".** It appears in the terminal and in the console, usually within seconds:
+
+```
+Connected. This host is ready, and the console now shows its state
+```
+
+You can run the same command again at any time. It continues where it stopped, repairs what is missing and leaves servers alone.
+
+### Docker or Podman
+
+The installer uses the one that the host already has. If there is none, it asks.
+
+| | Docker | Rootless Podman |
+| --- | --- | --- |
+| Rights | The agent's user is as powerful as root | The agent's user has no special rights |
+| Player addresses | Servers see the real IP address of players | Servers can see an internal address instead, so IP bans do not work |
+| Choose it for | Proxies, and servers that players join directly | Servers behind a proxy, where security matters most |
+
+### A host that cannot download from the control plane
+
+In step 2, choose **The host cannot reach the control plane** and download the file for the host's processor. Copy it to the host and run:
+
+```
+tar -xzf craftmatrix-install-amd64.tar.gz
+sudo sh install.sh --network wireguard --subnet 10.213.0.0/24
+```
+
+Use the options from the end of the command in the console, without `--from`.
+
+### Accept only the control plane on the agent port
+
+Certificates already keep everyone else out. To close the port for them as well, add the control plane's address to the command: `--control-plane 203.0.113.5`. If that address changes later, run the command again with the new one.
+
+## Your first server
+
+1. Open **Servers**, then **New server**, and choose the template **Velocity**. This is the proxy that players connect to. Give it port 25565.
+2. Choose **New server** again with the template **Paper**. Under **Proxy**, choose the one from step 1. Tick **Players can land here**.
+3. The first start takes a few minutes, because the host downloads Minecraft. Then connect in the game to the address of the host.
+
+One server without a proxy works, too: choose **Directly** and a port for it.
+
+## Back up and restore
+
+```
+sudo ./craftmatrix backup
+```
+
+This saves accounts, hosts, settings, history and all keys in one file in `backups/`. **Keep a copy on another machine, and keep it private.** Without the keys, you would have to connect every host again.
+
+The backup does **not** contain worlds. They are on the game hosts, in the volumes of Docker or Podman.
+
+To back up every night at 4:00, run `sudo crontab -e` and add this line with your own folder:
+
+```
+0 4 * * * /home/me/craftmatrix/craftmatrix backup
+```
+
+Old backups are not deleted by themselves.
+
+To restore a backup, on the same machine or a new one, download CraftMatrix as in the installation and run:
+
+```
+sudo ./craftmatrix restore craftmatrix-20270101-040000.tar.gz
+```
+
+This replaces everything the control plane knows. Hosts reconnect by themselves. Use the same version as the backup or a newer one.
+
+## Update
+
+```
+sudo ./craftmatrix update
+```
+
+It makes a backup, downloads the newest version, builds it and restarts the control plane. Game servers keep running.
+
+If an update changes the agent, the console marks those hosts. Open the host, choose **Update or repair the agent**, and run the command on the host. Game servers keep running then, too.
+
+## Change, move or remove
+
+| You want to | Do this |
+| --- | --- |
+| Change the console's address, certificate or ports | `sudo ./craftmatrix install --address new.example.com`. `sudo ./craftmatrix` lists all options |
+| Move the control plane to another machine | Back up, run `sudo ./craftmatrix stop` on the old machine, and restore on the new one. If the address differs, run `sudo ./craftmatrix install --address ...` there. If you used `--control-plane` on a host, run its command again with the new address |
+| Give a host a new IP address | Open the host in the console, choose **Edit**, and enter it |
+| Connect a rebuilt host, or one with a lost certificate | Open the host, choose **Enroll again**, and run the command with `--enroll-again` at the end |
+| Remove a host | Remove its servers in the console, then run `sudo craftmatrix-agent uninstall` on the host, then **Remove host** in the console |
+| Remove the control plane | `sudo ./craftmatrix uninstall`. Its data stays, unless you add `--delete-data` |
+
+`sudo craftmatrix-agent uninstall` stops the servers cleanly and removes the agent. Worlds and stored logs stay on the host, unless you add `--delete-data`.
+
+## Problems and fixes
+
+### Control plane
+
+| Message or problem | Fix |
+| --- | --- |
+| `Docker is missing` | [Install Docker Engine](https://docs.docker.com/engine/install/), then run the command again |
+| `Docker Compose 2 is missing` | Install the package `docker-compose-v2` (Ubuntu) or `docker-compose-plugin` (Docker's own packages) |
+| `another program uses port 443` | Stop that program, or choose another port, such as `--https-port 8443`. A public certificate needs 80 and 443 |
+| `there are only ... MB free for Docker` | Free up disk space. `sudo docker system prune` removes what no container uses |
+| `the build failed` | Read the lines above it. Usually the machine has no internet access or too little memory. Run the command again |
+| `the control plane did not start` | The last messages are above the error. `sudo ./craftmatrix logs` shows more |
+| `a database of an earlier installation is still here` | The settings in `deploy/.env` are gone. Restore a backup, or delete the old data as the message says |
+| The browser does not reach the console | Check the address, and that no firewall blocks port 443. `sudo ./craftmatrix status` shows whether everything runs |
+| The browser says that the domain's certificate is wrong | The domain must point to this machine, and ports 80 and 443 must be open to the internet. `sudo ./craftmatrix logs caddy` names the reason |
+| "Too many attempts" when signing in | Wait up to 15 minutes |
+| Codes from the app are refused | The clock of the control plane or of your phone is wrong. Codes depend on the time |
+
+### Installer on a game host
+
+| Message or problem | Fix |
+| --- | --- |
+| `curl: (7)` or `could not be downloaded` | The host cannot reach the control plane. Open the port from [the table above](#what-you-need), or [copy the file over](#a-host-that-cannot-download-from-the-control-plane) |
+| `install.sh: FAILED`, or `the agent program is not the one that belongs to this installer` | The control plane was updated since you copied the command. Copy it again. If it still happens, something changes downloads on the way, and you should find out what before you go on |
+| `is not supported` | Use a Linux version from [the table above](#what-you-need) |
+| `This host was not started with systemd` | The agent cannot run inside a simple container. Use a real or virtual machine |
+| `Only ... MB of disk space is free` | Free up at least 2 GB, better 10 GB |
+| `The clock is not synchronized` | `sudo timedatectl set-ntp true` |
+| `No answer from ...` | Allow outgoing HTTPS to the sites it names. Without them, the host cannot download servers |
+| `another program uses the agent port` | Stop that program. Or edit the host in the console, choose another agent port, and copy the command again |
+| `another program uses the UDP port 51820` | The host has another WireGuard connection on this port. Move that one to another port |
+| `Other programs use these ports of the backend range` | Only a warning. To avoid it, edit the host in the console, choose another range, and copy the command again |
+| `which overlaps with the range` | Choose another range under **Settings** in the console, and copy the command again. This works until the first WireGuard host is connected |
+| `this kernel has no WireGuard` | Use the kernel that came with the system, or a private network that your hosts already share |
+| `this host has no address in ...` | The range you entered is not one of this host's networks. `ip address` shows them |
+| `this host has several addresses in` | Enter the right one as the host's private address in the console, and copy the command again |
+| `Rocky Linux has no Docker package` | Use Podman, or [install Docker Engine](https://docs.docker.com/engine/install/) first |
+| `Podman ... is too old` | Add `--engine docker` to the command |
+| `the servers on this host run in ...` | A host cannot change between Docker and Podman while it has servers |
+| `rootless Podman cannot enforce memory limits` | Only a warning. To fix it, start the host with cgroups v2, which current systems do by default |
+| `docker does not answer` or `podman does not answer` | `systemctl status docker` shows why. For Podman, restart the host and run the command again |
+| `That is not a complete token` | Copy the token with the button in the console |
+| `The control plane has not connected yet` | The control plane cannot reach the host. Check the address and port in the console, and open TCP port 9443 in every firewall in front of the host, also the one of your hosting provider |
+| `the token has expired` | Choose **Get a new token** in the console and run the command again |
+| `the agent does not run` | Its last messages are below the error. `sudo journalctl -u craftmatrix-agent` shows more |
+
+### Later
+
+| Problem | Fix |
+| --- | --- |
+| A host is offline | On the host: `systemctl status craftmatrix-agent`. From the control plane's machine, `nc -zv <host> 9443` shows whether the port is open. Servers keep running while the host is offline |
+| A server does not start | Open its last job in the console. It shows the step that failed and the last log lines |
+| Players cannot join | Open the port of the proxy, 25565 by default, at your router or hosting provider |
+
+## What the installers change
+
+### On the control plane
+
+Everything runs in three containers, `caddy`, `api` and `db`. Their data is in the Docker volumes `craftmatrix_caddy`, `craftmatrix_data` and `craftmatrix_db`. The settings, with the database password, are in `deploy/.env`. Nothing else on the machine changes, apart from Docker if you let it be installed.
+
+To do it by hand, copy `deploy/.env` from this example, choose a long random password and run `sudo docker compose --project-directory deploy up -d --build`:
+
+```
+CRAFTMATRIX_HOST=192.168.1.10
+CRAFTMATRIX_CERTIFICATE=private
+CRAFTMATRIX_PUBLIC_URL=https://192.168.1.10
+CRAFTMATRIX_INSTALL_URL=http://192.168.1.10
+CRAFTMATRIX_DATABASE_PASSWORD=
+```
+
+`CRAFTMATRIX_CERTIFICATE` is `public`, `private` or `files`. `CRAFTMATRIX_INSTALL_URL` is where hosts download the agent. With `public` or `files`, it is the same as the public URL.
+
+### On a game host
+
+| Change | By hand |
+| --- | --- |
+| Packages: `nftables`, `iproute2`, and Docker or Podman if missing. For Podman also `uidmap`, `slirp4netns`, `iptables`, `dbus-user-session`, `aardvark-dns` and `netavark` | `apt install` or `dnf install`. The installer then skips them |
+| The user `craftmatrix`, without login. With Docker, its service has the group `docker` | `useradd --system --user-group --home-dir /var/lib/craftmatrix --shell /usr/sbin/nologin craftmatrix` |
+| With Podman: 65536 user IDs and group IDs, a session without login, its Podman socket, and the right to set memory limits | `usermod --add-subuids ... --add-subgids ...`, `loginctl enable-linger craftmatrix`, `systemctl --user enable --now podman.socket`, and `Delegate=` for `user@<id>.service` |
+| With Podman: the empty folder `/var/lib/cni`, so that Podman 4 can set up networks | `mkdir -p /var/lib/cni` |
+| The program `/usr/local/bin/craftmatrix-agent` | It is in the file from [the console](#a-host-that-cannot-download-from-the-control-plane) |
+| The services `craftmatrix-agent` and `craftmatrix-net`. The second has root rights and only handles the firewall rule and WireGuard | The files are in `/etc/systemd/system` |
+| Settings in `/etc/craftmatrix`, data in `/var/lib/craftmatrix`, the WireGuard key in `/var/lib/craftmatrix-net` | |
+| An nftables rule that blocks ports 25600 to 25699 from outside the private network | `sudo nft list table inet craftmatrix` shows it |
+| Open ports in ufw or firewalld, if one is active: 9443 TCP, with WireGuard 51820 UDP, and with Podman 25565 to 25599 and 25600 to 25699 TCP | `ufw allow 9443/tcp` or `firewall-cmd --permanent --add-port=9443/tcp` |
+
+The installer adds no firewall rules at your hosting provider or router. Open the ports there yourself.

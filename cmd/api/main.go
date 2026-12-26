@@ -96,7 +96,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	inventory, err := hosts.New(hosts.Config{Pool: pool, Box: box, CA: ca, Hub: hub, Version: version,
-		PublicURL: setting("PUBLIC_URL", ""), Install: os.DirFS(setting("INSTALL_DIR", "/usr/share/craftmatrix/install"))})
+		PublicURL: setting("INSTALL_URL", setting("PUBLIC_URL", "")), Install: os.DirFS(setting("INSTALL_DIR", "/usr/share/craftmatrix/install"))})
 	if err != nil {
 		return err
 	}

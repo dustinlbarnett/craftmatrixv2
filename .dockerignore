@@ -1,0 +1,15 @@
+# Only what the build needs. Keys, backups and settings never get into an image.
+*
+!go.mod
+!go.sum
+!cmd
+!contracts
+!internal
+!pkg
+!docs/install-guide.md
+!web
+web/node_modules
+web/dist
+web/test-results
+**/testdata
+!deploy/Caddyfile

@@ -43,7 +43,7 @@ function Describe({ onDone }: { onDone: (e: Enrollment) => void }) {
   return (
     <Section>
       <Form onSubmit={() => create.mutate()}>
-        <Text tone="muted">You need root access to a machine with a current Ubuntu LTS, Debian or Rocky Linux. The control plane must be able to reach it.</Text>
+        <Text tone="muted">You need root access to a machine with a current Ubuntu LTS, Debian or Rocky Linux. The control plane must be able to reach it. The <TextLink to="/guide.html#add-a-game-host">install guide</TextLink> explains each step.</Text>
         <TextField label="Name" value={name} onChange={setName} maxLength={64} hint="Only used in this console" autoFocus required />
         <FieldRow>
           <TextField label="Address" value={address} onChange={setAddress} hint="IP address or name, as the control plane reaches it" required />
@@ -95,7 +95,7 @@ function Install({ enrollment, host, onRenew }: { enrollment: Enrollment; host: 
           {retry.error && <Text tone="muted">{messageOf(retry.error)}</Text>}
           <List items={[
             "The control plane keeps trying by itself, so you can leave this page.",
-            "Problems that the installer finds show up in the terminal only.",
+            <>Problems that the installer finds show up in the terminal only. The <TextLink to="/guide.html#problems-and-fixes">install guide</TextLink> has a fix for each.</>,
             `Nothing happens? Check that the control plane can reach ${host.agent_address} on port ${host.agent_port}.`,
           ]} />
         </Stack>

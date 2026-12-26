@@ -17,8 +17,9 @@ export function Text({ tone = "normal", size = "body", strong, mono, block, chil
   return block ? <p className={cls}>{children}</p> : <span className={cls}>{children}</span>;
 }
 
+/** Other sites and pages outside the console, such as /guide.html, open in a new tab. */
 export function TextLink({ to, children }: { to: string; children: ReactNode }) {
-  const outside = /^https?:/.test(to);
+  const outside = /^https?:|\.html(#|$)/.test(to);
   return outside
     ? <a className={css.link} href={to} target="_blank" rel="noreferrer">{children}</a>
     : <Link className={css.link} to={to}>{children}</Link>;

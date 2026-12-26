@@ -40,28 +40,40 @@ func hashInstallFiles(files fs.FS) (map[string]string, error) {
 	return sums, nil
 }
 
-func (s *Service) installCommand(mode string, subnet netip.Prefix) obj {
-	network := mode
+// commandFor passes on what the console knows about the host, so that the
+// person at the terminal does not have to enter it again.
+func (s *Service) commandFor(q *httpapi.Request, tx db.Querier, hostID string) (obj, error) {
+	var mode string
+	var subnet netip.Prefix
+	var private *netip.Addr
+	var port, first, last int
+	err := tx.QueryRow(q.Context(), `SELECT network_mode, subnet, private_address, agent_port, backend_port_min, backend_port_max
+		FROM hosts, wireguard_settings WHERE id = $1 AND removed_at IS NULL`, hostID).Scan(&mode, &subnet, &private, &port, &first, &last)
+	if db.NotFound(err) {
+		return nil, httpapi.NotFound("host")
+	}
+	if err != nil {
+		return nil, err
+	}
+	options := "--network " + mode
 	if mode == "wireguard" {
-		network += " --subnet " + subnet.String()
+		options += " --subnet " + subnet.String()
+	} else if private != nil {
+		options += " --address " + private.String()
+	}
+	if port != 9443 {
+		options += fmt.Sprintf(" --port %d", port)
+	}
+	if first != 25600 || last != 25699 {
+		options += fmt.Sprintf(" --backend-ports %d-%d", first, last)
 	}
 	bundles := []obj{}
 	for _, arch := range []string{"amd64", "arm64"} {
 		bundles = append(bundles, obj{"arch": arch, "file": bundle(arch), "sha256": s.install[bundle(arch)]})
 	}
 	return obj{"bundles": bundles, "command": fmt.Sprintf(
-		`curl -fsSLO %[1]s/api/v1/install/install.sh && echo "%[2]s  install.sh" | sha256sum -c && sudo sh install.sh --from %[1]s --network %[3]s`,
-		s.PublicURL, s.install[installScript], network)}
-}
-
-func (s *Service) commandFor(q *httpapi.Request, tx db.Querier, hostID string) (obj, error) {
-	var mode string
-	var subnet netip.Prefix
-	err := tx.QueryRow(q.Context(), `SELECT network_mode, subnet FROM hosts, wireguard_settings WHERE id = $1 AND removed_at IS NULL`, hostID).Scan(&mode, &subnet)
-	if db.NotFound(err) {
-		return nil, httpapi.NotFound("host")
-	}
-	return s.installCommand(mode, subnet), err
+		`curl -fsSLO %[1]s/api/v1/install/install.sh && echo "%[2]s  install.sh" | sha256sum -c && sudo sh install.sh --from %[1]s %[3]s`,
+		s.PublicURL, s.install[installScript], options)}, nil
 }
 
 func (s *Service) getInstallCommand(q *httpapi.Request) (any, error) {

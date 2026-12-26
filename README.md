@@ -2,7 +2,19 @@
 
 A self-hosted platform for running Minecraft servers and Velocity proxies on your own Linux hosts. A Go control plane talks to a Go agent on each host, and a React web console talks to the control plane. PostgreSQL stores the data.
 
-This repository holds the shared contracts, the mocks that check them, and one directory for each module. The modules themselves are not built yet.
+## Install
+
+On a Linux machine with Docker:
+
+```
+git clone https://github.com/dustinlbarnett/craftmatrixv2.git craftmatrix
+cd craftmatrix
+sudo ./craftmatrix install
+```
+
+The [install guide](docs/install-guide.md) explains each step, how to add game hosts, and how to fix problems.
+
+The rest of this page is for people who work on the code. This repository holds the shared contracts, the mocks that check them, and one directory for each module.
 
 ## Contracts
 
@@ -32,7 +44,7 @@ Decisions behind the contracts, and the assumptions still open, are in [docs/dec
 | `internal/plugins/` | M9 |
 | `internal/observe/`, `internal/agent/observe/` | M10 |
 | `web/` | M7 |
-| `cmd/api/`, `deploy/` | M8 |
+| `cmd/api/`, `deploy/`, `craftmatrix`, `docs/install-guide.md`, `web/e2e-live/` | M8 |
 
 ## Working in parallel
 
@@ -50,6 +62,8 @@ make check        # formatting, vet, build and Go tests
 make lint-specs   # OpenAPI lint, needs Node.js
 make check-db     # schema and its rules, needs an EMPTY PostgreSQL 16 database in DATABASE_URL
 ```
+
+`sudo deploy/test/run.sh` installs everything and tests it on two clean hosts, see [deploy](deploy/README.md).
 
 The pipeline also checks `web/` once it has a `package.json`: `npm ci`, then the `lint`, `generate:check`, `typecheck`, `test` and `build` scripts, skipping any that do not exist. A second job runs `npm run e2e`, the browser tests against the mock API.
 
