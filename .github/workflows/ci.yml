@@ -104,6 +104,11 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Install the control plane and two game hosts, and use them
         run: sudo env "PATH=$PATH" "HOME=$HOME" CI=true CM_TEST_KEEP=1 deploy/test/run.sh
+      - name: Install as the README says, with the images from above
+        run: |
+          for name in craftmatrix-api craftmatrix-caddy; do sudo docker tag $name ghcr.io/dustinlbarnett/$name:latest; done
+          sudo ./craftmatrix uninstall --yes --delete-data
+          sudo deploy/test/readme.sh
       - name: Show what went wrong
         if: failure()
         run: |
@@ -139,4 +144,13 @@ jobs:
         run: |
           sudo ./craftmatrix install --yes --address 127.0.0.1 | tee install.log
           if grep "built here" install.log; then exit 1; fi
-          sudo docker logout ghcr.io
+          sudo ./craftmatrix uninstall --yes --delete-data
+      - name: Offer them as the latest version
+        run: |
+          for name in api caddy; do
+            image=ghcr.io/$GITHUB_REPOSITORY_OWNER/craftmatrix-$name
+            sudo docker buildx imagetools create -t "$image:latest" "$image:$GITHUB_SHA"
+          done
+      - run: sudo deploy/test/readme.sh
+      - if: always()
+        run: sudo docker logout ghcr.io

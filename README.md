@@ -14,6 +14,93 @@ sudo ./craftmatrix install
 
 The [install guide](docs/install-guide.md) explains each step, how to add game hosts, and how to fix problems.
 
+### With your own Compose file
+
+On a machine with Docker and Docker Compose 2, this runs the same control plane from finished images, without this repository. You then update and back up yourself, while `./craftmatrix` has commands for both.
+
+**1.** Save this as `compose.yaml` in an empty folder:
+
+```yaml
+name: craftmatrix
+
+services:
+  caddy:
+    image: ghcr.io/dustinlbarnett/craftmatrix-caddy:latest
+    restart: unless-stopped
+    depends_on:
+      api: {condition: service_healthy}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      CRAFTMATRIX_HOST: ${CRAFTMATRIX_HOST:?set it in .env}
+      CRAFTMATRIX_CERTIFICATE: ${CRAFTMATRIX_CERTIFICATE:-private}
+      CRAFTMATRIX_PUBLIC_URL: https://${CRAFTMATRIX_HOST}
+    volumes:
+      - caddy:/data
+
+  api:
+    image: ghcr.io/dustinlbarnett/craftmatrix-api:latest
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      CRAFTMATRIX_DATABASE_URL: postgres://craftmatrix:${CRAFTMATRIX_DATABASE_PASSWORD:?set it in .env}@db:5432/craftmatrix
+      CRAFTMATRIX_INSTALL_URL: http://${CRAFTMATRIX_HOST}
+      # Only Caddy can reach the API, from whatever private address Docker gave it.
+      CRAFTMATRIX_TRUSTED_PROXIES: 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+    volumes:
+      - data:/var/lib/craftmatrix
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: craftmatrix
+      POSTGRES_PASSWORD: ${CRAFTMATRIX_DATABASE_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -q, -U, craftmatrix, -h, 127.0.0.1]
+      interval: 5s
+      start_period: 60s
+      start_interval: 1s
+      retries: 10
+    stop_grace_period: 60s
+
+volumes:
+  db:
+  data:
+  caddy:
+```
+
+**2.** Write the settings next to it. Replace `192.168.1.10` with the address of this machine that your browser and your game hosts can reach. The second line makes a random database password. Run it only once, because the database keeps its first password.
+
+```sh
+echo "CRAFTMATRIX_HOST=192.168.1.10" > .env
+echo "CRAFTMATRIX_DATABASE_PASSWORD=$(openssl rand -hex 24)" >> .env
+chmod 600 .env
+```
+
+If the address is a public domain that points to this machine, add the line `CRAFTMATRIX_CERTIFICATE=public` to `.env` to get a certificate from Let's Encrypt. Otherwise the machine makes its own certificate, and your browser warns about it once.
+
+**3.** Start it and show the setup token for the first admin:
+
+```sh
+sudo docker compose up -d --wait
+sudo docker compose logs api | grep setup_token
+```
+
+Open `https://` and your address, and enter the token. The install guide goes on from there with [your account](docs/install-guide.md#install-the-control-plane) and the game hosts.
+
+To update, run `sudo docker compose pull` and then `sudo docker compose up -d --wait`. The volumes `db` and `data` belong together: `data` holds the key that opens the secrets in the database, so back up both. If Docker answers `denied` or `unauthorized`, the images are not public yet. Then use `./craftmatrix install`, which builds them instead.
+
 The rest of this page is for people who work on the code. This repository holds the shared contracts, the mocks that check them, and one directory for each module.
 
 ## Contracts
