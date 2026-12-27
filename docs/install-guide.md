@@ -201,6 +201,15 @@ Certificates already keep everyone else out. To close the port for them as well,
 
 One server without a proxy works, too: choose **Directly** and a port for it.
 
+## Ban or whitelist players on all servers
+
+Open **Bans and whitelist** to ban a player everywhere, or to let someone join every server whose whitelist is on. Running servers follow within seconds, and the others once they run. New and imported servers get the lists too.
+
+- **The whitelist only works where it is on.** It is off at first. Turn it on in the **Settings** of each server.
+- **One server can have more of its own.** Add names on its **Players** page with **On all servers** unticked. The globe next to a name uses it on all servers.
+- **Remove a name in the console, not in the game.** An unban in the game only lasts until that server starts again. Removing a name from the list for all servers removes it from every server.
+- **A ban in the game only counts on that server**, until you use it on all servers.
+
 ## Back up your servers
 
 Open a server or proxy in the console and choose **Backups**, then **Back up now**. The backup holds the world, plugins and all other files. Players can go on playing while it is made.

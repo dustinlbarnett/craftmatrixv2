@@ -63,6 +63,8 @@ type mock struct {
 	updatesAt   string
 	updatesBusy bool
 	undoVersion map[string]func() []obj // batch id to the jobs that undo it
+	shared      map[string]*shared      // instance id to what the lists for all servers mean for it
+	sharing     map[string]*shared      // job id to the same
 }
 
 func newMock(step time.Duration) *mock {
@@ -381,6 +383,7 @@ func (m *mock) controls() http.Handler {
 		h := m.find("hosts", r.PathValue("id"))
 		h["status"] = in["status"].(string)
 		m.publish("host", h)
+		m.share()
 		m.hostAlert(h)
 	})
 	handle("POST /__mock/schedules/{id}/run", func(_ obj, r *http.Request) { m.runSchedule(m.find("schedules", r.PathValue("id"))) })

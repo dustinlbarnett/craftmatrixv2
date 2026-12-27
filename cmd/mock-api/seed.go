@@ -42,6 +42,7 @@ func (m *mock) seed() {
 	m.revisions, m.files, m.players = map[string][]obj{}, map[string]mocklog.Files{}, map[string]*mocklog.Players{}
 	m.backedUp, m.backupOf, m.madeBy = map[string][]obj{}, map[string]string{}, map[string]any{}
 	m.copyOf, m.undoVersion = map[string]obj{}, map[string]func() []obj{}
+	m.shared, m.sharing = map[string]*shared{}, map[string]*shared{}
 	m.subnet = "10.213.0.0/24"
 	m.keep = obj{"log_days": 30, "metric_days": 30}
 	m.limits = obj{"cpu_percent": 90, "memory_percent": 90, "disk_percent": 90, "minutes": 5}

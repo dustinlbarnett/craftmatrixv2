@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -212,6 +213,15 @@ func (m *mock) finished(j obj, outcome string) {
 		m.dropBackup(j)
 		m.copyFailed(j)
 	}
+	if x := m.sharing[j["id"].(string)]; x != nil {
+		delete(m.sharing, j["id"].(string))
+		if outcome == "failed" {
+			x.problem = j["error"].(obj)["message"]
+		}
+	} else if x, ok := m.shared[fmt.Sprint(j["instance_id"])]; ok && (j["type"] == "start" || j["type"] == "restart") {
+		x.problem = nil
+	}
+	defer m.share()
 	m.publish("job", j)
 	var target obj
 	kind := "instance"

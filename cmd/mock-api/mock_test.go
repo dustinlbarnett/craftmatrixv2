@@ -338,6 +338,21 @@ func TestEveryOperation(t *testing.T) {
 		t.Fatal(l)
 	}
 	c.call("POST", at+"/players", obj{"changes": []obj{{"action": "ban", "name": "a; stop"}}}, 400)
+	c.call("POST", "/shared-players", obj{"changes": []obj{{"action": "ban", "name": "Griefer", "reason": "tnt"}, {"action": "unban", "name": "Nobody"}}}, 200)
+	for try := 0; ; try++ {
+		l := c.call("GET", "/shared-players", nil, 200)
+		if l["servers"].([]any)[0].(obj)["state"] == "synced" {
+			break
+		}
+		if try == 200 {
+			t.Fatal(l)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if l := c.call("GET", at+"/players", nil, 200); len(l["bans"].([]any)) != 1 {
+		t.Fatal(l)
+	}
+	c.call("POST", at+"/players", obj{"changes": []obj{{"action": "unban", "name": "griefer"}}}, 409)
 	c.call("GET", at+"/config-files", nil, 200)
 	c.call("GET", at+"/config-files/content?path=server.properties", nil, 200)
 	c.call("PUT", at+"/config-files/content?path=server.properties", obj{"based_on": "x", "content": "x"}, 403)
