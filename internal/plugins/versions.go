@@ -44,7 +44,8 @@ func (s *Service) CheckVersion(ctx context.Context, instanceID, version string) 
 	ctx, cancel := context.WithTimeout(ctx, fitTimeout)
 	defer cancel()
 	t, list := target{x.Software, version}, r.base()
-	found := s.news(ctx, t, all, [][]item{list})[0]
+	lists, _ := s.news(ctx, t, all, [][]item{list})
+	found := lists[0]
 	out := make([]lifecycle.PluginFit, len(list))
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, 6)
@@ -141,4 +142,36 @@ func (s *Service) PrepareVersion(ctx context.Context, instanceID, version string
 		j := now.job(x, next)
 		return &j, nil
 	}, nil
+}
+
+// Updates counts the plugins of a server that have a newer version. silent
+// names the sources that did not answer.
+func (s *Service) Updates(ctx context.Context, instanceID string) (count int, silent []string, err error) {
+	x, err := getServer(ctx, s.Pool, instanceID)
+	if err != nil {
+		return 0, nil, err
+	}
+	r, err := load(ctx, s.Pool, *x.VolumeID)
+	if err != nil {
+		return 0, nil, err
+	}
+	all, err := s.access(ctx, s.Pool)
+	if err != nil {
+		return 0, nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, fitTimeout)
+	defer cancel()
+	// One whose update only waits for a restart is not listed again.
+	found, failed := s.news(ctx, x.target(), all, [][]item{r.base()})
+	for _, n := range found[0] {
+		if n.Update != nil {
+			count++
+		}
+	}
+	for _, name := range sourceNames {
+		if failed[name] {
+			silent = append(silent, s.source(name).site().name)
+		}
+	}
+	return count, silent, nil
 }
