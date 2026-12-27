@@ -1,7 +1,8 @@
 // Package netd is the root helper. It keeps the firewall rule for backend
-// ports in place and applies the list of hosts to the WireGuard interface
-// craftmatrix0. It touches nothing else, and takes requests only from the
-// agent's user and root.
+// ports in place, applies the list of hosts to the WireGuard interface
+// craftmatrix0, and starts updates of the agent that the control plane signed.
+// It touches nothing else, and takes requests only from the agent's user and
+// root.
 package netd
 
 import (
@@ -68,6 +69,8 @@ type Helper struct {
 	mu      sync.Mutex
 	status  core.HelperStatus
 	applied string // nft's own text of the rules
+
+	updates updates
 }
 
 // Run applies the stored state, answers on l and checks once a minute that
@@ -78,9 +81,12 @@ func (h *Helper) Run(ctx context.Context, l net.Listener, ready func()) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
-		defer h.mu.Unlock()
-		core.WriteJSON(w, 200, h.status)
+		status := h.status
+		h.mu.Unlock()
+		status.Updates, status.Update = h.Config.ControlPlaneCA != "", h.lastUpdate()
+		core.WriteJSON(w, 200, status)
 	})
+	mux.HandleFunc("PUT /update", h.update)
 	mux.HandleFunc("PUT /network", h.put)
 	srv := &http.Server{Handler: mux, ReadTimeout: 10 * time.Second}
 	go func() {

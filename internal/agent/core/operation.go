@@ -147,10 +147,11 @@ type storedOp struct {
 // Operations runs actions and keeps their results on disk until the control
 // plane has stored them.
 type Operations struct {
-	dir string
-	mu  sync.Mutex
-	ops map[string]*opEntry
-	wg  sync.WaitGroup
+	dir  string
+	mu   sync.Mutex
+	ops  map[string]*opEntry
+	wg   sync.WaitGroup
+	held bool // an update is about to restart the agent
 }
 
 const keepResults = 7 * 24 * time.Hour
@@ -211,6 +212,9 @@ func (s *Operations) Start(ctx context.Context, id string, raw []byte, plan func
 			return view, false, Refusef(409, "operation_mismatch", "This id was used for a different request")
 		}
 		return old.view.clone(), false, nil
+	}
+	if s.held {
+		return view, false, Refusef(409, "instance_busy", "The agent on this host is being updated. Try again in a minute")
 	}
 	// The busy check needs only the instance, and must come before the plan,
 	// which looks at the state that a running operation is changing.
@@ -326,6 +330,25 @@ func (s *Operations) busy(instance string) bool {
 		}
 	}
 	return false
+}
+
+// Hold refuses new operations until Release, unless one is running now.
+func (s *Operations) Hold() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.ops {
+		if e.view.State == "running" {
+			return Refusef(409, "operation_running", "An operation is running on this host. Try again when it is done")
+		}
+	}
+	s.held = true
+	return nil
+}
+
+func (s *Operations) Release() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.held = false
 }
 
 // Busy reports whether an operation is running on the instance.

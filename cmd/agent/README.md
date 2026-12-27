@@ -6,7 +6,8 @@ The program that runs on each host. It connects the packages in `internal/agent/
 | --- | --- | --- |
 | `install`, `uninstall` | root, by hand | Sets the host up, updates, repairs or removes it |
 | `run` | user `craftmatrix`, service `craftmatrix-agent` | The agent |
-| `net-helper` | root, service `craftmatrix-net` | The firewall rule and WireGuard, see [core](../../internal/agent/core/README.md) |
+| `net-helper` | root, service `craftmatrix-net` | The firewall rule, WireGuard and the start of updates, see [core](../../internal/agent/core/README.md) |
+| `apply-update` | root, service `craftmatrix-update` | Installs an update from the console, and goes back to the old version if that fails |
 | `enroll` | user `craftmatrix` | Reads the token from standard input |
 | `volume-tool` | inside a short-lived container | Reads and writes files of a volume, see [ops](../../internal/agent/ops/README.md) |
 | `remove-servers` | user `craftmatrix` | The uninstaller's part that needs the engine |
@@ -25,6 +26,7 @@ Options of `sudo sh install.sh`:
 | `--address IP` | Shared network only: this host's address, if it has several |
 | `--engine docker` or `podman` | Default: the one that is installed. On a host with neither, Docker on Ubuntu and Debian, Podman on Rocky Linux |
 | `--control-plane IP,...` | Accept the agent port only from there. `any` removes the limit, which is also the default |
+| `--control-plane-ca SHA256` | Whose updates to accept. Without it, the console cannot update this agent |
 | `--port`, `--backend-ports` | Defaults 9443 and 25600-25699 |
 | `--enroll-again` | Drop the certificate and ask for a new token |
 | `--yes` | Do not ask. The token is then the first line of standard input |

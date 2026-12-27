@@ -117,6 +117,7 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 	s.mux.HandleFunc("POST /v1/certificate", s.renew)
 	s.mux.HandleFunc("PUT /v1/certificate", s.install)
 	s.mux.HandleFunc("GET /v1/status", s.status)
+	s.mux.HandleFunc("PUT /v1/agent", s.update)
 	s.mux.HandleFunc("GET /v1/operations", s.listOperations)
 	s.mux.HandleFunc("PUT /v1/operations/{id}", s.startOperation)
 	s.mux.HandleFunc("GET /v1/operations/{id}", s.getOperation)
@@ -137,6 +138,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	srv := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
 		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug)}
 	go s.runChecks(ctx)
+	go s.holdDuringUpdate(ctx)
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
@@ -334,7 +336,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		expires = &t
 	}
 	WriteJSON(w, 200, map[string]any{
-		"host_id": s.id.HostID(), "agent_version": Version, "checks": s.checks.results(engineErr),
+		"host_id": s.id.HostID(), "agent_version": Version, "update": s.updateStatus(r.Context()), "checks": s.checks.results(engineErr),
 		"network_revision": s.Network.Revision(), "engine": engine,
 		"cpu_count": h.cpus, "memory_total_mb": h.memTotal, "memory_free_mb": h.memFree,
 		"disk_total_mb": h.diskTotal, "disk_free_mb": h.diskFree,

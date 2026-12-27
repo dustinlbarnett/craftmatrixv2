@@ -126,7 +126,7 @@ func TestInstallCommandHasTheHostsOptions(t *testing.T) {
 		in := obj{"name": fmt.Sprint("host", len(c.in)), "agent_address": "192.0.2.1", "network_mode": "shared"}
 		maps.Copy(in, c.in)
 		h := f.Must(t, "POST", "/hosts", in)["host"].(obj)
-		if got := f.Must(t, "GET", "/hosts/"+h["id"].(string)+"/install-command", nil)["command"].(string); !strings.HasSuffix(got, "--from https://panel.example"+c.want) {
+		if got := f.Must(t, "GET", "/hosts/"+h["id"].(string)+"/install-command", nil)["command"].(string); !strings.HasSuffix(got, "--from https://panel.example --control-plane-ca "+enroll.Fingerprint(f.CA.Cert)+c.want) {
 			t.Errorf("got %s\nwant the end %s", got, c.want)
 		}
 	}
@@ -148,7 +148,7 @@ func TestEnrollByItself(t *testing.T) {
 	}
 	command := out["install"].(obj)["command"].(string)
 	want := `curl -fsSLO https://panel.example/api/v1/install/install.sh && echo "` + f.install[installScript] +
-		`  install.sh" | sha256sum -c && sudo sh install.sh --from https://panel.example --network wireguard --subnet 10.213.0.0/24 --port ` + strconv.Itoa(port)
+		`  install.sh" | sha256sum -c && sudo sh install.sh --from https://panel.example --control-plane-ca ` + enroll.Fingerprint(f.CA.Cert) + ` --network wireguard --subnet 10.213.0.0/24 --port ` + strconv.Itoa(port)
 	if command != want || strings.Contains(command, out["token"].(string)) {
 		t.Errorf("got  %s\nwant %s", command, want)
 	}
@@ -438,6 +438,82 @@ func TestManageHosts(t *testing.T) {
 	f.Must(t, "DELETE", "/hosts/"+id+"?abandon_volumes=true", nil)
 	f.Fails(t, "not_found", "GET", "/hosts/"+id, nil)
 	f.add(t, "gamma", "shared", 9443) // the name is free again
+}
+
+func TestUpdateAgent(t *testing.T) {
+	f := setup(t, nil)
+	id, a := f.online(t, "alpha", "shared")
+	path := "/hosts/" + id + "/agent-update"
+	events := func(outcome string) int {
+		return f.count(t, `SELECT count(*) FROM audit_events WHERE action = 'updateAgent' AND target_name = 'alpha' AND outcome = $1`, outcome)
+	}
+	update := func() obj { u, _ := f.host(t, id)["agent_update"].(obj); return u }
+	failed := func(want string) {
+		t.Helper()
+		hoststest.Eventually(t, "the failure", func() bool { u := update(); return u != nil && u["state"] == "failed" })
+		if m := update()["message"].(string); !strings.Contains(m, want) {
+			t.Errorf("got %q, want %q", m, want)
+		}
+	}
+	if h := f.host(t, id); h["agent_outdated"] != true || h["agent_updatable"] != true || h["agent_update"] != nil {
+		t.Fatalf("got %v", h)
+	}
+
+	f.exec(t, instanceSQL, id)
+	f.exec(t, `INSERT INTO jobs (type, host_id, instance_id, requester_name) SELECT 'backup', host_id, id, 'x' FROM instances`)
+	f.Fails(t, "instance_busy", "POST", path, nil)
+	f.exec(t, `DELETE FROM jobs`)
+
+	a.Control(t, "fail-next", obj{"action": "update", "code": "update_refused"})
+	f.Must(t, "POST", path, nil)
+	failed("update_refused")
+	a.Control(t, "fail-next", obj{"action": "update", "code": "broken"})
+	h := f.Must(t, "POST", path, nil)
+	if u := h["agent_update"].(obj); u["state"] != "running" || u["version"] != "0.1.0" {
+		t.Errorf("got %v", u)
+	}
+	f.Fails(t, "wrong_state", "POST", path, nil)
+	failed("broken")
+
+	f.Must(t, "POST", path, nil)
+	hoststest.Eventually(t, "the new version", func() bool {
+		h := f.host(t, id)
+		return h["agent_version"] == "0.1.0" && h["agent_outdated"] == false && h["agent_update"] == nil
+	})
+	f.Fails(t, "wrong_state", "POST", path, nil)
+	if a, s, n := events("accepted"), events("succeeded"), events("failed"); a != 3 || s != 1 || n != 2 {
+		t.Errorf("%d started, %d succeeded and %d failed in the audit log", a, s, n)
+	}
+
+	// What the agent never got, and what nobody hears of again.
+	running := func(sent, started string) {
+		f.exec(t, `UPDATE hosts SET agent_update = jsonb_build_object('id', 'x', 'state', 'running', 'version', '0.3.0', 'message', NULL,
+			'sent_at', now() - $1::interval, 'started_at', now() - $2::interval)`, sent, started)
+	}
+	running("1 second", "1 minute")
+	failed("connection broke")
+	a.Stop()
+	f.wait(t, id, "offline")
+	running("1 second", "1 minute")
+	f.Fails(t, "wrong_state", "POST", path, nil)
+	if update()["state"] != "running" {
+		t.Error("gave up on the update too early")
+	}
+	running("1 second", "20 minutes")
+	failed("did not say")
+	f.Fails(t, "host_offline", "POST", path, nil)
+}
+
+func TestAgentWithoutUpdates(t *testing.T) {
+	f := setup(t, nil)
+	id, a := f.online(t, "alpha", "shared")
+	a.Stop()
+	f.wait(t, id, "offline")
+	f.exec(t, `UPDATE hosts SET agent_arch = NULL, status = 'online', last_seen_at = now() + interval '1 minute'`)
+	if f.host(t, id)["agent_updatable"] != false {
+		t.Error("an agent from before updates looks updatable")
+	}
+	f.Fails(t, "agent_outdated", "POST", "/hosts/"+id+"/agent-update", nil)
 }
 
 func TestInstallFiles(t *testing.T) {
