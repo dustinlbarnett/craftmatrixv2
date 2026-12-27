@@ -121,6 +121,7 @@ The rest of this page is for people who work on the code. This repository holds 
 | [contracts/db/0001_init.sql](contracts/db/0001_init.sql) | The PostgreSQL tables, with the owning module on each |
 | [contracts/db/0002_backups.sql](contracts/db/0002_backups.sql) | What backups add to them |
 | [contracts/db/0003_backup_storage.sql](contracts/db/0003_backup_storage.sql) | What cloud storage for backups adds |
+| [contracts/db/0004_version_changes.sql](contracts/db/0004_version_changes.sql) | What changing the version of a server adds |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](docs/decisions.md).
 
@@ -139,6 +140,7 @@ Decisions behind the contracts, and the assumptions still open, are in [docs/dec
 | `internal/imports/`, `internal/agent/unpack/` | M6 |
 | `internal/plugins/` | M9 |
 | `internal/observe/`, `internal/agent/observe/` | M10 |
+| `internal/updates/` | M11 |
 | `web/` | M7 |
 | `cmd/api/`, `deploy/`, `craftmatrix`, `docs/install-guide.md`, `web/e2e-live/` | M8 |
 

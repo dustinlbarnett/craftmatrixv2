@@ -272,6 +272,8 @@ sudo ./craftmatrix update
 
 It makes a backup, downloads the newest version and restarts the control plane. Game servers keep running. Finished images appear up to half an hour after a change. Until then, the update builds them on your machine.
 
+The **Updates** page of the console says when a newer version of CraftMatrix is ready, and which servers, plugins and agents are out of date. It checks every 6 hours. The control plane must reach `ghcr.io` and `pkg-containers.githubusercontent.com` for its own version, and `fill.papermc.io`, `meta.fabricmc.net`, `files.minecraftforge.net` and `piston-meta.mojang.com` for the servers.
+
 If an update changes the agent, the console marks those hosts. Open the host, choose **Update or repair the agent**, and run the command on the host. Game servers keep running then, too.
 
 ## Change, move or remove

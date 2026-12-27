@@ -25,7 +25,7 @@ test("changes the Minecraft version together with the plugins, and goes back", a
   await page.request.post(`/api/v1/instances/${ids.lobby}/plugin-changes`, { headers: { "X-CSRF-Token": csrf }, data: { restart: true, changes: [add("ViaVersion/ViaVersion"), add("ViaVersion/ViaBackwards")] } });
   await ui.open(lobby);
   await expect(ui.text("2 plugins with an update")).toBeVisible();
-  await ui.button("Change to a newer Minecraft version").click();
+  await ui.button("Change version of Minecraft").click();
   await expect(ui.field("New version")).toHaveValue("26.3");
   await ui.field("New version").selectOption("Minecraft 26.4.1, test builds only");
   await expect(ui.text("Not finished yet")).toBeVisible();
