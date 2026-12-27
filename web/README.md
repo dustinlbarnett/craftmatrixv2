@@ -58,6 +58,10 @@ Browsers can install the console, because it has a manifest, icons and a service
 only shows `offline.html` when the control plane does not answer. It stores no screens and no data, so an installed
 console is always the version of the control plane. It runs in builds only, not in `npm run dev`.
 
+On a phone or tablet, `InstallNotice` offers the app above every screen. It has an **Install** button where the browser
+allows that, which is Chrome and its relatives on Android, and names the steps everywhere else. **Not now** hides it for good in that
+browser, and so does installing.
+
 The PNG icons are drawn from `icon.svg`. The maskable one and Apple's have no round corners and more space around the
 mark, because the device cuts them to its own shape.
 

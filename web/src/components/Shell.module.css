@@ -26,7 +26,8 @@
 .account { margin-top: auto; }
 .top { display: none; }
 .main { min-width: 0; padding: var(--space-6) var(--space-6) var(--space-7); outline: none; }
-.notice { max-width: 76rem; margin: 0 auto var(--space-5); }
+.notice { display: grid; gap: var(--space-3); max-width: 76rem; margin: 0 auto var(--space-5); }
+.notice:empty { display: none; }
 .skip { position: absolute; left: -999px; z-index: 10; padding: var(--space-3); background: var(--color-surface); color: var(--color-accent); }
 .skip:focus { left: var(--space-2); top: var(--space-2); }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

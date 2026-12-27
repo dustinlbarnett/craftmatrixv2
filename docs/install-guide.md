@@ -104,7 +104,7 @@ After you replace the files, run `sudo docker restart craftmatrix-caddy-1`.
 The console can have its own icon and window on a computer or phone. The browser must trust the certificate, so [do that first](#trust-a-private-certificate) if the machine made its own. Open the console, then:
 
 - **Chrome and Edge on a computer:** choose the install icon in the address bar.
-- **Android:** in Chrome's menu, choose **Add to Home screen**, then **Install**.
+- **Android:** choose **Install** in the notice at the top. If there is no such button, open Chrome's menu, choose **Add to Home screen**, then **Install**.
 - **iPhone and iPad:** in Safari, choose **Share**, then **Add to Home Screen**.
 - **Safari on a Mac:** choose **File**, then **Add to Dock**.
 
