@@ -5,6 +5,21 @@
 	default_sni {$CRAFTMATRIX_HOST}
 	auto_https disable_redirects
 	skip_install_trust
+
+	# Behind Cloudflare's proxy, all visitors come from its addresses, and it names
+	# the real one in a header. From anywhere else, that header is ignored, so nobody
+	# can make up an address. The list is https://www.cloudflare.com/ips/
+	servers {
+		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+# Event streams and uploads pass through without being collected first.
+(api) {
+	reverse_proxy api:8080 {
+		header_up X-Forwarded-For {client_ip}
+	}
 }
 
 # A public domain: a certificate from Let's Encrypt or ZeroSSL, renewed by itself.
@@ -26,8 +41,7 @@ https://{$CRAFTMATRIX_HOST} {
 	import certificate_{$CRAFTMATRIX_CERTIFICATE}
 
 	handle /api/* {
-		# Event streams and uploads pass through without being collected first.
-		reverse_proxy api:8080
+		import api
 	}
 
 	handle /assets/* {
@@ -56,7 +70,7 @@ http:// {
 	# installer here. The command from the console holds the checksum of the
 	# installer, and the installer holds that of the agent.
 	handle /api/v1/install/* {
-		reverse_proxy api:8080
+		import api
 	}
 	handle {
 		redir {$CRAFTMATRIX_PUBLIC_URL}{uri}

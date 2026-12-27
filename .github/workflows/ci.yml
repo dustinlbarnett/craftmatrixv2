@@ -102,6 +102,8 @@ jobs:
         with:
           node-version: 24
       - run: shellcheck craftmatrix deploy/test/*.sh
+      - name: Check visitor addresses behind Cloudflare
+        run: sudo deploy/test/cloudflare.sh
       - name: Prepare the browser
         working-directory: web
         run: |
