@@ -358,6 +358,12 @@ func TestEveryOperation(t *testing.T) {
 	if found := c.call("GET", at+"/plugins/search?q=via", nil, 200)["items"].([]any); len(found) != 2 {
 		t.Fatal(found)
 	}
+	if l := c.call("GET", at+"/plugins/search", nil, 200)["items"].([]any); len(l) < 4 || l[0].(obj)["name"] != "WorldEdit" {
+		t.Fatal(l)
+	}
+	if l := c.call("GET", at+"/plugins/search?category=admin&sort=updated", nil, 200)["items"].([]any); len(l) != 1 {
+		t.Fatal(l)
+	}
 	c.call("GET", at+"/plugins/versions?source=hangar&project_id=ViaVersion/ViaBackwards", nil, 200)
 	now := true
 	change := func(want int, changes ...obj) obj {

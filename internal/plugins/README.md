@@ -31,6 +31,8 @@ go addons.Run(ctx) // deletes old files
 | The author does not allow the download | `manual_url` leads to the page. The Admin uploads the file |
 | CurseForge is used without a key | `source_key_missing`. The console asks an Admin for the key |
 
+**Browsing** is a search without a text. "Most downloaded" and "last updated" hold across the three sites and all pages. Each site has its own categories, so ours stand for the closest one of each. A site without any is reported as `no_category`. CurseForge only takes numbers for them, which are asked for each time.
+
 **Behind a proxy**, Fabric and Forge servers need a mod: FabricProxy-Lite or Proxy Compatible Forge, both from Modrinth with whatever they need. It is installed when the server joins and locked while it stays. When the server leaves, the mod is turned off. If no version fits, the server cannot join.
 
 ## The three sites
