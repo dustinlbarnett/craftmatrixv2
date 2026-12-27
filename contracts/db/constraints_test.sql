@@ -80,5 +80,8 @@ INSERT INTO alerts (kind, subject_id, title, detail, link) VALUES ('server_down'
 SELECT pg_temp.must_fail('the same open alert twice', $$INSERT INTO alerts (kind, subject_id, title, detail, link) VALUES ('server_down', '00000000-0000-4000-8000-000000000041', 't', 'd', '/')$$);
 SELECT pg_temp.must_fail('phone without a user', $$INSERT INTO alert_channels (type, name, address_enc, address_hash, categories) VALUES ('push', 'x', 'x', 'x', '{offline}')$$);
 SELECT pg_temp.must_fail('unknown alert category', $$INSERT INTO alert_channels (type, name, address_enc, address_hash, categories) VALUES ('discord', 'x', 'x', 'x', '{weather}')$$);
+INSERT INTO users (id, username, password_hash, role) VALUES ('00000000-0000-4000-8000-000000000061', 'robin', 'x', 'viewer');
+INSERT INTO trusted_devices (token_hash, user_id, expires_at) VALUES ('x', '00000000-0000-4000-8000-000000000061', now() + interval '30 days');
+SELECT pg_temp.must_fail('trusting a device for over 30 days', $$UPDATE trusted_devices SET expires_at = now() + interval '31 days'$$);
 ROLLBACK;
 \echo constraints ok

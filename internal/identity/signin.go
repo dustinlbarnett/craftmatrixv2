@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"crypto/subtle"
 	"net/http"
 	"time"
@@ -118,10 +119,19 @@ func (s *Service) login(q *httpapi.Request) (any, error) {
 		if err != nil {
 			return err
 		}
-		if x, err = s.startSession(ctx, tx, q, now); err != nil || now.mfaConfirmed != nil {
-			return err // with a second factor, verifyMfa records the sign-in
+		if x, err = s.startSession(ctx, tx, q, now); err != nil {
+			return err
 		}
-		e := audit.By(q, audit.Succeeded).With("next_step", x.next())
+		trusted := false
+		if now.mfaConfirmed != nil {
+			if trusted, err = s.deviceTrusted(ctx, tx, q.Request, now.id); err != nil || !trusted {
+				return err // verifyMfa records the sign-in
+			}
+			if err := s.passMFA(ctx, tx, q.W, x); err != nil {
+				return err
+			}
+		}
+		e := audit.By(q, audit.Succeeded).With("next_step", x.next()).With("trusted_device", trusted)
 		e.ActorID, e.ActorName = now.id, now.name
 		return e.Write(ctx, tx)
 	})
@@ -133,7 +143,7 @@ func (s *Service) login(q *httpapi.Request) (any, error) {
 		return nil, err
 	}
 	finish := s.forget
-	if x.user.mfaConfirmed != nil {
+	if x.next() == stepEnterMFA {
 		finish = s.unlock
 	}
 	if err := finish(ctx, x.user.name); err != nil {
@@ -143,7 +153,14 @@ func (s *Service) login(q *httpapi.Request) (any, error) {
 }
 
 func (s *Service) verifyMfa(q *httpapi.Request) (any, error) {
-	return s.withCode(q, func(tx pgx.Tx, x *session, code string) (any, bool, error) {
+	var in struct {
+		Code  string `json:"code"`
+		Trust bool   `json:"trust_device"`
+	}
+	if err := q.Bind(&in); err != nil {
+		return nil, err
+	}
+	return s.withCode(q, in.Code, func(tx pgx.Tx, x *session, code string) (any, bool, error) {
 		ctx := q.Context()
 		if x.next() != stepEnterMFA {
 			return nil, false, wrongState("This session does not wait for a code")
@@ -165,10 +182,15 @@ func (s *Service) verifyMfa(q *httpapi.Request) (any, error) {
 		if !ok {
 			return nil, false, nil
 		}
-		if err := s.passMFA(q, tx, x); err != nil {
+		if err := s.passMFA(ctx, tx, q.W, x); err != nil {
 			return nil, false, err
 		}
-		e := audit.By(q, audit.Succeeded).With("recovery_code", recovery)
+		if in.Trust {
+			if err := s.trustDevice(ctx, tx, q, x.user.id); err != nil {
+				return nil, false, err
+			}
+		}
+		e := audit.By(q, audit.Succeeded).With("recovery_code", recovery).With("trust_device", in.Trust)
 		e.Action = "login"
 		return x.view(), true, e.Write(ctx, tx)
 	})
@@ -197,7 +219,13 @@ func (s *Service) startMfaEnrollment(q *httpapi.Request) (any, error) {
 }
 
 func (s *Service) confirmMfaEnrollment(q *httpapi.Request) (any, error) {
-	return s.withCode(q, func(tx pgx.Tx, x *session, code string) (any, bool, error) {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if err := q.Bind(&in); err != nil {
+		return nil, err
+	}
+	return s.withCode(q, in.Code, func(tx pgx.Tx, x *session, code string) (any, bool, error) {
 		ctx := q.Context()
 		if err := mayEnroll(x); err != nil {
 			return nil, false, err
@@ -220,7 +248,7 @@ func (s *Service) confirmMfaEnrollment(q *httpapi.Request) (any, error) {
 		if _, err := tx.Exec(ctx, `INSERT INTO user_recovery_codes (user_id, code_hash) SELECT $1, unnest($2::bytea[])`, x.user.id, hashes); err != nil {
 			return nil, false, err
 		}
-		if err := s.passMFA(q, tx, x); err != nil {
+		if err := s.passMFA(ctx, tx, q.W, x); err != nil {
 			return nil, false, err
 		}
 		if err := endSessions(ctx, tx, x.user.id, x.tokenHash); err != nil {
@@ -244,13 +272,7 @@ func mayEnroll(x *session) error {
 
 // withCode throttles and runs a check of a code. check reports whether the
 // code was right, and its changes are kept only then.
-func (s *Service) withCode(q *httpapi.Request, check func(tx pgx.Tx, x *session, code string) (any, bool, error)) (any, error) {
-	var in struct {
-		Code string `json:"code"`
-	}
-	if err := q.Bind(&in); err != nil {
-		return nil, err
-	}
+func (s *Service) withCode(q *httpapi.Request, code string, check func(tx pgx.Tx, x *session, code string) (any, bool, error)) (any, error) {
 	ctx := q.Context()
 	keys := map[string]int{userKey(q.User.Name): userFailures, ipKey(q.IP): ipFailures}
 	if err := s.attempt(ctx, keys); err != nil {
@@ -263,7 +285,7 @@ func (s *Service) withCode(q *httpapi.Request, check func(tx pgx.Tx, x *session,
 		if err != nil {
 			return err
 		}
-		out, right, err = check(tx, x, in.Code)
+		out, right, err = check(tx, x, code)
 		return err
 	})
 	if err != nil {
@@ -303,12 +325,12 @@ func (s *Service) useTOTP(q *httpapi.Request, tx pgx.Tx, x *session, code string
 	return err == nil, err
 }
 
-func (s *Service) passMFA(q *httpapi.Request, tx pgx.Tx, x *session) error {
-	if _, err := tx.Exec(q.Context(), `UPDATE sessions SET mfa_passed = true WHERE token_hash = $1`, x.tokenHash); err != nil {
+func (s *Service) passMFA(ctx context.Context, tx pgx.Tx, w http.ResponseWriter, x *session) error {
+	if _, err := tx.Exec(ctx, `UPDATE sessions SET mfa_passed = true WHERE token_hash = $1`, x.tokenHash); err != nil {
 		return err
 	}
 	x.mfaPassed = true
-	return s.complete(q.Context(), tx, q.W, x)
+	return s.complete(ctx, tx, w, x)
 }
 
 func (s *Service) getSession(q *httpapi.Request) (any, error) {
@@ -393,6 +415,9 @@ func (s *Service) changeOwnPassword(q *httpapi.Request) (any, error) {
 		}
 		now.user.mustChange = false
 		if err := endSessions(ctx, tx, x.user.id, x.tokenHash); err != nil {
+			return err
+		}
+		if err := forgetDevices(ctx, tx, x.user.id, deviceHash(q.Request)); err != nil {
 			return err
 		}
 		if x.user.mustChange {

@@ -16,6 +16,32 @@ test("signs in with a password and a code", async ({ ui, page }) => {
   await expect(ui.heading("Sign in")).toBeVisible();
 });
 
+test("a trusted device skips the code until it is forgotten", async ({ ui, page }) => {
+  const enterPassword = async () => {
+    await ui.field("User name").fill("admin");
+    await ui.field("Password").fill(password);
+    await ui.button("Continue").click();
+  };
+  await ui.open("/servers");
+  await enterPassword();
+  await ui.field("6-digit code").fill("000000");
+  await expect(ui.check(/Trust this device for 30 days/)).not.toBeChecked();
+  await ui.check(/Trust this device for 30 days/).check();
+  await ui.button("Sign in").click();
+  await ui.menu("Account: admin", "Sign out");
+
+  await enterPassword();
+  await expect(ui.heading("Servers")).toBeVisible();
+  await ui.menu("Account: admin", "Your account");
+  await ui.button("Forget trusted devices").click();
+  await expect(ui.text("All your devices ask for a code")).toBeVisible();
+  await ui.menu("Account: admin", "Sign out");
+
+  await enterPassword();
+  await expect(ui.heading("Enter your code")).toBeVisible();
+  await expect(page.getByRole("alert")).toBeHidden();
+});
+
 test("a new user picks a password, sets up codes and saves recovery codes", async ({ ui, page }) => {
   await ui.enter("/users");
   await ui.button("New user").click();
