@@ -82,4 +82,5 @@ export const screens: Screen[] = [
   { path: "/audit", role: "admin", element: later(() => import("@/features/audit/AuditPage"), "AuditPage") },
   { path: "/settings", role: "admin", element: later(() => import("@/features/settings/SettingsPage"), "SettingsPage") },
   { path: "/account", element: later(() => import("@/features/account/AccountPage"), "AccountPage") },
+  { path: "/about", element: later(() => import("@/features/about/AboutPage"), "AboutPage") },
 ];

@@ -34,6 +34,7 @@
 - Alerts go to phones and browsers as push messages, and to Discord through webhooks. Everyone turns them on for their own devices, and only Admins add Discord channels. The control plane cannot report its own outage.
 - Hosts run Ubuntu LTS, Debian or Rocky Linux.
 - One list of bans and one whitelist cover all servers, and each server can have more entries of its own. The list for all servers wins over an unban in the game, from the next start on. Operators stay per server.
+- CraftMatrix is open source under AGPL-3.0. Everything it passes on is listed with its license in the console.
 
 ## Assumptions to check
 

@@ -1,4 +1,4 @@
-/* The install guide, whose HTML comes from docs/install-guide.md. */
+/* The install guide, whose HTML comes from docs/install-guide.md, and the open source licenses. */
 .guide main { max-width: 52rem; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-7); }
 .guide main > * + * { margin-top: var(--space-4); }
 .guide h1, .guide h2, .guide h3 { font-family: var(--font-heading); font-weight: var(--weight-strong); line-height: 1.2; text-wrap: balance; }
@@ -20,3 +20,7 @@
 .guide table { width: 100%; border-collapse: collapse; }
 .guide th, .guide td { padding: var(--space-2) var(--space-3); border-bottom: var(--border-width) solid var(--color-border); text-align: left; vertical-align: top; }
 .guide th { color: var(--color-text-muted); font-size: var(--text-small); font-weight: var(--weight-medium); }
+.guide summary { cursor: pointer; overflow-wrap: anywhere; }
+.guide summary span { color: var(--color-text-muted); font-size: var(--text-small); }
+.guide details + details { margin-top: var(--space-2); }
+.guide details > * + * { margin-top: var(--space-3); }

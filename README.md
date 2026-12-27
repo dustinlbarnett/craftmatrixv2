@@ -109,6 +109,16 @@ Open `https://` and your address, and enter the token. The install guide goes on
 
 To update, run `sudo docker compose pull` and then `sudo docker compose up -d --wait`. The volumes `db` and `data` belong together: `data` holds the key that opens the secrets in the database, so back up both.
 
+## License
+
+CraftMatrix is free software under the [GNU Affero General Public License, version 3](LICENSE). It comes without any warranty. Copyright 2026 Dustin Barnett.
+
+If you change CraftMatrix and let other people use it, also over a network, you have to offer them your source code under the same license. Put its address in `web/src/features/about/AboutPage.tsx`, where the page **About CraftMatrix** links to it. The software by other people that it contains keeps its [own licenses](licenses/README.md).
+
+Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
+
+## Development
+
 The rest of this page is for people who work on the code. This repository holds the shared contracts, the mocks that check them, and one directory for each module.
 
 ## Contracts
@@ -147,6 +157,7 @@ Decisions behind the contracts, and the assumptions still open, are in [docs/dec
 | `internal/updates/` | M11 |
 | `internal/alerts/` | M12 |
 | `web/` | M7 |
+| [`licenses/`](licenses/README.md) | Notices of the open source software that CraftMatrix passes on |
 | `cmd/api/`, `deploy/`, `craftmatrix`, `docs/install-guide.md`, `web/e2e-live/` | M8 |
 
 ## Working in parallel

@@ -37,6 +37,12 @@
 .segment:has(:checked) { background: var(--color-nav-active); color: var(--color-nav-strong); }
 .segment:has(:focus-visible) { outline: 2px solid var(--color-nav-strong); outline-offset: -2px; }
 .segment input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+/* In line with the name above it, which has an icon in front. */
+.version {
+  display: block; margin-top: calc(-1 * var(--space-2)); padding: 0 var(--space-3) var(--space-1) calc(17px + 2 * var(--space-3)); overflow-wrap: anywhere;
+  color: inherit; font-size: var(--text-small); text-decoration: none;
+}
+.version:hover { color: var(--color-nav-strong); text-decoration: underline; }
 .top { display: none; }
 .main { min-width: 0; padding: var(--space-6) var(--space-6) var(--space-7); outline: none; }
 .notice { display: grid; gap: var(--space-3); max-width: 76rem; margin: 0 auto var(--space-5); }

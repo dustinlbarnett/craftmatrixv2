@@ -5,6 +5,9 @@
 !cmd
 !contracts
 !internal
+!licenses
+!LICENSE
+!license.go
 !pkg
 !docs/install-guide.md
 !web
