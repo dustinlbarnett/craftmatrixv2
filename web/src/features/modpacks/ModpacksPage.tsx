@@ -1,0 +1,84 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { api, call, codeOf, messageOf, type Schema } from "@/api";
+import { Button, EmptyState, FieldRow, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, Text, TextField, Tile, TileGrid, Time } from "@/components";
+import { compact } from "@/lib/format";
+import { KeyDialog, sourceNames } from "../plugins/sources";
+
+type Source = Schema["ModpackSource"];
+type Sort = Schema["PluginSort"];
+type Search = { q: string; source: Source | ""; version: string; sort: Sort };
+
+const isVersion = (text: string) => /^[0-9]+(\.[0-9]+){1,3}$/.test(text);
+
+/** Shows the most downloaded packs at first. A pack becomes a new server. */
+export function ModpacksPage() {
+  const [text, setText] = useState("");
+  const [version, setVersion] = useState("");
+  const [search, setSearch] = useState<Search>({ q: "", source: "", version: "", sort: "downloads" });
+  const [askKey, setAskKey] = useState(false);
+  const results = useInfiniteQuery({
+    queryKey: ["modpacks", "search", search],
+    queryFn: ({ pageParam }) => call(api.GET("/modpacks", { params: { query: { q: search.q || undefined, source: search.source || undefined, minecraft_version: search.version || undefined, sort: search.sort, cursor: pageParam } } })),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+    // CurseForge does not allow keeping its search results.
+    gcTime: 0,
+    // Asking again would shift a list that someone is reading.
+    staleTime: Infinity,
+  });
+  const found = results.data?.pages.flatMap((p) => p.items) ?? [];
+  const unavailable = results.data?.pages[0]?.unavailable ?? [];
+  const wrongVersion = version.trim() !== "" && !isVersion(version.trim());
+  // A new text starts with the best match, and no text has none.
+  const send = (q: string, wanted: string) => setSearch((s) => ({ ...s, q, version: wanted, sort: q === s.q ? s.sort : q ? "relevance" : s.sort === "relevance" ? "downloads" : s.sort }));
+  const sorts: { value: Sort; label: string }[] = [
+    ...(search.q ? [{ value: "relevance" as const, label: "Best match" }] : []), { value: "downloads", label: "Most downloaded" }, { value: "updated", label: "Last updated" },
+  ];
+  const needsKey = codeOf(results.error) === "source_key_missing" || codeOf(results.error) === "source_key_rejected";
+  // Whoever does not want CurseForge should not get a warning on every visit.
+  const quiet = !search.q && unavailable.some((u) => u.reason === "key_missing");
+  const rejected = codeOf(results.error) === "source_key_rejected" || unavailable.some((u) => u.reason === "key_rejected");
+
+  return (
+    <Page title="Modpacks" parent={{ to: "/servers", label: "Servers" }} description="A modpack becomes a new server, with its mods and settings installed.">
+      <Section>
+        <Stack>
+          <Form onSubmit={() => send(text.trim(), version.trim())}>
+            <FieldRow>
+              <TextField type="search" label="Search modpacks" value={text} onChange={(v) => { setText(v); if (!v) send("", search.version); }} maxLength={100} />
+              <TextField label="Minecraft version" value={version} onChange={(v) => { setVersion(v); if (!v) send(search.q, ""); }} placeholder="Any" maxLength={20} error={wrongVersion ? "Write it like 1.21.1" : null} />
+              <SelectField label="Source" value={search.source} onChange={(source) => setSearch({ ...search, source })} placeholder="All sources" options={(["modrinth", "curseforge"] as const).map((s) => ({ value: s, label: sourceNames[s] }))} />
+              <SelectField label="Sort by" value={search.sort} onChange={(sort) => setSearch({ ...search, sort })} options={sorts} />
+            </FieldRow>
+            <FormActions><Button submit icon="search" disabled={wrongVersion}>Search</Button></FormActions>
+          </Form>
+          <Text tone="muted" size="small">
+            {`Packs for Fabric and Forge can run here. Those that only exist for NeoForge or Quilt are not listed.${quiet ? " CurseForge is not included yet. Choose it as the source to add its API key." : ""}`}
+          </Text>
+          {unavailable.filter((u) => !(quiet && u.reason === "key_missing")).map((u) => (
+            <Notice key={u.source} tone="warn" title={`${sourceNames[u.source]} is not included`} actions={u.reason.startsWith("key") && <Button small icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>
+              {{ key_missing: "It needs an API key first.", key_rejected: "It no longer accepts the saved key.", no_answer: "It did not answer. Try again later." }[u.reason]}
+            </Notice>
+          ))}
+          {results.error && (needsKey
+            ? <EmptyState title="CurseForge needs an API key" actions={<Button kind="primary" icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>You need it once, for all servers.</EmptyState>
+            : <Notice tone="bad">{messageOf(results.error)}</Notice>)}
+          {results.isPending && <Loading label="Searching" />}
+          {results.data && found.length === 0 && !results.hasNextPage && <EmptyState title="No modpack matches">Try a shorter name, or another version or source.</EmptyState>}
+          {found.length > 0 && (
+            <TileGrid label={search.q ? "Search results" : "Available modpacks"}>
+              {found.map((p) => (
+                <Tile key={`${p.source} ${p.project_id}`} title={p.name} to={p.url} picture={p.picture_url} subtitle={sourceNames[p.source]} text={p.summary}
+                  facts={[`${compact(p.downloads)} downloads`, <>Updated <Time value={p.updated_at} /></>]}
+                  action={<LinkButton small label={`Choose ${p.name}`} to={`/modpacks/${p.source}/${p.project_id}`}>Choose</LinkButton>} />
+              ))}
+            </TileGrid>
+          )}
+          {results.hasNextPage && <Button onClick={() => void results.fetchNextPage()} busy={results.isFetchingNextPage}>More results</Button>}
+        </Stack>
+      </Section>
+      {askKey && <KeyDialog rejected={rejected} onClose={() => setAskKey(false)} />}
+    </Page>
+  );
+}

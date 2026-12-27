@@ -112,12 +112,14 @@ func (s *Service) Java(ctx context.Context, version string) (int, error) {
 func (s *Service) listInstanceVersions(q *httpapi.Request) (any, error) {
 	var software string
 	var version *string
-	err := s.Pool.QueryRow(q.Context(), `SELECT software, minecraft_version FROM instances WHERE id = $1`, q.ID()).Scan(&software, &version)
+	var pack bool // it only works with its own version
+	err := s.Pool.QueryRow(q.Context(), `SELECT software, minecraft_version, EXISTS (SELECT FROM volume_modpacks p WHERE p.volume_id = i.volume_id)
+		FROM instances i WHERE id = $1`, q.ID()).Scan(&software, &version, &pack)
 	if db.NotFound(err) {
 		return nil, httpapi.NotFound("server or proxy")
 	}
 	list := httpapi.List[release]{Items: []release{}}
-	if err != nil || version == nil {
+	if err != nil || version == nil || pack {
 		return list, err
 	}
 	all, err := s.sites.releases(q.Context(), software, *version)
@@ -156,10 +158,12 @@ type instance struct {
 	ID, HostID, Software string
 	Version              *string
 	Online               bool
+	Pack                 bool // made from a modpack, which fixes its versions
 }
 
 func (s *Service) instances(ctx context.Context) ([]instance, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT i.id, i.host_id, i.software, i.minecraft_version, h.status = 'online' FROM instances i
+	rows, err := s.Pool.Query(ctx, `SELECT i.id, i.host_id, i.software, i.minecraft_version, h.status = 'online',
+		EXISTS (SELECT FROM volume_modpacks p WHERE p.volume_id = i.volume_id) FROM instances i
 		JOIN hosts h ON h.id = i.host_id WHERE i.volume_id IS NOT NULL ORDER BY lower(i.name), i.id`)
 	if err != nil {
 		return nil, err
@@ -194,12 +198,12 @@ func (s *Service) view(ctx context.Context) (view, error) {
 	for _, i := range list {
 		f, version := s.found[i.ID], i.version()
 		v := instanceView{ID: i.ID, Plugins: f.plugins}
-		if newest := s.stable[i.Software]; version != "" && newest != "" && lifecycle.CompareVersions(newest, version) > 0 {
+		if newest := s.stable[i.Software]; version != "" && newest != "" && !i.Pack && lifecycle.CompareVersions(newest, version) > 0 {
 			v.Version = &newest
 		}
 		newest, known := s.newest[target{i.Software, version}]
 		// A server whose version was changed since is checked again soon.
-		if has := f.installed; known && has != nil && has.before(newest) && (version == "" || has.Version == version) {
+		if has := f.installed; known && !i.Pack && has != nil && has.before(newest) && (version == "" || has.Version == version) {
 			v.Software = &softwareView{has.label(i.Software), newest.label(i.Software)}
 		}
 		if v.Version != nil || v.Software != nil || v.Plugins > 0 {

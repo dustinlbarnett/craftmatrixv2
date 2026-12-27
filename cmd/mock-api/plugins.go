@@ -127,7 +127,7 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 		view := func(list []obj) []obj {
 			items := []obj{}
 			for _, p := range list {
-				v := merge(obj{"update": nil, "required_by": requiredBy(list, p)}, p)
+				v := merge(obj{"update": nil, "from_modpack": false, "required_by": requiredBy(list, p)}, p)
 				if p["version_id"] == "1.0.0" {
 					v["update"] = obj{"version_id": "1.1.0", "version_name": "1.1.0"}
 				}
@@ -139,7 +139,10 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 		if inst["software"] == "fabric" || inst["software"] == "forge" {
 			kind = "mod"
 		}
-		out := obj{"kind": kind, "items": view(installed(inst)), "staged": nil, "other_files": []string{}}
+		out := obj{"kind": kind, "modpack": nil, "items": view(installed(inst)), "staged": nil, "other_files": []string{}}
+		if p := m.modpacks[inst["volume_id"].(string)]; p != nil {
+			out["modpack"] = p
+		}
 		if s := m.staged[inst["volume_id"].(string)]; s != nil {
 			out["staged"] = obj{"state": s["state"], "error": s["error"], "items": view(s["items"].([]obj))}
 		}

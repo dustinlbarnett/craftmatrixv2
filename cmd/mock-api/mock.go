@@ -51,6 +51,7 @@ type mock struct {
 	archived  map[string]bool   // template ids
 	temporary map[string]bool   // ids of users who must choose a new password
 	plugins   map[string][]obj  // volume id to the plugins in use
+	modpacks  map[string]obj    // volume id to the modpack it was made from
 	staged    map[string]obj    // volume id to a change that is not in use
 	uploads   map[string]bool   // file name and SHA-256 of uploaded plugins
 	backedUp  map[string][]obj  // backup id to its plugins

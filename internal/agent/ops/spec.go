@@ -31,6 +31,8 @@ type Spec struct {
 		ProxyNetwork *string `json:"proxy_network"`
 	} `json:"network"`
 	ForwardingSecret *string `json:"forwarding_secret"`
+	// LoaderVersion pins Fabric or Forge to what a modpack was made with.
+	LoaderVersion string `json:"loader_version,omitempty"`
 }
 
 type Settings struct {
@@ -70,6 +72,7 @@ var (
 	volumeRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,200}$`)
 	imageRE    = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9._/:@-]{0,300}$`)
 	versionRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$`)
+	loaderRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$`)
 	propertyRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 )
 
@@ -94,6 +97,8 @@ func (s Spec) validate() error {
 		return bad("spec.image is not an image name")
 	case s.MinecraftVersion != nil && !versionRE.MatchString(*s.MinecraftVersion):
 		return bad("spec.minecraft_version is not a version")
+	case s.LoaderVersion != "" && (s.pluginDir() != "mods" || !loaderRE.MatchString(s.LoaderVersion)):
+		return bad("spec.loader_version is not a version of Fabric or Forge")
 	case s.CPULimit != nil && (*s.CPULimit < 0.01 || *s.CPULimit > 1024):
 		return bad("spec.cpu_limit is out of range")
 	case s.Network.ProxyNetwork != nil && !volumeRE.MatchString(*s.Network.ProxyNetwork):
@@ -172,6 +177,9 @@ func (s Spec) env() []string {
 	}
 	if s.MinecraftVersion != nil {
 		out = append(out, "VERSION="+*s.MinecraftVersion)
+	}
+	if s.LoaderVersion != "" {
+		out = append(out, map[string]string{"fabric": "FABRIC_LOADER_VERSION=", "forge": "FORGE_VERSION="}[s.Software]+s.LoaderVersion)
 	}
 	str := func(name string, v *string) {
 		if v != nil {

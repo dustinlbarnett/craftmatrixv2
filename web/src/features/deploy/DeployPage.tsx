@@ -2,12 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
-import { Button, Facts, Form, FormActions, LinkButton, Loading, Notice, Page, Section, Stack, TextAreaField, WizardSteps } from "@/components";
+import { Button, Facts, Form, FormActions, LinkButton, Loading, Notice, Page, Section, Stack, WizardSteps } from "@/components";
 import { megabytes, num } from "@/lib/format";
 import { worldFit } from "@/lib/version";
 import { GameFields } from "../servers/GameFields";
 import { badNames, emptyPlan, nameProblem, playerNames, toRequest, withTemplate, type Plan } from "./plan";
-import { EulaField, HostField, JoinFields, ResourceFields, TemplateFields, usePlacement, WorldVersion } from "./PlanFields";
+import { EulaField, HostField, JoinFields, PlayerFields, ResourceFields, TemplateFields, usePlacement, WorldVersion } from "./PlanFields";
 
 const steps = ["Template", "Access and host", "Settings", "Review"];
 
@@ -81,12 +81,7 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
           {step === 2 && template && (
             <>
               <GameFields value={plan.settings} onChange={(settings) => setPlan({ ...plan, settings })} kind={template.kind} deployed={volume !== null} />
-              {template.kind === "server" && !volume && (
-                <>
-                  <TextAreaField label="Whitelist" value={whitelist} onChange={setWhitelist} rows={2} hint="Player names, separated by spaces or commas" optional />
-                  <TextAreaField label="Operators" value={operators} onChange={setOperators} rows={2} hint="They can use every command in the game" error={wrong.length > 0 ? `Not a player name: ${wrong.join(", ")}` : null} optional />
-                </>
-              )}
+              {template.kind === "server" && !volume && <PlayerFields whitelist={whitelist} onWhitelist={setWhitelist} operators={operators} onOperators={setOperators} />}
             </>
           )}
           {step === 3 && template && (
@@ -106,11 +101,11 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
   );
 }
 
-export function Summary({ plan, template, host, proxy }: { plan: Plan; template: Schema["Template"]; host: string; proxy?: string }) {
+export function Summary({ plan, template, label = "Template", host, proxy }: { plan: Plan; template: Pick<Schema["Template"], "name" | "memory_mb">; label?: string; host: string; proxy?: string }) {
   return (
     <Facts items={[
       { label: "Name", value: plan.name },
-      { label: "Template", value: template.name },
+      { label, value: template.name },
       { label: "Host", value: host },
       { label: "Memory", value: megabytes(plan.memory ?? template.memory_mb) },
       { label: "CPU limit", value: plan.cpu ? `${num(plan.cpu)} cores` : "None" },

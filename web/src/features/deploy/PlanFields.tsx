@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, call, queries, type Schema } from "@/api";
-import { CheckboxField, ChoiceField, EmptyState, FieldRow, LinkButton, Loading, Notice, NumberField, SelectField, Stack, Text, TextField, TextLink } from "@/components";
+import { CheckboxField, ChoiceField, EmptyState, FieldRow, LinkButton, Loading, Notice, NumberField, SelectField, Stack, Text, TextAreaField, TextField, TextLink } from "@/components";
 import { megabytes } from "@/lib/format";
 import { worldFit } from "@/lib/version";
 import { AccessFields } from "../servers/SettingsTab";
 import { whoIsOn } from "../servers/ServerActions";
 import { softwareNames } from "../words";
-import { nameProblem, withTemplate, type Plan } from "./plan";
+import { badNames, nameProblem, playerNames, withTemplate, type Plan } from "./plan";
 
 type Props = { plan: Plan; onChange: (plan: Plan) => void };
 type Template = Schema["Template"];
@@ -46,9 +46,9 @@ export function usePlacement(plan: Plan, diskMb?: number) {
 }
 
 /** Lets the person pick a host. One that cannot fit the server says why. */
-export function HostField({ plan, hostId, onHost, only }: { plan: Plan; hostId: string; onHost: (id: string) => void; only?: string }) {
+export function HostField({ plan, hostId, onHost, only, diskMb }: { plan: Plan; hostId: string; onHost: (id: string) => void; only?: string; diskMb?: number }) {
   const hosts = useQuery(queries.hosts());
-  const placement = usePlacement(plan);
+  const placement = usePlacement(plan, diskMb);
   if (!hosts.data || !placement.data) return <Loading label="Checking which hosts have room" />;
   if (hosts.data.length === 0) return <EmptyState title="No hosts yet" actions={<LinkButton to="/hosts/new" kind="primary">Add host</LinkButton>} />;
   return (
@@ -61,6 +61,17 @@ export function HostField({ plan, hostId, onHost, only }: { plan: Plan; hostId: 
           : c && `${megabytes(c.memory_total_mb - c.memory_allocated_mb)} memory and ${megabytes(c.disk_free_mb)} disk free`,
       };
     })} />
+  );
+}
+
+/** The first players and operators. */
+export function PlayerFields({ whitelist, onWhitelist, operators, onOperators }: { whitelist: string; onWhitelist: (v: string) => void; operators: string; onOperators: (v: string) => void }) {
+  const wrong = [...badNames(playerNames(whitelist)), ...badNames(playerNames(operators))];
+  return (
+    <>
+      <TextAreaField label="Whitelist" value={whitelist} onChange={onWhitelist} rows={2} hint="Player names, separated by spaces or commas" optional />
+      <TextAreaField label="Operators" value={operators} onChange={onOperators} rows={2} hint="They can use every command in the game" error={wrong.length > 0 ? `Not a player name: ${wrong.join(", ")}` : null} optional />
+    </>
   );
 }
 
