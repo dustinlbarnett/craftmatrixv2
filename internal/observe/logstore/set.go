@@ -53,7 +53,41 @@ type open struct {
 	day   string
 	first int64
 	file  *os.File
-	text  []byte // the whole content. Only ever appended to
+	size  int64
+	// tail is the end of the content, in whole lines. Those who follow a log
+	// need no more than this, and the rest is read from the file. It is only
+	// ever appended to or replaced, so readers can keep a slice of it.
+	tail []byte
+}
+
+// keepTail is how much of an open block stays in memory. It can be twice as
+// much for a while.
+const keepTail = 32 << 10
+
+// grow adds lines that were written to the file.
+func (o *open) grow(lines []byte) {
+	o.size += int64(len(lines))
+	if len(o.tail)+len(lines) <= 2*keepTail {
+		o.tail = append(o.tail, lines...)
+		return
+	}
+	all := lines
+	if len(lines) < keepTail {
+		all = append(o.tail[:len(o.tail):len(o.tail)], lines...)
+	}
+	// At least the last line stays, however long it is.
+	from := min(max(0, len(all)-keepTail), len(all)-len(lastLine(all))-1)
+	if from > 0 && all[from-1] != '\n' {
+		from += bytes.IndexByte(all[from:], '\n') + 1
+	}
+	o.tail = bytes.Clone(all[from:])
+}
+
+// text reads the whole content from the file.
+func (o *open) text() ([]byte, error) {
+	b := make([]byte, o.size)
+	_, err := io.ReadFull(io.NewSectionReader(o.file, 0, o.size), b)
+	return b, err
 }
 
 func (o *open) name() string { return fmt.Sprintf("%s/%019d.log", o.day, o.first) }
@@ -150,10 +184,11 @@ func (l *Set) load() error {
 			}
 			continue
 		}
-		if o.text, err = os.ReadFile(path); err != nil {
+		text, err := os.ReadFile(path)
+		if err != nil {
 			return err
 		}
-		size := bytes.LastIndexByte(o.text, '\n') + 1 // the last write may be half done
+		size := bytes.LastIndexByte(text, '\n') + 1 // the last write may be half done
 		if len(l.state.Marks) > 0 {
 			if o.name() != l.state.Open {
 				size = 0 // started after the state was saved
@@ -161,7 +196,7 @@ func (l *Set) load() error {
 				size = min(size, int(l.state.Size))
 			}
 		}
-		if o.text = o.text[:size]; size == 0 {
+		if size == 0 {
 			if err := os.Remove(path); err != nil {
 				return err
 			}
@@ -173,8 +208,9 @@ func (l *Set) load() error {
 		if err := o.file.Truncate(int64(size)); err != nil {
 			return err
 		}
+		o.grow(text[:size])
 		l.open = o
-		if at, ok := lineTime(lastLine(o.text)); ok {
+		if at, ok := lineTime(lastLine(o.tail)); ok {
 			l.last = max(l.last, at)
 		}
 		if i < len(plains)-1 {
@@ -249,7 +285,7 @@ func (l *Set) Append(lines []Line, marks map[string]string) error {
 	for len(lines) > 0 {
 		at := max(lines[0].Time.UnixNano(), l.last+1)
 		day := time.Unix(0, at).UTC().Format(time.DateOnly)
-		if l.open != nil && (l.open.day != day || len(l.open.text) >= l.store.Block) {
+		if l.open != nil && (l.open.day != day || l.open.size >= int64(l.store.Block)) {
 			if err := l.compress(); err != nil {
 				return err
 			}
@@ -273,13 +309,13 @@ func (l *Set) Append(lines []Line, marks map[string]string) error {
 		}
 		if _, err := l.open.file.Write(add); err != nil {
 			// Lines that were half written must not stay.
-			return errors.Join(err, l.open.file.Truncate(int64(len(l.open.text))))
+			return errors.Join(err, l.open.file.Truncate(l.open.size))
 		}
 		if g := l.openGap(); g != nil {
 			to := time.Unix(0, at).UTC()
 			g.To = &to
 		}
-		l.open.text = append(l.open.text, add...)
+		l.open.grow(add)
 		l.last, l.dirty = last, true
 		lines = lines[n:]
 	}
@@ -313,16 +349,18 @@ func (l *Set) compress() error {
 	if err := l.save(); err != nil {
 		return err
 	}
-	if len(o.text) == 0 {
+	if o.size == 0 {
 		l.open = nil
 		o.file.Close()
 		return os.Remove(filepath.Join(l.dir, o.name()))
 	}
 	var buf bytes.Buffer
 	z := gzip.NewWriter(&buf)
-	z.Write(o.text)
+	if _, err := io.Copy(z, io.NewSectionReader(o.file, 0, o.size)); err != nil {
+		return err
+	}
 	z.Close()
-	last, _ := lineTime(lastLine(o.text))
+	last, _ := lineTime(lastLine(o.tail))
 	b := block{day: o.day, first: o.first, last: last, size: int64(buf.Len())}
 	if err := writeFile(filepath.Join(l.dir, b.name()), buf.Bytes()); err != nil {
 		return err
@@ -336,7 +374,7 @@ func (l *Set) compress() error {
 func (l *Set) save() error {
 	l.state.Open, l.state.Size, l.state.Last = "", 0, l.last
 	if l.open != nil {
-		l.state.Open, l.state.Size = l.open.name(), int64(len(l.open.text))
+		l.state.Open, l.state.Size = l.open.name(), l.open.size
 		if err := l.open.file.Sync(); err != nil {
 			return err
 		}
@@ -427,7 +465,7 @@ func (l *Set) summary() Summary {
 		add(b.day, b.size)
 	}
 	if l.open != nil {
-		add(l.open.day, int64(len(l.open.text)))
+		add(l.open.day, l.open.size)
 	}
 	return out
 }

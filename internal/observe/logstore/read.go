@@ -42,11 +42,11 @@ type Page struct {
 // part is a block to read, compressed or open.
 type part struct {
 	block
-	text []byte // of the open block
+	text []byte // of the open block, or its end if that is enough
 }
 
 // parts returns the blocks that can hold lines between two times.
-func (l *Set) parts(from, to int64) []part {
+func (l *Set) parts(from, to int64) ([]part, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var out []part
@@ -55,11 +55,17 @@ func (l *Set) parts(from, to int64) []part {
 			out = append(out, part{block: b})
 		}
 	}
-	if o := l.open; o != nil && l.last >= from && o.first <= to && len(o.text) > 0 {
-		n := len(o.text)
-		out = append(out, part{block{day: o.day, first: o.first, last: l.last}, o.text[:n:n]})
+	if o := l.open; o != nil && l.last >= from && o.first <= to && o.size > 0 {
+		text := o.tail[:len(o.tail):len(o.tail)]
+		if at, ok := lineTime(text); !ok || at > from && int64(len(text)) < o.size {
+			var err error
+			if text, err = o.text(); err != nil {
+				return nil, fmt.Errorf("stored log %s: %w", o.name(), err)
+			}
+		}
+		out = append(out, part{block{day: o.day, first: o.first, last: l.last}, text})
 	}
-	return out
+	return out, nil
 }
 
 // content returns the lines of a part. A block that expired just now is empty.
@@ -134,7 +140,10 @@ func (l *Set) Read(ctx context.Context, q Query) (Page, error) {
 		s := strconv.FormatInt(at, 10)
 		out.NextCursor, bottom = &s, at
 	}
-	parts := l.parts(from, top)
+	parts, err := l.parts(from, top)
+	if err != nil {
+		return Page{}, err
+	}
 search:
 	for _, p := range slices.Backward(parts) {
 		if err := ctx.Err(); err != nil {
@@ -197,7 +206,11 @@ func (l *Set) After(at time.Time, limit int) ([]Line, <-chan struct{}, error) {
 	l.mu.Unlock()
 	var out []Line
 	from := clamp(at) + 1
-	for _, p := range l.parts(from, 1<<63-1) {
+	parts, err := l.parts(from, 1<<63-1)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, p := range parts {
 		b, err := l.content(p)
 		if err != nil {
 			return nil, nil, err
@@ -261,7 +274,11 @@ func (l *Set) Text(ctx context.Context, w io.Writer, from, to time.Time) error {
 		return nil
 	}
 	var line []byte
-	for _, p := range l.parts(a, b) {
+	parts, err := l.parts(a, b)
+	if err != nil {
+		return err
+	}
+	for _, p := range parts {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

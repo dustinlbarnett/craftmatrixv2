@@ -46,7 +46,8 @@ type sampler struct {
 	dir    string
 
 	mu    sync.Mutex
-	items []Sample // oldest first
+	items []Sample           // oldest first
+	ids   map[string]*string // one copy of each instance id for all samples
 
 	// Only used by run.
 	host     cpuTimes
@@ -57,7 +58,7 @@ type sampler struct {
 }
 
 func newSampler(o Options, e *engine) (*sampler, error) {
-	s := &sampler{Options: o, engine: e, dir: filepath.Join(o.StateDir, "metrics"), used: map[string]int64{}}
+	s := &sampler{Options: o, engine: e, dir: filepath.Join(o.StateDir, "metrics"), used: map[string]int64{}, ids: map[string]*string{}}
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -75,6 +76,9 @@ func newSampler(o Options, e *engine) (*sampler, error) {
 		for in.Scan() {
 			var x Sample
 			if json.Unmarshal(in.Bytes(), &x) == nil && x.Time.After(oldest) { // the last line may be half written
+				if x.Instance != nil {
+					x.Instance = s.instance(*x.Instance)
+				}
 				s.items = append(s.items, x)
 			}
 		}
@@ -82,6 +86,15 @@ func newSampler(o Options, e *engine) (*sampler, error) {
 	}
 	slices.SortStableFunc(s.items, func(a, b Sample) int { return a.Time.Compare(b.Time) })
 	return s, nil
+}
+
+// instance returns the shared copy of an id. A day has thousands of samples of
+// each instance.
+func (s *sampler) instance(id string) *string {
+	if s.ids[id] == nil {
+		s.ids[id] = &id
+	}
+	return s.ids[id]
 }
 
 // after returns samples newer than a time, and whether there are more. It
@@ -219,7 +232,15 @@ func (s *sampler) keep(items []Sample) {
 	// After the clock was set back, samples from the future would never be read
 	// in order again.
 	s.items = slices.DeleteFunc(s.items, func(x Sample) bool { return !x.Time.Before(at) || x.Time.Before(at.Add(-keepSamples)) })
-	s.items = append(s.items, items...)
+	for _, x := range items {
+		if x.Instance != nil {
+			x.Instance = s.instance(*x.Instance)
+		}
+		s.items = append(s.items, x)
+	}
+	if len(s.ids) > 2*len(items)+100 { // most belong to removed instances
+		clear(s.ids)
+	}
 
 	var b []byte
 	for _, x := range items {

@@ -61,7 +61,7 @@ func (m *mock) seed() {
 	}
 	tpl(tplPaper, "Paper 1.21.4", "server", "paper", "1.21.4", imgServer, 4096)
 	tpl(tplFabric, "Fabric 1.21.4", "server", "fabric", "1.21.4", imgServer, 6144)
-	tpl(tplProxy, "Velocity", "proxy", "velocity", nil, imgProxy, 1024)
+	tpl(tplProxy, "Velocity", "proxy", "velocity", nil, imgProxy, 512)
 
 	inst := func(id, name, tplID, host, exposure string, port, proxy any) {
 		t, vol := m.find("templates", tplID), newID()
