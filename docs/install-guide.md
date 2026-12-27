@@ -99,6 +99,18 @@ sudo ./craftmatrix install --certificate files
 
 After you replace the files, run `sudo docker restart craftmatrix-caddy-1`.
 
+### Use Cloudflare's proxy
+
+The console works behind Cloudflare's proxy, the orange cloud, and needs no setting for it. The audit log and the limits for sign-in still use the real address of each visitor. Someone who goes around Cloudflare cannot make up an address.
+
+1. Install with a domain and a public certificate while its DNS record is still **DNS only**. Open the console once to see that the certificate works.
+2. In Cloudflare, open **SSL/TLS** and set the encryption mode to **Full (strict)**. With **Flexible**, the browser reports too many redirects.
+3. Set the console's DNS record to **Proxied**.
+
+- **Ports:** keep 80 and 443 open. Cloudflare and the renewal of the certificate need them.
+- **Players:** the address that players join with must stay **DNS only**, because this proxy does not carry Minecraft. Also give each game host its IP address in the console, and not a proxied name.
+- **Large files:** Cloudflare refuses [uploads over 100 MB](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/) with the Free and Pro plans. This affects single files in the file manager. Worlds and servers that you import are sent in smaller pieces, so they can be larger.
+
 ### Install the console as an app
 
 The console can have its own icon and window on a computer or phone. The browser must trust the certificate, so [do that first](#trust-a-private-certificate) if the machine made its own. Open the console, then:
@@ -305,6 +317,7 @@ If an update changes the agent, the console marks those hosts. Open the host, ch
 | `a database of an earlier installation is still here` | The settings in `deploy/.env` are gone. Restore a backup, or delete the old data as the message says |
 | The browser does not reach the console | Check the address, and that no firewall blocks port 443. `sudo ./craftmatrix status` shows whether everything runs |
 | The browser says that the domain's certificate is wrong | The domain must point to this machine, and ports 80 and 443 must be open to the internet. `sudo ./craftmatrix logs caddy` names the reason |
+| The browser reports too many redirects behind Cloudflare | Set Cloudflare's encryption mode to [Full (strict)](#use-cloudflares-proxy) |
 | "Too many attempts" when signing in | Wait up to 15 minutes |
 | Codes from the app are refused | The clock of the control plane or of your phone is wrong. Codes depend on the time |
 
