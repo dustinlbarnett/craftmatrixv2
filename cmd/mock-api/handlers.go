@@ -670,6 +670,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 	m.pluginHandlers(h)
 	m.logHandlers(h)
 	m.settingsHandlers(h)
+	m.alertHandlers(h)
 
 	// Import
 	h["listImports"] = func(*req) any { return m.list("imports", nil) }

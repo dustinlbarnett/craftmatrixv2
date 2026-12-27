@@ -32,6 +32,7 @@ tags:
   - {name: logs, description: Logs operations}
   - {name: metrics, description: Metrics operations}
   - {name: imports, description: Imports operations}
+  - {name: alerts, description: Alerts operations}
 security:
   - session: []
 
@@ -1156,8 +1157,9 @@ paths:
       x-min-role: viewer
       summary: Live updates as server-sent events
       description: |
-        Event names are `job`, `batch`, `instance`, `host` and `import`. The
-        data is the full object with the same schema as its GET operation.
+        Event names are `job`, `batch`, `instance`, `host`, `import` and
+        `alert`. The data is the full object with the same schema as its GET
+        operation, and for an alert that of `Alert`.
         Events are not replayed, so reload the lists after a reconnect.
       responses:
         '200': {description: Event stream, content: {text/event-stream: {schema: {type: string}}}}
@@ -1528,6 +1530,119 @@ paths:
         '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/Retention'}}}}
         default: {$ref: '#/components/responses/Error'}
 
+  # -------------------------------------------------------------- M11 alerts
+  /alerts:
+    get:
+      operationId: listAlerts
+      tags: [alerts]
+      x-module: M11
+      x-min-role: viewer
+      summary: Problems of servers and hosts, newest first
+      description: |
+        Every open problem, and the last 100 that are over. Those are kept for 30 days.
+      responses:
+        '200': {description: Alerts, content: {application/json: {schema: {$ref: '#/components/schemas/AlertList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /alert-settings:
+    get:
+      operationId: getAlertSettings
+      tags: [alerts]
+      x-module: M11
+      x-min-role: viewer
+      summary: When high use becomes an alert
+      responses:
+        '200': {description: Limits, content: {application/json: {schema: {$ref: '#/components/schemas/AlertSettings'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: updateAlertSettings
+      tags: [alerts]
+      x-module: M11
+      x-min-role: admin
+      summary: Change when high use becomes an alert
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AlertSettings'}}}}
+      responses:
+        '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/AlertSettings'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /alert-channels:
+    get:
+      operationId: listAlertChannels
+      tags: [alerts]
+      x-module: M11
+      x-min-role: viewer
+      summary: Where alerts are sent
+      description: |
+        Your own phones and browsers. Admins also see the Discord channels. The
+        webhook addresses are never returned.
+      responses:
+        '200': {description: Channels, content: {application/json: {schema: {$ref: '#/components/schemas/AlertChannelList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /alert-channels/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      operationId: updateAlertChannel
+      tags: [alerts]
+      x-module: M11
+      x-min-role: viewer
+      summary: Change the name of a channel, or what it receives
+      description: |
+        People can change their own devices, and Admins the Discord channels.
+        Anything else is `not_found`.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AlertChannelUpdate'}}}}
+      responses:
+        '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/AlertChannel'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: deleteAlertChannel
+      tags: [alerts]
+      x-module: M11
+      x-min-role: viewer
+      summary: Stop sending alerts to a channel
+      responses:
+        '204': {description: Removed}
+        default: {$ref: '#/components/responses/Error'}
+  /alert-channels/{id}/test:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: testAlertChannel
+      tags: [alerts]
+      x-module: M11
+      x-min-role: viewer
+      summary: Send a test message now
+      description: |
+        Fails with `alert_not_sent` and the reason.
+      responses:
+        '204': {description: Accepted by the push service or Discord}
+        default: {$ref: '#/components/responses/Error'}
+  /push-devices:
+    put:
+      operationId: savePushDevice
+      tags: [alerts]
+      x-module: M11
+      x-min-role: viewer
+      summary: Send alerts to the phone or browser that asks
+      description: |
+        Saves what `PushManager.subscribe()` returned. The same browser is saved
+        only once, and belongs to the person who saved it last. Only the push
+        services of the known browsers are accepted.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PushDevice'}}}}
+      responses:
+        '200': {description: Saved, content: {application/json: {schema: {$ref: '#/components/schemas/AlertChannel'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /discord-channels:
+    post:
+      operationId: addDiscordChannel
+      tags: [alerts]
+      x-module: M11
+      x-min-role: admin
+      summary: Send alerts to a Discord channel
+      description: |
+        Sends a first message through the webhook. If Discord does not take it,
+        nothing is saved and the call fails with `alert_not_sent`.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DiscordChannel'}}}}
+      responses:
+        '201': {description: Added, content: {application/json: {schema: {$ref: '#/components/schemas/AlertChannel'}}}}
+        default: {$ref: '#/components/responses/Error'}
+
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: cm_session}
@@ -1564,7 +1679,7 @@ components:
                  port_unavailable, unsupported_software, already_behind_proxy, eula_not_accepted,
                  world_upgrade_not_confirmed, world_downgrade, forwarding_change_not_confirmed, confirmation_mismatch, last_admin, too_large,
                  offset_mismatch, enrollment_failed, agent_unreachable, agent_outdated, stale_revision, locked_setting, file_not_allowed, plugin_incompatible, missing_dependency, plugin_locked,
-                 plugin_manual_download, download_mismatch, source_unavailable, source_key_missing, source_key_rejected, storage_refused, rate_limited, internal]
+                 plugin_manual_download, download_mismatch, source_unavailable, source_key_missing, source_key_rejected, storage_refused, alert_not_sent, rate_limited, internal]
         message: {type: string, description: Plain text that can be shown to the user}
         details: {type: object, additionalProperties: true}
     Role: {type: string, enum: [viewer, operator, admin]}
@@ -2851,3 +2966,72 @@ components:
         created_at: {type: string, format: date-time}
         expires_at: {type: string, format: date-time}
     ImportList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Import'}}}}
+
+    AlertCategory: {type: string, enum: [offline, performance, failure], description: 'Servers and hosts that are down, high use, and backups or restarts that failed'}
+    AlertCategories: {type: array, uniqueItems: true, maxItems: 3, items: {$ref: '#/components/schemas/AlertCategory'}}
+    Alert:
+      type: object
+      required: [id, kind, category, title, detail, link, opened_at, resolved_at]
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string, enum: [host_offline, server_down, host_cpu, host_memory, host_disk, server_cpu, backup_failed, backup_copy_failed, schedule_failed]}
+        category: {$ref: '#/components/schemas/AlertCategory'}
+        title: {type: string, description: Such as lobby has crashed}
+        detail: {type: string}
+        link: {type: string, description: Page of the console about it}
+        opened_at: {type: string, format: date-time}
+        resolved_at: {type: string, format: date-time, nullable: true, description: Null while the problem is there}
+    AlertList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Alert'}}}}
+    AlertSettings:
+      type: object
+      additionalProperties: false
+      required: [cpu_percent, memory_percent, disk_percent, minutes]
+      properties:
+        cpu_percent: {type: integer, minimum: 50, maximum: 100, description: 'Of a host, and of a server that has a CPU limit'}
+        memory_percent: {type: integer, minimum: 50, maximum: 100, description: Of a host}
+        disk_percent: {type: integer, minimum: 50, maximum: 100, description: 'Of a host. Under 2 GB of free space is always an alert'}
+        minutes: {type: integer, minimum: 2, maximum: 60, description: How long the average CPU or memory use has to be that high}
+    AlertChannel:
+      type: object
+      required: [id, type, name, categories, endpoint, created_at, last_sent_at, error]
+      properties:
+        id: {type: string, format: uuid}
+        type: {type: string, enum: [push, discord]}
+        name: {type: string}
+        categories: {$ref: '#/components/schemas/AlertCategories'}
+        endpoint: {type: string, nullable: true, description: 'Of a phone or browser, so that it finds itself in the list'}
+        created_at: {type: string, format: date-time}
+        last_sent_at: {type: string, format: date-time, nullable: true}
+        error: {type: string, nullable: true, description: Why the last message could not be sent}
+    AlertChannelList:
+      type: object
+      required: [items, push_key]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AlertChannel'}}
+        push_key: {type: string, description: 'applicationServerKey for PushManager.subscribe(), as base64url'}
+    AlertChannelName: {type: string, minLength: 1, maxLength: 64}
+    AlertChannelUpdate:
+      type: object
+      additionalProperties: false
+      required: [name, categories]
+      properties:
+        name: {$ref: '#/components/schemas/AlertChannelName'}
+        categories: {$ref: '#/components/schemas/AlertCategories'}
+    PushDevice:
+      type: object
+      additionalProperties: false
+      required: [name, endpoint, p256dh, auth]
+      properties:
+        name: {$ref: '#/components/schemas/AlertChannelName'}
+        endpoint: {type: string, minLength: 1, maxLength: 2000}
+        p256dh: {type: string, pattern: '^[A-Za-z0-9_-]{87}=?$'}
+        auth: {type: string, pattern: '^[A-Za-z0-9_-]{22}(==)?$'}
+        categories: {$ref: '#/components/schemas/AlertCategories'}
+    DiscordChannel:
+      type: object
+      additionalProperties: false
+      required: [name, webhook_url, categories]
+      properties:
+        name: {$ref: '#/components/schemas/AlertChannelName'}
+        webhook_url: {type: string, format: password, minLength: 1, maxLength: 500}
+        categories: {$ref: '#/components/schemas/AlertCategories'}

@@ -51,6 +51,10 @@ export const queries = {
       refetchInterval: (q) => (q.state.data && q.state.data.state !== "running" && q.state.data.rollback !== "running" ? false : 5_000),
     }),
 
+  alerts: () => queryOptions({ queryKey: ["alerts"], queryFn: () => items(call(api.GET("/alerts"))) }),
+  alertChannels: () => queryOptions({ queryKey: ["alert-channels"], queryFn: () => call(api.GET("/alert-channels")) }),
+  alertSettings: () => queryOptions({ queryKey: ["alert-settings"], queryFn: () => call(api.GET("/alert-settings")) }),
+
   backups: () =>
     queryOptions({
       queryKey: ["backups"],

@@ -269,6 +269,19 @@ func TestEveryOperation(t *testing.T) {
 	c.call("GET", "/retention", nil, 200)
 	c.call("PUT", "/retention", obj{"log_days": 7, "metric_days": 30}, 400)
 	c.call("PUT", "/retention", obj{"log_days": 60, "metric_days": 30}, 200)
+	limits := obj{"cpu_percent": 80, "memory_percent": 90, "disk_percent": 90, "minutes": 10}
+	c.call("GET", "/alert-settings", nil, 200)
+	c.call("PUT", "/alert-settings", limits, 200)
+	if n := len(c.call("GET", "/alerts", nil, 200)["items"].([]any)); n != 2 {
+		t.Fatal("alerts:", n)
+	}
+	phone := s(c.call("PUT", "/push-devices", obj{"name": "Pixel", "endpoint": "https://push.example/1", "p256dh": strings.Repeat("A", 87), "auth": strings.Repeat("A", 22)}, 200), "id")
+	c.call("POST", "/discord-channels", obj{"name": "ops", "webhook_url": "https://discord.com/api/webhooks/1/wrong", "categories": []string{}}, 409)
+	c.call("POST", "/discord-channels", obj{"name": "ops", "webhook_url": "https://discord.com/api/webhooks/1/x", "categories": []string{"offline"}}, 201)
+	c.call("PUT", "/alert-channels/"+phone, obj{"name": "Pixel", "categories": []string{"offline"}}, 200)
+	c.call("POST", "/alert-channels/"+phone+"/test", nil, 204)
+	c.call("DELETE", "/alert-channels/"+phone, nil, 204)
+	c.call("GET", "/alert-channels", nil, 200)
 	c.call("GET", "/hosts/"+hostA+"/metrics", nil, 200)
 	month := time.Now().AddDate(0, 0, -29).UTC().Format(time.RFC3339)
 	series := c.call("GET", at+"/metrics?max_points=300&from="+month, nil, 200)

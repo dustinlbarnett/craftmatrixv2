@@ -6,6 +6,7 @@ import { AppShell, Button, EmptyState, GateLayout, LinkButton, Loading, Menu, No
 import { getMode, setMode, type Mode } from "@/theme";
 import { SignIn } from "@/features/auth/SignIn";
 import { InstallNotice } from "./InstallNotice";
+import { forgetDevice, renewDevice } from "./push";
 import { navigation, screens } from "./screens";
 import { allows, SessionContext, useUser } from "./session";
 
@@ -63,6 +64,8 @@ function SignedIn() {
 function Frame() {
   const user = useUser();
   const connected = useLiveUpdates();
+  useEffect(() => void renewDevice().catch(() => {}), []); // the next start tries again
+  useOpenedAlerts();
   const groups = navigation
     .map((g) => ({ ...g, items: g.items.filter((i) => allows(user.role, i.role ?? "viewer")) }))
     .filter((g) => g.items.length > 0);
@@ -82,11 +85,24 @@ function Frame() {
   );
 }
 
+/** A click on a notification comes here if the console is open already. */
+function useOpenedAlerts() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const listen = (e: MessageEvent<{ open?: string }>) => { if (e.data?.open) void navigate(e.data.open); };
+    navigator.serviceWorker?.addEventListener("message", listen);
+    return () => navigator.serviceWorker?.removeEventListener("message", listen);
+  }, [navigate]);
+}
+
 function AccountMenu() {
   const user = useUser();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const signOut = useAction(() => call(api.DELETE("/auth/session")), {
+  const signOut = useAction(async () => {
+    await forgetDevice(); // whoever signs in next should not get this person's alerts
+    return call(api.DELETE("/auth/session"));
+  }, {
     onSuccess: () => {
       queryClient.clear();
       void navigate("/sign-in");

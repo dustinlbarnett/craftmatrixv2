@@ -17,6 +17,7 @@ export const actions: Record<string, string> = {
   createImport: "Start import", cancelImport: "Cancel import", deployImport: "Import server",
   updatePluginSource: "Change plugin source", changePlugins: "Change plugins", discardPluginChanges: "Drop plugin changes", uploadPluginFile: "Upload plugin",
   downloadLogs: "Download logs", updateRetention: "Change how long data is kept",
+  updateAlertSettings: "Change alert limits", savePushDevice: "Turn on alerts on a device", addDiscordChannel: "Add Discord channel", updateAlertChannel: "Change alert channel", deleteAlertChannel: "Remove alert channel",
 };
 
 /** Jobs report their end as `job.` and the type. Unknown names are shown as they are. */

@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"craftmatrix/internal/alerts"
 	"craftmatrix/internal/hosts"
 	"craftmatrix/internal/identity"
 	"craftmatrix/internal/imports"
@@ -123,6 +124,11 @@ func run(ctx context.Context) error {
 	inventory.OnRemove(monitoring.HostRemoved)
 	inventory.OnOnline(monitoring.HostOnline)
 
+	alerting, err := alerts.New(ctx, alerts.Config{Pool: pool, Box: box, Hub: hub, ConsoleURL: setting("PUBLIC_URL", ""), UserAgent: "CraftMatrix/" + version})
+	if err != nil {
+		return err
+	}
+
 	api, err := httpapi.New(httpapi.Config{Auth: accounts, TrustedProxies: proxies})
 	if err != nil {
 		return err
@@ -134,6 +140,7 @@ func run(ctx context.Context) error {
 	api.Handle(addons.Handlers())
 	api.Handle(uploads.Handlers())
 	api.Handle(monitoring.Handlers())
+	api.Handle(alerting.Handlers())
 	for _, streams := range []map[string]httpapi.Stream{inventory.Streams(), runner.Streams(), servers.Streams(), addons.Streams(), uploads.Streams(), monitoring.Streams()} {
 		for op, h := range streams {
 			api.HandleStream(op, h)
@@ -155,6 +162,7 @@ func run(ctx context.Context) error {
 	parts.Go(func() { servers.Run(ctx) })
 	parts.Go(func() { addons.Run(ctx) })
 	parts.Go(func() { monitoring.Run(ctx) })
+	parts.Go(func() { alerting.Run(ctx) })
 	parts.Go(func() {
 		if err := runner.Run(ctx); err != nil {
 			stop(err)

@@ -74,5 +74,9 @@ INSERT INTO backup_storage (id, name, provider, endpoint, region, bucket, access
 SELECT pg_temp.must_fail('restart schedule with a storage', $$INSERT INTO schedules (name, action, instance_id, cron, timezone, next_run_at, storage_id) VALUES ('b', 'restart', '00000000-0000-4000-8000-000000000041', '0 4 * * *', 'UTC', now(), '00000000-0000-4000-8000-000000000051')$$);
 SELECT pg_temp.must_fail('copy without a storage', $$INSERT INTO backups (host_id, instance_id, volume_id, name, kind, software, origin, requester_name, copy_state) VALUES ('00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041', '00000000-0000-4000-8000-000000000031', 's1', 'server', 'fabric', 'manual', 'x', 'waiting')$$);
 SELECT pg_temp.must_fail('upload with an instance', $$INSERT INTO jobs (type, host_id, instance_id, requester_name) VALUES ('upload_backup', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041', 'x')$$);
+INSERT INTO alerts (kind, subject_id, title, detail, link) VALUES ('server_down', '00000000-0000-4000-8000-000000000041', 't', 'd', '/');
+SELECT pg_temp.must_fail('the same open alert twice', $$INSERT INTO alerts (kind, subject_id, title, detail, link) VALUES ('server_down', '00000000-0000-4000-8000-000000000041', 't', 'd', '/')$$);
+SELECT pg_temp.must_fail('phone without a user', $$INSERT INTO alert_channels (type, name, address_enc, address_hash, categories) VALUES ('push', 'x', 'x', 'x', '{offline}')$$);
+SELECT pg_temp.must_fail('unknown alert category', $$INSERT INTO alert_channels (type, name, address_enc, address_hash, categories) VALUES ('discord', 'x', 'x', 'x', '{weather}')$$);
 ROLLBACK;
 \echo constraints ok
