@@ -702,6 +702,8 @@ func TestEveryOperation(t *testing.T) {
 	mock("hosts/"+hostB+"/status", obj{"status": "offline"})
 	c.call("POST", "/instances/"+instSurv+"/restart", obj{}, 409)
 	mock("hosts/"+hostB+"/status", obj{"status": "online"})
+	c.call("POST", "/hosts/"+hostB+"/agent-update", nil, 202)
+	c.call("POST", "/hosts/"+hostB+"/agent-update", nil, 409)
 
 	// Import, with a resumed upload
 	imp := c.call("POST", "/imports", obj{"host_id": hostA, "content": "world", "filename": "old.zip", "size_bytes": 6}, 201)

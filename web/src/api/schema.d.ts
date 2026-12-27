@@ -295,6 +295,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/{id}/agent-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update the agent to the version of the control plane
+         * @description The control plane sends the program to the host, which installs it and
+         *     restarts the agent. Servers keep running. If the new version does not
+         *     start, the old one comes back. `agent_update` of the host tells how it
+         *     goes.
+         *
+         *     Fails with `agent_outdated` if `agent_updatable` is false, with
+         *     `wrong_state` if the agent is not outdated or already being updated, and
+         *     with `instance_busy` while a job runs on the host.
+         */
+        post: operations["updateAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/wireguard-settings": {
         parameters: {
             query?: never;
@@ -2083,8 +2112,21 @@ export interface components {
             /** Format: date-time */
             last_seen_at: string | null;
             agent_version?: string | null;
-            /** @description The agent is older than the control plane. Run the install command again to update it */
+            /** @description The agent is older than the control plane */
             agent_outdated: boolean;
+            /** @description updateAgent works on this host. False for agents from before it existed, until the install command has run once more */
+            agent_updatable: boolean;
+            /** @description An update that runs, or the last one if it failed. Null otherwise */
+            agent_update: {
+                /** @enum {string} */
+                state: "running" | "failed";
+                /** @description The new version */
+                version: string;
+                /** @description Why it failed */
+                message: string | null;
+                /** Format: date-time */
+                started_at: string;
+            } | null;
             /** @description Latest results from the host. Empty until it is enrolled */
             checks: components["schemas"]["HostCheck"][];
             /** @description Null once enrolled */
@@ -3924,6 +3966,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstallCommand"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Host"];
                 };
             };
             default: components["responses"]["Error"];

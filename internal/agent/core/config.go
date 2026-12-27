@@ -43,6 +43,9 @@ type Config struct {
 	// the certificates still keep everyone else out.
 	ControlPlane []string `json:"control_plane,omitempty"`
 	HelperSocket string   `json:"helper_socket,omitempty"`
+	// ControlPlaneCA is the SHA-256 of the certificate whose key signs updates.
+	// Without it, the root helper installs none.
+	ControlPlaneCA string `json:"control_plane_ca,omitempty"`
 }
 
 func LoadConfig(path string) (Config, error) {

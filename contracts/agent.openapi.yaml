@@ -49,6 +49,28 @@ paths:
       responses:
         '200': {description: Status, content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /agent:
+    put:
+      operationId: updateAgent
+      x-module: M4
+      summary: Replace the agent with another version and restart it
+      description: |
+        The answer comes once the program is checked and its installation has
+        begun. The agent then restarts, and `update` in the status tells how it
+        went. No server is touched. `operation_running` means that an operation
+        would be cut off, and `update_refused` that the root helper does not
+        accept this update. See Updates in agent-protocol.md.
+      parameters:
+        - {name: id, in: query, required: true, description: Identifies this update. It works once, schema: {type: string, format: uuid}}
+        - {name: version, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 64, pattern: '^[0-9A-Za-z.+-]+$'}}
+        - {name: arch, in: query, required: true, schema: {$ref: '#/components/schemas/Arch'}}
+        - {name: sha256, in: query, required: true, description: Of the body, schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
+        - {name: issued_at, in: query, required: true, description: Unix time in seconds, schema: {type: integer, format: int64, minimum: 0}}
+        - {name: signature, in: query, required: true, description: 'By the key of the CA, over the five values above. Base64 for URLs, without padding', schema: {type: string, maxLength: 200, pattern: '^[A-Za-z0-9_-]+$'}}
+      requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+      responses:
+        '202': {description: The installation has begun}
+        default: {$ref: '#/components/responses/Error'}
   /operations:
     get:
       operationId: listOperations
@@ -389,7 +411,7 @@ components:
         code:
           type: string
           enum: [invalid_request, not_found, instance_busy, operation_mismatch, operation_running, offset_mismatch, hash_mismatch, stale_file, file_not_allowed, file_exists,
-                 too_large, not_enough_disk, not_enrolled, already_enrolled, bad_certificate, wrong_network_mode, network_failed, internal]
+                 too_large, not_enough_disk, update_refused, not_enrolled, already_enrolled, bad_certificate, wrong_network_mode, network_failed, internal]
         message: {type: string}
     EnrollmentBegin:
       type: object
@@ -441,12 +463,30 @@ components:
               public_key: {type: string, pattern: '^[A-Za-z0-9+/]{43}=$'}
               endpoint: {type: string}
               address: {type: string, format: ipv4, description: The only address accepted from this host}
+    Arch: {type: string, enum: [amd64, arm64]}
     Status:
       type: object
       required: [checks, network_revision, host_id, agent_version, engine, cpu_count, memory_total_mb, memory_free_mb, disk_total_mb, disk_free_mb, used_ports, certificate_expires_at, instances]
       properties:
         host_id: {type: string, format: uuid}
         agent_version: {type: string}
+        update:
+          type: object
+          nullable: true
+          description: Missing or null if `updateAgent` does not work on this host, until the install command has run once more
+          required: [arch, last]
+          properties:
+            arch: {$ref: '#/components/schemas/Arch'}
+            last:
+              type: object
+              nullable: true
+              description: The newest update that was sent. Null if there was none
+              required: [id, version, state, message]
+              properties:
+                id: {type: string, format: uuid}
+                version: {type: string}
+                state: {type: string, enum: [running, succeeded, failed]}
+                message: {type: string, nullable: true, description: Why it failed}
         checks: {type: array, items: {$ref: '#/components/schemas/HostCheck'}}
         network_revision: {type: string, nullable: true, description: Null until a list was applied}
         engine:

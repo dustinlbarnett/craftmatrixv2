@@ -62,6 +62,8 @@ func main() {
 		err = install.Install(os.Args[2:])
 	case "uninstall":
 		err = install.Uninstall(os.Args[2:])
+	case netd.UpdateCommand:
+		err = install.Update()
 	case install.RemoveCommand:
 		err = removeServers(slices.Contains(os.Args[2:], "--delete-data"))
 	case "version":
