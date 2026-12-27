@@ -69,8 +69,7 @@ func setup(t *testing.T) *fixture {
 	f.sites.use(f.Service)
 	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, Mods: f.Service, Plugins: f.Service, Started: f.Started, CheckEvery: time.Hour,
 		Versions: fakeVersions{}, Modpacks: f.Service})
-	f.servers, f.Servers = servers, servers
-	f.Settings = servers
+	f.servers, f.Servers, f.Settings = servers, servers, servers
 	inventory.OnRemove(runner.HostRemoved)
 	inventory.OnRemove(servers.HostRemoved)
 	inventory.Observe(servers.Observe)

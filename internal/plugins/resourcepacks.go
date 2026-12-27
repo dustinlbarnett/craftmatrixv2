@@ -34,7 +34,7 @@ var sha1Text = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 func (s *store) packs() string                { return filepath.Join(s.dir, "packs") }
 func (s *store) served(sha string) string     { return filepath.Join(s.packs(), sha+".zip") }
-func (s *store) packUpload(sha string) string { return filepath.Join(s.dir, "pack-"+sha) }
+func (s *store) packUpload(sha string) string { return filepath.Join(s.dir, "resource-pack-"+sha) }
 
 func (s *Service) packAddress(sha string) string {
 	return strings.TrimRight(s.PlayerURL, "/") + servedAt + sha + ".zip"
@@ -154,7 +154,7 @@ func largestPack(version string) int64 {
 	case version != "" && lifecycle.CompareVersions(version, "1.18") < 0:
 		return 100 << 20
 	}
-	return maxGamePack
+	return maxZip
 }
 
 func (s *Service) saveResourcePack(q *httpapi.Request) (any, error) {
@@ -248,7 +248,7 @@ func (s *Service) preparePack(ctx context.Context, x server, v packVersion) (add
 			return "", "", err
 		}
 		if i.Size > limit {
-			return "", "", errTooLarge(limit)
+			return "", "", tooLarge(limit)
 		}
 		return s.packAddress(v.VersionID), v.VersionID, s.rememberPack(ctx, v.VersionID, true, v.VersionID, i)
 	}
@@ -258,7 +258,7 @@ func (s *Service) preparePack(ctx context.Context, x server, v packVersion) (add
 	}
 	r := get.release
 	if r.Size > limit {
-		return "", "", errTooLarge(limit)
+		return "", "", tooLarge(limit)
 	}
 	if v.Source == "modrinth" && sha1Text.MatchString(r.SHA1) && r.Size > 0 {
 		return r.URL, r.SHA1, s.rememberPack(ctx, r.URL, false, r.SHA1, i)
@@ -327,7 +327,7 @@ var packFileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,120}\.zip$`
 
 func (s *Service) uploadResourcePack(q *httpapi.Request) (any, error) {
 	h := sha1.New()
-	r, err := s.files.uploaded(q.Body, h, maxGamePack)
+	r, err := s.files.uploaded(q.Body, h, maxZip)
 	if err != nil {
 		return nil, err
 	}

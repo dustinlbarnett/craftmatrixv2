@@ -48,13 +48,12 @@ type mock struct {
 	subnet    string // WireGuard range
 	files     map[string]mocklog.Files
 	players   map[string]*mocklog.Players
-	packs     map[string]map[string]obj // known data packs by file name
-	offered   map[string]obj            // resource packs by address, not by instance
 	archived  map[string]bool           // template ids
 	worldFrom map[string]obj            // imports by the id of the job that replaces a world
 	versionOf map[string]string         // of the world in an import from CurseForge
 	temporary map[string]bool           // ids of users who must choose a new password
 	plugins   map[string][]obj          // volume id to the plugins in use
+	modpacks  map[string]obj            // volume id to the modpack it was made from
 	staged    map[string]obj            // volume id to a change that is not in use
 	uploads   map[string]bool           // file name and SHA-256 of uploaded plugins
 	backedUp  map[string][]obj          // backup id to its plugins
@@ -62,7 +61,8 @@ type mock struct {
 	madeBy    map[string]any            // backup id to its schedule
 	copyOf    map[string]obj            // job id to the copy it makes
 	onDone    map[string]func()         // job id to its effect on success
-	modpacks  map[string]obj            // volume id to the modpack it was made from
+	packs     map[string]map[string]obj // known data packs by file name
+	offered   map[string]obj            // resource packs by address, not by instance
 
 	oldBuild    map[string]bool   // instance ids with a newer build of their software
 	image       map[string]string // instance id to an image that differs from the first one

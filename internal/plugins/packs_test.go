@@ -136,8 +136,8 @@ func TestDataPacks(t *testing.T) {
 	f.Fails(t, "wrong_state", "GET", "/instances/"+proxy+"/plugins/search?content=resource_pack", nil)
 }
 
-// showPack shows a resource pack as "name address required prompt".
-func showPack(o any) string {
+// shown writes a resource pack as "name address required prompt".
+func shown(o any) string {
 	p, ok := o.(obj)
 	if !ok {
 		return "none"
@@ -158,7 +158,7 @@ func TestResourcePack(t *testing.T) {
 	out := f.Must(t, "PUT", at, obj{"pack": version("modrinth", "FreshAni", "fresh001"), "required": true, "prompt": `Use "this"` + "\n please"})
 	check(t, "not applied", fmt.Sprint(out["job"]), "<nil>")
 	waiting := out["resource_pack"].(obj)["waiting"].(obj)
-	check(t, "waiting", showPack(waiting["pack"]), "Fresh Animations "+fresh+` true Use "this" please`)
+	check(t, "waiting", shown(waiting["pack"]), "Fresh Animations "+fresh+` true Use "this" please`)
 	set := f.sql(t, `SELECT settings ->> 'properties' FROM settings_revisions WHERE state = 'pending'`)
 	var props map[string]string
 	json.Unmarshal([]byte(set), &props)
@@ -175,7 +175,7 @@ func TestResourcePack(t *testing.T) {
 	out = f.Must(t, "PUT", at, obj{"required": false, "prompt": nil, "restart": true})
 	check(t, "job", f.job(t, out["job"]), "succeeded")
 	view := f.Must(t, "GET", at, nil)
-	check(t, "active", showPack(view["active"])+" "+fmt.Sprint(view["waiting"]), "Fresh Animations "+fresh+" false <nil> <nil>")
+	check(t, "active", shown(view["active"])+" "+fmt.Sprint(view["waiting"]), "Fresh Animations "+fresh+" false <nil> <nil>")
 	f.state(t, id, "running")
 
 	// CurseForge wants a key for its files, so players get them from here.
@@ -215,7 +215,7 @@ func TestResourcePack(t *testing.T) {
 	f.Fails(t, "not_found", "PUT", at, obj{"pack": version("manual", "mine.zip", strings.Repeat("a", 40)), "required": false, "prompt": nil})
 	out = f.Must(t, "PUT", at, obj{"pack": version("manual", "mine.zip", sha), "required": false, "prompt": nil, "restart": true})
 	check(t, "job", f.job(t, out["job"]), "succeeded")
-	check(t, "uploaded", showPack(f.Must(t, "GET", at, nil)["active"]), "mine.zip http://panel.example/api/v1/resource-packs/"+sha+".zip false <nil>")
+	check(t, "uploaded", shown(f.Must(t, "GET", at, nil)["active"]), "mine.zip http://panel.example/api/v1/resource-packs/"+sha+".zip false <nil>")
 	f.state(t, id, "running")
 
 	// Only packs that no server offers are deleted, and only after a while.

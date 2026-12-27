@@ -106,4 +106,4 @@ The check before a change of the Minecraft version covers plugins and mods, not 
 
 `go test ./internal/plugins/` runs against real mock agents, the real lifecycle module and stand-ins for the three sites. It needs PostgreSQL 16 in `CRAFTMATRIX_TEST_DATABASE_URL`, and skips almost everything without it.
 
-`CRAFTMATRIX_LIVE_SITES=1 go test -v -run TestLive ./internal/plugins/` asks the real Hangar and Modrinth, downloads a few files and reads two modpacks. CurseForge needs a key and has not been tried for real, neither for plugins nor for packs or worlds.
+`CRAFTMATRIX_LIVE_SITES=1 go test -v -run TestLive ./internal/plugins/` asks the real Hangar and Modrinth, downloads a few files and reads two modpacks. CurseForge needs a key and has not been tried for real, for any of them or for worlds.

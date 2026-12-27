@@ -208,7 +208,7 @@ func (s *Service) findWorld(ctx context.Context, projectID, versionID string) (r
 	}
 	switch why := r.problem(); {
 	case why != nil && *why == "too_large":
-		err = errTooLarge(maxWorld)
+		err = tooLarge(maxWorld)
 	case why != nil:
 		err = httpapi.Conflict("archive_invalid", "This file is neither a .zip nor a .tar.gz")
 	case r.ManualURL != "":
