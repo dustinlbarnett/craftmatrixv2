@@ -104,7 +104,7 @@ func clone(list []item) []item {
 
 // keepMod downloads a file into the store and fills in its hash.
 func (s *Service) keepMod(ctx context.Context, i *item, r release) error {
-	got, err := s.files.download(ctx, s.modrinth.site(), "", r)
+	got, err := s.files.download(ctx, s.modrinth.site(), "", r, maxFile)
 	if err != nil {
 		return err
 	}
@@ -220,7 +220,7 @@ func (s *Service) NewFiles(ctx context.Context, q db.Querier, hostID, volumeID s
 		if slices.Contains(files(r.Active), i.file()) {
 			continue
 		}
-		if find(r.Active, i.Source, i.ProjectID) < 0 {
+		if !i.FromModpack && find(r.Active, i.Source, i.ProjectID) < 0 { // Prepare has sent those
 			if err := s.sendMod(ctx, hostID, i); err != nil {
 				return nil, err
 			}

@@ -1739,6 +1739,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/modpacks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search or browse Modrinth and CurseForge for modpacks for Fabric and Forge
+         * @description Works like `searchPlugins`. Packs that only exist for other loaders are left out.
+         */
+        get: operations["searchModpacks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/modpacks/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Versions of a modpack, newest first, also those that cannot run here */
+        get: operations["listModpackVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/modpacks/contents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a server made from this version gets
+         * @description Downloads the pack to read it, so a large one can take a while. Fails with
+         *     `unsupported_software` if the pack is for another loader or for a version
+         *     of Minecraft that is too old, and with `archive_invalid` if it is damaged.
+         */
+        get: operations["getModpackContents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/modpack-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a new server from a modpack
+         * @description The pack decides the server type, the versions of Minecraft and the loader,
+         *     and the image, which is approved with this request if it was not before. The
+         *     job downloads every mod, checks it and sends it to the host. If the server
+         *     does not start, nothing of it stays.
+         *
+         *     Fails with `plugin_manual_download` while a mod that cannot be downloaded
+         *     is neither in `uploads` nor in `leave_out`.
+         */
+        post: operations["deployModpack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/plugin-pictures": {
         parameters: {
             query?: never;
@@ -2088,7 +2173,7 @@ export interface components {
              * @description Stable value for program logic
              * @enum {string}
              */
-            code: "invalid_request" | "unauthenticated" | "mfa_required" | "forbidden" | "csrf_failed" | "not_found" | "conflict" | "name_taken" | "in_use" | "instance_busy" | "wrong_state" | "host_offline" | "host_not_empty" | "insufficient_capacity" | "port_unavailable" | "unsupported_software" | "already_behind_proxy" | "eula_not_accepted" | "world_upgrade_not_confirmed" | "world_downgrade" | "forwarding_change_not_confirmed" | "confirmation_mismatch" | "last_admin" | "too_large" | "offset_mismatch" | "enrollment_failed" | "agent_unreachable" | "agent_outdated" | "stale_revision" | "locked_setting" | "file_not_allowed" | "plugin_incompatible" | "missing_dependency" | "plugin_locked" | "plugin_manual_download" | "download_mismatch" | "source_unavailable" | "source_key_missing" | "source_key_rejected" | "storage_refused" | "alert_not_sent" | "rate_limited" | "internal";
+            code: "invalid_request" | "unauthenticated" | "mfa_required" | "forbidden" | "csrf_failed" | "not_found" | "conflict" | "name_taken" | "in_use" | "instance_busy" | "wrong_state" | "host_offline" | "host_not_empty" | "insufficient_capacity" | "port_unavailable" | "unsupported_software" | "already_behind_proxy" | "eula_not_accepted" | "world_upgrade_not_confirmed" | "world_downgrade" | "forwarding_change_not_confirmed" | "confirmation_mismatch" | "last_admin" | "too_large" | "offset_mismatch" | "enrollment_failed" | "agent_unreachable" | "agent_outdated" | "stale_revision" | "locked_setting" | "file_not_allowed" | "plugin_incompatible" | "missing_dependency" | "plugin_locked" | "plugin_manual_download" | "download_mismatch" | "archive_invalid" | "source_unavailable" | "source_key_missing" | "source_key_rejected" | "storage_refused" | "alert_not_sent" | "rate_limited" | "internal";
             /** @description Plain text that can be shown to the user */
             message: string;
             details?: {
@@ -3506,10 +3591,23 @@ export interface components {
                 version_id: string;
                 version_name: string;
             } | null;
+            /** @description Came with the modpack of the server. No updates are offered */
+            from_modpack: boolean;
             /** Format: date-time */
             installed_at: string;
         };
         InstancePlugins: {
+            /** @description The modpack that the server was made from */
+            modpack: {
+                source: components["schemas"]["ModpackSource"];
+                project_id: string;
+                version_id: string;
+                /** @description Null if the source did not answer */
+                name: string | null;
+                version_name: string | null;
+                url: string | null;
+                loader_version: string;
+            } | null;
             /**
              * @description mod for fabric and forge
              * @enum {string}
@@ -3545,6 +3643,127 @@ export interface components {
             restart?: boolean;
             /** @default 30 */
             warning_seconds?: number;
+        };
+        /** @enum {string} */
+        ModpackSource: "modrinth" | "curseforge";
+        Modpack: {
+            source: components["schemas"]["ModpackSource"];
+            project_id: string;
+            name: string;
+            summary: string;
+            url: string;
+            /** @description Path of `getPluginPicture`, or null without a picture */
+            picture_url: string | null;
+            /** Format: int64 */
+            downloads: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ModpackSearchResult: {
+            items: components["schemas"]["Modpack"][];
+            next_cursor: string | null;
+            /** @description Sources with no results in this answer, and why */
+            unavailable: {
+                source: components["schemas"]["ModpackSource"];
+                /** @enum {string} */
+                reason: "key_missing" | "key_rejected" | "no_answer";
+            }[];
+        };
+        ModpackVersion: {
+            version_id: string;
+            name: string;
+            /** @enum {string} */
+            channel: "release" | "beta" | "alpha";
+            /** Format: date-time */
+            published_at: string;
+            /**
+             * Format: int64
+             * @description Of the pack file. Most mods are not in it
+             */
+            size_bytes: number;
+            minecraft_version: string | null;
+            /** @description Such as Fabric or NeoForge. Null if the source does not say */
+            loader: string | null;
+            /**
+             * @description Why it cannot run here
+             * @enum {string|null}
+             */
+            problem: "loader" | "too_old" | null;
+        };
+        ModpackVersionList: {
+            items: components["schemas"]["ModpackVersion"][];
+        };
+        ModpackMod: {
+            source: components["schemas"]["PluginOrigin"];
+            /** @description The file name for source `manual` */
+            project_id: string;
+            name: string;
+            url: string | null;
+            file_name: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /** @description Whether the server gets it unless the request says otherwise */
+            install: boolean;
+            /**
+             * @description Why it is left out
+             * @enum {string|null}
+             */
+            reason: "client_only" | null;
+            /** @description Set when its author does not let the platform download it */
+            manual_url: string | null;
+        };
+        ModpackContents: {
+            source: components["schemas"]["ModpackSource"];
+            project_id: string;
+            version_id: string;
+            name: string;
+            version_name: string;
+            url: string;
+            /** @enum {string} */
+            software: "fabric" | "forge";
+            minecraft_version: string;
+            loader_version: string;
+            image: string;
+            /** @description The image is not approved yet */
+            new_image: boolean;
+            /** @description A good start for this many mods */
+            memory_mb: number;
+            /** @description Needed on the host */
+            disk_mb: number;
+            mods: components["schemas"]["ModpackMod"][];
+        };
+        ModpackModRef: {
+            source: components["schemas"]["PluginOrigin"];
+            project_id: string;
+        };
+        ModpackDeploy: {
+            source: components["schemas"]["ModpackSource"];
+            project_id: string;
+            version_id: string;
+            /** @description Mods that the server does not get */
+            leave_out?: components["schemas"]["ModpackModRef"][];
+            /** @description Mods to install although they are marked as left out */
+            add?: components["schemas"]["ModpackModRef"][];
+            /** @description Files from `uploadPluginFile` for mods with a `manual_url`. Each has to be exactly the file that the pack names */
+            uploads?: {
+                mod: components["schemas"]["ModpackModRef"];
+                file_name: components["schemas"]["PluginFileName"];
+                sha256: string;
+            }[];
+            name: components["schemas"]["InstanceName"];
+            /** Format: uuid */
+            host_id: string;
+            exposure: components["schemas"]["Exposure"];
+            /** @description Required for direct exposure */
+            host_port?: number | null;
+            /** @description Defaults to what `getModpackContents` says */
+            memory_mb?: number;
+            cpu_limit?: number | null;
+            settings?: components["schemas"]["InstanceSettings"];
+            initial_whitelist?: string[];
+            initial_operators?: string[];
+            eula_accepted: boolean;
+            proxy?: components["schemas"]["ProxyJoin"];
         };
         /** @description Send filename and size_bytes for an upload, or folder_item for something in the host's import folder. */
         ImportCreate: {
@@ -6358,6 +6577,109 @@ export interface operations {
         requestBody?: never;
         responses: {
             202: components["responses"]["JobAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    searchModpacks: {
+        parameters: {
+            query?: {
+                q?: string;
+                source?: components["schemas"]["ModpackSource"];
+                minecraft_version?: string;
+                /** @description By default `relevance` with `q`, and `downloads` without */
+                sort?: components["schemas"]["PluginSort"];
+                /** @description next_cursor from the previous page */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Modpacks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModpackSearchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listModpackVersions: {
+        parameters: {
+            query: {
+                source: components["schemas"]["ModpackSource"];
+                project_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModpackVersionList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getModpackContents: {
+        parameters: {
+            query: {
+                source: components["schemas"]["ModpackSource"];
+                project_id: string;
+                version_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Contents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModpackContents"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deployModpack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModpackDeploy"];
+            };
+        };
+        responses: {
+            /** @description Deployment started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceAccepted"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

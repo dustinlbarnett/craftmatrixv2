@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"archive/zip"
 	"cmp"
 	"context"
 	"net/url"
@@ -88,7 +89,7 @@ func TestLiveSites(t *testing.T) {
 			if err != nil || !fits || p.Name != c.project || p.ID != c.id {
 				t.Fatalf("release: %+v fits %v, %v", p, fits, err)
 			}
-			got, err := files.download(ctx, c.from.site(), "", r)
+			got, err := files.download(ctx, c.from.site(), "", r, maxFile)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -110,6 +111,67 @@ func TestLiveSites(t *testing.T) {
 				t.Fatalf("names of %v: %+v, %v", ids, names, err)
 			}
 			t.Logf("names: %+v", names)
+		})
+	}
+}
+
+// TestLiveModpacks reads real packs, without downloading their mods.
+func TestLiveModpacks(t *testing.T) {
+	if os.Getenv("CRAFTMATRIX_LIVE_SITES") == "" {
+		t.Skip("CRAFTMATRIX_LIVE_SITES is not set")
+	}
+	const agent = "plugin-client-test/1.0"
+	ctx, m := context.Background(), newModrinth(agent)
+	files, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, _, err := m.searchPacks(ctx, "", "1.21.1", query{Text: "Cobblemon", Sort: byRelevance}, 0)
+	if err != nil || !slices.ContainsFunc(found, func(p project) bool { return p.ID == "5FFgwNNP" }) {
+		t.Fatalf("searching: %+v, %v", found, err)
+	}
+	list, err := m.packReleases(ctx, "", "5FFgwNNP")
+	if err != nil || len(list) == 0 {
+		t.Fatal(list, err)
+	}
+	for _, c := range []struct{ project, version, on string }{
+		{"5FFgwNNP", "YQpPe5Iu", "fabric 1.21.1 0.20.1"}, // Cobblemon
+		{"l9m9tuPN", "M8j2mfGj", "forge 1.20.1 47.4.10"}, // Zombie Invade 100 Days
+	} {
+		t.Run(c.project, func(t *testing.T) {
+			p := &pack{path: files.pack("modrinth", c.version)}
+			if p.project, p.release, err = m.packRelease(ctx, "", c.project, c.version); err != nil {
+				t.Fatal(err)
+			}
+			w := newPackFiles(agent)["modrinth"]
+			got, err := files.download(ctx, w, "", p.release.release, maxPack)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.path = got.path
+			z, err := zip.OpenReader(p.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer z.Close()
+			if err := p.readModrinth(&z.Reader, w); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.describePack(ctx, "", p); err != nil {
+				t.Fatal(err)
+			}
+			p.finish()
+			if on := p.software + " " + p.minecraft + " " + p.loader; on != c.on {
+				t.Error("made for", on)
+			}
+			for _, x := range p.mods {
+				t.Log(map[bool]string{true: "left out ", false: "installed"}[x.clientOnly], x.Source, x.label(), x.from.ManualURL)
+			}
+			b, err := p.bundle(files, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("%d mods, %d MB of memory, %d MB of disk, %d other files in %d bytes, settings %v, to download %v", len(p.mods), p.memoryMB(), p.diskMB(), len(p.inside), b.size, p.properties, p.extra)
 		})
 	}
 }

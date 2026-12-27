@@ -81,7 +81,7 @@ func (s *Service) deliver(ctx context.Context, x server, next []item, fetches []
 	one := func(f fetch) error {
 		path := f.upload
 		if path == "" {
-			got, err := s.files.download(ctx, f.source.site(), f.key, f.release)
+			got, err := s.files.download(ctx, f.source.site(), f.key, f.release, maxFile)
 			if err != nil {
 				return err
 			}

@@ -67,8 +67,9 @@ func setup(t *testing.T) *fixture {
 	f.Service, err = New(Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, Dir: t.TempDir(), UserAgent: "CraftMatrix/test"})
 	must(err)
 	f.sites.use(f.Service)
-	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, Mods: f.Service, Plugins: f.Service, Started: f.Started, CheckEvery: time.Hour})
-	f.servers = servers
+	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, Mods: f.Service, Plugins: f.Service, Started: f.Started, CheckEvery: time.Hour,
+		Versions: fakeVersions{}, Modpacks: f.Service})
+	f.servers, f.Servers = servers, servers
 	inventory.OnRemove(runner.HostRemoved)
 	inventory.OnRemove(servers.HostRemoved)
 	inventory.Observe(servers.Observe)

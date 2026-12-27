@@ -149,6 +149,7 @@ type request struct {
 	InitialWhitelist []string       `json:"initial_whitelist"`
 	InitialOperators []string       `json:"initial_operators"`
 	EULA             bool           `json:"eula_accepted"`
+	PackFiles        string         `json:"pack_files"`
 	Warning          int            `json:"warning_seconds"`
 	Message          *string        `json:"message"`
 	Start            bool           `json:"start"`

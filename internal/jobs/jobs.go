@@ -77,6 +77,12 @@ type Outcome struct {
 // Action tells the runner how one type of job works. The module that starts
 // such jobs registers it.
 type Action struct {
+	// Prepare may be nil. It runs before Request and may take long, such as
+	// to download files and send them to the host. After an interruption it
+	// runs again. What it tells note is shown as the first step of the job. Its
+	// errors are treated like those of Request.
+	Prepare func(ctx context.Context, j Job, note func(message string)) error
+
 	// Request builds the agent's OperationRequest when the job is about to be
 	// sent. It may read secrets, which must not go into Job.Params. An
 	// *httpapi.Error fails the job. Any other error is tried again.

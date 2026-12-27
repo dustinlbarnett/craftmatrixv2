@@ -337,6 +337,15 @@ func TestUpdates(t *testing.T) {
 		}
 	}
 
+	// A server from a modpack keeps its versions.
+	_, err = pool.Exec(ctx, `INSERT INTO volume_modpacks (volume_id, source, project_id, version_id, loader_version)
+		SELECT volume_id, 'modrinth', 'a', 'b', '1' FROM instances WHERE id = $1`, lobby)
+	must(err)
+	check(t, "versions of a modpack", versions(lobby), "[]")
+	check(t, "updates of a modpack", text(c.Must(t, "GET", "/updates", nil)), "lobby 2, proxy (4.4.0 build 9 > 4.4.1 build 1) 2; 0.1.0-dev.100 0.1.0-dev.110; []")
+	_, err = pool.Exec(ctx, `DELETE FROM volume_modpacks`)
+	must(err)
+
 	// A restart installs the build, and a version change the version.
 	addons.set(lobby)
 	ended(c.Must(t, "POST", "/instances/"+lobby+"/restart", obj{"warning_seconds": 0}))

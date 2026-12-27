@@ -288,13 +288,17 @@ func (s *Service) listInstancePlugins(q *httpapi.Request) (any, error) {
 	limited, cancel := context.WithTimeout(ctx, newsTimeout)
 	defer cancel()
 	found, _ := s.news(limited, x.target(), all, lists)
+	pack, err := s.modpackView(limited, *x.VolumeID, all["curseforge"])
+	if err != nil {
+		return nil, err
+	}
 	wg.Wait()
 
 	kind := "plugin"
 	if x.target().mods() {
 		kind = "mod"
 	}
-	out := obj{"kind": kind, "items": views(r.Active, found[0]), "staged": nil, "other_files": others}
+	out := obj{"kind": kind, "modpack": pack, "items": views(r.Active, found[0]), "staged": nil, "other_files": others}
 	if r.State != "applied" {
 		out["staged"] = obj{"state": r.State, "error": r.Error, "items": views(r.Staged, found[1])}
 	}
@@ -311,7 +315,10 @@ func (s *Service) news(ctx context.Context, t target, all map[string]access, lis
 	for n, list := range lists {
 		out[n] = map[string]news{}
 		for _, name := range sourceNames {
-			mine := slices.DeleteFunc(slices.Clone(list), func(i item) bool { return i.Source != name })
+			mine := slices.DeleteFunc(slices.Clone(list), func(i item) bool {
+				// Nothing new is offered for a modpack, and Modrinth takes a request for each mod.
+				return i.Source != name || i.FromModpack && name == "modrinth"
+			})
 			key, err := s.open(all[name])
 			if err != nil || len(mine) == 0 || !s.source(name).supports(t) {
 				continue
@@ -351,7 +358,10 @@ func views(list []item, found map[string]news) []obj {
 			}
 		}
 		v := obj{"source": i.Source, "project_id": i.ProjectID, "name": name(i), "url": i.URL, "version_id": i.VersionID, "version_name": i.VersionName,
-			"file_name": i.FileName, "enabled": i.Enabled, "locked": i.Locked, "required_by": needed, "update": n.Update, "installed_at": i.InstalledAt}
+			"file_name": i.FileName, "enabled": i.Enabled, "locked": i.Locked, "required_by": needed, "update": n.Update, "from_modpack": i.FromModpack, "installed_at": i.InstalledAt}
+		if i.FromModpack {
+			v["update"] = nil
+		}
 		if i.URL == nil {
 			v["url"] = null(n.URL)
 		}

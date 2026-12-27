@@ -69,6 +69,13 @@ func (s *Service) checkNewer(ctx context.Context, i instance, version string) er
 	case c < 0:
 		return httpapi.Conflict("world_downgrade", "A world cannot go to an older version. Restore a backup from Minecraft "+version+" instead")
 	}
+	var pack bool
+	if err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM volume_modpacks WHERE volume_id = $1)`, i.VolumeID).Scan(&pack); err != nil {
+		return err
+	}
+	if pack {
+		return httpapi.Conflict("wrong_state", i.Name+" runs a modpack that is made for Minecraft "+*i.Version)
+	}
 	if s.Versions == nil {
 		return httpapi.Conflict("source_unavailable", "The list of versions is not available")
 	}
