@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"craftmatrix"
 	"craftmatrix/internal/agent/core"
 	"craftmatrix/internal/agent/core/install"
 	"craftmatrix/internal/agent/core/netd"
@@ -31,6 +32,7 @@ import (
 	"craftmatrix/internal/agent/ops/volume"
 	"craftmatrix/internal/agent/unpack"
 	"craftmatrix/internal/observe/logstore"
+	"craftmatrix/licenses"
 )
 
 const usage = `Usage: craftmatrix-agent <command>
@@ -41,6 +43,7 @@ const usage = `Usage: craftmatrix-agent <command>
   net-helper  Run the root helper. The service craftmatrix-net does this
   enroll      Read an enrollment token from standard input
   version     Show the version
+  licenses    Show the license of CraftMatrix and of the software inside it
 `
 
 func main() {
@@ -68,6 +71,8 @@ func main() {
 		err = removeServers(slices.Contains(os.Args[2:], "--delete-data"))
 	case "version":
 		fmt.Println(core.Version)
+	case "licenses":
+		fmt.Printf("CraftMatrix, https://github.com/dustinlbarnett/craftmatrixv2\n\n%s\n\nIt contains the software below.\n\n%s", craftmatrix.License, licenses.Go)
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)

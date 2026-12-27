@@ -14,7 +14,7 @@ How the control plane is built, installed and tested as a whole. The [install gu
 
 ## How it fits together
 
-- **Console.** The design has a container of its own for the console. Its files are in Caddy's image instead, because they need no program. `docs/install-guide.md` becomes `/guide.html`.
+- **Console.** The design has a container of its own for the console. Its files are in Caddy's image instead, because they need no program. `docs/install-guide.md` becomes `/guide.html`, and `licenses/` becomes part of `/licenses.html`.
 - **Agent.** The API's image contains the result of `cmd/agent/installer/build.sh`, so a control plane always offers the agent of its own version. Hosts download it from `/api/v1/install/`. Nothing is fetched from another place.
 - **Private certificates.** Hosts do not trust a certificate that the control plane made itself. Their install command therefore uses plain HTTP on port 80, where Caddy serves only `/api/v1/install/` and sends everything else to HTTPS. The command holds the checksum of `install.sh`, which holds the checksum of the agent.
 - **Visitor addresses.** Caddy tells the API the address of each visitor in `X-Forwarded-For`, and drops what the visitor sent there. It believes the header `CF-Connecting-IP` only from [Cloudflare's addresses](https://www.cloudflare.com/ips/), which are listed in `Caddyfile`. If Cloudflare adds a range, add it there. Until then, visitors through that range appear with Cloudflare's address. `test/cloudflare.sh` checks this without Cloudflare.

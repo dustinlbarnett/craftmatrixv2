@@ -99,6 +99,7 @@ function AccountMenu() {
   return (
     <Menu label={`Account: ${user.username}`} text={user.username} icon="account" onNav items={[
       { label: "Your account", icon: "key", onSelect: () => void navigate("/account") },
+      { label: "About CraftMatrix", icon: "about", onSelect: () => void navigate("/about") },
       "separator",
       look("system", "Match device"), look("light", "Light"), look("dark", "Dark"),
       "separator",

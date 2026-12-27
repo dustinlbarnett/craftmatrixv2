@@ -8,6 +8,8 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY docs/install-guide.md /src/docs/
+COPY licenses /src/licenses/
+COPY LICENSE /src/
 COPY web ./
 RUN npm run build
 
@@ -27,10 +29,11 @@ RUN CGO_ENABLED=0 GOARCH=$TARGETARCH go build -trimpath -tags timetzdata -ldflag
 FROM alpine:3.23 AS api
 COPY --from=go /out/craftmatrix-api /usr/local/bin/
 COPY --from=go /out/install /usr/share/craftmatrix/install
+COPY LICENSE licenses/*.txt /usr/share/licenses/craftmatrix/
 COPY --from=go --chown=10001:10001 /out/data/ /var/lib/
 # Installations compare their version with this one to tell when there is an update.
 ARG VERSION=0.0.0
-LABEL org.opencontainers.image.title=CraftMatrix org.opencontainers.image.source=https://github.com/dustinlbarnett/craftmatrixv2 org.opencontainers.image.version=$VERSION
+LABEL org.opencontainers.image.title=CraftMatrix org.opencontainers.image.licenses=AGPL-3.0-only org.opencontainers.image.source=https://github.com/dustinlbarnett/craftmatrixv2 org.opencontainers.image.version=$VERSION
 USER 10001:10001
 VOLUME /var/lib/craftmatrix
 EXPOSE 8080
@@ -41,4 +44,4 @@ ENTRYPOINT ["/usr/local/bin/craftmatrix-api"]
 FROM caddy:2-alpine AS caddy
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=web /src/web/dist /srv
-LABEL org.opencontainers.image.title=CraftMatrix org.opencontainers.image.source=https://github.com/dustinlbarnett/craftmatrixv2
+LABEL org.opencontainers.image.title=CraftMatrix org.opencontainers.image.licenses=AGPL-3.0-only org.opencontainers.image.source=https://github.com/dustinlbarnett/craftmatrixv2
