@@ -45,6 +45,7 @@ func (m *mock) seed() {
 	m.shared, m.sharing = map[string]*shared{}, map[string]*shared{}
 	m.subnet = "10.213.0.0/24"
 	m.keep = obj{"log_days": 30, "metric_days": 30}
+	m.limits = obj{"cpu_percent": 90, "memory_percent": 90, "disk_percent": 90, "minutes": 5}
 	m.temporary = map[string]bool{}
 	m.archived, m.onDone, m.auditSeq = map[string]bool{}, map[string]func(){}, 0
 	for _, r := range []string{"admin", "operator", "viewer"} {
@@ -85,6 +86,7 @@ func (m *mock) seed() {
 	m.seedPlugins()
 	m.seedBackups()
 	m.seedUpdates()
+	m.seedAlerts()
 	m.add("groups", obj{"id": groupAll, "name": "Everything", "instance_ids": []any{instLobby, instSurv, instProxy}})
 	m.add("schedules", obj{"id": schedule, "name": "Nightly restart", "action": "restart", "keep": nil, "storage_id": nil, "keep_on_host": true, "target": obj{"type": "group", "id": groupAll}, "cron": "0 4 * * *",
 		"timezone": "America/Chicago", "warning_seconds": 300, "enabled": true, "next_run_at": ts(time.Now().Add(12 * time.Hour)), "updated_by": "admin"})

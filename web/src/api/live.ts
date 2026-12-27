@@ -38,6 +38,9 @@ export function applyEvent(client: QueryClient, name: string, data: unknown) {
     case "updates":
       client.setQueryData(["updates"], data as Schema["Updates"]);
       break;
+    case "alert":
+      void client.invalidateQueries({ queryKey: ["alerts"] });
+      break;
   }
 }
 
@@ -75,7 +78,7 @@ export function useLiveUpdates(): boolean {
         // The browser reconnects by itself, except after an error answer.
         if (source.readyState === EventSource.CLOSED) retry = setTimeout(open, 5_000);
       };
-      for (const name of ["job", "batch", "instance", "host", "import", "updates"]) {
+      for (const name of ["job", "batch", "instance", "host", "import", "updates", "alert"]) {
         source.addEventListener(name, (e) => applyEvent(client, name, JSON.parse((e as MessageEvent<string>).data)));
       }
     }

@@ -41,6 +41,7 @@ type mock struct {
 	subs     map[chan string]bool
 	auditSeq int
 	keep     obj // retention settings
+	limits   obj // alert settings
 	// All by instance id.
 	revisions map[string][]obj
 	subnet    string // WireGuard range
@@ -383,6 +384,7 @@ func (m *mock) controls() http.Handler {
 		h["status"] = in["status"].(string)
 		m.publish("host", h)
 		m.share()
+		m.hostAlert(h)
 	})
 	handle("POST /__mock/schedules/{id}/run", func(_ obj, r *http.Request) { m.runSchedule(m.find("schedules", r.PathValue("id"))) })
 	return mux

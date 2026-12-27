@@ -26,3 +26,6 @@ var SchemaVersionChanges string
 
 //go:embed db/0006_shared_players.sql
 var SchemaSharedPlayers string
+
+//go:embed db/0007_alerts.sql
+var SchemaAlerts string

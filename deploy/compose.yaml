@@ -40,6 +40,7 @@ services:
     environment:
       CRAFTMATRIX_DATABASE_URL: postgres://craftmatrix:${CRAFTMATRIX_DATABASE_PASSWORD:?run ./craftmatrix install first}@db:5432/craftmatrix
       CRAFTMATRIX_INSTALL_URL: ${CRAFTMATRIX_INSTALL_URL}
+      CRAFTMATRIX_PUBLIC_URL: ${CRAFTMATRIX_PUBLIC_URL}
       # Only Caddy can reach the API, from whatever private address Docker gave it.
       CRAFTMATRIX_TRUSTED_PROXIES: 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
     volumes:

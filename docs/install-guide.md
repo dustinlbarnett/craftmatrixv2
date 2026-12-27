@@ -36,6 +36,7 @@ These connections must be possible. Everything else can stay closed.
 | Control plane | Game host | 9443 TCP | Managing the host |
 | Game host | Game host | 51820 UDP | WireGuard, only if a proxy and its servers are on different hosts |
 | Players | Game host | 25565 TCP, or the port you choose | Playing |
+| Control plane | The internet | 443 TCP | Sending [alerts](#get-alerts), if you turn them on |
 | Both | The internet | 443 TCP | Downloading images, Minecraft, plugins and packages |
 
 If your hosts already share a private network and you use that instead of WireGuard, they need ports 25600 to 25699 TCP between each other, and not 51820.
@@ -259,6 +260,22 @@ The policy for Amazon S3, with your bucket's name in place of `my-backups`:
 - An **Upload limit** keeps enough of the connection free for players.
 - Deleting a backup deletes its copy too. Do not use a bucket that forbids deleting, such as one with Object Lock.
 - The copies are not encrypted by CraftMatrix, and hold the same secrets as the server's files. Anyone who can read the bucket can read them.
+
+## Get alerts
+
+The **Alerts** page lists what is wrong right now, and can tell you when you are not looking. Each phone, computer and Discord channel can receive all of these or only some:
+
+- **Offline:** a server crashes, stops by itself or does not respond, or a host cannot be reached for 2 minutes.
+- **Performance:** the CPU or memory of a host, or the CPU of a server with a limit, is over 90% for 5 minutes, or a disk is 90% full. An Admin can change these numbers.
+- **Failures:** a backup, its copy to cloud storage or a scheduled restart fails.
+
+You hear again when the problem is over.
+
+**On a phone or computer:** open **Alerts** there and choose **Turn on**. The browser must trust the certificate, so [do that first](#trust-a-private-certificate) if the machine made its own. On an iPhone or iPad, [install the console](#install-the-console-as-an-app) and open it from the Home Screen, because Apple allows it only there. The control plane does not have to be reachable from the internet. Signing out ends the alerts on that device.
+
+**In Discord:** open the settings of a channel, choose **Integrations**, then **Webhooks**, and make a webhook. Copy its address and add it under **Alerts** as an Admin. Everyone in that channel sees the names of your servers and hosts.
+
+If the control plane itself is down, or has no internet, it cannot tell you. For that, use an outside service that checks the address of the console, if the internet can reach it.
 
 ## Back up and restore the control plane
 
