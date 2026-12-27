@@ -29,3 +29,6 @@ var SchemaSharedPlayers string
 
 //go:embed db/0007_alerts.sql
 var SchemaAlerts string
+
+//go:embed db/0009_modpacks.sql
+var SchemaModpacks string

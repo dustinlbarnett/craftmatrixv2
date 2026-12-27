@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -130,11 +131,20 @@ func TestSpec(t *testing.T) {
 		"two lines":           func(s *Spec) { s.Settings.MOTD = ptr("a\nonline-mode=false") },
 		"account checks":      func(s *Spec) { s.Settings.Properties = map[string]string{"Online-Mode": "false"} },
 		"a smuggled entry":    func(s *Spec) { s.Settings.Properties = map[string]string{"pvp": "true\nonline-mode=false"} },
+		"a loader for Paper":  func(s *Spec) { s.LoaderVersion = "0.16.9" },
+		"options as a loader": func(s *Spec) { s.Software, s.LoaderVersion = "fabric", "1 --help" },
 	} {
 		s := good()
 		change(&s)
 		if s.validate() == nil {
 			t.Errorf("%s was accepted", name)
+		}
+	}
+	for software, want := range map[string]string{"fabric": "FABRIC_LOADER_VERSION=47.4.10", "forge": "FORGE_VERSION=47.4.10"} {
+		s := good()
+		s.Software, s.LoaderVersion = software, "47.4.10"
+		if err := s.validate(); err != nil || !slices.Contains(s.env(), want) {
+			t.Errorf("%s: %v %v", software, err, s.env())
 		}
 	}
 	for mb, most := range map[int]int{512: 256, 2048: 1600, 8192: 6144, 32768: 30720} {

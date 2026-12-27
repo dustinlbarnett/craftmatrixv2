@@ -33,7 +33,7 @@ func (m *mock) updates() obj {
 			continue
 		}
 		v := obj{"instance_id": i["id"], "minecraft_version": nil, "software": nil, "plugins": 0}
-		if version, ok := i["minecraft_version"].(string); ok {
+		if version, ok := i["minecraft_version"].(string); ok && m.modpacks[vol] == nil {
 			for _, g := range gameVersions {
 				if gameStable(i["software"], g) {
 					if compareVersions(g, version) > 0 {
@@ -116,7 +116,7 @@ func (m *mock) updateHandlers(h map[string]handlerFunc) {
 	}
 	h["listInstanceVersions"] = func(q *req) any {
 		inst, items := m.find("instances", q.id()), []obj{}
-		if now, ok := inst["minecraft_version"].(string); ok {
+		if now, ok := inst["minecraft_version"].(string); ok && m.modpacks[inst["volume_id"].(string)] == nil {
 			for _, v := range gameVersions {
 				if compareVersions(v, now) > 0 {
 					items = append(items, obj{"version": v, "stable": gameStable(inst["software"], v)})

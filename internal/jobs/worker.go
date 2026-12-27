@@ -164,7 +164,11 @@ func (r *Runner) next(ctx context.Context, c *agentapi.Client, j *Job, revision 
 		if j.StartedAt != nil {
 			return nil, &failure{"agent_restarted", "The host no longer knows this job, so its result is not known"}
 		}
-		body, buildErr := r.actions[j.Type].Request(ctx, r.cfg.Pool, *j)
+		var body any
+		buildErr := r.prepare(ctx, *j)
+		if buildErr == nil {
+			body, buildErr = r.actions[j.Type].Request(ctx, r.cfg.Pool, *j)
+		}
 		var refused *httpapi.Error
 		if errors.As(buildErr, &refused) {
 			return nil, &failure{refused.Code, refused.Message}
@@ -172,6 +176,9 @@ func (r *Runner) next(ctx context.Context, c *agentapi.Client, j *Job, revision 
 		if buildErr != nil {
 			return nil, &databaseError{fmt.Errorf("building the request of a %s job: %w", j.Type, buildErr)}
 		}
+		// Preparing can take longer than a call.
+		call, cancel := context.WithTimeout(ctx, callTimeout)
+		defer cancel()
 		err = c.Call(call, "PUT", path, body, &op)
 		if agentapi.HasCode(err, "operation_mismatch") {
 			// An earlier request arrived late, after the agent was asked.
@@ -195,6 +202,43 @@ func (r *Runner) next(ctx context.Context, c *agentapi.Client, j *Job, revision 
 	return &op, r.progress(ctx, j, &op)
 }
 
+// prepareStep is the step for what Prepare does. The agent's steps follow it.
+const prepareStep = "get_files"
+
+func (r *Runner) prepare(ctx context.Context, j Job) error {
+	prepare := r.actions[j.Type].Prepare
+	if prepare == nil {
+		return nil
+	}
+	noted := false
+	store := func(state string, message *string) error {
+		return r.change(ctx, func(tx pgx.Tx, e *effects) error {
+			if _, err := tx.Exec(ctx, `INSERT INTO job_steps AS s (job_id, position, name, state, message, started_at, finished_at)
+				VALUES ($1, 1, $2, $3, $4, now(), CASE WHEN $3 <> 'running' THEN now() END)
+				ON CONFLICT (job_id, position) DO UPDATE SET state = excluded.state, message = coalesce(excluded.message, s.message), finished_at = excluded.finished_at`,
+				j.ID, prepareStep, state, message); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `UPDATE jobs SET state = 'running' WHERE id = $1 AND state IN ('queued', 'disconnected')`, j.ID)
+			e.job(j)
+			return err
+		})
+	}
+	err := prepare(ctx, j, func(message string) {
+		noted = true
+		if err := store(Running, &message); err != nil && ctx.Err() == nil {
+			slog.Warn("storing the progress of a job", "job", j.ID, "error", err)
+		}
+	})
+	if !noted || ctx.Err() != nil {
+		return err
+	}
+	if err != nil {
+		return errors.Join(err, store(Failed, nil))
+	}
+	return store(Succeeded, nil)
+}
+
 // progress stores what the agent reported.
 func (r *Runner) progress(ctx context.Context, j *Job, op *agentapi.Operation) error {
 	err := r.change(ctx, func(tx pgx.Tx, e *effects) error {
@@ -208,12 +252,12 @@ func (r *Runner) progress(ctx context.Context, j *Job, op *agentapi.Operation) e
 			names[i], states[i], messages[i] = s.Name, s.State, s.Message
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO job_steps AS s (job_id, position, name, state, message, started_at, finished_at)
-			SELECT $1, n, name, state, message, CASE WHEN state NOT IN ('pending', 'skipped') THEN now() END,
+			SELECT $1, n + (SELECT count(*) FROM job_steps WHERE job_id = $1 AND position = 1 AND name = $5), name, state, message, CASE WHEN state NOT IN ('pending', 'skipped') THEN now() END,
 				CASE WHEN state IN ('succeeded', 'failed') THEN now() END
 			FROM unnest($2::text[], $3::text[], $4::text[]) WITH ORDINALITY AS x (name, state, message, n)
 			ON CONFLICT (job_id, position) DO UPDATE SET name = excluded.name, state = excluded.state, message = excluded.message,
 				started_at = coalesce(s.started_at, excluded.started_at), finished_at = coalesce(s.finished_at, excluded.finished_at)`,
-			j.ID, names, states, messages); err != nil {
+			j.ID, names, states, messages, prepareStep); err != nil {
 			return err
 		}
 		e.job(*j)

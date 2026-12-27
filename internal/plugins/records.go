@@ -30,6 +30,7 @@ type item struct {
 	Enabled     bool      `json:"enabled"`
 	Locked      bool      `json:"locked,omitempty"`
 	Requires    []string  `json:"requires"`
+	FromModpack bool      `json:"from_modpack,omitempty"`
 	InstalledBy *string   `json:"installed_by,omitempty"` // null for what the platform added by itself
 	InstalledAt time.Time `json:"installed_at"`
 }
@@ -96,14 +97,14 @@ func load(ctx context.Context, q db.Querier, volumeID string) (record, error) {
 		return r, err
 	}
 	rows, err := q.Query(ctx, `SELECT list, source, project_id, version_id, project_name, version_name, project_url, file_name, size_bytes, sha256,
-		enabled, locked, requires, installed_by, installed_at FROM volume_plugins WHERE volume_id = $1 ORDER BY lower(coalesce(project_name, file_name)), source, project_id`, volumeID)
+		enabled, locked, requires, from_modpack, installed_by, installed_at FROM volume_plugins WHERE volume_id = $1 ORDER BY lower(coalesce(project_name, file_name)), source, project_id`, volumeID)
 	if err != nil {
 		return r, err
 	}
 	var i item
 	var list string
 	_, err = pgx.ForEachRow(rows, []any{&list, &i.Source, &i.ProjectID, &i.VersionID, &i.ProjectName, &i.VersionName, &i.URL, &i.FileName, &i.Size, &i.SHA256,
-		&i.Enabled, &i.Locked, &i.Requires, &i.InstalledBy, &i.InstalledAt}, func() error {
+		&i.Enabled, &i.Locked, &i.Requires, &i.FromModpack, &i.InstalledBy, &i.InstalledAt}, func() error {
 		x := i
 		x.InstalledAt, x.Requires = i.InstalledAt.UTC(), slices.Clone(i.Requires)
 		if list == "active" {
@@ -136,9 +137,9 @@ func (r record) store(ctx context.Context, tx pgx.Tx, volumeID string) error {
 		for _, i := range list {
 			// The person may have been deleted since.
 			if _, err := tx.Exec(ctx, `INSERT INTO volume_plugins (volume_id, list, source, project_id, version_id, project_name, version_name, project_url, file_name,
-					size_bytes, sha256, enabled, locked, requires, installed_by, installed_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, coalesce($14::text[], '{}'), (SELECT id FROM users WHERE id = $15), $16)`, volumeID, name, i.Source, i.ProjectID,
-				i.VersionID, i.ProjectName, i.VersionName, i.URL, i.FileName, i.Size, i.SHA256, i.Enabled, i.Locked, i.Requires, i.InstalledBy, i.InstalledAt); err != nil {
+					size_bytes, sha256, enabled, locked, requires, from_modpack, installed_by, installed_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, coalesce($14::text[], '{}'), $15, (SELECT id FROM users WHERE id = $16), $17)`, volumeID, name, i.Source, i.ProjectID,
+				i.VersionID, i.ProjectName, i.VersionName, i.URL, i.FileName, i.Size, i.SHA256, i.Enabled, i.Locked, i.Requires, i.FromModpack, i.InstalledBy, i.InstalledAt); err != nil {
 				return err
 			}
 		}

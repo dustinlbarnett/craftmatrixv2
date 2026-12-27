@@ -7,7 +7,7 @@ Owns `approved_images`, `templates`, `instances`, `instance_ports`, `volumes`, `
 ## Interface
 
 ```go
-servers := lifecycle.New(lifecycle.Config{Pool: ..., Runner: ..., Agents: ..., Mods: ..., Plugins: ..., Versions: ..., ImportDone: ..., Started: ...})
+servers := lifecycle.New(lifecycle.Config{Pool: ..., Runner: ..., Agents: ..., Mods: ..., Plugins: ..., Modpacks: ..., Versions: ..., ImportDone: ..., Started: ...})
 api.Handle(servers.Handlers()) // servers.Streams() has those that send files
 inventory.OnRemove(servers.HostRemoved)
 inventory.Observe(servers.Observe)
@@ -17,6 +17,8 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 **For M6 (imports).** `CreateImported(q, tx, in)` creates the server or proxy and its `import` job in the caller's transaction. Call `AfterCommit` with the result after the commit. M6 writes the audit event. `Config.ImportDone` runs with every outcome of the job, in the transaction that stores it. If the import fails, the new instance and its volume are gone again, and the entry in `replaces_backend` stays an outside entry.
 
 **For M9 (plugins).** `Config.Mods` manages the mod that Fabric and Forge servers need behind a proxy. Without it, these servers cannot join a proxy, and the API says `no_forwarding_mod` or `missing_dependency`. Paper needs no mod. `Join` and `Leave` can return a `sync_plugins` job, which runs directly before the restart of that server, also when an assignment is undone. `Config.Started` runs after every job that can have started an instance. `Config.Plugins` stores the plugin list with a backup, and puts it back with a restore. It is called instead of `Started` then.
+
+**For M9 (modpacks).** `CreateModpack(q, tx, in)` creates a server and its `deploy` job in the caller's transaction, like `CreateImported`. `ImageFor` picks the image. An archived template stands in for the one that people choose otherwise. `Config.Modpacks` brings the files to the host while the job runs, and knows the version of the loader for every later start.
 
 **For M11 (updates).** `Config.Versions` knows which releases there are and which Java each needs. `CompareVersions` orders versions of Minecraft.
 
@@ -47,7 +49,7 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 
 **Copies of backups** (`copies.go`, `storage.go`) go straight from the host to the storage. The control plane starts a multipart upload, sends the host one signed link for each part with an `upload_backup` job, and finishes the upload itself. So a host never has the keys. The job has no instance, and the server can be used meanwhile. Each host sends one copy at a time. A restore on a host without the file gets a signed link to the copy.
 
-**Changing the version** (`versions.go`) is one batch: a backup, the plugins that were chosen, and the start with the new version. The image changes too if the version needs a newer Java and an approved image has it. If a step fails after the backup, the server gets back its files, plugins, image and version, and runs again if it ran before. Only a newer version can be chosen. A backup of an older version is restored together with that version.
+**Changing the version** (`versions.go`) is one batch: a backup, the plugins that were chosen, and the start with the new version. The image changes too if the version needs a newer Java and an approved image has it. If a step fails after the backup, the server gets back its files, plugins, image and version, and runs again if it ran before. Only a newer version can be chosen, and none for a server from a modpack. A backup of an older version is restored together with that version.
 
 **Files** (`manager.go`) are streamed between the browser and the agent, and nothing is stored here. The agent decides what may be changed. `Streams()` returns the handlers for uploads and downloads. Changes and uploads are in the audit log with their paths, and reads and downloads are not.
 

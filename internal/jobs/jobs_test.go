@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,6 +43,8 @@ type fixture struct {
 	mu   sync.Mutex
 	done map[string][]string // job id to the outcomes that Done saw
 	undo []NewJob
+
+	prepare func(note func(string)) error // of deploy jobs
 }
 
 func (f *fixture) newRunner(t *testing.T) {
@@ -56,7 +59,16 @@ func (f *fixture) newRunner(t *testing.T) {
 		f.done[j.ID] = append(f.done[j.ID], strings.TrimSpace(o.State+" "+o.Code))
 		return nil
 	}
-	r.Register("deploy", Action{Done: record, Request: func(ctx context.Context, q db.Querier, j Job) (any, error) {
+	prepare := func(_ context.Context, _ Job, note func(string)) error {
+		f.mu.Lock()
+		do := f.prepare
+		f.mu.Unlock()
+		if do == nil {
+			return nil
+		}
+		return do(note)
+	}
+	r.Register("deploy", Action{Done: record, Prepare: prepare, Request: func(ctx context.Context, q db.Querier, j Job) (any, error) {
 		var name string
 		err := q.QueryRow(ctx, `SELECT name FROM instances WHERE id = $1`, *j.InstanceID).Scan(&name)
 		return obj{"action": "deploy", "instance_id": j.InstanceID, "volume": obj{"create": true}, "eula_accepted": true,
@@ -371,6 +383,57 @@ func TestRefusedRequests(t *testing.T) {
 	// The agent does not know this instance.
 	if e := f.wait(t, f.job(t, "restart", host, inst), Failed)["error"].(obj); e["code"] != "not_found" {
 		t.Errorf("got %v", e)
+	}
+}
+
+func TestPrepare(t *testing.T) {
+	f := setup(t)
+	host, _ := f.host(t, "alpha")
+	var tries atomic.Int32
+	set := func(do func(note func(string)) error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.prepare = do
+	}
+	steps := func(j obj) (out []string) {
+		for _, x := range j["steps"].([]any) {
+			out = append(out, x.(obj)["name"].(string)+" "+x.(obj)["state"].(string))
+		}
+		return out
+	}
+
+	// A passing problem is tried again.
+	set(func(note func(string)) error {
+		note("1 of 2")
+		if tries.Add(1) == 1 {
+			return errors.New("the line broke")
+		}
+		note("2 of 2")
+		return nil
+	})
+	j := f.wait(t, f.job(t, "deploy", host, f.instance(t, host, "one")), Succeeded)
+	got := steps(j)
+	if tries.Load() != 2 || len(got) < 3 || got[0] != "get_files succeeded" || got[1] == got[0] || j["steps"].([]any)[0].(obj)["message"] != "2 of 2" {
+		t.Errorf("%d tries, %v", tries.Load(), j["steps"])
+	}
+
+	set(func(note func(string)) error {
+		note("1 of 2")
+		return httpapi.Conflict("download_mismatch", "Not the right file")
+	})
+	id := f.job(t, "deploy", host, f.instance(t, host, "two"))
+	j = f.wait(t, id, Failed)
+	if got := steps(j); j["error"].(obj)["code"] != "download_mismatch" || !slices.Equal(got, []string{"get_files failed"}) {
+		t.Errorf("got %v %v", j["error"], got)
+	}
+	if got := f.outcomes(id); !slices.Equal(got, []string{"failed download_mismatch"}) {
+		t.Errorf("Done saw %v", got)
+	}
+
+	// Without anything to tell, there is no such step.
+	set(nil)
+	if got := steps(f.wait(t, f.job(t, "deploy", host, f.instance(t, host, "three")), Succeeded)); got[0] == "get_files succeeded" {
+		t.Errorf("got %v", got)
 	}
 }
 

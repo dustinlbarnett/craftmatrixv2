@@ -127,6 +127,14 @@ function History({ onUse, onClose }: { onUse: (config: Config) => void; onClose:
 function Version() {
   const server = useServer();
   const [ask, setAsk] = useState(false);
+  const pack = useQuery({ ...queries.plugins(server.id), enabled: server.software === "fabric" || server.software === "forge" }).data?.modpack;
+  if (pack) {
+    return (
+      <Section title="Minecraft version" description="The modpack was made for this version, so it stays.">
+        <Text strong>{`${software(server)} with version ${pack.loader_version} of the loader`}</Text>
+      </Section>
+    );
+  }
   return (
     <Section title="Minecraft version" description="A newer version upgrades the world, after a backup.">
       <Stack>

@@ -150,6 +150,7 @@ func (m *mock) handler() (http.Handler, error) {
 	mux.HandleFunc("PUT /v1/settings", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
 	mux.HandleFunc("GET /v1/instances/{id}/plugin-files", lock(m.pluginFiles))
 	mux.HandleFunc("PUT /v1/plugin-files/{sha256}", lock(m.storePluginFile))
+	mux.HandleFunc("PUT /v1/pack-files/{sha256}", lock(m.storePluginFile))
 	mux.HandleFunc("DELETE /v1/backups/{id}", lock(func(w http.ResponseWriter, r *http.Request) {
 		delete(m.backups, r.PathValue("id"))
 		w.WriteHeader(204)
@@ -374,6 +375,9 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 		if in["plugins"] != nil && !m.have(in["plugins"]) {
 			code = "plugin_file_missing"
 		}
+		if pack, ok := in["pack_files"].(string); ok && !m.files[pack] {
+			code = "plugin_file_missing"
+		}
 		if action == "import" {
 			if u := m.uploads[in["upload_id"].(string)]; u == nil || u.view["state"] != "ready" {
 				code = "archive_invalid"
@@ -401,6 +405,9 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 
 	stopped := inst != nil && inst.State == "stopped"
 	names := slices.Clone(steps[action])
+	if in["pack_files"] != nil {
+		names = slices.Insert(names, 2, "unpack")
+	}
 	if action == "sync_plugins" && stopped {
 		names = append(names, "write_plugins")
 	} else if action == "sync_plugins" && in["restart"] == true {

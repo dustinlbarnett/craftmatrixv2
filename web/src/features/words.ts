@@ -74,6 +74,7 @@ export const jobDoing: Record<S["JobType"], string> = {
 };
 
 const steps: Record<string, string> = {
+  get_files: "Download the modpack",
   pull_image: "Download the image",
   create_volume: "Create storage",
   unpack: "Unpack the files",

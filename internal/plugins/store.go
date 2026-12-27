@@ -38,6 +38,9 @@ func openStore(dir string) (*store, error) {
 
 func (s *store) upload(sha, name string) string { return filepath.Join(s.dir, "upload-"+sha+"-"+name) }
 func (s *store) mod(sha string) string          { return filepath.Join(s.dir, "mod-"+sha) }
+func (s *store) pack(source, version string) string {
+	return filepath.Join(s.dir, "pack-"+source+"-"+version)
+}
 
 func (s *store) clean(before time.Time) error {
 	all, err := os.ReadDir(s.dir)
@@ -59,9 +62,12 @@ type received struct {
 
 func (r received) drop() { os.Remove(r.path) }
 
-var errTooLarge = httpapi.Fail(http.StatusRequestEntityTooLarge, "too_large", "The file is over 100 MB")
+func errTooLarge(most int64) error {
+	return httpapi.Fail(http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("The file is over %d MB", most>>20))
+}
 
-func (s *store) receive(from io.Reader, extra hash.Hash) (r received, err error) {
+// receive stores a file of up to most bytes.
+func (s *store) receive(from io.Reader, extra hash.Hash, most int64) (r received, err error) {
 	f, err := os.CreateTemp(s.dir, "new-*")
 	if err != nil {
 		return r, err
@@ -78,11 +84,11 @@ func (s *store) receive(from io.Reader, extra hash.Hash) (r received, err error)
 	if extra != nil {
 		to = io.MultiWriter(f, sum, extra)
 	}
-	if r.size, err = io.Copy(to, io.LimitReader(from, maxFile+1)); err != nil {
+	if r.size, err = io.Copy(to, io.LimitReader(from, most+1)); err != nil {
 		return r, err
 	}
-	if r.size > maxFile {
-		return r, errTooLarge
+	if r.size > most {
+		return r, errTooLarge(most)
 	}
 	r.sha256 = hex.EncodeToString(sum.Sum(nil))
 	if extra != nil {
@@ -97,14 +103,15 @@ func mismatch(name, why string) error {
 	return httpapi.Conflict("download_mismatch", name+" was not installed, because "+why)
 }
 
-// download fetches a file and compares it with what the source published.
-func (s *store) download(ctx context.Context, w *web, key string, r release) (received, error) {
+// download fetches a file of up to most bytes and compares it with what the
+// source published.
+func (s *store) download(ctx context.Context, w *web, key string, r release, most int64) (received, error) {
 	var none received
 	if r.Hash == "" || hashes[r.HashKind] == nil {
 		return none, mismatch(r.FileName, w.name+" publishes no checksum for it")
 	}
-	if r.Size > maxFile {
-		return none, errTooLarge
+	if r.Size > most {
+		return none, errTooLarge(most)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
@@ -116,7 +123,7 @@ func (s *store) download(ctx context.Context, w *web, key string, r release) (re
 		return none, err
 	}
 	defer res.Body.Close()
-	got, err := s.receive(res.Body, hashes[r.HashKind]())
+	got, err := s.receive(res.Body, hashes[r.HashKind](), most)
 	var known *httpapi.Error
 	var disk *os.PathError
 	switch {
@@ -138,7 +145,7 @@ func (s *store) download(ctx context.Context, w *web, key string, r release) (re
 
 func (s *Service) uploadPluginFile(q *httpapi.Request) (any, error) {
 	name := *q.Query("file_name") // matches the pattern in the contract
-	r, err := s.files.receive(q.Body, nil)
+	r, err := s.files.receive(q.Body, nil, maxFile)
 	if err != nil {
 		var known *httpapi.Error
 		var disk *os.PathError
@@ -159,8 +166,12 @@ func (s *Service) uploadPluginFile(q *httpapi.Request) (any, error) {
 	return obj{"project_id": name, "version_id": r.sha256, "size_bytes": r.size}, nil
 }
 
-// send stores a file on a host.
+// send stores a plugin or mod on a host.
 func (s *Service) send(ctx context.Context, hostID, sha, path string) error {
+	return s.sendTo(ctx, hostID, "/plugin-files/"+sha, path)
+}
+
+func (s *Service) sendTo(ctx context.Context, hostID, call, path string) error {
 	c, err := s.Agents.Client(ctx, hostID)
 	if err != nil {
 		return hostError(err)
@@ -172,7 +183,7 @@ func (s *Service) send(ctx context.Context, hostID, sha, path string) error {
 	defer f.Close()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	res, err := c.Send(ctx, "PUT", "/plugin-files/"+sha, f, http.Header{"Content-Type": {"application/octet-stream"}})
+	res, err := c.Send(ctx, "PUT", call, f, http.Header{"Content-Type": {"application/octet-stream"}})
 	if err != nil {
 		return hostError(err)
 	}
