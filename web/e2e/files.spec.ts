@@ -18,7 +18,7 @@ test("walks through folders and downloads", async ({ ui, page }) => {
   await ui.link("plugins").click();
   await ui.link("Demo").click();
   await expect(ui.link("config.yml")).toBeVisible();
-  await page.reload();
+  await ui.open(new URL(page.url()).pathname + new URL(page.url()).search); // the address leads back here
   await ui.link("plugins").click();
   await expect(ui.link("Demo.jar")).toBeHidden(); // not a text
   const file = page.waitForEvent("download");
