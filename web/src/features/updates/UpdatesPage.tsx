@@ -69,9 +69,9 @@ function Actions({ news, instance: i }: { news: Schema["InstanceUpdates"]; insta
   const [ask, setAsk] = useState<"restart" | "version" | null>(null);
   return (
     <>
-      {news.software && operator && <Button small disabled={!can("restart", i)} label={`Restart ${i.name} to update`} onClick={() => setAsk("restart")}>Restart to update</Button>}
+      {news.software && operator && <Button small disabled={!can("restart", i)} label={`Restart to update ${i.name}`} onClick={() => setAsk("restart")}>Restart to update</Button>}
       {" "}
-      {news.minecraft_version && admin && <Button small disabled={i.active_job_id !== null} label={`Change the version of ${i.name}`} onClick={() => setAsk("version")}>Change version</Button>}
+      {news.minecraft_version && admin && <Button small disabled={i.active_job_id !== null} label={`Change version of ${i.name}`} onClick={() => setAsk("version")}>Change version</Button>}
       {ask === "restart" && <StopDialog instance={i} restart onClose={() => setAsk(null)} />}
       {ask === "version" && <VersionDialog instance={i} onClose={() => setAsk(null)} />}
     </>

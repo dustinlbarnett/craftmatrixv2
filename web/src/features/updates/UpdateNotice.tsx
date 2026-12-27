@@ -19,7 +19,7 @@ export function UpdateNotice({ instance: i }: { instance: Schema["Instance"] }) 
   const entries = [
     ...(news.minecraft_version ? [{
       key: "version", title: `Minecraft ${news.minecraft_version}`, note: `The server runs ${i.minecraft_version}`,
-      end: admin && <Button small label={`Change to a newer Minecraft version`} disabled={i.active_job_id !== null} onClick={() => setAsk("version")}>Change version</Button>,
+      end: admin && <Button small label="Change version of Minecraft" disabled={i.active_job_id !== null} onClick={() => setAsk("version")}>Change version</Button>,
     }] : []),
     ...(news.software ? [{
       key: "software", title: `${softwareNames[i.software]} ${news.software.latest}`, note: `Has ${news.software.current}. The next ${i.state === "stopped" ? "start" : "restart"} installs the new one.`,

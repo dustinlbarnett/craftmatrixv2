@@ -10,7 +10,7 @@ test("lists what is out of date, and updates it with a restart", async ({ ui, pa
   await expect(ui.text("Version 0.2.0")).toBeVisible();
   await expect(ui.text("Agent on host-b")).toBeVisible();
   const row = ui.row(/^main-proxy .* Velocity 4.4.1 build 1 Has 4.4.0 build 9/);
-  await row.getByRole("button", { name: "Restart main-proxy to update" }).click();
+  await row.getByRole("button", { name: "Restart to update main-proxy" }).click();
   await ui.button("Restart").click();
   await expect(row).toBeHidden();
   await expect(ui.link(/^Updates/)).toContainText("4");

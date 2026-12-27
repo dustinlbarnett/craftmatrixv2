@@ -6,6 +6,7 @@ import { AppShell, Button, EmptyState, GateLayout, LinkButton, Loading, Menu, No
 import { getMode, setMode, type Mode } from "@/theme";
 import { SignIn } from "@/features/auth/SignIn";
 import { useUpdateCount } from "@/features/updates/news";
+import { InstallNotice } from "./InstallNotice";
 import { navigation, screens } from "./screens";
 import { allows, SessionContext, useUser } from "./session";
 
@@ -71,7 +72,12 @@ function Frame() {
     <AppShell
       nav={groups}
       account={<AccountMenu />}
-      notice={!connected && <Notice tone="warn" title="Live updates are interrupted">What you see may be out of date. The console is trying to reconnect.</Notice>}
+      notice={
+        <>
+          {!connected && <Notice tone="warn" title="Live updates are interrupted">What you see may be out of date. The console is trying to reconnect.</Notice>}
+          <InstallNotice />
+        </>
+      }
     >
       <Suspense fallback={<Loading />}><Outlet /></Suspense>
     </AppShell>

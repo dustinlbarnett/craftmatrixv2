@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import { devices } from "@playwright/test";
 import { Console, expect, test } from "./console";
 
 test.describe("with the service worker", () => {
@@ -63,4 +64,63 @@ test("the window has the color of the navigation", async ({ ui, page, theme }) =
   await expect(color).toHaveAttribute("content", "rgb(27, 34, 48)");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(color).toHaveAttribute("content", "rgb(11, 14, 18)");
+});
+
+const offer = "Install CraftMatrix as an app";
+
+for (const [name, steps] of [["iPhone 15", /Choose Share/], ["Pixel 7", /Open the browser's menu/]] as const) {
+  test.describe(name, () => {
+    const { userAgent, viewport, isMobile, hasTouch } = devices[name]!;
+    test.use({ userAgent, viewport, isMobile, hasTouch });
+
+    test("offers the app until the person says no", async ({ ui, page }) => {
+      await ui.enter("/servers");
+      await expect(ui.text(offer)).toBeVisible();
+      await expect(ui.text(steps)).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+      const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      expect(violations.map((v) => v.id)).toEqual([]);
+      const guide = page.waitForEvent("popup");
+      await ui.link("Show me how").click();
+      await expect((await guide).getByRole("heading", { name: "Install the console as an app" })).toBeInViewport();
+
+      await ui.button("Not now").click();
+      await expect(ui.text(offer)).toBeHidden();
+      await ui.open("/hosts");
+      await expect(ui.heading("Hosts")).toBeVisible();
+      await expect(ui.text(offer)).toBeHidden();
+    });
+  });
+}
+
+test.describe("Android", () => {
+  test.use({ userAgent: devices["Pixel 7"]!.userAgent });
+
+  test("opens the browser's install dialog", async ({ ui, page }) => {
+    await ui.enter("/servers");
+    await expect(ui.text(offer)).toBeVisible();
+    await page.evaluate(() => {
+      const event = new Event("beforeinstallprompt", { cancelable: true });
+      dispatchEvent(Object.assign(event, { prompt: async () => { document.body.dataset.asked = String(event.defaultPrevented); } }));
+    });
+    await ui.button("Install").click();
+    await expect(page.locator("body")).toHaveAttribute("data-asked", "true");
+    await expect(ui.text(offer)).toBeHidden();
+  });
+
+  test("offers nothing inside the app", async ({ ui, page }) => {
+    await page.addInitScript(() => {
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = (query) => (query === "(display-mode: standalone)" ? { ...real(query), matches: true } : real(query));
+    });
+    await ui.enter("/servers");
+    await expect(ui.heading("Servers")).toBeVisible();
+    await expect(ui.text(offer)).toBeHidden();
+  });
+});
+
+test("offers nothing on a computer", async ({ ui }) => {
+  await ui.enter("/servers");
+  await expect(ui.heading("Servers")).toBeVisible();
+  await expect(ui.text(offer)).toBeHidden();
 });
