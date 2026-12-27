@@ -65,6 +65,11 @@ browser, and so does installing.
 The PNG icons are drawn from `icon.svg`. The maskable one and Apple's have no round corners and more space around the
 mark, because the device cuts them to its own shape.
 
+## Light and dark mode
+
+The switch at the bottom of the navigation picks light mode, dark mode or that of the device, which is the default. The
+choice is saved in the browser, not in the account. `public/mode.js` applies it before the page is first drawn.
+
 ## Change the look
 
 A theme is one CSS file such as `src/theme/default.css`. To add one:

@@ -46,10 +46,50 @@ test("charts fit a phone from the first moment", async ({ ui, page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
-test("the person's choice of dark mode stays", async ({ ui, page }) => {
+test("the person chooses light or dark mode, or that of the device", async ({ ui, page, theme }) => {
+  test.skip(theme !== "default", "the second theme has one mode");
+  const ground = (color: string) => expect(page.locator("body")).toHaveCSS("background-color", color);
+  const [light, dark] = ["rgb(243, 245, 248)", "rgb(15, 18, 22)"];
+  await page.emulateMedia({ colorScheme: "light" });
   await ui.enter("/servers");
-  await ui.menu("Account: admin", "Dark");
+  await expect(ui.choice("Match device")).toBeChecked();
+  await ground(light);
+  await ui.choice("Dark mode").check();
+  await ground(dark);
+
   await ui.open("/hosts");
+  await expect(ui.choice("Dark mode")).toBeChecked();
+  await ground(dark);
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await ui.choice("Light mode").check();
+  await ground(light);
+  await ui.choice("Match device").check();
+  await ground(dark);
+  await page.emulateMedia({ colorScheme: "light" });
+  await ground(light);
+});
+
+test("the choice of dark mode counts in every tab, and before the console has loaded", async ({ ui, page, theme }) => {
+  test.skip(theme !== "default", "the second theme has one mode");
+  await page.emulateMedia({ colorScheme: "light" });
+  await ui.enter("/servers");
+  const other = await page.context().newPage();
+  await other.goto("/hosts");
+  await other.getByRole("radio", { name: "Dark mode" }).check();
+  await expect(ui.choice("Dark mode")).toBeChecked();
+  await expect(page.locator("html")).toHaveAttribute("data-mode", "dark");
+
+  await other.route("**/assets/*.js", (route) => route.abort());
+  await other.reload();
+  await expect(other.locator("html")).toHaveAttribute("data-mode", "dark");
+});
+
+test("the choice of mode is in the menu of a phone", async ({ ui, page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await ui.enter("/servers");
+  await ui.button("Open menu").click();
+  await ui.choice("Dark mode").check();
   await expect(page.locator("html")).toHaveAttribute("data-mode", "dark");
 });
 

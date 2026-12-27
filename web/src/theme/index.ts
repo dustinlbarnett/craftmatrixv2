@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import "@fontsource-variable/schibsted-grotesk";
 import "@fontsource-variable/jetbrains-mono";
 import "./default.css";
@@ -7,7 +8,9 @@ import "./base.css";
 export type Mode = "system" | "light" | "dark";
 
 const themes = ["default", "test"];
-const modeKey = "craftmatrix.mode";
+const modeKey = "craftmatrix.mode"; // public/mode.js reads it too
+const listeners = new Set<() => void>();
+let mode = savedMode();
 
 function read(key: string): string | null {
   try {
@@ -17,24 +20,34 @@ function read(key: string): string | null {
   }
 }
 
-export function getMode(): Mode {
+function savedMode(): Mode {
   const saved = read(modeKey);
   return saved === "light" || saved === "dark" ? saved : "system";
 }
 
-export function setMode(mode: Mode) {
+export function setMode(next: Mode) {
   try {
-    localStorage.setItem(modeKey, mode);
+    localStorage.setItem(modeKey, next);
   } catch {
     // The choice then lasts until the page closes.
   }
-  applyMode(mode);
+  applyMode(next);
 }
 
-function applyMode(mode: Mode) {
+/** The person's choice, also after it changes in another tab. */
+export function useMode(): Mode {
+  return useSyncExternalStore((tell) => {
+    listeners.add(tell);
+    return () => listeners.delete(tell);
+  }, () => mode);
+}
+
+function applyMode(next: Mode) {
+  mode = next;
   if (mode === "system") delete document.documentElement.dataset.mode;
   else document.documentElement.dataset.mode = mode;
   colorWindow();
+  for (const tell of listeners) tell();
 }
 
 /** Gives the window of the installed app, or the bar of a phone's browser, the color of the navigation. */
@@ -50,6 +63,9 @@ function colorWindow() {
 export function startTheme() {
   const wanted = new URLSearchParams(location.search).get("theme") ?? import.meta.env.VITE_THEME ?? "default";
   document.documentElement.dataset.theme = themes.includes(wanted) ? wanted : "default";
-  applyMode(getMode());
+  applyMode(mode);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", colorWindow);
+  addEventListener("storage", (e) => {
+    if (e.key === modeKey || e.key === null) applyMode(savedMode());
+  });
 }
