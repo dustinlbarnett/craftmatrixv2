@@ -19,6 +19,7 @@ How the control plane is built, installed and tested as a whole. The [install gu
 - **Private certificates.** Hosts do not trust a certificate that the control plane made itself. Their install command therefore uses plain HTTP on port 80, where Caddy serves only `/api/v1/install/` and sends everything else to HTTPS. The command holds the checksum of `install.sh`, which holds the checksum of the agent.
 - **Keys.** `secret.key` and `ca.pem` are in the volume `data`. A backup contains them, the database, `.env` and Caddy's certificates.
 - **Images.** For each commit on `main` that passes all tests, the pipeline publishes `craftmatrix-api` and `craftmatrix-caddy` for x86-64 and ARM64 at `ghcr.io/dustinlbarnett`, tagged with the commit and as `latest`. `./craftmatrix` downloads the images of exactly the commit in its folder. If there are none, if tracked files were changed, or with `--build`, it builds them.
+- **Database.** `deploy/.new-database` exists until a new database is ready for the first time. If its creation was interrupted, the next start sees that and creates it again. Nothing can be lost, because the API only starts afterwards.
 - **Another registry.** `CRAFTMATRIX_IMAGES` replaces `ghcr.io/dustinlbarnett`, for a copy of this repository or a test.
 
 ## End-to-end test

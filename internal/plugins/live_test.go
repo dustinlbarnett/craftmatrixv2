@@ -1,8 +1,10 @@
 package plugins
 
 import (
+	"cmp"
 	"context"
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -34,7 +36,7 @@ func TestLiveSites(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()
 			if c.query != "" {
-				found, more, err := c.from.search(ctx, c.on, "", c.query, 0)
+				found, more, err := c.from.search(ctx, c.on, "", query{Text: c.query, Sort: byRelevance}, 0)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -46,6 +48,20 @@ func TestLiveSites(t *testing.T) {
 				t.Log(len(found), "found, more:", more)
 				if c.id == "" {
 					t.Fatalf("no %s in %+v", c.project, found)
+				}
+			}
+			for _, sort := range []string{byDownloads, byUpdated} {
+				found, more, err := c.from.search(ctx, c.on, "", query{Sort: sort, Category: "world"}, 1)
+				if err != nil || len(found) == 0 || more != (len(found) == pageSize) {
+					t.Fatalf("browsing by %s: %d found, more %v, %v", sort, len(found), more, err)
+				}
+				if !slices.IsSortedFunc(found, func(a, b project) int {
+					if sort == byUpdated {
+						return b.Updated.Compare(a.Updated)
+					}
+					return cmp.Compare(b.Downloads, a.Downloads)
+				}) {
+					t.Errorf("not sorted by %s: %+v", sort, found)
 				}
 			}
 			list, err := c.from.releases(ctx, c.on, "", c.id)

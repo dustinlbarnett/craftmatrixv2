@@ -1161,8 +1161,13 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
-      summary: Search the sources for projects that match this instance's software and Minecraft version
+      summary: Search or browse the sources for projects that match this instance's software and Minecraft version
       description: |
+        Without `q`, this browses everything that fits, the most downloaded first.
+        `sort=relevance` then means the same as `sort=downloads`. The orders
+        `downloads` and `updated` hold across all sources and pages. A page can have
+        between 1 and 60 projects.
+
         With `source=curseforge` and no saved key, this fails with
         `source_key_missing`, and the UI asks the Admin for the key, saves it with
         `updatePluginSource` and searches again. A key that stopped working gives
@@ -1172,8 +1177,10 @@ paths:
         not answer is listed in `unavailable`, and the others still return results.
         Results are not cached, because CurseForge's terms restrict saving API data.
       parameters:
-        - {name: q, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 100}}
+        - {name: q, in: query, schema: {type: string, minLength: 1, maxLength: 100}}
         - {name: source, in: query, schema: {$ref: '#/components/schemas/PluginSourceName'}}
+        - {name: category, in: query, schema: {$ref: '#/components/schemas/PluginCategory'}}
+        - {name: sort, in: query, description: 'By default `relevance` with `q`, and `downloads` without', schema: {$ref: '#/components/schemas/PluginSort'}}
         - {$ref: '#/components/parameters/Cursor'}
       responses:
         '200': {description: Projects, content: {application/json: {schema: {$ref: '#/components/schemas/PluginSearchResult'}}}}
@@ -2367,6 +2374,11 @@ components:
         finished_at: {type: string, format: date-time, nullable: true}
 
     PluginSourceName: {type: string, enum: [hangar, modrinth, curseforge]}
+    PluginSort: {type: string, enum: [relevance, downloads, updated]}
+    PluginCategory:
+      type: string
+      enum: [admin, chat, economy, gameplay, minigames, performance, protection, world, library]
+      description: Stands for the closest category of each source. One without any is `unavailable` with `no_category`
     PluginSource:
       type: object
       required: [source, enabled, needs_key, key_set]
@@ -2385,7 +2397,7 @@ components:
         api_key: {type: string, format: password, minLength: 1, description: Leave out to keep the current key}
     PluginProject:
       type: object
-      required: [source, project_id, name, summary, url, downloads, installed]
+      required: [source, project_id, name, summary, url, downloads, updated_at, installed]
       properties:
         source: {$ref: '#/components/schemas/PluginSourceName'}
         project_id: {type: string}
@@ -2393,6 +2405,7 @@ components:
         summary: {type: string}
         url: {type: string}
         downloads: {type: integer, format: int64}
+        updated_at: {type: string, format: date-time}
         installed: {type: boolean}
     PluginSearchResult:
       type: object
@@ -2408,7 +2421,7 @@ components:
             required: [source, reason]
             properties:
               source: {$ref: '#/components/schemas/PluginSourceName'}
-              reason: {type: string, enum: [key_missing, key_rejected, no_answer]}
+              reason: {type: string, enum: [key_missing, key_rejected, no_answer, no_category]}
     PluginVersion:
       type: object
       required: [version_id, name, channel, published_at, size_bytes, manual_url, dependencies]

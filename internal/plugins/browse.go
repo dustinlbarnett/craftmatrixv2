@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -70,10 +71,19 @@ func (s *Service) searchPlugins(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	only, text, t := q.Query("source"), strings.TrimSpace(*q.Query("q")), x.target()
+	only, t, what := q.Query("source"), x.target(), query{}
+	for name, to := range map[string]*string{"q": &what.Text, "sort": &what.Sort, "category": &what.Category} {
+		if v := q.Query(name); v != nil {
+			*to = strings.TrimSpace(*v)
+		}
+	}
+	if what.Text == "" && what.Sort != byUpdated {
+		what.Sort = byDownloads // nothing to be relevant to
+	}
+	what.Sort = cmp.Or(what.Sort, byRelevance)
 	for _, name := range sourceNames {
 		if from != nil {
-			if n, ok := (*from)[name]; ok && n > 0 && n <= curseMaxIndex {
+			if n, ok := (*from)[name]; ok && n >= 0 && n <= curseMaxIndex {
 				offsets[name] = n
 			}
 		} else {
@@ -81,11 +91,6 @@ func (s *Service) searchPlugins(q *httpapi.Request) (any, error) {
 		}
 	}
 
-	type answer struct {
-		list []project
-		more bool
-		err  error
-	}
 	answers := map[string]*answer{}
 	var wg sync.WaitGroup
 	for name, offset := range offsets {
@@ -99,7 +104,7 @@ func (s *Service) searchPlugins(q *httpapi.Request) (any, error) {
 		if a.err = err; err != nil || !src.supports(t) {
 			continue
 		}
-		wg.Go(func() { a.list, a.more, a.err = src.search(ctx, t, key, text, offset) })
+		wg.Go(func() { a.list, a.more, a.err = src.search(ctx, t, key, what, offset) })
 	}
 	wg.Wait()
 
@@ -108,6 +113,10 @@ func (s *Service) searchPlugins(q *httpapi.Request) (any, error) {
 	for _, name := range sourceNames {
 		a := answers[name]
 		if a == nil {
+			continue
+		}
+		if errors.Is(a.err, errNoCategory) {
+			unavailable = append(unavailable, obj{"source": name, "reason": "no_category"})
 			continue
 		}
 		if a.err != nil {
@@ -123,20 +132,16 @@ func (s *Service) searchPlugins(q *httpapi.Request) (any, error) {
 				reason = "key_rejected"
 			}
 			unavailable = append(unavailable, obj{"source": name, "reason": reason})
-			continue
-		}
-		if a.more {
-			next[name] = offsets[name] + len(a.list)
 		}
 	}
-	// Each source sorts by its own idea of relevance, so they take turns.
-	for n := range pageSize {
-		for _, name := range sourceNames {
-			if a := answers[name]; a != nil && n < len(a.list) {
-				p := a.list[n]
-				items = append(items, obj{"source": name, "project_id": p.ID, "name": p.Name, "summary": p.Summary, "url": p.URL,
-					"downloads": p.Downloads, "installed": installed.refs[ref(name, p.ID)]})
-			}
+	list, used := mix(answers, what.Sort)
+	for _, h := range list {
+		items = append(items, obj{"source": h.source, "project_id": h.ID, "name": h.Name, "summary": h.Summary, "url": h.URL,
+			"downloads": h.Downloads, "updated_at": h.Updated.UTC(), "installed": installed.refs[ref(h.source, h.ID)]})
+	}
+	for name, a := range answers {
+		if a.err == nil && (a.more || used[name] < len(a.list)) {
+			next[name] = offsets[name] + used[name]
 		}
 	}
 	out := obj{"items": items, "next_cursor": nil, "unavailable": unavailable}
@@ -145,6 +150,65 @@ func (s *Service) searchPlugins(q *httpapi.Request) (any, error) {
 		out["next_cursor"] = base64.RawURLEncoding.EncodeToString(b)
 	}
 	return out, nil
+}
+
+// answer is one page of a source.
+type answer struct {
+	list []project
+	more bool
+	err  error
+}
+
+type hit struct {
+	source string
+	project
+}
+
+// mix joins the pages of all sources, and says how much of each it used.
+//
+// Each source has its own idea of relevance, so there they take turns. Any
+// other order holds across the sources and pages: it stops where a source has
+// more to say, and the rest waits for the next page.
+func mix(answers map[string]*answer, sort string) (out []hit, used map[string]int) {
+	used = map[string]int{}
+	if sort == byRelevance {
+		for n := range pageSize {
+			for _, name := range sourceNames {
+				if a := answers[name]; a != nil && n < len(a.list) {
+					out = append(out, hit{name, a.list[n]})
+					used[name]++
+				}
+			}
+		}
+		return out, used
+	}
+	before := func(a, b project) bool {
+		if sort == byUpdated {
+			return a.Updated.After(b.Updated)
+		}
+		return a.Downloads > b.Downloads
+	}
+	for {
+		var best *hit
+		for _, name := range sourceNames {
+			a := answers[name]
+			if a == nil {
+				continue
+			}
+			if n := used[name]; n < len(a.list) {
+				if best == nil || before(a.list[n], best.project) {
+					best = &hit{name, a.list[n]}
+				}
+			} else if a.more {
+				return out, used
+			}
+		}
+		if best == nil {
+			return out, used
+		}
+		out = append(out, *best)
+		used[best.source]++
+	}
 }
 
 func (s *Service) listPluginVersions(q *httpapi.Request) (any, error) {

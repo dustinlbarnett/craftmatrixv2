@@ -3,6 +3,7 @@ package plugins
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -30,7 +31,10 @@ type standIn struct {
 	agents   map[string]bool
 	leaked   bool // the key reached something other than CurseForge
 	extra    []standInVersion
+	page     int // projects on a page, 20 if it is 0
 }
+
+func (x *standIn) pages() int { return cmp.Or(x.page, 20) }
 
 type standInVersion struct {
 	source, project, id, version string
@@ -49,6 +53,43 @@ var standInNames = map[string]string{
 	"modrinth LuckPerm": "LuckPerms", "modrinth ClientOn": "Shaders", "modrinth Rivalxxx": "Rival",
 	"modrinth 8dI2tmqs": "FabricProxy-Lite", "modrinth P7dR8mSH": "Fabric API", "modrinth vDyrHl8l": "Proxy Compatible Forge",
 	"curseforge 21": "WorldEdit", "curseforge 22": "NoTools", "curseforge 23": "WorldGuard",
+}
+
+// What the sites sort by, and their own names for a category. The rest has
+// 100, 200 or 300 downloads by site, changed on the first day and no category.
+var standInFacts = map[string]struct {
+	downloads, day int
+	category       string
+}{
+	"hangar 11": {9000, 3, "gameplay"}, "hangar 12": {500, 9, "gameplay"}, "hangar 13": {100, 5, "admin_tools"},
+	"modrinth LuckPerm": {7000, 4, "management"}, "modrinth Rivalxxx": {50, 8, "management"},
+	"curseforge 21": {8000, 2, "world-generators"}, "curseforge 22": {300, 7, "admin-tools"}, "curseforge 23": {200, 6, "anti-griefing-tools"},
+}
+
+var curseTestCategories = []string{"admin-tools", "anti-griefing-tools", "world-editing-and-management", "world-generators"}
+
+// browse returns the ids that match, in the wanted order.
+func browse(source, text, sort string, categories []string, ids ...string) []string {
+	ids = slices.DeleteFunc(ids, func(id string) bool {
+		k := source + " " + id
+		return !strings.Contains(strings.ToLower(standInNames[k]), strings.ToLower(text)) ||
+			len(categories) > 0 && !slices.Contains(categories, standInFacts[k].category)
+	})
+	slices.SortStableFunc(ids, func(a, b string) int {
+		x, y := standInFacts[source+" "+a], standInFacts[source+" "+b]
+		switch sort {
+		case "downloads":
+			return y.downloads - x.downloads
+		case "updated":
+			return y.day - x.day
+		}
+		return 0
+	})
+	return ids
+}
+
+func day(key string) string {
+	return fmt.Sprintf("2026-02-%02dT00:00:00Z", max(1, standInFacts[key].day))
 }
 
 const mc = "1.21.4"
@@ -196,7 +237,7 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "hangar":
 		project := func(id string) obj {
 			n, _ := strconv.Atoi(id)
-			return obj{"id": n, "name": standInNames["hangar "+id], "namespace": obj{"owner": "someone", "slug": standInNames["hangar "+id]}, "description": "About it", "stats": obj{"downloads": 100}}
+			return obj{"id": n, "name": standInNames["hangar "+id], "namespace": obj{"owner": "someone", "slug": standInNames["hangar "+id]}, "description": "About it", "stats": obj{"downloads": standInFacts["hangar "+id].downloads}, "lastUpdated": day("hangar " + id)}
 		}
 		version := func(v standInVersion) obj {
 			channel := v.channel
@@ -223,15 +264,10 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case path == "projects":
-			ids := []string{}
-			for _, id := range []string{"11", "12", "13"} {
-				if strings.Contains(strings.ToLower(standInNames["hangar "+id]), strings.ToLower(q.Get("query"))) {
-					ids = append(ids, id)
-				}
-			}
+			ids := browse(source, q.Get("query"), strings.TrimPrefix(q.Get("sort"), "-"), q["category"], "11", "12", "13")
 			from, _ := strconv.Atoi(q.Get("offset"))
 			list := []obj{}
-			for _, id := range ids[min(from, len(ids)):] {
+			for _, id := range ids[min(from, len(ids)):min(from+x.pages(), len(ids))] {
 				list = append(list, project(id))
 			}
 			send(obj{"pagination": obj{"count": len(ids), "limit": 20, "offset": from}, "result": list})
@@ -258,7 +294,8 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	case "modrinth":
 		project := func(id string) obj {
-			return obj{"id": id, "project_id": id, "title": standInNames["modrinth "+id], "description": "About it", "downloads": 200}
+			return obj{"id": id, "project_id": id, "title": standInNames["modrinth "+id], "description": "About it",
+				"downloads": standInFacts["modrinth "+id].downloads, "date_modified": day("modrinth " + id), "updated": day("modrinth " + id)}
 		}
 		version := func(v standInVersion) obj {
 			needs := []obj{}
@@ -280,12 +317,20 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch parts[0] {
 		case "search":
 			list := []obj{}
-			for _, id := range []string{"LuckPerm", "Rivalxxx"} {
-				if strings.Contains(strings.ToLower(standInNames["modrinth "+id]), strings.ToLower(q.Get("query"))) {
-					list = append(list, project(id))
+			var facets [][]string
+			json.Unmarshal([]byte(q.Get("facets")), &facets)
+			var categories []string
+			for _, f := range facets[1:] {
+				if c, ok := strings.CutPrefix(f[0], "categories:"); ok {
+					categories = append(categories, c)
 				}
 			}
-			send(obj{"hits": list, "offset": 0, "limit": 20, "total_hits": len(list)})
+			ids := browse(source, q.Get("query"), q.Get("index"), categories, "LuckPerm", "Rivalxxx")
+			from, _ := strconv.Atoi(q.Get("offset"))
+			for _, id := range ids[min(from, len(ids)):min(from+x.pages(), len(ids))] {
+				list = append(list, project(id))
+			}
+			send(obj{"hits": list, "offset": from, "limit": 20, "total_hits": len(ids)})
 		case "projects":
 			var ids []string
 			json.Unmarshal([]byte(q.Get("ids")), &ids)
@@ -316,7 +361,7 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				file, _ := strconv.Atoi(v.id)
 				latest = append(latest, obj{"gameVersion": mc, "fileId": file, "filename": v.file(), "releaseType": 1, "modLoader": nil})
 			}
-			return obj{"id": n, "name": standInNames["curseforge "+id], "summary": "About it", "classId": 5, "downloadCount": 300.0,
+			return obj{"id": n, "name": standInNames["curseforge "+id], "summary": "About it", "classId": 5, "downloadCount": standInFacts["curseforge "+id].downloads, "dateModified": day("curseforge " + id),
 				"links": obj{"websiteUrl": "https://www.curseforge.com/minecraft/bukkit-plugins/" + id}, "latestFilesIndexes": latest}
 		}
 		file := func(v standInVersion) obj {
@@ -349,12 +394,23 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			send(obj{"data": list})
 		case path == "mods/search":
-			for _, id := range []string{"21", "22", "23"} {
-				if strings.Contains(strings.ToLower(standInNames["curseforge "+id]), strings.ToLower(q.Get("searchFilter"))) {
-					list = append(list, mod(id))
-				}
+			var categories []string
+			var numbers []int
+			json.Unmarshal([]byte(q.Get("categoryIds")), &numbers)
+			for _, n := range numbers {
+				categories = append(categories, curseTestCategories[n-100])
 			}
-			send(obj{"data": list, "pagination": obj{"index": 0, "pageSize": 20, "resultCount": len(list), "totalCount": len(list)}})
+			ids := browse(source, q.Get("searchFilter"), map[string]string{"3": "updated", "6": "downloads"}[q.Get("sortField")], categories, "21", "22", "23")
+			from, _ := strconv.Atoi(q.Get("index"))
+			for _, id := range ids[min(from, len(ids)):min(from+x.pages(), len(ids))] {
+				list = append(list, mod(id))
+			}
+			send(obj{"data": list, "pagination": obj{"index": from, "pageSize": 20, "resultCount": len(list), "totalCount": len(ids)}})
+		case path == "categories":
+			for n, slug := range curseTestCategories {
+				list = append(list, obj{"id": 100 + n, "slug": slug, "classId": 5})
+			}
+			send(obj{"data": list})
 		case path == "mods/files":
 			for _, v := range versions(func(v standInVersion) bool { n, _ := strconv.Atoi(v.id); return slices.Contains(in.Files, n) }) {
 				list = append(list, file(v))

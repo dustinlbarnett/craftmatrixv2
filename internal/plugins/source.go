@@ -3,6 +3,7 @@ package plugins
 import (
 	"cmp"
 	"context"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,7 +22,22 @@ func (t target) mods() bool { return t.Software == "fabric" || t.Software == "fo
 type project struct {
 	ID, Name, Summary, URL string
 	Downloads              int64
+	Updated                time.Time
 }
+
+// query is what to look for. Without a text it browses everything that fits.
+type query struct {
+	Text, Sort, Category string // Category is one of the contract, or empty
+}
+
+const (
+	byRelevance = "relevance"
+	byDownloads = "downloads"
+	byUpdated   = "updated"
+)
+
+// errNoCategory says that a source has nothing like the wanted category.
+var errNoCategory = errors.New("the source has no such category")
 
 // release is one version of a project.
 type release struct {
@@ -61,8 +77,9 @@ type source interface {
 	site() *web
 	// supports reports whether the source has anything for this software.
 	supports(t target) bool
-	// search returns a page of projects, and whether there are more.
-	search(ctx context.Context, t target, key, text string, offset int) (list []project, more bool, err error)
+	// search returns a page of projects, and whether there are more. It fails
+	// with errNoCategory if the source does not know the category.
+	search(ctx context.Context, t target, key string, f query, offset int) (list []project, more bool, err error)
 	// releases returns the compatible versions that have a .jar file, newest first.
 	releases(ctx context.Context, t target, key, projectID string) ([]release, error)
 	// release returns one version. fits is false if it does not run on t.

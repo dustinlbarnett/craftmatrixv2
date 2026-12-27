@@ -258,6 +258,69 @@ func names(list any) string {
 	return strings.Join(out, " ")
 }
 
+func TestBrowse(t *testing.T) {
+	f := setup(t)
+	f.key(t)
+	id := f.deploy(t, "lobby", "paper", nil)
+	at := "/instances/" + id + "/plugins/search"
+	// all reads every page, and counts them.
+	all := func(query string) (found string, pages int) {
+		t.Helper()
+		var out []string
+		for cursor := ""; ; {
+			r := f.Must(t, "GET", at+"?"+query+cursor, nil)
+			pages++
+			if s := names(r["items"]); s != "" {
+				out = append(out, s)
+			}
+			next, ok := r["next_cursor"].(string)
+			if !ok {
+				return strings.Join(out, " "), pages
+			}
+			if pages > 20 {
+				t.Fatal("the pages do not end")
+			}
+			cursor = "&cursor=" + next
+		}
+	}
+	const byDownload = "ViaVersion WorldEdit LuckPerms ViaBackwards NoTools WorldGuard Elsewhere Rival"
+	found, pages := all("")
+	check(t, "most downloaded", found, byDownload)
+	check(t, "pages", pages, 1)
+	check(t, "relevance without a text", names(f.Must(t, "GET", at+"?sort=relevance", nil)["items"]), byDownload)
+	check(t, "last updated", names(f.Must(t, "GET", at+"?sort=updated", nil)["items"]),
+		"ViaBackwards Rival NoTools WorldGuard Elsewhere LuckPerms ViaVersion WorldEdit")
+	check(t, "sorted search", names(f.Must(t, "GET", at+"?q=l&sort=downloads", nil)["items"]), "WorldEdit LuckPerms NoTools WorldGuard Elsewhere Rival")
+	first := f.Must(t, "GET", at+"?sort=updated", nil)["items"].([]any)[0].(obj)
+	check(t, "date", fmt.Sprint(first["updated_at"]), "2026-02-09T00:00:00Z")
+
+	// The order holds across pages, and nothing is lost or shown twice.
+	f.sites.set(func() { f.sites.page = 1 })
+	for _, w := range []*web{f.hangar.web, f.modrinth.web} {
+		w.mu.Lock()
+		clear(w.saved)
+		w.mu.Unlock()
+	}
+	found, pages = all("sort=downloads")
+	check(t, "in pages", found, byDownload)
+	if pages < 3 {
+		t.Error("pages:", pages)
+	}
+	f.sites.set(func() { f.sites.page = 0 })
+
+	r := f.Must(t, "GET", at+"?category=admin", nil)
+	check(t, "admin", names(r["items"]), "LuckPerms NoTools Elsewhere Rival")
+	check(t, "unavailable", len(r["unavailable"].([]any)), 0)
+	r = f.Must(t, "GET", at+"?category=protection", nil)
+	check(t, "protection", names(r["items"]), "WorldGuard")
+	check(t, "unavailable", fmt.Sprint(r["unavailable"]), "[map[reason:no_category source:modrinth]]")
+	check(t, "world", names(f.Must(t, "GET", at+"?category=world&source=curseforge", nil)["items"]), "WorldEdit")
+	r = f.Must(t, "GET", at+"?category=performance&source=hangar", nil)
+	check(t, "performance", fmt.Sprint(r["items"], r["unavailable"]), "[] [map[reason:no_category source:hangar]]")
+	f.Fails(t, "invalid_request", "GET", at+"?category=nonsense", nil)
+	f.Fails(t, "invalid_request", "GET", at+"?sort=nonsense", nil)
+}
+
 func TestSourcesAndSearch(t *testing.T) {
 	f := setup(t)
 	id := f.deploy(t, "lobby", "paper", nil)

@@ -32,7 +32,7 @@ export function PluginsTab() {
         <Stack gap="loose">
           {data.staged && <Staged data={data} />}
           <Installed data={data} />
-          {admin && <FindPlugins kind={data.kind} />}
+          {admin && <FindPlugins kind={data.kind} installed={data.staged?.state === "staged" ? [...data.items, ...data.staged.items] : data.items} />}
           {admin && <ManualUpload kind={data.kind} />}
           {data.other_files && data.other_files.length > 0 && (
             <Section title="Other files" description="These came with an import. The platform shows them but never changes them."><EntryList label="Other files" entries={data.other_files.map((f) => ({ key: f, title: <Text mono>{f}</Text> }))} /></Section>
@@ -94,7 +94,7 @@ function Installed({ data }: { data: Schema["InstancePlugins"] }) {
   return (
     <Section title={word === "mod" ? "Installed mods" : "Installed plugins"} description={updates > 0 ? `${count(updates, "update")} available. Updates are never installed by themselves.` : undefined} flush>
       <DataTable label={`Installed ${word}s`} rows={list} rowKey={(p) => `${p.source} ${p.project_id}`}
-        empty={<EmptyState title={`No ${word}s yet`}>{admin && "Search below to add one."}</EmptyState>}
+        empty={<EmptyState title={`No ${word}s yet`}>{admin && "Browse below to add one."}</EmptyState>}
         columns={[
           {
             header: "Name",

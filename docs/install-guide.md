@@ -18,7 +18,7 @@ This guide sets up CraftMatrix from nothing. You install the **control plane** o
 | --- | --- | --- |
 | Linux | Any that runs Docker Engine | Ubuntu LTS from 22.04, Debian from 12, or Rocky Linux from 9 |
 | Processor | x86-64 or ARM64 | x86-64 or ARM64 |
-| Memory | 1 GB, or 2 GB to build it yourself | 2 GB, plus the memory of your servers. The Paper template uses 4 GB |
+| Memory | 400 MB that are free, or 2 GB to build it yourself | 2 GB, plus the memory of your servers. The Paper template uses 4 GB |
 | Free disk | 2 GB, or 5 GB to build it yourself | 10 GB for each server is a good start |
 | Access | root or `sudo` | root or `sudo` |
 | Other | `git` | `curl` |
@@ -234,12 +234,27 @@ If an update changes the agent, the console marks those hosts. Open the host, ch
 | `there are only ... MB free for Docker` | Free up disk space. `sudo docker system prune` removes what no container uses |
 | `It could not be downloaded, so it is built here` | Nothing to fix. The images of this version are not published yet, or the machine cannot reach `ghcr.io` |
 | `the build failed` | Read the lines above it. Usually the machine has no internet access or too little memory. Run the command again |
-| `the control plane did not start` | The last messages are above the error. `sudo ./craftmatrix logs` shows more |
+| `only ... MB of memory is free` | Other programs use the memory. [Add swap](#add-memory-to-a-small-machine), or use a larger machine |
+| `the control plane did not start` or `the database did not start` | The last messages are above the error, and `sudo ./craftmatrix logs` shows more. Often the machine has too little free memory, which `free -h` shows under `available`. Then run `sudo ./craftmatrix install` again. It continues safely |
 | `a database of an earlier installation is still here` | The settings in `deploy/.env` are gone. Restore a backup, or delete the old data as the message says |
 | The browser does not reach the console | Check the address, and that no firewall blocks port 443. `sudo ./craftmatrix status` shows whether everything runs |
 | The browser says that the domain's certificate is wrong | The domain must point to this machine, and ports 80 and 443 must be open to the internet. `sudo ./craftmatrix logs caddy` names the reason |
 | "Too many attempts" when signing in | Wait up to 15 minutes |
 | Codes from the app are refused | The clock of the control plane or of your phone is wrong. Codes depend on the time |
+
+### Add memory to a small machine
+
+If the machine cannot get more memory, a swap file lets it use some of its disk instead. It is slower, but keeps Linux from ending programs. This adds 2 GB:
+
+```
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+```
+
+The last line keeps it after a restart.
 
 ### Installer on a game host
 

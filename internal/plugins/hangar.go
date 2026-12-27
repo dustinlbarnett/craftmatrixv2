@@ -36,7 +36,8 @@ type hangarProject struct {
 		Owner string `json:"owner"`
 		Slug  string `json:"slug"`
 	} `json:"namespace"`
-	Description string `json:"description"`
+	Description string    `json:"description"`
+	Updated     time.Time `json:"lastUpdated"`
 	Stats       struct {
 		Downloads int64 `json:"downloads"`
 	} `json:"stats"`
@@ -44,13 +45,30 @@ type hangarProject struct {
 
 func (p hangarProject) convert() project {
 	return project{strconv.FormatInt(p.ID, 10), p.Name, p.Description,
-		"https://hangar.papermc.io/" + url.PathEscape(p.Namespace.Owner) + "/" + url.PathEscape(p.Namespace.Slug), p.Stats.Downloads}
+		"https://hangar.papermc.io/" + url.PathEscape(p.Namespace.Owner) + "/" + url.PathEscape(p.Namespace.Slug), p.Stats.Downloads, p.Updated}
 }
 
-func (h *hangar) search(ctx context.Context, t target, _, text string, offset int) ([]project, bool, error) {
-	q := url.Values{"query": {text}, "platform": {h.platform(t)}, "limit": {strconv.Itoa(pageSize)}, "offset": {strconv.Itoa(offset)}}
+// Performance has no counterpart on Hangar.
+var hangarCategories = map[string]string{
+	"admin": "admin_tools", "chat": "chat", "economy": "economy", "gameplay": "gameplay", "minigames": "games",
+	"protection": "protection", "world": "world_management", "library": "dev_tools",
+}
+
+func (h *hangar) search(ctx context.Context, t target, _ string, f query, offset int) ([]project, bool, error) {
+	q := url.Values{"query": {f.Text}, "platform": {h.platform(t)}, "limit": {strconv.Itoa(pageSize)}, "offset": {strconv.Itoa(offset)}}
 	if t.Version != "" {
 		q.Set("version", t.Version)
+	}
+	if f.Category != "" {
+		c := hangarCategories[f.Category]
+		if c == "" {
+			return nil, false, errNoCategory
+		}
+		q.Set("category", c)
+	}
+	if f.Sort != byRelevance {
+		q.Set("sort", "-"+f.Sort)
+		q.Set("prioritizeExactMatch", "false") // it would come first in any order
 	}
 	var in struct {
 		Pagination struct {
