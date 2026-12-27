@@ -2654,13 +2654,14 @@ components:
         api_key: {type: string, format: password, minLength: 1, description: Leave out to keep the current key}
     PluginProject:
       type: object
-      required: [source, project_id, name, summary, url, downloads, updated_at, installed]
+      required: [source, project_id, name, summary, url, picture_url, downloads, updated_at, installed]
       properties:
         source: {$ref: '#/components/schemas/PluginSourceName'}
         project_id: {type: string}
         name: {type: string}
         summary: {type: string}
         url: {type: string}
+        picture_url: {type: string, nullable: true, description: 'On the site''s own picture host, so the browser loads it from there'}
         downloads: {type: integer, format: int64}
         updated_at: {type: string, format: date-time}
         installed: {type: boolean}

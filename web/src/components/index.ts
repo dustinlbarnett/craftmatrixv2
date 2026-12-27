@@ -10,6 +10,7 @@ export * from "./Toasts";
 export * from "./Steps";
 export * from "./Console";
 export * from "./Card";
+export * from "./Tile";
 export * from "./QrCode";
 export * from "./TimeChart";
 export * from "./Editors";

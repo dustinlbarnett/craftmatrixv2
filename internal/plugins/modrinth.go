@@ -18,7 +18,7 @@ type modrinth struct {
 
 // Modrinth allows 300 requests a minute for each address.
 func newModrinth(agent string) *modrinth {
-	return &modrinth{newWeb("Modrinth", agent, 4, 20, true, "cdn.modrinth.com"), "https://api.modrinth.com/v2"}
+	return &modrinth{newWeb("Modrinth", agent, 4, 20, true, "cdn.modrinth.com").pictures("cdn.modrinth.com"), "https://api.modrinth.com/v2"}
 }
 
 func (m *modrinth) site() *web             { return m.web }
@@ -73,6 +73,7 @@ func (m *modrinth) search(ctx context.Context, t target, _ string, f query, offs
 			Description string    `json:"description"`
 			Downloads   int64     `json:"downloads"`
 			Updated     time.Time `json:"date_modified"`
+			Icon        string    `json:"icon_url"`
 		} `json:"hits"`
 		Total int `json:"total_hits"`
 	}
@@ -83,7 +84,7 @@ func (m *modrinth) search(ctx context.Context, t target, _ string, f query, offs
 	}
 	var out []project
 	for _, h := range in.Hits {
-		out = append(out, project{h.ID, h.Title, h.Description, m.page(h.ID), h.Downloads, h.Updated})
+		out = append(out, project{h.ID, h.Title, h.Description, m.page(h.ID), h.Downloads, h.Updated, m.picture(h.Icon)})
 	}
 	return out, len(in.Hits) > 0 && offset+len(in.Hits) < in.Total, nil
 }
@@ -275,12 +276,13 @@ func (m *modrinth) projects(ctx context.Context, _ string, ids []string) (map[st
 			Summary   string    `json:"description"`
 			Downloads int64     `json:"downloads"`
 			Updated   time.Time `json:"updated"`
+			Icon      string    `json:"icon_url"`
 		}
 		if err := m.call(ctx, m.base+"/projects?"+url.Values{"ids": {list(part...)}}.Encode(), "", nil, &in); err != nil {
 			return nil, err
 		}
 		for _, p := range in {
-			out[p.ID] = project{p.ID, p.Title, p.Summary, m.page(p.ID), p.Downloads, p.Updated}
+			out[p.ID] = project{p.ID, p.Title, p.Summary, m.page(p.ID), p.Downloads, p.Updated, m.picture(p.Icon)}
 		}
 	}
 	return out, nil

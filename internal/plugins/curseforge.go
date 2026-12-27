@@ -22,7 +22,7 @@ type curseforge struct {
 // CurseForge has a quota that it does not publish. Files come from
 // edge.forgecdn.net and mediafilez.forgecdn.net, which also want the key.
 func newCurseForge(agent string) *curseforge {
-	return &curseforge{newWeb("CurseForge", agent, 2, 10, false, "forgecdn.net", "api.curseforge.com"), "https://api.curseforge.com/v1"}
+	return &curseforge{newWeb("CurseForge", agent, 2, 10, false, "forgecdn.net", "api.curseforge.com").pictures("media.forgecdn.net"), "https://api.curseforge.com/v1"}
 }
 
 const (
@@ -57,7 +57,10 @@ type curseMod struct {
 	Class     *int      `json:"classId"`
 	Downloads int64     `json:"downloadCount"`
 	Updated   time.Time `json:"dateModified"`
-	Links     struct {
+	Logo      struct {
+		Thumbnail string `json:"thumbnailUrl"`
+	} `json:"logo"`
+	Links struct {
 		Website string `json:"websiteUrl"`
 	} `json:"links"`
 	Latest []struct {
@@ -69,9 +72,9 @@ type curseMod struct {
 	} `json:"latestFilesIndexes"`
 }
 
-func (m curseMod) convert() project {
+func (c *curseforge) convertMod(m curseMod) project {
 	id := strconv.FormatInt(m.ID, 10)
-	return project{id, m.Name, m.Summary, link(m.Links.Website, "https://www.curseforge.com/projects/"+id), m.Downloads, m.Updated}
+	return project{id, m.Name, m.Summary, link(m.Links.Website, "https://www.curseforge.com/projects/"+id), m.Downloads, m.Updated, c.picture(m.Logo.Thumbnail)}
 }
 
 type curseFile struct {
@@ -210,7 +213,7 @@ func (c *curseforge) search(ctx context.Context, t target, key string, f query, 
 	}
 	var out []project
 	for _, m := range in.Data {
-		out = append(out, m.convert())
+		out = append(out, c.convertMod(m))
 	}
 	next := offset + len(out)
 	return out, len(out) > 0 && next < in.Pagination.Total && next+pageSize <= curseMaxIndex, nil
@@ -250,7 +253,7 @@ func (c *curseforge) projects(ctx context.Context, key string, ids []string) (ma
 	found, err := c.mods(ctx, key, ids)
 	out := map[string]project{}
 	for id, m := range found {
-		out[id] = m.convert()
+		out[id] = c.convertMod(m)
 	}
 	return out, err
 }
@@ -272,7 +275,7 @@ func (c *curseforge) describe(ctx context.Context, t target, key, projectID stri
 	if !ok {
 		return project{}, nil, c.notFound()
 	}
-	p, out := m.convert(), []release{}
+	p, out := c.convertMod(m), []release{}
 	if m.Class != nil && *m.Class != c.class(t) {
 		return p, out, nil // a modpack, or a mod for a Paper server
 	}
@@ -353,7 +356,7 @@ func (c *curseforge) news(ctx context.Context, t target, key string, items []ite
 		if !ok {
 			continue
 		}
-		p := m.convert()
+		p := c.convertMod(m)
 		n := news{Name: p.Name, URL: p.URL, VersionName: names[i.VersionID]}
 		newest, _ := strconv.ParseInt(i.VersionID, 10, 64) // file ids only go up
 		for _, l := range m.Latest {

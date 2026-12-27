@@ -2924,6 +2924,8 @@ export interface components {
             name: string;
             summary: string;
             url: string;
+            /** @description On the site's own picture host, so the browser loads it from there */
+            picture_url: string | null;
             /** Format: int64 */
             downloads: number;
             /** Format: date-time */

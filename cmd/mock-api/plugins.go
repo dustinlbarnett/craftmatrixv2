@@ -144,7 +144,7 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 				!slices.Contains(p.software, inst["software"].(string)) || !strings.Contains(strings.ToLower(p.name+" "+p.summary), query) {
 				continue
 			}
-			items = append(items, obj{"source": p.source, "project_id": p.id, "name": p.name, "summary": p.summary, "url": p.url(),
+			items = append(items, obj{"source": p.source, "project_id": p.id, "name": p.name, "summary": p.summary, "url": p.url(), "picture_url": nil,
 				"downloads": p.downloads, "updated_at": time.Now().UTC().AddDate(0, 0, -i), "installed": has(installed(inst), p.source, p.id)})
 		}
 		// The catalog already has the last updated first.
