@@ -17,7 +17,7 @@ func (m *mock) newBackup(inst obj, by, state, origin string, note, scheduleID an
 	id := b["id"].(string)
 	j := m.newJob("backup", inst, nil, by, state, func() {
 		b["state"], b["size_bytes"] = "ready", 412<<20
-		if origin == "before_restore" {
+		if origin == "before_restore" || origin == "before_version_change" {
 			b["delete_after"] = ts(time.Now().AddDate(0, 0, 7))
 		}
 		m.backedUp[id] = slices.Clone(m.plugins[inst["volume_id"].(string)])
@@ -124,7 +124,11 @@ func (m *mock) backupHandlers(h map[string]handlerFunc) {
 		if inst["software"] != b["software"] {
 			stop(409, "unsupported_software", "The backup is of another kind of server")
 		}
-		if from, ok := b["minecraft_version"].(string); ok {
+		from, ok := b["minecraft_version"].(string)
+		if ok && q.in["use_backup_version"] == true && from != inst["minecraft_version"] {
+			return m.changeVersion(q, inst, from, nil, b)
+		}
+		if ok {
 			switch c := compareVersions(from, inst["minecraft_version"].(string)); {
 			case c > 0:
 				stop(409, "world_downgrade", "The backup was made with a newer Minecraft version")
@@ -140,15 +144,7 @@ func (m *mock) backupHandlers(h map[string]handlerFunc) {
 		if q.in["backup_first"] != false {
 			jobs = append(jobs, m.newBackup(inst, by, "waiting", "before_restore", nil, nil, m.copyTo(nil, nil)))
 		}
-		vol := inst["volume_id"].(string)
-		jobs = append(jobs, m.newJob("restore_backup", inst, nil, by, "waiting", func() {
-			m.plugins[vol] = slices.Clone(m.backedUp[b["id"].(string)])
-			delete(m.staged, vol)
-			files := m.files[inst["id"].(string)]
-			for path := range files {
-				files.Discard(path)
-			}
-		}))
+		jobs = append(jobs, m.newJob("restore_backup", inst, nil, by, "waiting", m.restored(inst, m.backedUp[b["id"].(string)])))
 		m.audit("user", q.user, q.op, "instance", inst, "accepted")
 		return m.batch("restore_backup", inst["name"].(string), by, jobs)
 	}

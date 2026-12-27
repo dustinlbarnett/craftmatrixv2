@@ -3,7 +3,7 @@
 
 BEGIN;
 
-CREATE TABLE alert_settings (                               -- Owner: M11, always one row
+CREATE TABLE alert_settings (                               -- Owner: M12, always one row
     only_row        boolean PRIMARY KEY DEFAULT true CHECK (only_row),
     cpu_percent     integer NOT NULL DEFAULT 90 CHECK (cpu_percent BETWEEN 50 AND 100),
     memory_percent  integer NOT NULL DEFAULT 90 CHECK (memory_percent BETWEEN 50 AND 100),
@@ -13,7 +13,7 @@ CREATE TABLE alert_settings (                               -- Owner: M11, alway
 );
 INSERT INTO alert_settings DEFAULT VALUES;
 
-CREATE TABLE alerts (                                       -- Owner: M11
+CREATE TABLE alerts (                                       -- Owner: M12
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     kind        text NOT NULL CHECK (kind IN
                 ('host_offline', 'server_down', 'host_cpu', 'host_memory', 'host_disk', 'server_cpu',
@@ -30,7 +30,7 @@ CREATE TABLE alerts (                                       -- Owner: M11
 CREATE UNIQUE INDEX alerts_one_open_idx ON alerts (kind, subject_id) WHERE resolved_at IS NULL;
 CREATE INDEX alerts_opened_idx ON alerts (opened_at DESC);
 
-CREATE TABLE alert_channels (                               -- Owner: M11
+CREATE TABLE alert_channels (                               -- Owner: M12
     id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     type         text NOT NULL CHECK (type IN ('push', 'discord')),
     user_id      uuid REFERENCES users (id) ON DELETE CASCADE,      -- whose phone or browser it is
@@ -46,7 +46,7 @@ CREATE TABLE alert_channels (                               -- Owner: M11
 CREATE INDEX alert_channels_user_idx ON alert_channels (user_id);
 
 -- What still has to be sent, in order for each channel. Deleted once sent.
-CREATE TABLE alert_messages (                               -- Owner: M11
+CREATE TABLE alert_messages (                               -- Owner: M12
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     channel_id  uuid NOT NULL REFERENCES alert_channels (id) ON DELETE CASCADE,
     content     jsonb NOT NULL,

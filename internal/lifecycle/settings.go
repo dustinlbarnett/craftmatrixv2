@@ -88,8 +88,8 @@ func checkSettings(kind string, s Settings, old *Settings) error {
 	return nil
 }
 
-// compareVersions compares dotted numbers such as 1.21.4 or 26.3.
-func compareVersions(a, b string) int {
+// CompareVersions compares dotted numbers such as 1.21.4 or 26.3.
+func CompareVersions(a, b string) int {
 	parse := func(s string) (out [4]int) {
 		fmt.Sscanf(s, "%d.%d.%d.%d", &out[0], &out[1], &out[2], &out[3])
 		return out
@@ -102,7 +102,7 @@ func compareVersions(a, b string) int {
 var oldest = map[string]string{"paper": "1.13", "fabric": "1.13", "forge": "1.14"}
 
 func supportsForwarding(software string, version *string) bool {
-	return version != nil && oldest[software] != "" && compareVersions(*version, oldest[software]) >= 0
+	return version != nil && oldest[software] != "" && CompareVersions(*version, oldest[software]) >= 0
 }
 
 func needsMod(software string) bool { return software == "fabric" || software == "forge" }

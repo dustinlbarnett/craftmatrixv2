@@ -285,7 +285,9 @@ func (s *Service) listInstancePlugins(q *httpapi.Request) (any, error) {
 		wg.Go(func() { others, _ = s.otherFiles(ctx, x) })
 	}
 	lists := [][]item{r.Active, r.Staged}
-	found := s.news(ctx, x.target(), all, lists)
+	limited, cancel := context.WithTimeout(ctx, newsTimeout)
+	defer cancel()
+	found, _ := s.news(limited, x.target(), all, lists)
 	wg.Wait()
 
 	kind := "plugin"
@@ -299,11 +301,10 @@ func (s *Service) listInstancePlugins(q *httpapi.Request) (any, error) {
 	return out, nil
 }
 
-// news asks the sources about both lists. A source that cannot be used leaves
-// gaps, but no error.
-func (s *Service) news(ctx context.Context, t target, all map[string]access, lists [][]item) []map[string]news {
-	ctx, cancel := context.WithTimeout(ctx, newsTimeout)
-	defer cancel()
+// news asks the sources about all lists. A source that cannot be used leaves
+// gaps. silent holds those that should have answered.
+func (s *Service) news(ctx context.Context, t target, all map[string]access, lists [][]item) (found []map[string]news, silent map[string]bool) {
+	silent = map[string]bool{}
 	out := make([]map[string]news, len(lists))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -316,9 +317,13 @@ func (s *Service) news(ctx context.Context, t target, all map[string]access, lis
 				continue
 			}
 			wg.Go(func() {
-				found, _ := s.source(name).news(ctx, t, key, mine)
+				found, err := s.source(name).news(ctx, t, key, mine)
 				mu.Lock()
 				defer mu.Unlock()
+				var e *httpapi.Error
+				if err != nil && !(errors.As(err, &e) && e.Code == "not_found") {
+					silent[name] = true
+				}
 				for id, x := range found {
 					out[n][ref(name, id)] = x
 				}
@@ -326,7 +331,7 @@ func (s *Service) news(ctx context.Context, t target, all map[string]access, lis
 		}
 	}
 	wg.Wait()
-	return out
+	return out, silent
 }
 
 func views(list []item, found map[string]news) []obj {

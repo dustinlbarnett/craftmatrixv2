@@ -21,5 +21,8 @@ var SchemaBackupStorage string
 //go:embed db/0004_agent_updates.sql
 var SchemaAgentUpdates string
 
+//go:embed db/0005_version_changes.sql
+var SchemaVersionChanges string
+
 //go:embed db/0007_alerts.sql
 var SchemaAlerts string

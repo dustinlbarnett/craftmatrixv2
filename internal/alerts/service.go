@@ -1,4 +1,4 @@
-// Package alerts is module M11: it notices when servers and hosts have a
+// Package alerts is module M12: it notices when servers and hosts have a
 // problem, and tells phones, browsers and Discord. See README.md.
 package alerts
 

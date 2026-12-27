@@ -14,12 +14,12 @@ let key = "";
 const problems: string[] = [];
 
 test.beforeAll(async ({ browser, contextOptions, baseURL }) => {
-  page = await (await browser.newContext({ ...contextOptions, baseURL })).newPage();
+  // This browser does not trust the machine's own certificate, so the service worker could not be used anyway.
+  page = await (await browser.newContext({ ...contextOptions, baseURL, serviceWorkers: "block" })).newPage();
   page.on("pageerror", (e) => problems.push(e.message));
   // A blocked file or style would show up here, too. The network changes because
   // Docker runs on the same machine as this browser, not because of the console.
-  // This browser does not trust the machine's own certificate, so it refuses the service worker.
-  page.on("console", (m) => m.type() === "error" && !/status of 4\d\d|ERR_NETWORK_CHANGED|SSL certificate error occurred when fetching the script/.test(m.text()) && problems.push(m.text()));
+  page.on("console", (m) => m.type() === "error" && !/status of 4\d\d|ERR_NETWORK_CHANGED/.test(m.text()) && problems.push(m.text()));
   page.on("response", (r) => r.status() >= 500 && problems.push(`${r.status()} ${r.url()}`));
   ui = new Console(page, "default");
 });

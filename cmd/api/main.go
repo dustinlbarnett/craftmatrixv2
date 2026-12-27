@@ -31,6 +31,7 @@ import (
 	"craftmatrix/internal/platform/httpapi"
 	"craftmatrix/internal/platform/secrets"
 	"craftmatrix/internal/plugins"
+	"craftmatrix/internal/updates"
 )
 
 // version is set by the build with -ldflags "-X main.version=1.2.3".
@@ -114,8 +115,9 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	news := updates.New(updates.Config{Pool: pool, Hub: hub, Agents: inventory, Plugins: addons, Version: version, UserAgent: "CraftMatrix/" + version})
 	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory,
-		ImportDone: uploads.ImportDone, Mods: addons, Plugins: addons, Started: addons.Started})
+		ImportDone: uploads.ImportDone, Mods: addons, Plugins: addons, Started: addons.Started, Versions: news})
 	uploads.Deployer = importDeployer{servers}
 	inventory.OnRemove(servers.HostRemoved)
 	inventory.Observe(servers.Observe)
@@ -140,6 +142,7 @@ func run(ctx context.Context) error {
 	api.Handle(addons.Handlers())
 	api.Handle(uploads.Handlers())
 	api.Handle(monitoring.Handlers())
+	api.Handle(news.Handlers())
 	api.Handle(alerting.Handlers())
 	for _, streams := range []map[string]httpapi.Stream{inventory.Streams(), runner.Streams(), servers.Streams(), addons.Streams(), uploads.Streams(), monitoring.Streams()} {
 		for op, h := range streams {
@@ -162,6 +165,7 @@ func run(ctx context.Context) error {
 	parts.Go(func() { servers.Run(ctx) })
 	parts.Go(func() { addons.Run(ctx) })
 	parts.Go(func() { monitoring.Run(ctx) })
+	parts.Go(func() { news.Run(ctx) })
 	parts.Go(func() { alerting.Run(ctx) })
 	parts.Go(func() {
 		if err := runner.Run(ctx); err != nil {

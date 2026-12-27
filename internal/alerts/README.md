@@ -1,4 +1,4 @@
-# Alerts (M11)
+# Alerts (M12)
 
 Notices when servers and hosts have a problem, and tells phones, browsers and Discord. Owns `alert_settings`, `alerts`, `alert_channels` and `alert_messages`.
 

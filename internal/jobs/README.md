@@ -28,5 +28,6 @@ batch, err := runner.StartBatch(ctx, tx, jobs.NewBatch{Kind: jobs.GroupRestart, 
 | Control plane restarted | Open jobs continue at the next start |
 | Job fails in a batch | The rest is `skipped`. Only a `group_backup` goes on |
 | `proxy_assignment` fails | The jobs from `RegisterRollback` run in order. One failure does not stop the others, and each waits for its host and instance |
+| `change_version` fails | The same, so the files and the version from before return |
 
-A `proxy_assignment` cannot be canceled, because half of the servers would keep the wrong proxy.
+Neither can be canceled. Half of the servers would keep the wrong proxy, or a server would have the files of one version and the software of another.

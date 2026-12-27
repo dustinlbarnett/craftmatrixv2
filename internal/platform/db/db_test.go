@@ -16,7 +16,7 @@ func TestOpenTwice(t *testing.T) {
 	}
 	defer again.Close()
 	var n int
-	if err := again.QueryRow(context.Background(), `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 5 {
+	if err := again.QueryRow(context.Background(), `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 6 {
 		t.Errorf("%d migrations, %v", n, err)
 	}
 }

@@ -41,7 +41,7 @@ func (m *mock) seed() {
 	m.plugins, m.staged, m.uploads = map[string][]obj{}, map[string]obj{}, map[string]bool{}
 	m.revisions, m.files, m.players = map[string][]obj{}, map[string]mocklog.Files{}, map[string]*mocklog.Players{}
 	m.backedUp, m.backupOf, m.madeBy = map[string][]obj{}, map[string]string{}, map[string]any{}
-	m.copyOf = map[string]obj{}
+	m.copyOf, m.undoVersion = map[string]obj{}, map[string]func() []obj{}
 	m.subnet = "10.213.0.0/24"
 	m.keep = obj{"log_days": 30, "metric_days": 30}
 	m.limits = obj{"cpu_percent": 90, "memory_percent": 90, "disk_percent": 90, "minutes": 5}
@@ -84,6 +84,7 @@ func (m *mock) seed() {
 		{"id": newID(), "server_id": instLobby, "alias": "lobby", "default_order": 1}, {"id": newID(), "server_id": instSurv, "alias": "survival", "default_order": nil}}})
 	m.seedPlugins()
 	m.seedBackups()
+	m.seedUpdates()
 	m.seedAlerts()
 	m.add("groups", obj{"id": groupAll, "name": "Everything", "instance_ids": []any{instLobby, instSurv, instProxy}})
 	m.add("schedules", obj{"id": schedule, "name": "Nightly restart", "action": "restart", "keep": nil, "storage_id": nil, "keep_on_host": true, "target": obj{"type": "group", "id": groupAll}, "cron": "0 4 * * *",

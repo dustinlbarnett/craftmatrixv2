@@ -5,6 +5,7 @@ import { ApiError, api, call, codeOf, messageOf, queries, setCsrf, useAction, us
 import { AppShell, Button, EmptyState, GateLayout, LinkButton, Loading, Menu, Notice, Page, ToastProvider } from "@/components";
 import { getMode, setMode, type Mode } from "@/theme";
 import { SignIn } from "@/features/auth/SignIn";
+import { useUpdateCount } from "@/features/updates/news";
 import { InstallNotice } from "./InstallNotice";
 import { forgetDevice, renewDevice } from "./push";
 import { navigation, screens } from "./screens";
@@ -64,10 +65,11 @@ function SignedIn() {
 function Frame() {
   const user = useUser();
   const connected = useLiveUpdates();
+  const updates = useUpdateCount();
   useEffect(() => void renewDevice().catch(() => {}), []); // the next start tries again
   useOpenedAlerts();
   const groups = navigation
-    .map((g) => ({ ...g, items: g.items.filter((i) => allows(user.role, i.role ?? "viewer")) }))
+    .map((g) => ({ ...g, items: g.items.filter((i) => allows(user.role, i.role ?? "viewer")).map((i) => (i.to === "/updates" ? { ...i, badge: updates } : i)) }))
     .filter((g) => g.items.length > 0);
   return (
     <AppShell

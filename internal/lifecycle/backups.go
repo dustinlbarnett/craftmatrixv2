@@ -32,6 +32,13 @@ type PluginLists interface {
 	NextRevision(ctx context.Context, q db.Querier, volumeID string) (int, error)
 	// Restored makes the snapshot the list in use, and drops a waiting one.
 	Restored(ctx context.Context, tx pgx.Tx, volumeID, software string, snapshot json.RawMessage, behindProxy bool, revision int) error
+
+	// CheckVersion says for each plugin whether it runs on another Minecraft
+	// version.
+	CheckVersion(ctx context.Context, instanceID, version string) ([]PluginFit, error)
+	// PrepareVersion sends the files of these changes to the host, for a server
+	// that is about to get another Minecraft version.
+	PrepareVersion(ctx context.Context, instanceID, version string, changes []PluginChange, userID string) (PluginJob, error)
 }
 
 type backup struct {
@@ -61,8 +68,10 @@ const selectBackups = `SELECT b.id, b.host_id, b.instance_id, b.volume_id, b.nam
 	jsonb_build_object('storage_id', b.storage_id, 'storage_name', (SELECT name FROM backup_storage WHERE id = b.storage_id), 'state', b.copy_state,
 		'error', b.copy_error, 'retry_at', b.copy_retry_at) END FROM backups b`
 
-// inUse is true for a backup that an open job still needs.
-const inUse = `EXISTS (SELECT FROM jobs j WHERE j.finished_at IS NULL AND j.type IN ('backup', 'restore_backup', 'upload_backup') AND j.params ->> 'backup_id' = b.id::text)`
+// inUse is true for a backup that an open job still needs, or that a version
+// change may have to go back to.
+const inUse = `EXISTS (SELECT FROM jobs j LEFT JOIN job_batches x ON x.id = j.batch_id AND x.kind = 'change_version' AND x.state = 'running'
+	WHERE (j.finished_at IS NULL OR x.id IS NOT NULL) AND j.type IN ('backup', 'restore_backup', 'upload_backup') AND j.params ->> 'backup_id' = b.id::text)`
 
 func (s *Service) listBackups(q *httpapi.Request) (any, error) {
 	return items(collect[backup](q.Context(), s.Pool, selectBackups+` ORDER BY b.created_at DESC, b.id`))
@@ -77,8 +86,8 @@ type copyTo struct {
 // newBackup lists a backup and returns the job that makes it.
 func newBackup(ctx context.Context, tx pgx.Tx, instanceID, origin string, note *string, to copyTo, by jobs.Requester) (n jobs.NewJob, err error) {
 	var id string
-	err = tx.QueryRow(ctx, `INSERT INTO backups (host_id, instance_id, volume_id, name, kind, software, minecraft_version, origin, note, requester_name, schedule_id, storage_id, copy_state, keep_on_host)
-		SELECT host_id, id, volume_id, name, kind, software, minecraft_version, $2, $3, $4, $5, $6::uuid, CASE WHEN $6::uuid IS NOT NULL THEN 'waiting' END, $6::uuid IS NULL OR coalesce($7, true) FROM instances WHERE id = $1 RETURNING id, host_id, volume_id`,
+	err = tx.QueryRow(ctx, `INSERT INTO backups (host_id, instance_id, volume_id, name, kind, software, minecraft_version, origin, note, requester_name, schedule_id, storage_id, copy_state, keep_on_host, image_reference)
+		SELECT host_id, id, volume_id, name, kind, software, minecraft_version, $2, $3, $4, $5, $6::uuid, CASE WHEN $6::uuid IS NOT NULL THEN 'waiting' END, $6::uuid IS NULL OR coalesce($7, true), image_reference FROM instances WHERE id = $1 RETURNING id, host_id, volume_id`,
 		instanceID, origin, note, by.Name, nullID(by.ScheduleID), to.StorageID, to.KeepOnHost).Scan(&id, &n.HostID, &n.VolumeID)
 	n.Type, n.InstanceID, n.Params = "backup", instanceID, params{BackupID: id}
 	return n, err
@@ -135,7 +144,7 @@ func (s *Service) doneBackup(ctx context.Context, tx pgx.Tx, j jobs.Job, p param
 		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE backups SET state = 'ready', size_bytes = $2, plugins = $3,
-		delete_after = CASE WHEN origin = 'before_restore' THEN now() + $4::interval END WHERE id = $1`, p.BackupID, result.Size, plugins, s.UndoFor); err != nil {
+		delete_after = CASE WHEN origin IN ('before_restore', 'before_version_change') THEN now() + $4::interval END WHERE id = $1`, p.BackupID, result.Size, plugins, s.UndoFor); err != nil {
 		return err
 	}
 	s.wakeCopies()
@@ -303,6 +312,7 @@ func (s *Service) restoreBackup(q *httpapi.Request) (any, error) {
 		ConfirmName    string  `json:"confirm_name"`
 		BackupFirst    bool    `json:"backup_first"`
 		AcceptUpgrade  bool    `json:"accept_world_upgrade"`
+		UseVersion     bool    `json:"use_backup_version"`
 		WarningSeconds int     `json:"warning_seconds"`
 		Message        *string `json:"message"`
 	}{BackupFirst: true, WarningSeconds: defaultWarning}
@@ -310,6 +320,13 @@ func (s *Service) restoreBackup(q *httpapi.Request) (any, error) {
 		return nil, err
 	}
 	ctx := q.Context()
+	var image string
+	if in.UseVersion {
+		var err error
+		if image, err = s.backupImage(ctx, q.ID(), in.InstanceID); err != nil {
+			return nil, err
+		}
+	}
 	var out jobs.BatchView
 	err := s.write(ctx, func(tx pgx.Tx) error {
 		i, err := lockInstance(ctx, tx, in.InstanceID)
@@ -329,8 +346,9 @@ func (s *Service) restoreBackup(q *httpapi.Request) (any, error) {
 		if i.Software != b.Software {
 			return httpapi.Conflict("unsupported_software", "The backup is of a "+b.Software+" server, and "+i.Name+" runs "+i.Software)
 		}
-		if b.Version != nil && i.Version != nil {
-			switch c := compareVersions(*b.Version, *i.Version); {
+		change := in.UseVersion && !same(b.Version, i.Version)
+		if b.Version != nil && i.Version != nil && !change {
+			switch c := CompareVersions(*b.Version, *i.Version); {
 			case c > 0:
 				return httpapi.Conflict("world_downgrade", "The backup was made with Minecraft "+*b.Version+", which is newer than "+i.Name)
 			case c < 0 && !in.AcceptUpgrade:
@@ -351,6 +369,10 @@ func (s *Service) restoreBackup(q *httpapi.Request) (any, error) {
 			if err := s.Plugins.Fits(i.Software, plugins, i.ProxyID != nil); err != nil {
 				return err
 			}
+		}
+		if change {
+			out, err = s.startVersionChange(q, tx, i, versionChange{Version: *b.Version, Image: image, Restore: &b, WarningSeconds: in.WarningSeconds, Message: in.Message})
+			return err
 		}
 		by, list := jobs.ByUser(q), []jobs.NewJob{}
 		if in.BackupFirst {
@@ -378,6 +400,31 @@ func (s *Service) restoreBackup(q *httpapi.Request) (any, error) {
 	}
 	s.changed(in.InstanceID)
 	return out, nil
+}
+
+// backupImage is the image that a backup ran on. A backup from before that was
+// stored gets the one of the server, with a newer Java if it needs that.
+func (s *Service) backupImage(ctx context.Context, id, instanceID string) (string, error) {
+	var version, image *string
+	err := s.Pool.QueryRow(ctx, `SELECT minecraft_version, image_reference FROM backups WHERE id = $1`, id).Scan(&version, &image)
+	switch {
+	case db.NotFound(err):
+		return "", httpapi.NotFound("backup")
+	case err != nil:
+		return "", err
+	case version == nil:
+		return "", httpapi.Conflict("wrong_state", "A proxy has no Minecraft version")
+	case image != nil:
+		return *image, nil
+	}
+	now, err := s.imageOf(ctx, instanceID)
+	if db.NotFound(err) {
+		return "", httpapi.NotFound("server or proxy")
+	}
+	if err != nil || s.Versions == nil {
+		return now, err
+	}
+	return s.imageFor(ctx, now, *version)
 }
 
 func (s *Service) requestRestore(ctx context.Context, q db.Querier, j jobs.Job, p params) (any, error) {
