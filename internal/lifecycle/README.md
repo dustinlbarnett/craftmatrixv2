@@ -20,6 +20,8 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 
 **For M9 (modpacks).** `CreateModpack(q, tx, in)` creates a server and its `deploy` job in the caller's transaction, like `CreateImported`. `ImageFor` picks the image. An archived template stands in for the one that people choose otherwise. `Config.Modpacks` brings the files to the host while the job runs, and knows the version of the loader for every later start.
 
+**For the resource pack (M9).** `Properties` returns entries of `server.properties` in the active and the waiting settings. `SetProperties` changes some of them on top of what waits, and leaves the others alone.
+
 **For M11 (updates).** `Config.Versions` knows which releases there are and which Java each needs. `CompareVersions` orders versions of Minecraft.
 
 ## Rules

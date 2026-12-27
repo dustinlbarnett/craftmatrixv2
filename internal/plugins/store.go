@@ -33,7 +33,7 @@ func openStore(dir string) (*store, error) {
 		return nil, errors.New("the plugin module needs a directory")
 	}
 	s := &store{dir}
-	return s, os.MkdirAll(s.pictures(), 0o700)
+	return s, errors.Join(os.MkdirAll(s.pictures(), 0o700), os.MkdirAll(s.packs(), 0o700))
 }
 
 func (s *store) upload(sha, name string) string { return filepath.Join(s.dir, "upload-"+sha+"-"+name) }
@@ -143,15 +143,21 @@ func (s *store) download(ctx context.Context, w *web, key string, r release, mos
 	return got, nil
 }
 
+// uploaded is receive for the body of a request.
+func (s *store) uploaded(body io.Reader, extra hash.Hash, limit int64) (received, error) {
+	r, err := s.receive(body, extra, limit)
+	var known *httpapi.Error
+	var disk *os.PathError
+	if err != nil && !errors.As(err, &known) && !errors.As(err, &disk) {
+		err = httpapi.Invalid("The upload was interrupted")
+	}
+	return r, err
+}
+
 func (s *Service) uploadPluginFile(q *httpapi.Request) (any, error) {
 	name := *q.Query("file_name") // matches the pattern in the contract
 	r, err := s.files.receive(q.Body, nil, maxFile)
 	if err != nil {
-		var known *httpapi.Error
-		var disk *os.PathError
-		if !errors.As(err, &known) && !errors.As(err, &disk) {
-			err = httpapi.Invalid("The upload was interrupted")
-		}
 		return nil, err
 	}
 	defer r.drop()

@@ -339,7 +339,9 @@ backup() {
 	trap 'rm -rf "$work"' EXIT
 	compose up -d --no-build --wait db >/dev/null 2>&1 || fail "the database does not start. Look at: sudo ./craftmatrix logs db"
 	compose exec -T db pg_dump -U craftmatrix -Fc craftmatrix >"$work/database" || fail "the database could not be saved"
-	save_files api /var/lib/craftmatrix "secret.key ca.pem" >"$work/keys.tar" 2>"$work/error" || fail "the keys could not be saved: $(cat "$work/error")"
+	# With the resource packs that players download, if this version has any.
+	compose run --rm --no-deps -T --entrypoint sh api -c 'cd /var/lib/craftmatrix && set -- secret.key ca.pem && if [ -d plugins/packs ]; then set -- "$@" plugins/packs; fi && tar -cf - "$@"' >"$work/keys.tar" 2>"$work/error" ||
+		fail "the keys could not be saved: $(cat "$work/error")"
 	save_files caddy /data caddy >"$work/caddy.tar" 2>"$work/error" || fail "the certificates could not be saved: $(cat "$work/error")"
 	rm "$work/error"
 	cp "$settings" "$work/settings"

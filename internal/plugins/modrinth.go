@@ -27,6 +27,12 @@ func (m *modrinth) supports(t target) bool { return true }
 // loaders are the platforms whose files run on a server. Paper also runs what
 // was made for Bukkit and Spigot.
 func (m *modrinth) loaders(t target) []string {
+	switch t.Software {
+	case dataPack:
+		return []string{"datapack"}
+	case resourcePack:
+		return []string{"minecraft"}
+	}
 	if t.Software == "paper" {
 		return []string{"paper", "spigot", "bukkit"}
 	}
@@ -51,6 +57,9 @@ func (m *modrinth) search(ctx context.Context, t target, _ string, f query, offs
 	for _, l := range m.loaders(t) {
 		any = append(any, "categories:"+l)
 	}
+	if t.Software == resourcePack {
+		any = []string{"project_type:resourcepack"}
+	}
 	facets := [][]string{any}
 	if t.Version != "" {
 		facets = append(facets, []string{"versions:" + t.Version})
@@ -60,7 +69,7 @@ func (m *modrinth) search(ctx context.Context, t target, _ string, f query, offs
 	}
 	if f.Category != "" {
 		c := modrinthCategories[f.Category]
-		if c == "" {
+		if c == "" || t.Software == resourcePack {
 			return nil, false, errNoCategory
 		}
 		facets = append(facets, []string{"categories:" + c})
@@ -124,19 +133,19 @@ func (v modrinthVersion) fits(m *modrinth, t target) bool {
 }
 
 // convert leaves the names of dependencies to nameNeeds. It reports false if
-// there is no .jar file.
-func (m *modrinth) convert(v modrinthVersion, byVersion map[string]string) (release, bool) {
+// there is no file of the right type.
+func (m *modrinth) convert(t target, v modrinthVersion, byVersion map[string]string) (release, bool) {
 	r := release{ID: v.ID, Name: v.Number, Channel: v.Type, Published: v.Published}
 	if r.Channel != "release" && r.Channel != "beta" {
 		r.Channel = "alpha"
 	}
 	at := slices.IndexFunc(v.Files, func(f modrinthFile) bool { return f.Primary })
 	at = max(at, 0) // none is marked, so the first one counts
-	if at >= len(v.Files) || !isJar(v.Files[at].FileName) {
+	if at >= len(v.Files) || !t.accepts(v.Files[at].FileName) {
 		return r, false
 	}
 	f := v.Files[at]
-	r.FileName, r.URL, r.Size = f.FileName, f.URL, f.Size
+	r.FileName, r.URL, r.Size, r.SHA1 = f.FileName, f.URL, f.Size, f.Hashes.SHA1
 	if r.Hash, r.HashKind = f.Hashes.SHA512, "sha512"; r.Hash == "" {
 		r.Hash, r.HashKind = f.Hashes.SHA1, "sha1"
 	}
@@ -165,7 +174,7 @@ func (m *modrinth) convert(v modrinthVersion, byVersion map[string]string) (rele
 }
 
 // convertAll also looks up what the dependencies are called.
-func (m *modrinth) convertAll(ctx context.Context, in []modrinthVersion) ([]release, error) {
+func (m *modrinth) convertAll(ctx context.Context, t target, in []modrinthVersion) ([]release, error) {
 	var ids []string
 	for _, v := range in {
 		for _, d := range v.Dependencies {
@@ -186,7 +195,7 @@ func (m *modrinth) convertAll(ctx context.Context, in []modrinthVersion) ([]rele
 	}
 	out := []release{}
 	for _, v := range in {
-		if r, ok := m.convert(v, byVersion); ok {
+		if r, ok := m.convert(t, v, byVersion); ok {
 			out = append(out, r)
 		}
 	}
@@ -240,7 +249,7 @@ func (m *modrinth) releases(ctx context.Context, t target, _, projectID string) 
 		return nil, err
 	}
 	in = slices.DeleteFunc(in, func(v modrinthVersion) bool { return !v.fits(m, t) })
-	out, err := m.convertAll(ctx, in)
+	out, err := m.convertAll(ctx, t, in)
 	newestFirst(out)
 	return out, err
 }
@@ -260,7 +269,7 @@ func (m *modrinth) release(ctx context.Context, t target, _, projectID, versionI
 	if err != nil {
 		return p, r, false, err
 	}
-	all, err := m.convertAll(ctx, []modrinthVersion{v})
+	all, err := m.convertAll(ctx, t, []modrinthVersion{v})
 	if err != nil || len(all) == 0 {
 		return known[projectID], r, false, err
 	}
@@ -298,7 +307,7 @@ func (m *modrinth) releaseByID(ctx context.Context, id string) (release, error) 
 	if err := m.call(ctx, m.base+"/version/"+id, "", nil, &v); err != nil {
 		return release{}, err
 	}
-	r, ok := m.convert(v, nil)
+	r, ok := m.convert(target{}, v, nil)
 	if !ok {
 		return r, m.notFound()
 	}

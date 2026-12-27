@@ -39,6 +39,19 @@ type Config struct {
 	// UserAgent tells the sources who is asking. Modrinth blocks clients
 	// that do not say.
 	UserAgent string
+	// PlayerURL is where the games of players reach the API to download a
+	// resource pack that was uploaded. Games refuse a certificate that is not
+	// from a public authority, but plain HTTP is fine: they check the hash.
+	PlayerURL string
+	// Settings keeps the chosen resource pack of a server. M3 needs this
+	// module first, so it is set after New.
+	Settings Settings
+}
+
+// Settings is implemented by M3.
+type Settings interface {
+	Properties(ctx context.Context, instanceID string) (lifecycle.Properties, error)
+	SetProperties(q *httpapi.Request, set map[string]string, restart bool) (*jobs.View, error)
 }
 
 type Service struct {
@@ -82,6 +95,9 @@ func (s *Service) Run(ctx context.Context) {
 		if err := s.files.cleanPictures(time.Now().Add(-keepPictures), maxPictures); err != nil {
 			slog.Error("deleting old plugin pictures", "error", err)
 		}
+		if err := s.cleanResourcePacks(ctx, time.Now().Add(-keepUnused)); err != nil && ctx.Err() == nil {
+			slog.Error("deleting unused resource packs", "error", err)
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -105,12 +121,23 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"listModpackVersions":  s.listModpackVersions,
 		"getModpackContents":   s.getModpackContents,
 		"deployModpack":        s.deployModpack,
+
+		"listDataPacks":   s.listDataPacks,
+		"installDataPack": s.installDataPack,
+		"uploadDataPack":  s.uploadDataPack,
+		"updateDataPack":  s.updateDataPack,
+		"removeDataPack":  s.removeDataPack,
+
+		"getResourcePack":    s.getResourcePack,
+		"saveResourcePack":   s.saveResourcePack,
+		"removeResourcePack": s.removeResourcePack,
+		"uploadResourcePack": s.uploadResourcePack,
 	}
 }
 
 // Streams returns the operations that do not answer with JSON.
 func (s *Service) Streams() map[string]httpapi.Stream {
-	return map[string]httpapi.Stream{"getPluginPicture": s.getPluginPicture}
+	return map[string]httpapi.Stream{"getPluginPicture": s.getPluginPicture, "downloadResourcePack": s.downloadResourcePack}
 }
 
 // sourceNames is the order in which the console shows them.

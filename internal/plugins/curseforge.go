@@ -29,6 +29,8 @@ const (
 	curseMinecraft = 432
 	cursePlugins   = 5 // class of Bukkit plugins
 	curseMods      = 6
+	curseResources = 12
+	curseDataPacks = 6945
 	curseMaxIndex  = 10_000
 )
 
@@ -38,8 +40,13 @@ func (c *curseforge) site() *web             { return c.web }
 func (c *curseforge) supports(t target) bool { return t.Software != "velocity" }
 
 func (c *curseforge) class(t target) int {
-	if t.mods() {
+	switch {
+	case t.mods():
 		return curseMods
+	case t.Software == dataPack:
+		return curseDataPacks
+	case t.Software == resourcePack:
+		return curseResources
 	}
 	return cursePlugins
 }
@@ -102,16 +109,16 @@ func (f curseFile) fits(t target) bool {
 	has := func(name string) bool {
 		return slices.ContainsFunc(f.GameVersions, func(v string) bool { return strings.EqualFold(v, name) })
 	}
-	if !f.Available || !has(t.Version) || has("Client") && !has("Server") {
+	if !f.Available || !has(t.Version) || !t.pack() && has("Client") && !has("Server") {
 		return false
 	}
 	// Old files name no loader. They are for Forge, which was the only one.
 	return !t.mods() || has(t.Software) || t.Software == "forge" && !has("Fabric") && !has("NeoForge") && !has("Quilt")
 }
 
-func (c *curseforge) convert(f curseFile, page string) (release, bool) {
+func (c *curseforge) convert(t target, f curseFile, page string) (release, bool) {
 	r := release{ID: strconv.FormatInt(f.ID, 10), Name: cmp.Or(f.Name, f.FileName), Published: f.Date, FileName: f.FileName, Size: f.Size}
-	if !isJar(f.FileName) {
+	if !t.accepts(f.FileName) {
 		return r, false
 	}
 	switch f.Type {
@@ -280,7 +287,7 @@ func (c *curseforge) describe(ctx context.Context, t target, key, projectID stri
 		return p, out, nil // a modpack, or a mod for a Paper server
 	}
 	for _, f := range files {
-		r, ok := c.convert(f, p.URL)
+		r, ok := c.convert(t, f, p.URL)
 		if !ok {
 			continue
 		}

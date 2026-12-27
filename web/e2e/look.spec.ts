@@ -3,7 +3,7 @@ import { expect, ids, test } from "./console";
 
 const lobby = `/servers/${ids.lobby}`;
 const pages = [
-  "/servers", lobby, `${lobby}/performance`, `${lobby}/logs`, `${lobby}/plugins`, `${lobby}/players`, `${lobby}/settings`, `${lobby}/files`, `${lobby}/files?path=plugins/Demo`, `${lobby}/files?view=settings`, `${lobby}/files?file=bukkit.yml`, `${lobby}/files?file=server.properties`, `${lobby}/backups`,
+  "/servers", lobby, `${lobby}/performance`, `${lobby}/logs`, `${lobby}/plugins`, `${lobby}/packs`, `${lobby}/packs?view=resource-pack`, `${lobby}/players`, `${lobby}/settings`, `${lobby}/files`, `${lobby}/files?path=plugins/Demo`, `${lobby}/files?view=settings`, `${lobby}/files?file=bukkit.yml`, `${lobby}/files?file=server.properties`, `${lobby}/backups`,
   `/servers/${ids.proxy}/proxy`, "/hosts", `/hosts/${ids.hostA}`, "/hosts/new", "/updates", "/deploy", "/import", "/groups", "/players", "/activity", "/alerts", "/logs", "/data", "/templates", "/users", "/audit", "/settings", "/account", "/about", "/guide.html", "/licenses.html",
 ];
 

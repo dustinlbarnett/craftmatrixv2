@@ -72,6 +72,11 @@ http:// {
 	handle /api/v1/install/* {
 		import api
 	}
+	# The games of players refuse a private certificate. They check the hash of a
+	# resource pack, which the game server tells them.
+	handle /api/v1/resource-packs/* {
+		import api
+	}
 	handle {
 		redir {$CRAFTMATRIX_PUBLIC_URL}{uri}
 	}

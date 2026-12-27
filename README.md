@@ -137,6 +137,8 @@ The rest of this page is for people who work on the code. This repository holds 
 | [contracts/db/0006_shared_players.sql](contracts/db/0006_shared_players.sql) | What bans and a whitelist for all servers add |
 | [contracts/db/0007_alerts.sql](contracts/db/0007_alerts.sql) | What alerts add |
 | [contracts/db/0008_trusted_devices.sql](contracts/db/0008_trusted_devices.sql) | What devices that skip the sign-in code add |
+| [contracts/db/0009_modpacks.sql](contracts/db/0009_modpacks.sql) | What modpacks add |
+| [contracts/db/0010_packs.sql](contracts/db/0010_packs.sql) | What data packs and resource packs add |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](docs/decisions.md).
 

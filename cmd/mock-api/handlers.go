@@ -702,6 +702,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 
 	m.pluginHandlers(h)
 	m.modpackHandlers(h)
+	m.packHandlers(h)
 	m.updateHandlers(h)
 	m.logHandlers(h)
 	m.settingsHandlers(h)

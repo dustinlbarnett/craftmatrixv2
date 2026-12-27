@@ -31,6 +31,7 @@ function ServerFrame({ instance: i }: { instance: Instance }) {
     { to: `${to}/performance`, label: "Performance", show: true },
     { to: `${to}/logs`, label: "Logs", show: operator },
     { to: `${to}/plugins`, label: i.software === "fabric" || i.software === "forge" ? "Mods" : "Plugins", show: !removed },
+    { to: `${to}/packs`, label: "Packs", show: i.kind === "server" && !removed },
     { to: `${to}/players`, label: "Players", show: admin && i.kind === "server" && !removed },
     { to: `${to}/settings`, label: "Settings", show: admin && !removed },
     { to: `${to}/files`, label: "Files", show: admin && !removed },
