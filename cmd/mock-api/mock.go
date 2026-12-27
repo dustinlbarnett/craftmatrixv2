@@ -51,6 +51,8 @@ type mock struct {
 	packs     map[string]map[string]obj // known data packs by file name
 	offered   map[string]obj            // resource packs by address, not by instance
 	archived  map[string]bool           // template ids
+	worldFrom map[string]obj            // imports by the id of the job that replaces a world
+	versionOf map[string]string         // of the world in an import from CurseForge
 	temporary map[string]bool           // ids of users who must choose a new password
 	plugins   map[string][]obj          // volume id to the plugins in use
 	staged    map[string]obj            // volume id to a change that is not in use

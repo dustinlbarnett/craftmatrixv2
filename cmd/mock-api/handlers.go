@@ -703,6 +703,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 	m.pluginHandlers(h)
 	m.modpackHandlers(h)
 	m.packHandlers(h)
+	m.worldHandlers(h)
 	m.updateHandlers(h)
 	m.logHandlers(h)
 	m.settingsHandlers(h)
@@ -726,6 +727,10 @@ func (m *mock) handlers() map[string]handlerFunc {
 			}
 			m.inspect(m.add("imports", i), 1<<20)
 			return i
+		}
+		if from, ok := q.in["curseforge"].(obj); ok {
+			m.fetchWorld(i, from)
+			return m.add("imports", i)
 		}
 		if q.in["filename"] == nil || q.in["size_bytes"] == nil {
 			stop(400, "invalid_request", "Give filename and size_bytes, or folder_item")
@@ -783,10 +788,14 @@ func (m *mock) handlers() map[string]handlerFunc {
 		return nil
 	}
 	h["deployImport"] = func(q *req) any {
-		i, tpl := m.find("imports", q.id()), m.find("templates", q.in["template_id"].(string))
+		i := m.find("imports", q.id())
 		if i["state"] != "ready" {
 			stop(409, "wrong_state", "The archive is not ready")
 		}
+		if q.in["template_id"] == nil {
+			q.in["template_id"] = m.ownTemplate(i)["id"]
+		}
+		tpl := m.find("templates", q.in["template_id"].(string))
 		worlds := i["inspection"].(obj)["worlds"].([]obj)
 		if len(worlds) > 0 {
 			checkVersion(worlds[0]["minecraft_version"], tpl["minecraft_version"], q.in["accept_world_upgrade"])
@@ -826,7 +835,7 @@ func (m *mock) inspect(i obj, size int64) {
 		if code != "" {
 			i["state"], i["error"] = "rejected", obj{"code": code, "message": "Simulated failure: " + code}
 		} else {
-			i["state"], i["size_bytes"], i["inspection"] = "ready", size, mocklog.Inspection(i["content"].(string), size)
+			i["state"], i["size_bytes"], i["inspection"] = "ready", size, m.inspection(i, size)
 		}
 		m.publish("import", i)
 	})

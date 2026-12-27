@@ -201,14 +201,19 @@ func (a *agent) upload(content, name string, b []byte) view {
 // unpack returns the files of the tar stream and checks what is true for all.
 func (a *agent) unpack(world *string, software string) files {
 	a.Helper()
+	return a.unpackTo(Request{UploadID: testID, World: world, Software: software})
+}
+
+func (a *agent) unpackTo(r Request) files {
+	a.Helper()
 	var b gobytes.Buffer
-	if err := a.WriteTar(context.Background(), Request{testID, world, software}, &b); err != nil {
+	if err := a.WriteTar(context.Background(), r, &b); err != nil {
 		a.Fatal(err)
 	}
 	out, dirs := files{}, map[string]bool{}
-	r := tar.NewReader(&b)
+	in := tar.NewReader(&b)
 	for {
-		h, err := r.Next()
+		h, err := in.Next()
 		if err == io.EOF {
 			return out
 		}
@@ -228,7 +233,7 @@ func (a *agent) unpack(world *string, software string) files {
 		if h.Typeflag != tar.TypeReg || out[h.Name] != "" {
 			a.Errorf("bad or repeated entry %s", h.Name)
 		}
-		body, _ := io.ReadAll(r)
+		body, _ := io.ReadAll(in)
 		out[h.Name] = string(body)
 	}
 }
@@ -408,7 +413,7 @@ func TestUnsafeArchives(t *testing.T) {
 				if _, err := os.Stat(a.uploads[testID].data()); err == nil {
 					t.Error("the rejected archive still takes space")
 				}
-				if err := a.WriteTar(context.Background(), Request{testID, nil, "paper"}, io.Discard); err == nil {
+				if err := a.WriteTar(context.Background(), Request{UploadID: testID, World: nil, Software: "paper"}, io.Discard); err == nil {
 					t.Error("a rejected archive was unpacked")
 				}
 			})
@@ -493,6 +498,39 @@ func (endless) each(_ context.Context, f func(entry, func() (io.ReadCloser, erro
 	}
 }
 
+// Only the world, for a server that has everything else.
+func TestWorldForServer(t *testing.T) {
+	lv := level("1.20.4")
+	in := files{"s/server.properties": "level-name=main\n", "s/ops.json": "[]", "s/plugins/a.jar": "a", "s/main/level.dat": lv, "s/main/region/a": "o",
+		"s/main_nether/DIM-1/region/a": "n", "s/main_nether/level.dat": lv, "s/other/level.dat": lv}
+	for content, in := range map[string]files{"server": in, "world": in} {
+		t.Run(content, func(t *testing.T) {
+			a := newAgent(t, nil)
+			v := a.upload(content, "s.zip", zipOf(t, in))
+			if v.State != "ready" {
+				t.Fatalf("%+v", v.Error)
+			}
+			world := "main"
+			if content == "world" {
+				world = "s/main"
+			}
+			r := Request{UploadID: testID, World: &world, Software: "paper", Folder: "new/survival"}
+			same(t, a.unpackTo(r), files{"new/survival/level.dat": lv, "new/survival/region/a": "o",
+				"new/survival_nether/level.dat": lv, "new/survival_nether/DIM-1/region/a": "n"})
+			r.Software = "fabric"
+			same(t, a.unpackTo(r), files{"new/survival/level.dat": lv, "new/survival/region/a": "o", "new/survival/DIM-1/region/a": "n"})
+		})
+	}
+	a := newAgent(t, nil)
+	a.upload("server", "s.zip", zipOf(t, files{"server.properties": "a=b\n", "ops.json": "[]"}))
+	if err := a.WriteTar(context.Background(), Request{UploadID: testID, Software: "paper", Folder: "new/world"}, io.Discard); err == nil {
+		t.Error("files without a world were accepted")
+	}
+	if got := LevelName("motd=a\nlevel-name = My\\u0020World\n") + LevelName("motd=a"); got != "My Worldworld" {
+		t.Error(got)
+	}
+}
+
 func TestWorldLayouts(t *testing.T) {
 	lv := level("1.20.4")
 	const props = "level-name=world\n"
@@ -534,7 +572,7 @@ func TestWorldLayouts(t *testing.T) {
 		}
 		b, c := "b", "c"
 		same(t, a.unpack(&b, "paper"), files{"server.properties": props, "world/level.dat": level(""), "world/x": "b"})
-		if err := a.WriteTar(context.Background(), Request{testID, &c, "paper"}, io.Discard); err == nil {
+		if err := a.WriteTar(context.Background(), Request{UploadID: testID, World: &c, Software: "paper"}, io.Discard); err == nil {
 			t.Error("unknown world accepted")
 		}
 	})
@@ -565,11 +603,11 @@ func TestServer(t *testing.T) {
 	if got := a.unpack(&arena, "fabric"); !strings.HasSuffix(got["server.properties"], "\nlevel-name=arena\n") || got["arena_nether/x"] != "keep" {
 		t.Errorf("%q", got)
 	}
-	if err := a.WriteTar(context.Background(), Request{testID, nil, "velocity"}, io.Discard); err == nil {
+	if err := a.WriteTar(context.Background(), Request{UploadID: testID, World: nil, Software: "velocity"}, io.Discard); err == nil {
 		t.Error("a server became a proxy")
 	}
 	fail := errors.New("volume is full")
-	if err := a.WriteTar(context.Background(), Request{testID, nil, "paper"}, writerFunc(func([]byte) (int, error) { return 0, fail })); err != fail {
+	if err := a.WriteTar(context.Background(), Request{UploadID: testID, World: nil, Software: "paper"}, writerFunc(func([]byte) (int, error) { return 0, fail })); err != fail {
 		t.Error("the archive is blamed for a failed write:", err)
 	}
 }
@@ -731,7 +769,7 @@ func TestImportFolder(t *testing.T) {
 		os.Remove(filepath.Join(dir, "world/a"))
 		os.Symlink("/etc/passwd", filepath.Join(dir, "world/a"))
 		var b gobytes.Buffer
-		if err := a.WriteTar(context.Background(), Request{testID, nil, "paper"}, &b); err == nil || strings.Contains(b.String(), "root:") {
+		if err := a.WriteTar(context.Background(), Request{UploadID: testID, World: nil, Software: "paper"}, &b); err == nil || strings.Contains(b.String(), "root:") {
 			t.Error("followed a link out of the folder:", err)
 		}
 	})
@@ -753,11 +791,11 @@ func TestImportFolder(t *testing.T) {
 		if v.State != "ready" || !strings.Contains(strings.Join(v.Inspection.Warnings, ""), "still seems to run") {
 			t.Fatalf("%+v %+v", v, v.Inspection)
 		}
-		if err := a.WriteTar(context.Background(), Request{testID, nil, "paper"}, io.Discard); err == nil {
+		if err := a.WriteTar(context.Background(), Request{UploadID: testID, World: nil, Software: "paper"}, io.Discard); err == nil {
 			t.Error("copied a running world")
 		}
 		stop()
-		if err := a.WriteTar(context.Background(), Request{testID, nil, "paper"}, io.Discard); err != nil {
+		if err := a.WriteTar(context.Background(), Request{UploadID: testID, World: nil, Software: "paper"}, io.Discard); err != nil {
 			t.Error(err)
 		}
 	})

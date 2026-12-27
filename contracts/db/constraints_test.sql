@@ -87,5 +87,6 @@ INSERT INTO data_packs (volume_id, file_name, source, project_id, version_id, si
 SELECT pg_temp.must_fail('data pack outside its folder', $$INSERT INTO data_packs (volume_id, file_name, source, project_id, version_id, size_bytes) VALUES ('00000000-0000-4000-8000-000000000031', '../x.zip', 'manual', 'y', '1', 1)$$);
 SELECT pg_temp.must_fail('the same data pack twice', $$INSERT INTO data_packs (volume_id, file_name, source, project_id, version_id, size_bytes) VALUES ('00000000-0000-4000-8000-000000000031', 'y.zip', 'manual', 'x.zip', '2', 1)$$);
 SELECT pg_temp.must_fail('served resource pack under another name than its SHA-1', $$INSERT INTO resource_packs (place, hosted, sha1, file_name, source, project_id, version_id, size_bytes) VALUES ('x', true, repeat('a', 40), 'x.zip', 'manual', 'x.zip', '1', 1)$$);
+SELECT pg_temp.must_fail('CurseForge world without its ids', $$INSERT INTO imports (host_id, content, source, filename, size_bytes, expires_at) VALUES ('00000000-0000-4000-8000-00000000000a', 'world', 'curseforge', 'x.zip', 1, now())$$);
 ROLLBACK;
 \echo constraints ok

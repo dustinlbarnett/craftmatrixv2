@@ -1,5 +1,6 @@
 import type { Schema } from "@/api/client";
 import { tidy } from "@/lib/settings";
+import { compareVersions, isRelease } from "@/lib/version";
 
 /** What a person fills in to create a server, for a new one and for an import. */
 export type Plan = {
@@ -35,6 +36,17 @@ export function withTemplate(plan: Plan, t: Schema["Template"]): Plan {
 const namePattern = /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/;
 export const nameProblem = (name: string, taken: string[]): string | null =>
   !name ? null : !namePattern.test(name) ? "Use 2 to 40 small letters, digits and dashes. It cannot start or end with a dash." : taken.includes(name) ? "Another server has this name." : null;
+
+/** Stands for the answer that no template is used, and a world decides the version. */
+export const ownId = "own";
+/** The oldest version with Velocity's modern forwarding, and so the oldest that runs here. */
+const oldest = "1.13";
+
+/** What a new server for a world is like without a template, or null if its version cannot run here. */
+export function ownTemplate(world: string | null | undefined): Schema["Template"] | null {
+  if (!isRelease(world) || compareVersions(world, oldest) < 0) return null;
+  return { id: ownId, name: `Paper ${world}`, kind: "server", software: "paper", minecraft_version: world, memory_mb: 4096, cpu_limit: null, settings: {} } as Schema["Template"];
+}
 
 /** The parts of a request that deploying and importing share. */
 export function toRequest(plan: Plan, t: Schema["Template"]) {

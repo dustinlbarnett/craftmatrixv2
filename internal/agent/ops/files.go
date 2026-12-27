@@ -156,8 +156,9 @@ func (o *Ops) lockFiles(ctx context.Context, i Record) (func(), error) {
 		return nil, core.Refusef(409, "instance_busy", "An operation is changing this instance. Try again when it has finished")
 	}
 	// Undoing a restore replaces all files, and with them any change made now.
+	// A new world is the same for the files of the world.
 	_, checking := o.recovering.Load(i.ID)
-	if now, _ := o.store.get(i.ID); checking || now.Trial != nil && now.Trial.Restore != nil {
+	if now, _ := o.store.get(i.ID); checking || now.Trial != nil && now.Trial.replaces() {
 		unlock()
 		return nil, core.Refusef(409, "instance_busy", "The files from before an interrupted change are not back yet. Try again in a moment, or restart the server")
 	}

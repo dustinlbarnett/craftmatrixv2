@@ -145,6 +145,11 @@ func TestFilesWaitForOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	try(false, "before a restore is undone")
+	r.Trial = &Trial{World: true}
+	if err := o.store.put(r); err != nil {
+		t.Fatal(err)
+	}
+	try(false, "before a new world is undone")
 	r.Trial = nil
 	if err := o.store.put(r); err != nil {
 		t.Fatal(err)

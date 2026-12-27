@@ -47,8 +47,12 @@ export function ServerActions({ instance: i }: { instance: Instance }) {
   const admin = useMay("admin");
   const [ask, setAsk] = useState<Ask>(null);
   const start = useStart(i);
+  const navigate = useNavigate();
   if (!operator) return null;
-  const more: MenuItem[] = [{ label: "Force kill", icon: "kill", danger: true, disabled: !can("kill", i), onSelect: () => setAsk("kill") }];
+  const more: MenuItem[] = [
+    ...(admin && i.kind === "server" ? [{ label: "Replace world", icon: "world", disabled: i.active_job_id !== null, onSelect: () => void navigate(`/import?server=${i.id}`) } as const, "separator" as const] : []),
+    { label: "Force kill", icon: "kill", danger: true, disabled: !can("kill", i), onSelect: () => setAsk("kill") },
+  ];
   if (admin) more.push("separator", { label: `Remove ${i.kind}`, icon: "remove", danger: true, disabled: i.active_job_id !== null, onSelect: () => setAsk("remove") });
   return (
     <>

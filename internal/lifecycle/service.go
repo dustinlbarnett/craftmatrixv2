@@ -75,7 +75,8 @@ type Config struct {
 	Plugins PluginLists
 	// Versions may be nil. The version of a server then cannot be changed.
 	Versions Versions
-	// ImportDone may be nil. It runs with the outcome of every import job.
+	// ImportDone may be nil. It runs with the outcome of every job that takes
+	// an uploaded archive.
 	ImportDone func(ctx context.Context, tx pgx.Tx, uploadID string, succeeded bool) error
 	// Started may be nil. It runs after every job that can have started an
 	// instance, so that M9 learns which plugins are in use. For deploy and

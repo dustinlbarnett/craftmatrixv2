@@ -97,4 +97,5 @@ test("compares Minecraft versions by number", () => {
   expect(worldFit("1.20.4", "1.21.4")).toBe("upgrade");
   expect(worldFit("1.21.4", "1.20.4")).toBe("downgrade");
   expect(worldFit(null, "1.21.4")).toBe("unknown");
+  expect(worldFit("24w14a", "1.21.4")).toBe("unknown");
 });

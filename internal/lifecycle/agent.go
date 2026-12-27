@@ -43,7 +43,7 @@ type params struct {
 	// A change_version batch
 	Version      string `json:"version,omitempty"` // configure_instance
 	Image        string `json:"image,omitempty"`
-	WorldVersion string `json:"world_version,omitempty"` // of the restored files
+	WorldVersion string `json:"world_version,omitempty"` // of the restored files, or of a new world
 	AfterRestore bool   `json:"after_restore,omitempty"` // a start that undoes the batch
 
 	// These are set when the request is built, so that Done knows what was
@@ -77,6 +77,7 @@ func (s *Service) registerJobs() {
 		"backup":             requestBackup,
 		"restore_backup":     s.requestRestore,
 		"upload_backup":      s.requestUpload,
+		"replace_world":      requestWorld,
 	} {
 		var prepare func(context.Context, jobs.Job, func(string)) error
 		if name == "deploy" && s.Modpacks != nil {
@@ -448,6 +449,11 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 		if worked && p.WorldVersion != "" {
 			exec(`UPDATE volumes SET minecraft_version = $2 WHERE id = $1`, j.VolumeID, p.WorldVersion)
 		}
+	case "replace_world":
+		if worked {
+			exec(worldReplaced, j.VolumeID, j.InstanceID, p.WorldVersion)
+		}
+		exec(comparePlayers, j.InstanceID)
 	case "upload_backup":
 		err = s.doneUpload(ctx, tx, p, o)
 	case "delete_volume":
@@ -458,11 +464,16 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 	if err != nil {
 		return err
 	}
+	if j.Type == "replace_world" && s.ImportDone != nil {
+		if err := s.ImportDone(ctx, tx, p.UploadID, worked); err != nil {
+			return err
+		}
+	}
 	if s.Started != nil {
 		switch j.Type {
 		case "deploy", "import":
 			return s.Started(ctx, tx, j, o)
-		case "start", "restart", "configure_instance", "configure_proxy":
+		case "start", "restart", "configure_instance", "configure_proxy", "replace_world":
 			if worked || o.State == jobs.Failed {
 				return s.Started(ctx, tx, j, o)
 			}

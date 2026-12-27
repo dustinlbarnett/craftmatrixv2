@@ -186,6 +186,9 @@ func (x *standIn) pack(w http.ResponseWriter, r *http.Request, source string, pa
 		return false
 	}
 	curseMod := func(id int, class int) obj {
+		if class == curseWorlds {
+			return obj{"id": id, "name": "Castle", "summary": "A map", "downloadCount": 9, "dateModified": day(""), "classId": class, "links": obj{"websiteUrl": fmt.Sprint("https://www.curseforge.com/", id)}}
+		}
 		return obj{"id": id, "name": strings.TrimSpace(curseTestMods[id] + strings.Repeat(" Pack", (class-6)/(cursePacks-6))), "classId": class, "links": obj{"websiteUrl": fmt.Sprint("https://www.curseforge.com/", id)}}
 	}
 	file := func(mod, id int) obj {
@@ -208,6 +211,16 @@ func (x *standIn) pack(w http.ResponseWriter, r *http.Request, source string, pa
 		return f
 	}
 	switch path := strings.Join(parts, "/"); {
+	case path == "mods/search" && q.Get("classId") == strconv.Itoa(curseWorlds):
+		if q.Get("index") != "0" {
+			return send(obj{"data": []obj{curseMod(80, curseWorlds)}, "pagination": obj{"totalCount": 2}})
+		}
+		return send(obj{"data": []obj{curseMod(81, curseWorlds)}, "pagination": obj{"totalCount": 2}})
+	case path == "mods/80/files":
+		return send(obj{"data": []obj{x.world(8001), x.world(8002), x.world(8003), x.world(8004)}})
+	case strings.HasPrefix(path, "mods/80/files/"):
+		id, _ := strconv.Atoi(parts[3])
+		return send(obj{"data": x.world(id)})
 	case path == "mods/search" && q.Get("classId") == strconv.Itoa(cursePacks):
 		other := curseMod(91, cursePacks)
 		other["latestFilesIndexes"] = []obj{{"gameVersion": mc, "modLoader": 6}}
@@ -224,7 +237,9 @@ func (x *standIn) pack(w http.ResponseWriter, r *http.Request, source string, pa
 		json.NewDecoder(r.Body).Decode(&in)
 		list := []obj{}
 		for _, id := range in.Mods {
-			if id == 90 {
+			if id == 80 {
+				list = append(list, curseMod(80, curseWorlds))
+			} else if id == 90 {
 				list = append(list, curseMod(90, cursePacks))
 			} else if curseTestMods[id] != "" {
 				list = append(list, curseMod(id, map[bool]int{true: 12, false: 6}[id == 33]))

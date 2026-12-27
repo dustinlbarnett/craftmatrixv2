@@ -88,10 +88,11 @@ Step names are stable, so the UI can translate them.
 | `sync_plugins` | `check_files`, then with a restart `warn_players`, `save_world`, `stop`, `write_plugins`, `start`, `health_check` | Takes the complete list. See Plugins and mods |
 | `backup` | `pause_saving`, `copy_files`, `resume_saving` | Copies the whole volume while the server runs. See Backups |
 | `restore_backup` | `unpack_backup`, `warn_players`, `save_world`, `stop`, `restore_files`, `write_config`, `start`, `health_check` | Replaces the whole volume. If the server does not come back, puts the files from before back and fails with `config_rolled_back`. See Backups |
+| `replace_world` | `unpack`, `warn_players`, `save_world`, `stop`, `replace_world`, `start`, `health_check` | Replaces only the folders of the world. If the server does not come back, puts the old world back and fails with `config_rolled_back`. See Replacing a world |
 | `upload_backup` | `upload` | Sends a backup to a cloud storage in parts. It has no instance, and other operations can run meanwhile. See Copies of backups |
 | `delete_volume` | `delete_volume` | Refuses a volume that a container uses |
 
-For a stopped instance, `configure_proxy` and `configure_instance` with `start: false` skip the stop, start and health check steps, and the instance stays stopped. So does `restore_backup`. A backup of a stopped instance or a proxy only has the step `copy_files`, and the other two are skipped. Proxies skip `warn_players` and `save_world`, because the console warns the person first.
+For a stopped instance, `configure_proxy` and `configure_instance` with `start: false` skip the stop, start and health check steps, and the instance stays stopped. So do `restore_backup` and `replace_world`. A backup of a stopped instance or a proxy only has the step `copy_files`, and the other two are skipped. Proxies skip `warn_players` and `save_world`, because the console warns the person first.
 
 ### Clean stop and wanted state
 
@@ -138,7 +139,7 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 - **Uploads:** the agent streams the file into the volume under a hidden name, checks its length, and then renames it. A broken upload leaves nothing behind. At least 2 GB of the disk stay free.
 - **Ownership:** new files and folders belong to the server's user.
 - **Waiting texts:** they follow a file that is moved, and are dropped when it is deleted or replaced.
-- **Busy:** the agent refuses a change with `instance_busy` while an operation changes the instance. An operation that starts during a change waits for it for up to 30 seconds. Changes are also refused while the files from before a restore are not back yet, because they would be lost.
+- **Busy:** the agent refuses a change with `instance_busy` while an operation changes the instance. An operation that starts during a change waits for it for up to 30 seconds. Changes are also refused while the files from before a restore or a new world are not back yet, because they would be lost.
 
 ### Backups
 
@@ -149,6 +150,14 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 - **File manager.** Files cannot be changed during a backup or a restore. An upload that is still being sent is in no backup, survives a restore, and is put in place after it.
 - **Disk space.** Both actions leave 2 GB free, or fail with `not_enough_disk`. A restore needs room for a second copy of the files.
 - **Deleting.** The agent never deletes a backup by itself. The control plane decides, and `deleteBackup` can be repeated.
+
+### Replacing a world
+
+- **Which folders.** The agent reads `level-name` from the server's `server.properties` and replaces the folder of that name. On Paper these are also the two next to it that end in `_nether` and `_the_end`. The new world gets that name, so no setting changes. A server whose world is not at the top of its files is refused with `command_failed`.
+- **How.** The world is unpacked beside the files in use while the server still runs, by the same rules as an import, so a damaged archive changes nothing (`archive_invalid`). Then the server stops, and the folders change places by renaming. The old ones are deleted only after the health check.
+- **What stays.** Everything outside these folders. Plugins and files that wait for a start are applied, as at any other start.
+- **The upload** is deleted on success, and stays for another try after a failure.
+- **Disk space.** It needs room for the new world beside the old one, and leaves 2 GB free, or fails with `not_enough_disk`.
 
 ### Copies of backups
 

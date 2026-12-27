@@ -707,6 +707,7 @@ components:
         - {$ref: '#/components/schemas/BackupRequest'}
         - {$ref: '#/components/schemas/RestoreBackupRequest'}
         - {$ref: '#/components/schemas/UploadBackupRequest'}
+        - {$ref: '#/components/schemas/ReplaceWorldRequest'}
       discriminator:
         propertyName: action
         mapping:
@@ -725,6 +726,7 @@ components:
           backup: '#/components/schemas/BackupRequest'
           restore_backup: '#/components/schemas/RestoreBackupRequest'
           upload_backup: '#/components/schemas/UploadBackupRequest'
+          replace_world: '#/components/schemas/ReplaceWorldRequest'
     DeployRequest:
       type: object
       additionalProperties: false
@@ -878,6 +880,18 @@ components:
             size_bytes: {type: integer, format: int64}
             sha256: {$ref: '#/components/schemas/Sha256'}
             info: {type: object, additionalProperties: true, description: What `upload_backup` returned}
+    ReplaceWorldRequest:
+      type: object
+      description: Replaces only the folders of the server's world with a world from an upload. Everything else of the server stays.
+      additionalProperties: false
+      required: [action, instance_id, upload_id, world, warning_seconds]
+      properties:
+        action: {type: string, enum: [replace_world]}
+        instance_id: {type: string, format: uuid}
+        upload_id: {type: string, format: uuid}
+        world: {type: string, nullable: true, description: A path from the inspection. Null takes the first world}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600}
+        message: {type: string, maxLength: 200}
     UploadBackupRequest:
       type: object
       description: |
@@ -898,7 +912,7 @@ components:
       required: [id, action, instance_id, state, revision, progress, steps, error, result, started_at, finished_at]
       properties:
         id: {type: string, format: uuid}
-        action: {type: string, enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume, backup, restore_backup, upload_backup]}
+        action: {type: string, enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume, backup, restore_backup, upload_backup, replace_world]}
         instance_id: {type: string, format: uuid, nullable: true}
         state: {type: string, enum: [running, succeeded, failed]}
         revision: {type: integer, description: Goes up on every change}

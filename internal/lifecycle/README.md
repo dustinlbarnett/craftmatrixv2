@@ -16,6 +16,8 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 
 **For M6 (imports).** `CreateImported(q, tx, in)` creates the server or proxy and its `import` job in the caller's transaction. Call `AfterCommit` with the result after the commit. M6 writes the audit event. `Config.ImportDone` runs with every outcome of the job, in the transaction that stores it. If the import fails, the new instance and its volume are gone again, and the entry in `replaces_backend` stays an outside entry.
 
+`ReplaceWorld(q, tx, in)` works the same way for a server that exists. It makes a batch of a backup and a `replace_world` job, and `AfterReplace` follows the commit. `OwnImage` picks the image for a server that runs the version of its world.
+
 **For M9 (plugins).** `Config.Mods` manages the mod that Fabric and Forge servers need behind a proxy. Without it, these servers cannot join a proxy, and the API says `no_forwarding_mod` or `missing_dependency`. Paper needs no mod. `Join` and `Leave` can return a `sync_plugins` job, which runs directly before the restart of that server, also when an assignment is undone. `Config.Started` runs after every job that can have started an instance. `Config.Plugins` stores the plugin list with a backup, and puts it back with a restore. It is called instead of `Started` then.
 
 **For M9 (modpacks).** `CreateModpack(q, tx, in)` creates a server and its `deploy` job in the caller's transaction, like `CreateImported`. `ImageFor` picks the image. An archived template stands in for the one that people choose otherwise. `Config.Modpacks` brings the files to the host while the job runs, and knows the version of the loader for every later start.
@@ -45,6 +47,8 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 | Host removed | Backups with a ready copy stay in the list, and can be restored on another host |
 | One backup of a group fails | The others still run |
 | Backup before a restore | It is deleted after 7 days. If it fails, the restore does not start |
+| World replaced | Its version is stored with the volume. A running server is upgraded at once, and a stopped one keeps the version of the world until it starts |
+| Replacing a world fails | The host puts the old world back, and nothing changes in the database. The backup from before stays for 7 days |
 | Restore fails | The files and plugins from before are back, and nothing changes in the database |
 | Server removed, or schedule deleted | The backups stay until someone deletes them |
 | Schedule is more than 10 minutes late | That run is skipped as `missed` |

@@ -21,6 +21,9 @@ func (d importDeployer) CreateImported(_ context.Context, tx pgx.Tx, q *httpapi.
 		return nil, "", httpapi.Invalid("The request body is not valid")
 	}
 	out.HostID, out.UploadID, out.World, out.DiskMB = in.HostID, in.UploadID, in.World, in.DiskMB
+	if out.Image = in.Image; out.Image != "" {
+		out.Version = *in.WorldVersion
+	}
 	if in.Proxy != nil {
 		b, err := json.Marshal(in.Proxy)
 		if err != nil {
@@ -40,4 +43,19 @@ func (d importDeployer) CreateImported(_ context.Context, tx pgx.Tx, q *httpapi.
 	return a, a.InstanceID(), nil
 }
 
-func (d importDeployer) AfterCommit(answer any) { d.servers.AfterCommit(answer.(lifecycle.Accepted)) }
+func (d importDeployer) OwnImage(ctx context.Context, version string) (string, error) {
+	return d.servers.OwnImage(ctx, version)
+}
+
+func (d importDeployer) ReplaceWorld(_ context.Context, tx pgx.Tx, q *httpapi.Request, in imports.NewWorld) (any, error) {
+	return d.servers.ReplaceWorld(q, tx, lifecycle.NewWorld(in))
+}
+
+func (d importDeployer) AfterCommit(answer any) {
+	switch a := answer.(type) {
+	case lifecycle.Accepted:
+		d.servers.AfterCommit(a)
+	case lifecycle.Batch:
+		d.servers.AfterReplace(a)
+	}
+}

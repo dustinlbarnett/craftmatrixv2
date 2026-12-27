@@ -10,7 +10,7 @@ import java.util.*;
  * Speaks the real status-ping and RCON wire protocols and reads console commands on stdin.
  * Behaviour switches are files in /data so a test can flip them at runtime:
  *   stub-hang-on-stop  ignore "stop"      stub-slow-stop  contains seconds to spend saving
- *   stub-no-start      exit 1 at startup
+ *   stub-no-start      exit 1 at startup, also inside the world
  * It also refuses to start with the server.properties entry stub-fail=true, with
  * a file plugins/bad.jar, or with the word "broken" in bukkit.yml, like a server
  * that cannot take a change.
@@ -22,7 +22,7 @@ public class StubServer {
     static void log(String s) { System.out.println("[stub] " + s); System.out.flush(); }
 
     public static void main(String[] a) throws Exception {
-        if (Files.exists(DATA.resolve("stub-no-start"))) { log("FATAL: refusing to start"); System.exit(1); }
+        if (Files.exists(DATA.resolve("stub-no-start")) || Files.exists(DATA.resolve("world/stub-no-start"))) { log("FATAL: refusing to start"); System.exit(1); }
         Properties p = new Properties();
         try (InputStream in = Files.newInputStream(DATA.resolve("server.properties"))) { p.load(in); }
         if ("true".equals(p.getProperty("stub-fail")) || Files.exists(DATA.resolve("plugins/bad.jar"))

@@ -117,6 +117,22 @@ func TestImport(t *testing.T) {
 		t.Error(got)
 	}
 
+	// Another world takes its place. The first try is undone by the host.
+	server := worked["instance"].(obj)["id"]
+	second := c.Must(t, "POST", "/imports", obj{"host_id": host, "content": "world", "folder_item": "world.zip"})
+	path = "/imports/" + second["id"].(string)
+	wait(path, "ready")
+	replace := obj{"instance_id": server, "confirm_name": "survival", "accept_world_upgrade": true, "warning_seconds": 0}
+	agent.Control(t, "fail-next", obj{"action": "replace_world", "code": "config_rolled_back"})
+	batch := c.Must(t, "POST", path+"/replace-world", replace)
+	wait("/batches/"+batch["id"].(string), "failed")
+	wait(path, "ready")
+	batch = c.Must(t, "POST", path+"/replace-world", replace)
+	wait("/batches/"+batch["id"].(string), "succeeded")
+	if got := wait(path, "consumed"); got["instance_id"] != server {
+		t.Error(got)
+	}
+
 	// A proxy brings its server list. The mock's proxy uses legacy forwarding.
 	proxy := c.Must(t, "POST", "/imports", obj{"host_id": host, "content": "proxy", "folder_item": "old-proxy"})
 	path = "/imports/" + proxy["id"].(string)

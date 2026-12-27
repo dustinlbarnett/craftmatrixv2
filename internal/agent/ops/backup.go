@@ -347,21 +347,23 @@ func (a *attempt) writeRestoredConfig(ctx context.Context) error {
 	return a.applyEdits(ctx, a.rec.volume(), edits)
 }
 
-// undoRestore brings the files and the plugin list from before back.
+// undoRestore brings the files from before a restore or a new world back, and
+// the plugin list from before a restore.
 func (o *Ops) undoRestore(ctx context.Context, r Record) error {
 	if _, err := o.files.Do(ctx, r.volume(), volume.Request{Op: "unswap"}, nil); err != nil {
 		return err
 	}
-	if r.Trial.Restore.Swapped {
+	if r.Trial.Restore != nil && r.Trial.Restore.Swapped {
 		return o.store.setPlugins(r.Spec.VolumeName, r.Trial.Restore.Plugins)
 	}
 	return nil
 }
 
-// dropReplaced deletes the files from before a restore that worked.
+// dropReplaced deletes the files from before a restore or a new world that
+// worked.
 func (o *Ops) dropReplaced(ctx context.Context, r Record) (Record, error) {
 	if _, err := o.files.Do(ctx, r.volume(), volume.Request{Op: "clean"}, nil); err != nil {
-		slog.Warn("the files from before a restore could not be deleted. The next start of the agent tries again", "name", r.Spec.Name, "error", err)
+		slog.Warn("the files from before could not be deleted. The next start of the agent tries again", "name", r.Spec.Name, "error", err)
 		return r, nil
 	}
 	r.Replaced = false

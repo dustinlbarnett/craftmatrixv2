@@ -113,7 +113,7 @@ func (s *store) download(ctx context.Context, w *web, key string, r release, mos
 	if r.Size > most {
 		return none, errTooLarge(most)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute+time.Duration(r.Size>>20)*time.Second) // worlds have up to 4 GB
 	defer cancel()
 	if !w.trustedText(r.URL) {
 		return none, w.unavailable("gave an address for the file that is not its own")

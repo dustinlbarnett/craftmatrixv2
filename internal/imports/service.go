@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"craftmatrix/internal/hosts/agentapi"
@@ -37,6 +38,8 @@ type Config struct {
 	Agents Agents
 	// Deployer creates the instance. Without one, deployImport is not offered.
 	Deployer Deployer
+	// Worlds may be nil. Then nothing can be imported from CurseForge.
+	Worlds Worlds
 
 	PollEvery time.Duration // how often running inspections are checked, default 2 seconds
 	Quiet     time.Duration // how long a browser may pause in an upload, default 1 minute
@@ -45,6 +48,10 @@ type Config struct {
 type Service struct {
 	Config
 	wake chan struct{}
+
+	mu       sync.Mutex
+	fetching map[string]context.CancelFunc // by import
+	work     sync.WaitGroup                // the same downloads
 }
 
 func New(c Config) *Service {
@@ -54,7 +61,7 @@ func New(c Config) *Service {
 	if c.Quiet == 0 {
 		c.Quiet = time.Minute
 	}
-	s := &Service{Config: c, wake: make(chan struct{}, 1)}
+	s := &Service{Config: c, wake: make(chan struct{}, 1), fetching: map[string]context.CancelFunc{}}
 	c.Hub.Register("import", "admin", func(ctx context.Context, id string) (any, error) {
 		r, err := get(ctx, c.Pool, id, "")
 		if e := (*httpapi.Error)(nil); errors.As(err, &e) {
@@ -75,6 +82,7 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 	}
 	if s.Deployer != nil {
 		h["deployImport"] = s.deploy
+		h["replaceWorld"] = s.replaceWorld
 	}
 	return h
 }
@@ -99,6 +107,8 @@ type row struct {
 	InstanceID *string         `json:"instance_id"`
 	CreatedAt  time.Time       `json:"created_at"`
 	ExpiresAt  time.Time       `json:"expires_at"`
+
+	projectID, versionID *string // on CurseForge
 }
 
 type problem struct {
@@ -106,13 +116,13 @@ type problem struct {
 	Message string `json:"message"`
 }
 
-const columns = `SELECT id, host_id, content, source, filename, size_bytes, received_bytes, state, inspection, error_code, error_message, instance_id, created_at, expires_at FROM imports `
+const columns = `SELECT id, host_id, content, source, filename, size_bytes, received_bytes, state, inspection, error_code, error_message, instance_id, created_at, expires_at, project_id, version_id FROM imports `
 
 func scan(r pgx.CollectableRow) (*row, error) {
 	var i row
 	var code, message *string
 	err := r.Scan(&i.ID, &i.HostID, &i.Content, &i.Source, &i.Filename, &i.Size, &i.Received, &i.State, &i.Inspection, &code, &message,
-		&i.InstanceID, &i.CreatedAt, &i.ExpiresAt)
+		&i.InstanceID, &i.CreatedAt, &i.ExpiresAt, &i.projectID, &i.versionID)
 	if i.Source == "upload" {
 		u := "/api/v1/uploads/" + i.ID
 		i.UploadURL = &u

@@ -44,6 +44,47 @@ type fixture struct {
 	deployed Imported
 	host     string
 	folder   string
+	replaced NewWorld
+	worlds   fakeWorlds
+}
+
+// fakeWorlds stands in for module M9.
+type fakeWorlds struct {
+	file    atomic.Pointer[[]byte]
+	err     atomic.Pointer[error]
+	fetched atomic.Int32
+	left    atomic.Pointer[string] // where the last download went
+	hold    chan struct{}          // makes a download wait, if set
+}
+
+func (w *fakeWorlds) FindWorld(_ context.Context, project, version string) (string, int64, error) {
+	if project != "7" {
+		return "", 0, httpapi.NotFound("project")
+	}
+	return "Castle " + version + ".zip", int64(len(*w.file.Load())), nil
+}
+
+func (w *fakeWorlds) FetchWorld(ctx context.Context, _, _ string) (string, error) {
+	w.fetched.Add(1)
+	if w.hold != nil {
+		select {
+		case <-w.hold:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	if err := w.err.Load(); err != nil {
+		return "", *err
+	}
+	f, err := os.CreateTemp("", "world")
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	name := f.Name()
+	w.left.Store(&name)
+	_, err = f.Write(*w.file.Load())
+	return name, err
 }
 
 type agents struct{ f *fixture }
@@ -81,7 +122,7 @@ func start(t *testing.T) *fixture {
 
 	user := f.insert(pool, `INSERT INTO users (username, password_hash, role) VALUES ('dana', 'x', 'admin') RETURNING id`)
 	f.host = f.insert(pool, `INSERT INTO hosts (name, agent_address, status) VALUES ('h', '127.0.0.1', 'online') RETURNING id`)
-	f.Service = New(Config{Pool: pool, Hub: events.NewHub(), Agents: agents{f}, Deployer: f, PollEvery: 10 * time.Millisecond})
+	f.Service = New(Config{Pool: pool, Hub: events.NewHub(), Agents: agents{f}, Deployer: f, Worlds: &f.worlds, PollEvery: 10 * time.Millisecond})
 	api, err := httpapi.New(httpapi.Config{Auth: apitest.Auth{User: httpapi.User{ID: user, Name: "dana", Role: "admin"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +163,9 @@ func (f *fixture) CreateImported(ctx context.Context, tx pgx.Tx, q *httpapi.Requ
 		TemplateID string `json:"template_id"`
 	}
 	json.Unmarshal(in.Request, &body)
+	if in.Image != "" {
+		body.TemplateID = f.template("paper", *in.WorldVersion)
+	}
 	if body.Name == "refused" {
 		return nil, "", httpapi.Conflict("name_taken", "refused")
 	}
@@ -132,6 +176,19 @@ func (f *fixture) CreateImported(ctx context.Context, tx pgx.Tx, q *httpapi.Requ
 }
 
 func (f *fixture) AfterCommit(any) {}
+
+func (f *fixture) OwnImage(_ context.Context, version string) (string, error) {
+	if version == "1.7" {
+		return "", httpapi.Conflict("unsupported_software", "too old")
+	}
+	return "image-" + version, nil
+}
+
+func (f *fixture) ReplaceWorld(_ context.Context, _ pgx.Tx, _ *httpapi.Request, in NewWorld) (any, error) {
+	f.replaced = in
+	version := "1.21.4"
+	return map[string]any{"id": in.InstanceID}, in.Check(&version)
+}
 
 func (f *fixture) template(software, version string) string {
 	kind := "server"
@@ -391,7 +448,7 @@ func TestCleaningUp(t *testing.T) {
 	// It expires.
 	id = f.create("world", 100)
 	f.Pool.Exec(ctx, `UPDATE imports SET expires_at = now() - interval '1 second' WHERE id = $1`, id)
-	if _, err := f.work(ctx, true); err != nil {
+	if _, err := f.due(ctx, true); err != nil {
 		t.Fatal(err)
 	}
 	gone(id)
@@ -454,14 +511,167 @@ func TestProxyFromImportFolder(t *testing.T) {
 	}
 }
 
+// server adds an instance to the database, for the reference to it.
+func (f *fixture) server(name string) string {
+	f.Helper()
+	volume := f.insert(f.Pool, `INSERT INTO volumes (host_id, engine_name, label) VALUES ($1, gen_random_uuid(), 'x') RETURNING id`, f.host)
+	return f.insert(f.Pool, `INSERT INTO instances (host_id, template_id, volume_id, name, kind, software, image_reference, source, eula_accepted_at)
+		SELECT $1, id, $3, $4, kind, software, 'x', 'new', now() FROM templates WHERE id = $2 RETURNING id`, f.host, f.template("paper", "1.21.4"), volume, name)
+}
+
+// refused returns the code of an error, or nothing. Answers of the stand-in for
+// module M3 do not match the contract.
+func (f *fixture) refused(path string, in map[string]any) string {
+	f.Helper()
+	b, _ := json.Marshal(in)
+	res, err := http.Post(f.API.URL+path, "application/json", bytes.NewReader(b))
+	if err != nil {
+		f.Fatal(err)
+	}
+	defer res.Body.Close()
+	var e struct{ Code string }
+	json.NewDecoder(res.Body).Decode(&e)
+	return e.Code
+}
+
+func TestReplaceWorld(t *testing.T) {
+	f := start(t)
+	server := f.server("lobby")
+	id := f.upload("world", map[string]string{"a/level.dat": level("1.20.4"), "b/level.dat": level("26.1")})
+	path := "/imports/" + id + "/replace-world"
+	in := func(more map[string]any) map[string]any {
+		out := map[string]any{"instance_id": server, "confirm_name": "lobby", "world": "a", "accept_world_upgrade": true}
+		for k, v := range more {
+			out[k] = v
+		}
+		return out
+	}
+	for name, x := range map[string]struct {
+		code string
+		more map[string]any
+	}{
+		"no such world":   {"invalid_request", map[string]any{"world": "c"}},
+		"which world":     {"invalid_request", map[string]any{"world": nil}},
+		"newer world":     {"world_downgrade", map[string]any{"world": "b"}},
+		"older world":     {"world_upgrade_not_confirmed", map[string]any{"accept_world_upgrade": false}},
+		"an unknown word": {"invalid_request", map[string]any{"HostID": "x"}},
+	} {
+		if got := f.refused(path, in(x.more)); got != x.code {
+			t.Errorf("%s: %q, want %s", name, got, x.code)
+		}
+	}
+	f.wait(id, "ready")
+	if got := f.refused(path, in(map[string]any{"message": "New map"})); got != "" {
+		t.Fatal(got)
+	}
+	if r := f.replaced; r.UploadID != id || r.HostID != f.host || r.World != "a" || *r.WorldVersion != "1.20.4" || !r.BackupFirst || r.WarningSeconds != 30 || *r.Message != "New map" {
+		t.Errorf("%+v", r)
+	}
+	if got := f.wait(id, "consumed"); got["instance_id"] != server {
+		t.Error(got)
+	}
+	f.Fails(t, "wrong_state", "POST", path, in(nil))
+
+	// It did not work, or was canceled.
+	if err := pgx.BeginFunc(context.Background(), f.Pool, func(tx pgx.Tx) error { return f.ImportDone(context.Background(), tx, id, false) }); err != nil {
+		t.Fatal(err)
+	}
+	f.wait(id, "ready")
+}
+
+func TestWorldFromCurseForge(t *testing.T) {
+	f := start(t)
+	noise := make([]byte, 40<<20) // more than one part
+	for i := range noise {
+		noise[i] = byte(rand.Uint32())
+	}
+	b := zipOf(map[string]string{"w/level.dat": level("1.20.4"), "w/region/r.0.0.mca": string(noise)})
+	f.worlds.file.Store(&b)
+	body := func(project string) map[string]any {
+		return map[string]any{"host_id": f.host, "content": "world", "curseforge": map[string]any{"project_id": project, "version_id": "8"}}
+	}
+	f.Fails(t, "not_found", "POST", "/imports", body("6"))
+	bad := body("7")
+	bad["content"] = "server"
+	f.Fails(t, "invalid_request", "POST", "/imports", bad)
+
+	got := f.Must(t, "POST", "/imports", body("7"))
+	id := got["id"].(string)
+	if got["source"] != "curseforge" || got["filename"] != "Castle 8.zip" || got["upload_url"] != nil || got["size_bytes"] != float64(len(b)) {
+		t.Error(got)
+	}
+	if status, _ := f.head(id); status != 404 {
+		t.Error("the browser can write to it:", status)
+	}
+	f.wait(id, "ready")
+	gone := func() {
+		t.Helper()
+		for range 200 {
+			if _, err := os.Stat(*f.worlds.left.Load()); os.IsNotExist(err) {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Error("the download is still here")
+	}
+	gone()
+
+	// The server runs the version of the world.
+	deploy := map[string]any{"name": "castle", "exposure": "proxy_only", "eula_accepted": true}
+	if got := f.refused("/imports/"+id+"/deploy", deploy); got != "" {
+		t.Fatal(got)
+	}
+	if f.deployed.Image != "image-1.20.4" || *f.deployed.World != "w" {
+		t.Errorf("%+v", f.deployed)
+	}
+	for version, code := range map[string]string{"1.7": "unsupported_software", "24w03a": "unsupported_software"} {
+		id := f.upload("world", map[string]string{"level.dat": level(version)})
+		if got := f.refused("/imports/"+id+"/deploy", deploy); got != code {
+			t.Errorf("%s: %q", version, got)
+		}
+	}
+	whole := f.upload("server", map[string]string{"server.properties": "", "world/level.dat": level("1.20.4")})
+	if got := f.refused("/imports/"+whole+"/deploy", deploy); got != "invalid_request" {
+		t.Error("a whole server without a template:", got)
+	}
+
+	// The download fails.
+	err := httpapi.Conflict("source_unavailable", "CurseForge does not answer")
+	f.worlds.err.Store(new(error(err)))
+	id = f.Must(t, "POST", "/imports", body("7"))["id"].(string)
+	if e := f.wait(id, "rejected")["error"].(map[string]any); e["code"] != "source_unavailable" {
+		t.Error(e)
+	}
+	f.worlds.err.Store(nil)
+
+	// The host is away for a moment.
+	f.worlds.hold = make(chan struct{})
+	id = f.Must(t, "POST", "/imports", body("7"))["id"].(string)
+	f.down.Store(true)
+	f.worlds.hold <- struct{}{}
+	time.Sleep(100 * time.Millisecond)
+	f.down.Store(false)
+	f.wait(id, "ready")
+	gone()
+
+	// Somebody cancels it.
+	n := f.worlds.fetched.Load()
+	id = f.Must(t, "POST", "/imports", body("7"))["id"].(string)
+	for f.worlds.fetched.Load() == n {
+		time.Sleep(5 * time.Millisecond)
+	}
+	f.Must(t, "DELETE", "/imports/"+id, nil)
+	for range 500 {
+		if f.Do(t, "GET", "/imports/"+id, nil).Status == 404 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Error("not deleted")
+}
+
 func TestVersions(t *testing.T) {
 	s := func(v string) *string { return &v }
-	one := func(v *string) *inspection {
-		var i inspection
-		b, _ := json.Marshal(map[string]any{"worlds": []any{map[string]any{"path": "w", "minecraft_version": v}}})
-		json.Unmarshal(b, &i)
-		return &i
-	}
 	for _, tt := range []struct {
 		world    *string
 		template string
@@ -473,7 +683,7 @@ func TestVersions(t *testing.T) {
 		{s("1.21.10"), "1.21.9", true, "world_downgrade"}, {nil, "1.21", false, "world_upgrade_not_confirmed"}, {nil, "1.21", true, ""},
 		{s("24w14a"), "1.21", false, "world_upgrade_not_confirmed"}, {s("1.21.4 Pre-Release 1"), "1.21.4", false, "world_upgrade_not_confirmed"},
 	} {
-		err := new(Imported).pick(one(tt.world), "world", nil, &tt.template, tt.accept)
+		err := world{"w", tt.world}.loads(&tt.template, tt.accept, "the template")
 		if (tt.want == "") != (err == nil) || err != nil && !hasCode(err, tt.want) {
 			t.Errorf("%v on %s: %v", tt.world, tt.template, err)
 		}

@@ -233,8 +233,10 @@ func run(config string) error {
 // importer connects the uploads of module M6 to the import operation.
 type importer struct{ *unpack.Store }
 
-func (i importer) WriteTar(ctx context.Context, id string, world *string, s ops.Spec, w io.Writer) error {
-	err := i.Store.WriteTar(ctx, unpack.Request{UploadID: id, World: world, Software: s.Software}, w)
+func (i importer) LevelName(properties string) string { return unpack.LevelName(properties) }
+
+func (i importer) WriteTar(ctx context.Context, id string, world *string, s ops.Spec, folder string, w io.Writer) error {
+	err := i.Store.WriteTar(ctx, unpack.Request{UploadID: id, World: world, Software: s.Software, Folder: folder}, w)
 	if e := (*unpack.Error)(nil); errors.As(err, &e) {
 		code := "archive_invalid" // the contract has no finer code for an operation
 		if e.Code == "not_enough_disk" {

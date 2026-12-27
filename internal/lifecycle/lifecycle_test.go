@@ -127,6 +127,7 @@ func setup(t *testing.T) *fixture {
 	srv.Handle(f.inventory.Handlers())
 	srv.Handle(runner.Handlers())
 	srv.Handle(f.Handlers())
+	srv.Handle(map[string]httpapi.Handler{"replaceWorld": f.replaceWorld})
 	for op, h := range f.Streams() {
 		srv.HandleStream(op, h)
 	}

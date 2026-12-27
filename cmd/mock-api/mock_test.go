@@ -51,7 +51,7 @@ func (c *client) call(method, path string, in any, want int) obj {
 func (c *client) wait(kind, id, state string) obj {
 	c.t.Helper()
 	for range 400 {
-		if o := c.call("GET", "/"+kind+"/"+id, nil, 200); o["finished_at"] != nil {
+		if o := c.call("GET", "/"+kind+"/"+id, nil, 200); o["finished_at"] != nil || kind == "imports" && o["state"] == state {
 			if o["state"] != state {
 				c.t.Fatalf("%s ended %v, want %s: %v", kind, o["state"], state, o)
 			}
@@ -853,6 +853,34 @@ func TestEveryOperation(t *testing.T) {
 	in["accept_world_upgrade"] = true
 	c.wait("jobs", s(c.call("POST", "/imports/"+s(imp, "id")+"/deploy", in, 202), "job", "id"), "succeeded")
 	c.call("DELETE", "/imports/"+s(imp, "id"), nil, 204)
+
+	// Worlds from CurseForge
+	if l := c.call("GET", "/worlds?q=lighthouse", nil, 200)["items"].([]any); len(l) != 1 {
+		t.Fatal(l)
+	}
+	if l := c.call("GET", "/worlds/versions?project_id=300001", nil, 200)["items"].([]any); len(l) != 3 {
+		t.Fatal(l)
+	}
+	world := func(version string, want int) string {
+		t.Helper()
+		out := c.call("POST", "/imports", obj{"host_id": hostA, "content": "world", "curseforge": obj{"project_id": "300001", "version_id": version}}, want)
+		id, _ := out["id"].(string)
+		return id
+	}
+	world("1", 409)
+	world("2", 409)
+	fromCurse := world("3", 201)
+	c.wait("imports", fromCurse, "ready")
+	c.wait("jobs", s(c.call("POST", "/imports/"+fromCurse+"/deploy", obj{"name": "lighthouse", "exposure": "proxy_only", "eula_accepted": true}, 202), "job", "id"), "succeeded")
+	fromCurse = world("3", 201)
+	c.wait("imports", fromCurse, "ready")
+	c.call("POST", "/imports/"+fromCurse+"/replace-world", obj{"instance_id": instLobby, "confirm_name": "other"}, 409)
+	mock("fail-next", obj{"type": "replace_world", "code": "config_rolled_back"})
+	replace := obj{"instance_id": instLobby, "confirm_name": "lobby", "warning_seconds": 0}
+	c.wait("batches", s(c.call("POST", "/imports/"+fromCurse+"/replace-world", replace, 202), "id"), "failed")
+	c.wait("imports", fromCurse, "ready")
+	c.wait("batches", s(c.call("POST", "/imports/"+fromCurse+"/replace-world", replace, 202), "id"), "succeeded")
+	c.wait("imports", fromCurse, "consumed")
 
 	if jobs := c.call("GET", "/jobs?limit=2", nil, 200); len(jobs["items"].([]any)) != 2 || jobs["next_cursor"] == nil {
 		t.Fatal(jobs)

@@ -49,6 +49,7 @@ func (m *mock) seed() {
 	m.limits = obj{"cpu_percent": 90, "memory_percent": 90, "disk_percent": 90, "minutes": 5}
 	m.temporary = map[string]bool{}
 	m.trusted = map[string]any{}
+	m.worldFrom, m.versionOf = map[string]obj{}, map[string]string{}
 	m.archived, m.onDone, m.auditSeq = map[string]bool{}, map[string]func(){}, 0
 	for _, r := range []string{"admin", "operator", "viewer"} {
 		m.add("users", user(r, r, true))

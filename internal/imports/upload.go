@@ -21,13 +21,29 @@ func (s *Service) create(q *httpapi.Request) (any, error) {
 		Filename   *string `json:"filename"`
 		Size       *int64  `json:"size_bytes"`
 		FolderItem *string `json:"folder_item"`
+		CurseForge *struct {
+			ProjectID string `json:"project_id"`
+			VersionID string `json:"version_id"`
+		} `json:"curseforge"`
 	}
 	if err := q.Bind(&in); err != nil {
 		return nil, err
 	}
+	ctx := q.Context()
 	body := map[string]any{"content": in.Content}
 	source, name := "upload", ""
+	var project, version *string
 	switch {
+	case in.CurseForge != nil && in.FolderItem == nil && in.Filename == nil && in.Size == nil && in.Content == "world" && s.Worlds != nil:
+		found, size, err := s.Worlds.FindWorld(ctx, in.CurseForge.ProjectID, in.CurseForge.VersionID)
+		if err != nil {
+			return nil, err
+		}
+		source, name, in.Size = "curseforge", found, &size
+		project, version = &in.CurseForge.ProjectID, &in.CurseForge.VersionID
+		body["filename"], body["size_bytes"] = name, size
+	case in.CurseForge != nil:
+		return nil, httpapi.Invalid("Give curseforge alone, for a world")
 	case in.FolderItem != nil && in.Filename == nil && in.Size == nil:
 		if source, name = "folder", *in.FolderItem; name == "." || name == ".." {
 			return nil, httpapi.Invalid("That is not a name in the import folder")
@@ -50,16 +66,15 @@ func (s *Service) create(q *httpapi.Request) (any, error) {
 		return nil, httpapi.Invalid("The file name is too long")
 	}
 
-	ctx := q.Context()
 	if _, err := s.agent(ctx, in.HostID); err != nil {
 		return nil, err
 	}
 	// The row comes first. If the control plane stops now, its expiry still
 	// deletes what the agent has.
 	var id string
-	err := s.Pool.QueryRow(ctx, `INSERT INTO imports (host_id, content, source, filename, size_bytes, created_by, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-		in.HostID, in.Content, source, name, in.Size, q.User.ID, time.Now().Add(lifetime)).Scan(&id)
+	err := s.Pool.QueryRow(ctx, `INSERT INTO imports (host_id, content, source, filename, size_bytes, created_by, expires_at, project_id, version_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+		in.HostID, in.Content, source, name, in.Size, q.User.ID, time.Now().Add(lifetime), project, version).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +137,7 @@ func (s *Service) cancel(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.stopFetch(q.ID())
 	s.changed(q.ID()) // Run deletes the files
 	return nil, nil
 }

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -196,19 +197,31 @@ func (c *curseforge) categories(ctx context.Context, t target, key, category str
 }
 
 func (c *curseforge) search(ctx context.Context, t target, key string, f query, offset int) ([]project, bool, error) {
-	if offset+pageSize > curseMaxIndex {
-		return nil, false, nil
-	}
-	q := url.Values{"gameId": {strconv.Itoa(curseMinecraft)}, "classId": {strconv.Itoa(c.class(t))}, "gameVersion": {t.Version}, "searchFilter": {f.Text},
-		"sortField": {curseSort[f.Sort]}, "sortOrder": {"desc"}, "index": {strconv.Itoa(offset)}, "pageSize": {strconv.Itoa(pageSize)}}
-	c.loader(q, t)
+	more := url.Values{"gameVersion": {t.Version}}
+	c.loader(more, t)
 	if f.Category != "" {
 		ids, err := c.categories(ctx, t, key, f.Category)
 		if err != nil {
 			return nil, false, err
 		}
-		q.Set("categoryIds", ids)
+		more.Set("categoryIds", ids)
 	}
+	list, another, err := c.find(ctx, key, c.class(t), f, offset, more)
+	var out []project
+	for _, m := range list {
+		out = append(out, c.convertMod(m))
+	}
+	return out, another, err
+}
+
+// find returns one page of a class of projects, and whether another follows.
+func (c *curseforge) find(ctx context.Context, key string, class int, f query, offset int, more url.Values) ([]curseMod, bool, error) {
+	if offset+pageSize > curseMaxIndex {
+		return nil, false, nil
+	}
+	q := url.Values{"gameId": {strconv.Itoa(curseMinecraft)}, "classId": {strconv.Itoa(class)}, "searchFilter": {f.Text},
+		"sortField": {curseSort[f.Sort]}, "sortOrder": {"desc"}, "index": {strconv.Itoa(offset)}, "pageSize": {strconv.Itoa(pageSize)}}
+	maps.Copy(q, more)
 	var in struct {
 		Data       []curseMod `json:"data"`
 		Pagination struct {
@@ -218,12 +231,8 @@ func (c *curseforge) search(ctx context.Context, t target, key string, f query, 
 	if err := c.call(ctx, c.base+"/mods/search?"+q.Encode(), key, nil, &in); err != nil {
 		return nil, false, err
 	}
-	var out []project
-	for _, m := range in.Data {
-		out = append(out, c.convertMod(m))
-	}
-	next := offset + len(out)
-	return out, len(out) > 0 && next < in.Pagination.Total && next+pageSize <= curseMaxIndex, nil
+	next := offset + len(in.Data)
+	return in.Data, len(in.Data) > 0 && next < in.Pagination.Total && next+pageSize <= curseMaxIndex, nil
 }
 
 func (c *curseforge) loader(q url.Values, t target) {
