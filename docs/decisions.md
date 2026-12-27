@@ -31,6 +31,7 @@
 - Every account must use multi-factor authentication.
 - A world upload can be up to 4 GB, and a whole server archive up to 20 GB.
 - Admins can browse, edit, upload and download the files of servers and proxies. Files that the platform manages can be read there but only changed on their own page.
+- Alerts go to phones and browsers as push messages, and to Discord through webhooks. Everyone turns them on for their own devices, and only Admins add Discord channels. The control plane cannot report its own outage.
 - Hosts run Ubuntu LTS, Debian or Rocky Linux.
 - One list of bans and one whitelist cover all servers, and each server can have more entries of its own. The list for all servers wins over an unban in the game, from the next start on. Operators stay per server.
 - CraftMatrix is open source under AGPL-3.0. Everything it passes on is listed with its license in the console.
@@ -55,9 +56,10 @@ The contracts work with these guesses, and each can change without a redesign.
 | A17 | A failed change to a proxy's servers puts the servers and proxies back as they were | `Batch.rollback` |
 | A18 | An upload in the file manager can be up to 4 GB, and has to start again if the connection breaks | `uploadFile` |
 | A19 | A file deleted in the file manager is gone at once, unlike a whole server, which can be restored for 7 days | `changeFiles` |
+| A20 | High use means 90% of CPU or memory for 5 minutes, or a disk that is 90% full | `updateAlertSettings` |
 
 **CurseForge needs an API key** that you apply for. When an Admin first uses CurseForge, the console asks for it, tries it against CurseForge and saves it only if it works. CurseForge's terms restrict saving data from its API, so the platform keeps only the ids and file details of an installed CurseForge file. Whether that is allowed is a question for CurseForge.
 
 **Tested outside these files:** the host agent prototype stopped real Paper servers cleanly on Docker and rootless Podman.
 
-**Not tested yet:** the installer, WireGuard, the firewall rule and starting again after a reboot. These need a real host and belong to M4 and M5. The plugin contracts follow the three sites' documentation and other tools' use of them, and have not been tried against the live sites.
+**Not tested yet:** alerts on real phones and in a real Discord channel, the installer, WireGuard, the firewall rule and starting again after a reboot. These need a real host and belong to M4 and M5. The plugin contracts follow the three sites' documentation and other tools' use of them, and have not been tried against the live sites.

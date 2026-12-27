@@ -1455,9 +1455,9 @@ export interface paths {
         };
         /**
          * Live updates as server-sent events
-         * @description Event names are `job`, `batch`, `instance`, `host`, `import` and
-         *     `updates`. The data is the full object with the same schema as its GET
-         *     operation.
+         * @description Event names are `job`, `batch`, `instance`, `host`, `import`,
+         *     `updates` and `alert`. The data is the full object with the same schema
+         *     as its GET operation, and for an alert that of `Alert`.
          *     Events are not replayed, so reload the lists after a reconnect.
          */
         get: operations["streamEvents"];
@@ -1911,6 +1911,154 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Problems of servers and hosts, newest first
+         * @description Every open problem, and the last 100 that are over. Those are kept for 30 days.
+         */
+        get: operations["listAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alert-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** When high use becomes an alert */
+        get: operations["getAlertSettings"];
+        /** Change when high use becomes an alert */
+        put: operations["updateAlertSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alert-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where alerts are sent
+         * @description Your own phones and browsers. Admins also see the Discord channels. The
+         *     webhook addresses are never returned.
+         */
+        get: operations["listAlertChannels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alert-channels/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change the name of a channel, or what it receives
+         * @description People can change their own devices, and Admins the Discord channels.
+         *     Anything else is `not_found`.
+         */
+        put: operations["updateAlertChannel"];
+        post?: never;
+        /** Stop sending alerts to a channel */
+        delete: operations["deleteAlertChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alert-channels/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test message now
+         * @description Fails with `alert_not_sent` and the reason.
+         */
+        post: operations["testAlertChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Send alerts to the phone or browser that asks
+         * @description Saves what `PushManager.subscribe()` returned. The same browser is saved
+         *     only once, and belongs to the person who saved it last. Only the push
+         *     services of the known browsers are accepted.
+         */
+        put: operations["savePushDevice"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/discord-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send alerts to a Discord channel
+         * @description Sends a first message through the webhook. If Discord does not take it,
+         *     nothing is saved and the call fails with `alert_not_sent`.
+         */
+        post: operations["addDiscordChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1920,7 +2068,7 @@ export interface components {
              * @description Stable value for program logic
              * @enum {string}
              */
-            code: "invalid_request" | "unauthenticated" | "mfa_required" | "forbidden" | "csrf_failed" | "not_found" | "conflict" | "name_taken" | "in_use" | "instance_busy" | "wrong_state" | "host_offline" | "host_not_empty" | "insufficient_capacity" | "port_unavailable" | "unsupported_software" | "already_behind_proxy" | "eula_not_accepted" | "world_upgrade_not_confirmed" | "world_downgrade" | "forwarding_change_not_confirmed" | "confirmation_mismatch" | "last_admin" | "too_large" | "offset_mismatch" | "enrollment_failed" | "agent_unreachable" | "agent_outdated" | "stale_revision" | "locked_setting" | "file_not_allowed" | "plugin_incompatible" | "missing_dependency" | "plugin_locked" | "plugin_manual_download" | "download_mismatch" | "source_unavailable" | "source_key_missing" | "source_key_rejected" | "storage_refused" | "rate_limited" | "internal";
+            code: "invalid_request" | "unauthenticated" | "mfa_required" | "forbidden" | "csrf_failed" | "not_found" | "conflict" | "name_taken" | "in_use" | "instance_busy" | "wrong_state" | "host_offline" | "host_not_empty" | "insufficient_capacity" | "port_unavailable" | "unsupported_software" | "already_behind_proxy" | "eula_not_accepted" | "world_upgrade_not_confirmed" | "world_downgrade" | "forwarding_change_not_confirmed" | "confirmation_mismatch" | "last_admin" | "too_large" | "offset_mismatch" | "enrollment_failed" | "agent_unreachable" | "agent_outdated" | "stale_revision" | "locked_setting" | "file_not_allowed" | "plugin_incompatible" | "missing_dependency" | "plugin_locked" | "plugin_manual_download" | "download_mismatch" | "source_unavailable" | "source_key_missing" | "source_key_rejected" | "storage_refused" | "alert_not_sent" | "rate_limited" | "internal";
             /** @description Plain text that can be shown to the user */
             message: string;
             details?: {
@@ -3429,6 +3577,83 @@ export interface components {
         };
         ImportList: {
             items: components["schemas"]["Import"][];
+        };
+        /**
+         * @description Servers and hosts that are down, high use, and backups or restarts that failed
+         * @enum {string}
+         */
+        AlertCategory: "offline" | "performance" | "failure";
+        AlertCategories: components["schemas"]["AlertCategory"][];
+        Alert: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "host_offline" | "server_down" | "host_cpu" | "host_memory" | "host_disk" | "server_cpu" | "backup_failed" | "backup_copy_failed" | "schedule_failed";
+            category: components["schemas"]["AlertCategory"];
+            /** @description Such as lobby has crashed */
+            title: string;
+            detail: string;
+            /** @description Page of the console about it */
+            link: string;
+            /** Format: date-time */
+            opened_at: string;
+            /**
+             * Format: date-time
+             * @description Null while the problem is there
+             */
+            resolved_at: string | null;
+        };
+        AlertList: {
+            items: components["schemas"]["Alert"][];
+        };
+        AlertSettings: {
+            /** @description Of a host, and of a server that has a CPU limit */
+            cpu_percent: number;
+            /** @description Of a host */
+            memory_percent: number;
+            /** @description Of a host. Under 2 GB of free space is always an alert */
+            disk_percent: number;
+            /** @description How long the average CPU or memory use has to be that high */
+            minutes: number;
+        };
+        AlertChannel: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            type: "push" | "discord";
+            name: string;
+            categories: components["schemas"]["AlertCategories"];
+            /** @description Of a phone or browser, so that it finds itself in the list */
+            endpoint: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_sent_at: string | null;
+            /** @description Why the last message could not be sent */
+            error: string | null;
+        };
+        AlertChannelList: {
+            items: components["schemas"]["AlertChannel"][];
+            /** @description applicationServerKey for PushManager.subscribe(), as base64url */
+            push_key: string;
+        };
+        AlertChannelName: string;
+        AlertChannelUpdate: {
+            name: components["schemas"]["AlertChannelName"];
+            categories: components["schemas"]["AlertCategories"];
+        };
+        PushDevice: {
+            name: components["schemas"]["AlertChannelName"];
+            endpoint: string;
+            p256dh: string;
+            auth: string;
+            categories?: components["schemas"]["AlertCategories"];
+        };
+        DiscordChannel: {
+            name: components["schemas"]["AlertChannelName"];
+            /** Format: password */
+            webhook_url: string;
+            categories: components["schemas"]["AlertCategories"];
         };
     };
     responses: {
@@ -6336,6 +6561,213 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Retention"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Alerts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAlertSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Limits */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateAlertSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertSettings"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAlertChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertChannelList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateAlertChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertChannelUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertChannel"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteAlertChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    testAlertChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted by the push service or Discord */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    savePushDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushDevice"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertChannel"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    addDiscordChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscordChannel"];
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertChannel"];
                 };
             };
             default: components["responses"]["Error"];
