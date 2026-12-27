@@ -31,7 +31,7 @@ These connections must be possible. Everything else can stay closed.
 | From | To | Port | Needed for |
 | --- | --- | --- | --- |
 | Your browser | Control plane | 443 TCP | The console |
-| Game hosts | Control plane | 443 TCP, or 80 TCP with a private certificate | Downloading the agent, only during an installation or update |
+| Game hosts | Control plane | 443 TCP, or 80 TCP with a private certificate | Downloading the agent, only when you run the install command |
 | The internet | Control plane | 80 and 443 TCP | Only for a public certificate |
 | Control plane | Game host | 9443 TCP | Managing the host |
 | Game host | Game host | 51820 UDP | WireGuard, only if a proxy and its servers are on different hosts |
@@ -121,7 +121,7 @@ The app may ask you to sign in once more. It needs a connection to the control p
 **2. Run the command.** The console shows a command that looks like this. Copy it with the button and run it on the host:
 
 ```
-curl -fsSLO https://panel.example.com/api/v1/install/install.sh && echo "3f1c...  install.sh" | sha256sum -c && sudo sh install.sh --from https://panel.example.com --network wireguard --subnet 10.213.0.0/24
+curl -fsSLO https://panel.example.com/api/v1/install/install.sh && echo "3f1c...  install.sh" | sha256sum -c && sudo sh install.sh --from https://panel.example.com --control-plane-ca 9b1f... --network wireguard --subnet 10.213.0.0/24
 ```
 
 It checks the host first. Then it lists every change and waits for your answer:
@@ -137,6 +137,7 @@ The installer will make these changes:
   - Install /usr/local/bin/craftmatrix-agent and the services craftmatrix-agent and craftmatrix-net
   - Write the settings to /etc/craftmatrix, and keep data in /var/lib/craftmatrix
   - Accept the agent port 9443 from anywhere. Certificates keep everyone but the control plane out
+  - Let the control plane update the agent, which runs an installer like this one as root
   - Create a WireGuard key and the connection craftmatrix0 on UDP port 51820, in the range 10.213.0.0/24
   - Block the ports 25600-25699 for everything outside that connection
   - Ask for the one-time token from the console, and wait for the control plane
@@ -170,7 +171,7 @@ In step 2, choose **The host cannot reach the control plane** and download the f
 
 ```
 tar -xzf craftmatrix-install-amd64.tar.gz
-sudo sh install.sh --network wireguard --subnet 10.213.0.0/24
+sudo sh install.sh --control-plane-ca 9b1f... --network wireguard --subnet 10.213.0.0/24
 ```
 
 Use the options from the end of the command in the console, without `--from`.
@@ -272,7 +273,9 @@ sudo ./craftmatrix update
 
 It makes a backup, downloads the newest version and restarts the control plane. Game servers keep running. Finished images appear up to half an hour after a change. Until then, the update builds them on your machine.
 
-If an update changes the agent, the console marks those hosts. Open the host, choose **Update or repair the agent**, and run the command on the host. Game servers keep running then, too.
+Afterwards, the console marks the hosts whose agent is older. Choose **Update agent** there. The control plane sends the new version to the host and restarts the agent, which takes about a minute. Game servers keep running. If the new version does not start, the old one comes back, and the console says why.
+
+A host that was added before the console had this button needs the command one last time: choose **Show the command** and run it on the host. The command also repairs an agent that no longer answers. You find it on the host's page under **Update or repair the agent**.
 
 ## Change, move or remove
 
@@ -327,6 +330,8 @@ The last line keeps it after a restart.
 | Message or problem | Fix |
 | --- | --- |
 | `curl: (7)` or `could not be downloaded` | The host cannot reach the control plane. Open the port from [the table above](#what-you-need), or [copy the file over](#a-host-that-cannot-download-from-the-control-plane) |
+| `The agent was not updated` | The text below it says why. The old version still runs, so you can choose **Try again**. If the host stays offline, run the command from **Update or repair the agent** on it. `sudo journalctl -u craftmatrix-update` on the host shows every step |
+| `the token is from another control plane` | Copy the command and the token from the same page of the console |
 | `install.sh: FAILED`, or `the agent program is not the one that belongs to this installer` | The control plane was updated since you copied the command. Copy it again. If it still happens, something changes downloads on the way, and you should find out what before you go on |
 | `is not supported` | Use a Linux version from [the table above](#what-you-need) |
 | `This host was not started with systemd` | The agent cannot run inside a simple container. Use a real or virtual machine |
@@ -385,7 +390,7 @@ CRAFTMATRIX_DATABASE_PASSWORD=
 | With Podman: 65536 user IDs and group IDs, a session without login, its Podman socket, and the right to set memory limits | `usermod --add-subuids ... --add-subgids ...`, `loginctl enable-linger craftmatrix`, `systemctl --user enable --now podman.socket`, and `Delegate=` for `user@<id>.service` |
 | With Podman: the empty folder `/var/lib/cni`, so that Podman 4 can set up networks | `mkdir -p /var/lib/cni` |
 | The program `/usr/local/bin/craftmatrix-agent` | It is in the file from [the console](#a-host-that-cannot-download-from-the-control-plane) |
-| The services `craftmatrix-agent` and `craftmatrix-net`. The second has root rights and only handles the firewall rule and WireGuard | The files are in `/etc/systemd/system` |
+| The services `craftmatrix-agent` and `craftmatrix-net`. The second has root rights. It handles the firewall rule and WireGuard, and installs updates of the agent that your control plane has signed | The files are in `/etc/systemd/system` |
 | Settings in `/etc/craftmatrix`, data in `/var/lib/craftmatrix`, the WireGuard key in `/var/lib/craftmatrix-net` | |
 | An nftables rule that blocks ports 25600 to 25699 from outside the private network | `sudo nft list table inet craftmatrix` shows it |
 | Open ports in ufw or firewalld, if one is active: 9443 TCP, with WireGuard 51820 UDP, and with Podman 25565 to 25599 and 25600 to 25699 TCP | `ufw allow 9443/tcp` or `firewall-cmd --permanent --add-port=9443/tcp` |

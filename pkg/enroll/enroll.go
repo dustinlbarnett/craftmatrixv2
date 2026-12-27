@@ -254,6 +254,9 @@ func NewAgent(t Token) (*Agent, error) {
 	return a, nil
 }
 
+// CA is the certificate of the authority that enrolled the agent, or nil.
+func (a *Agent) CA() *x509.Certificate { return a.state.Load().ca }
+
 func (a *Agent) Enrolled() bool { return a.state.Load().enrolled }
 func (a *Agent) HostID() string { return a.token.HostID }
 

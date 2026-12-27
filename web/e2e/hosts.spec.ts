@@ -43,6 +43,33 @@ test("edits, repairs and enrolls a host again", async ({ ui, page }) => {
   await expect(page.getByRole("figure", { name: "One-time token" })).toBeVisible();
 });
 
+test("updates an outdated agent", async ({ ui, page }) => {
+  await ui.enter("/hosts");
+  await ui.failNext("updateAgent", "start_failed");
+  await ui.button("Update agent").click();
+  await ui.dialog("Update the agent on host-b?").getByRole("button", { name: "Update agent" }).click();
+  await expect(ui.text("Updating the agent to 0.2.0-mock")).toBeVisible();
+  await expect(ui.text("so version 0.1.0-mock runs again")).toBeVisible();
+  await ui.link("host-b").click();
+  await ui.button("Try again").click();
+  await ui.button("Update agent").click();
+  await expect(ui.text("Updating the agent to 0.2.0-mock")).toBeVisible();
+  await expect(page.getByRole("definition").filter({ hasText: "0.2.0-mock" })).toBeVisible();
+  await expect(ui.text("Updating the agent")).toBeHidden();
+  await expect(ui.text("The agent was not updated")).toBeHidden();
+});
+
+test("shows the command for an agent that cannot be updated from the console", async ({ ui, page }) => {
+  await page.route(`**/api/v1/hosts/${ids.hostB}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), agent_updatable: false } });
+  });
+  await ui.enter(`/hosts/${ids.hostB}`);
+  await expect(ui.text("After that, you can update it from here.")).toBeVisible();
+  await ui.button("Show the command").click();
+  await expect(page.getByRole("figure", { name: "Install command" })).toBeVisible();
+});
+
 test("removes only an empty host", async ({ ui }) => {
   await ui.enter(`/hosts/${ids.hostB}`);
   await ui.menu("More actions for host-b", "Remove host");

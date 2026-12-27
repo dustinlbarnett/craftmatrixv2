@@ -45,7 +45,7 @@ func enum(d *openapi3.T, schema string, props ...string) (out []string) {
 }
 
 // schema is every migration in order.
-var schema = Schema + SchemaBackups + SchemaBackupStorage
+var schema = Schema + SchemaBackups + SchemaBackupStorage + SchemaAgentUpdates
 
 // sqlEnum reads the values of a column from the last statement that sets them.
 func sqlEnum(t *testing.T, table, column string) (out []string) {

@@ -12,6 +12,7 @@ import { hasCopy } from "../backups/targets";
 import { QueryView } from "../QueryView";
 import { ServerTable } from "../servers/ServerTable";
 import { checkNames } from "../words";
+import { InstallAgent, InstallCommand } from "./AgentUpdate";
 import { engineText, HostMeters, HostStatus, MemoryUse } from "./HostParts";
 import { HostWarnings } from "./HostsPage";
 
@@ -44,7 +45,7 @@ function HostDetail({ host }: { host: Schema["Host"] }) {
           ]} />
         </>
       )}>
-      {host.status === "offline" && <Notice tone="bad" title="This host does not answer">Its servers may still be running, but they cannot be managed until the agent is back. Last seen <Time value={host.last_seen_at} />.</Notice>}
+      {host.status === "offline" && host.agent_update?.state !== "running" && <Notice tone="bad" title="This host does not answer">Its servers may still be running, but they cannot be managed until the agent is back. Last seen <Time value={host.last_seen_at} />.</Notice>}
       {host.status === "pending" && <Pending host={host} onToken={() => setOpen("token")} />}
       <Split
         aside={
@@ -139,34 +140,6 @@ function EditHost({ host, onClose }: { host: Schema["Host"]; onClose: () => void
         <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending}>Save</Button></FormActions>
       </Form>
     </Dialog>
-  );
-}
-
-function InstallAgent({ host, onClose }: { host: Schema["Host"]; onClose: () => void }) {
-  const command = useQuery({ queryKey: ["host", host.id, "install"], queryFn: () => call(api.GET("/hosts/{id}/install-command", at(host))) });
-  return (
-    <Dialog title="Update or repair the agent" description="Run this on the host. It is safe to run again, and servers keep running." onClose={onClose} wide>
-      <QueryView query={command}>{(c) => <InstallCommand install={c} />}</QueryView>
-    </Dialog>
-  );
-}
-
-/** The command, and bundles for a host that cannot reach the control plane. */
-export function InstallCommand({ install }: { install: Schema["InstallCommand"] }) {
-  const [offline, setOffline] = useState(false);
-  return (
-    <Stack>
-      <CopyText label="Install command" text={install.command} />
-      {offline ? (
-        <Stack gap="tight">
-          <Text tone="muted">Copy one of these files to the host, unpack it and run install.sh.</Text>
-          <EntryList label="Installer files" entries={install.bundles.map((b) => ({
-            key: b.file, title: b.arch === "amd64" ? "Intel and AMD (x86-64)" : "ARM64", note: <Text mono size="small">{`SHA-256 ${b.sha256}`}</Text>,
-            end: <LinkButton small download icon="download" to={`/api/v1/install/${b.file}`}>Download</LinkButton>,
-          }))} />
-        </Stack>
-      ) : <Button kind="quiet" onClick={() => setOffline(true)}>The host cannot reach the control plane</Button>}
-    </Stack>
   );
 }
 

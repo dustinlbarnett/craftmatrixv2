@@ -14,7 +14,7 @@
 - Plugin management is in the first release, with Hangar, Modrinth and CurseForge. It covers Fabric and Forge mods and Velocity plugins too, and only Admins can change them.
 - An Admin can upload a plugin by hand when a source does not allow the download. The 100 MB limit on that is a guess.
 - Admins can change all server settings after deployment.
-- The agent is installed by hand with one command from the console, never over SSH.
+- The agent is installed by hand with one command from the console, never over SSH. Admins update it from the console, and nothing updates it by itself. With Podman, the agent has no special rights, but updates let the control plane run programs as root on every host.
 - Adding a Velocity proxy also lists every server behind it, and Admins can assign several servers to a proxy at once.
 - Servers behind an imported proxy are brought in one at a time, with a short stop for each.
 - Logs of all servers and proxies are kept for at least 30 days, also after a server is removed.

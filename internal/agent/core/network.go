@@ -35,6 +35,9 @@ type HelperStatus struct {
 	FirewallError string `json:"firewall_error"`
 	NetworkError  string `json:"network_error"`
 	Revision      string `json:"revision"` // applied to craftmatrix0, empty if none
+
+	Updates bool    `json:"updates"` // whether it installs updates of the agent
+	Update  *Update `json:"update"`  // the last one
 }
 
 // Network talks to the root helper, the only part with network rights.

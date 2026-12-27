@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -129,7 +130,11 @@ func TestInstaller(t *testing.T) {
 		h.sh(`if [ -d /etc/apt ]; then echo 'Acquire::http::Proxy "` + p + `"; Acquire::https::Proxy "` + p + `";' > /etc/apt/apt.conf.d/99proxy; else echo 'proxy=` + p + `' >> /etc/dnf/dnf.conf; fi`)
 	}
 	from := fmt.Sprintf("http://%s:%d", gateway, l.Addr().(*net.TCPAddr).Port)
+	ca := "" // of the control plane, once there is one
 	command := func(more string) string {
+		if ca != "" {
+			more += " --control-plane-ca " + ca
+		}
 		return fmt.Sprintf(`cd /root && curl -fsSLO %s/api/v1/install/install.sh && echo "%s  install.sh" | sha256sum -c && sh install.sh --from %s --network shared --subnet %s.0/24 --address %s.20 %s`,
 			from, hex.EncodeToString(sum[:]), from, prefix, prefix, more)
 	}
@@ -260,6 +265,60 @@ func TestInstaller(t *testing.T) {
 	}
 	a.call(200, "GET", "/status", nil)
 
+	// Updates from the console: none before the installer knows whom to trust,
+	// and then a good one, one that does not begin and one that does not run.
+	send := func(want int, version string, program []byte) (id string) {
+		t.Helper()
+		id = newID(int(time.Now().UnixNano() % 1e9))
+		sum := sha256.Sum256(program)
+		q, err := a.ca.SignRelease(enroll.Release{ID: id, Version: version, Arch: runtime.GOARCH, SHA256: hex.EncodeToString(sum[:]), IssuedAt: time.Now().Unix()})
+		must(t, err)
+		a.call(want, "PUT", "/agent?"+q.Encode(), program)
+		return id
+	}
+	ends := func(id, state, version string) (message string) {
+		t.Helper()
+		eventually(t, 2*time.Minute, func() error {
+			r, err := a.try("GET", "/status", nil)
+			if err != nil {
+				return err
+			}
+			status = r.json()
+			update, _ := status["update"].(obj) // null while the root helper restarts
+			last, _ := update["last"].(obj)
+			if last["id"] != id || last["state"] != state || status["agent_version"] != version {
+				return fmt.Errorf("version %v, %v", status["agent_version"], last)
+			}
+			message, _ = last["message"].(string)
+			return nil
+		})
+		return message
+	}
+	if u := a.call(200, "GET", "/status", nil)["update"]; u != nil {
+		t.Errorf("updates work without a known control plane: %v", u)
+	}
+	send(409, "1.2.4", []byte("x"))
+	ca = enroll.Fingerprint(a.ca.Cert)
+	h.sh(command("--yes"))
+	newer := t.TempDir()
+	if out, err := exec.Command("installer/build.sh", "1.2.4", newer).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	program, err := os.ReadFile(filepath.Join(newer, "craftmatrix-agent-linux-"+runtime.GOARCH))
+	must(t, err)
+	begin = time.Now()
+	ends(send(202, "1.2.4", program), "succeeded", "1.2.4")
+	t.Logf("updated in %s", time.Since(begin).Round(time.Second))
+	want(t, "an update that does not begin", ends(send(202, "1.2.5", []byte("#!/bin/sh\necho 'Error: wrong moon' >&2\nexit 1\n")), "failed", "1.2.4"),
+		"before it changed the agent. wrong moon")
+	broken5 := "#!/bin/sh\ncp --remove-destination \"$0\" /usr/local/bin/craftmatrix-agent\nsystemctl stop craftmatrix-agent\nrm /etc/systemd/system/craftmatrix-net.service\necho 'Error: no luck'\nexit 1\n"
+	want(t, "an update that does not run", ends(send(202, "1.2.5", []byte(broken5)), "failed", "1.2.4"), "so version 1.2.4 runs again. no luck")
+	h.sh("systemctl is-active craftmatrix-net craftmatrix-agent && test ! -e /usr/local/bin/craftmatrix-agent.new && test ! -e /var/lib/craftmatrix-net/update/agent")
+	if started(one) != before {
+		t.Error("an update restarted a server")
+	}
+	a.ok(obj{"action": "restart", "instance_id": one, "warning_seconds": 0})
+
 	// Restarting the host stops servers cleanly and starts them again.
 	docker(t, "stop", "-t", "120", h.name)
 	docker(t, "start", h.name)
@@ -285,18 +344,19 @@ func TestInstaller(t *testing.T) {
 	h.sh("mkdir -p /var/lib/craftmatrix/agent/logs && touch /var/lib/craftmatrix/agent/logs/x")
 	out = h.sh("craftmatrix-agent uninstall --yes")
 	t.Logf("uninstall:\n%s", out)
-	h.sh("test ! -e /etc/craftmatrix && test ! -e /usr/local/bin/craftmatrix-agent && ! nft list table inet craftmatrix && test \"$(ls /var/lib/craftmatrix/agent)\" = logs")
+	h.sh("test ! -e /etc/craftmatrix && test ! -e /usr/local/bin/craftmatrix-agent && ! nft list table inet craftmatrix && test \"$(ls /var/lib/craftmatrix/agent | xargs)\" = 'backups logs'")
 	want(t, "volumes", h.cli("volume ls -q"), "cm-test-"+one, "cm-test-"+two)
 	if s := h.cli("ps -aq"); s != "" {
 		t.Error("containers are left:", s)
 	}
 	token = a.controlPlane()
+	ca = enroll.Fingerprint(a.ca.Cert)
 	go func() {
 		for err := errors.New(""); err != nil; time.Sleep(time.Second) {
 			_, err = enroll.Enroll(context.Background(), a.ca, a.client, a.addr(), token, func([]byte, string) error { return nil })
 		}
 	}()
-	out, err = h.try(token.String()+"\n", command("--yes"))
+	out, err = h.try(token.String()+"\n", command("--yes --engine "+engine))
 	if err != nil {
 		t.Fatalf("install again: %v\n%s", err, out)
 	}

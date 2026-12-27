@@ -73,6 +73,38 @@ func (m *mock) tryEnroll(host obj) string {
 	return code
 }
 
+// updateAgent takes a few steps, like the real update.
+func (m *mock) updateAgent(q *req) any {
+	host := m.find("hosts", q.id())
+	update, _ := host["agent_update"].(obj)
+	switch {
+	case update != nil && update["state"] == "running", host["agent_outdated"] == false:
+		stop(409, "wrong_state", "The agent on this host is up to date or already being updated")
+	case host["status"] != "online":
+		stop(409, "host_offline", "The host does not answer")
+	case host["agent_updatable"] == false:
+		stop(409, "agent_outdated", "Run the install command on the host once more")
+	}
+	code := m.failNext[q.op]
+	delete(m.failNext, q.op)
+	update = obj{"state": "running", "version": "0.2.0-mock", "message": nil, "started_at": now()}
+	host["agent_update"] = update
+	go func() {
+		time.Sleep(10 * m.step)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if code != "" {
+			update["state"], update["message"] = "failed", "The update failed, so version 0.1.0-mock runs again. Simulated failure: "+code
+		} else {
+			host["agent_update"], host["agent_outdated"], host["agent_version"] = nil, false, update["version"]
+		}
+		m.publish("host", host)
+	}()
+	m.audit("user", q.user, q.op, "host", host, "accepted")
+	m.publish("host", host)
+	return m.hostView(host)
+}
+
 // freeAddress returns the first unused address in the WireGuard range.
 func (m *mock) freeAddress() string {
 	for n := 1; n < 255; n++ {
@@ -122,6 +154,6 @@ func (m *mock) newHost(q *req) obj {
 	return m.add("hosts", obj{"id": newID(), "name": in["name"], "agent_address": in["agent_address"],
 		"agent_port": orDefault(in, "agent_port", 9443), "private_address": private, "network": network,
 		"backend_port_min": orDefault(in, "backend_port_min", 25600), "backend_port_max": orDefault(in, "backend_port_max", 25699),
-		"status": "pending", "enrollment": nil, "checks": []obj{}, "agent_outdated": false,
+		"status": "pending", "enrollment": nil, "checks": []obj{}, "agent_outdated": false, "agent_updatable": false, "agent_update": nil,
 		"usage": nil, "last_seen_at": nil, "agent_version": nil, "engine": nil, "capacity": nil})
 }
