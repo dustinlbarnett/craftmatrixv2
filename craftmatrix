@@ -6,6 +6,8 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 settings=$here/deploy/.env
+# Exists from the creation of the database until it is ready for the first time.
+new_database=$here/deploy/.new-database
 docs=https://docs.docker.com/engine/install/
 # The pipeline publishes the images of each version here, tagged with its commit.
 images=${CRAFTMATRIX_IMAGES:-ghcr.io/dustinlbarnett}
@@ -143,6 +145,16 @@ free_disk() {
 	[ "$free" -ge "$1" ] || fail "there are only $free MB free for Docker. This needs $1 MB"
 }
 
+# With too little memory, the start takes very long, and Linux may end other
+# programs. A control plane that already runs has its memory.
+free_memory() {
+	[ -z "$(compose ps -q api 2>/dev/null)" ] || return 0
+	memory=$(awk '/^MemAvailable/ {m = $2} /^SwapFree/ {s = $2} END {print int((m + s) / 1024)}' /proc/meminfo)
+	[ "$memory" -lt 400 ] || return 0
+	warn "only $memory MB of memory is free, and the control plane needs 400 MB. Other programs on this machine may be stopped. The install guide shows how to add memory"
+	confirm "Go on anyway?"
+}
+
 # Downloads the images of exactly this commit. Fails if this folder has changes
 # of its own, or if there are no images for it.
 download_images() {
@@ -179,11 +191,36 @@ get_images() {
 }
 
 start() {
-	compose up -d --no-build --remove-orphans --wait --wait-timeout 180 || {
+	start_database
+	compose up -d --no-build --remove-orphans --wait --wait-timeout 300 || {
 		compose logs --tail 20
-		fail "the control plane did not start. Its last messages are above"
+		fail "the control plane did not start. Its last messages are above. sudo ./craftmatrix install tries again"
 	}
 }
+
+# The first start creates the database, which takes minutes on a slow machine.
+start_database() {
+	if [ -f "$new_database" ] && volume_exists db; then
+		# An interrupted creation leaves files that look like a finished
+		# database. Nothing is in it yet, because the API starts later.
+		db=$(compose ps -q db)
+		if [ -z "$db" ] || { docker logs "$db" 2>&1 | grep -q 'Skipping initialization' && ! database_works; }; then
+			say "The database was not finished the last time, so it is created again"
+			compose down
+			docker volume rm "$(project)_db" >/dev/null
+		fi
+	fi
+	[ ! -f "$new_database" ] || say "Creating the database. This can take several minutes on a small machine"
+	compose up -d --no-build --wait --wait-timeout 900 db || {
+		compose logs --tail 20 db
+		fail "the database did not start. Its last messages are above. sudo ./craftmatrix install tries again"
+	}
+	rm -f "$new_database"
+}
+
+database_works() { compose exec -T db psql -U craftmatrix -d craftmatrix -c 'SELECT 1' >/dev/null 2>&1; }
+
+volume_exists() { docker volume inspect "$(project)_$1" >/dev/null 2>&1; }
 
 setup_token() { compose logs --no-log-prefix api 2>/dev/null | sed -n 's/.*setup_token=\([^ ]*\).*/\1/p' | tail -n 1; }
 
@@ -202,6 +239,7 @@ install() {
 	case $(uname -m) in x86_64 | aarch64) ;; *) fail "the processor type $(uname -m) is not supported" ;; esac
 	check_docker
 	free_disk 1500
+	free_memory
 
 	old=$(setting CRAFTMATRIX_HOST)
 	if [ -z "$address" ]; then
@@ -247,7 +285,7 @@ install() {
 	password=$(setting CRAFTMATRIX_DATABASE_PASSWORD)
 	if [ -z "$password" ]; then
 		# A new password would not open the database of an earlier installation.
-		! docker volume inspect "$(project)_db" >/dev/null 2>&1 || fail "a database of an earlier installation is still here, but deploy/.env is gone. Restore a backup with: sudo ./craftmatrix restore <file>. To start from nothing, delete the old data with: sudo ./craftmatrix uninstall --delete-data"
+		! volume_exists db || fail "a database of an earlier installation is still here, but deploy/.env is gone. Restore a backup with: sudo ./craftmatrix restore <file>. To start from nothing, delete the old data with: sudo ./craftmatrix uninstall --delete-data"
 		password=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 	fi
 	say
@@ -257,6 +295,7 @@ install() {
 	confirm "Install the control plane?"
 
 	write_settings
+	volume_exists db || : >"$new_database"
 	get_images
 	start
 	say
@@ -329,7 +368,8 @@ restore() {
 	mv "$settings.new" "$settings"
 	compose down --volumes
 	get_images
-	compose up -d --no-build --wait db
+	: >"$new_database"
+	start_database
 	compose exec -T db pg_restore -U craftmatrix -d craftmatrix --exit-on-error --single-transaction <"$work/database" || fail "the database could not be restored"
 	compose run --rm --no-deps -T --entrypoint tar api -C /var/lib/craftmatrix -xf - <"$work/keys.tar"
 	compose run --rm --no-deps -T --entrypoint tar caddy -C /data -xf - <"$work/caddy.tar"
@@ -367,7 +407,7 @@ uninstall() {
 	confirm "Uninstall?"
 	if [ -n "$delete" ]; then
 		compose down --rmi local --volumes
-		rm -f "$settings"
+		rm -f "$settings" "$new_database"
 	else
 		compose down --rmi local
 	fi
