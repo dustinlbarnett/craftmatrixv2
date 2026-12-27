@@ -45,7 +45,7 @@ func NewHub() *Hub {
 	return &Hub{sources: map[string]source{}, subs: map[chan Event]bool{}, queued: map[change]bool{}, wake: make(chan struct{}, 1)}
 }
 
-// Register names an event: job, batch, instance, host or import. minRole is
+// Register names an event: job, batch, instance, host, import or updates. minRole is
 // the role that the object's GET operation needs.
 func (h *Hub) Register(name, minRole string, load Load) {
 	h.mu.Lock()

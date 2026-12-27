@@ -27,6 +27,7 @@ go addons.Run(ctx) // deletes old files and pictures
 | Discard | The host gets the active list again |
 | The host restarted by itself | Its next report shows the new revision, and the staged list becomes active |
 | A backup is restored | Its list becomes the active one, with a new revision. A staged list is dropped |
+| The version of a server changes | `CheckVersion` says for each plugin if it fits, has a version that does, or has none. The chosen changes are staged between the backup and the start |
 | A needed plugin is missing | Refused with `missing_dependency`, but only if this change causes it |
 | The file does not match the published checksum, or there is none | Refused with `download_mismatch` |
 | The author does not allow the download | `manual_url` leads to the page. The Admin uploads the file |

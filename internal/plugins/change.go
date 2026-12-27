@@ -13,6 +13,7 @@ import (
 
 	"craftmatrix/internal/identity/audit"
 	"craftmatrix/internal/jobs"
+	"craftmatrix/internal/lifecycle"
 	"craftmatrix/internal/platform/httpapi"
 
 	"github.com/jackc/pgx/v5"
@@ -20,14 +21,9 @@ import (
 
 // changeBody is the PluginChanges schema.
 type changeBody struct {
-	Changes []struct {
-		Action    string `json:"action"`
-		Source    string `json:"source"`
-		ProjectID string `json:"project_id"`
-		VersionID string `json:"version_id"`
-	} `json:"changes"`
-	Restart bool `json:"restart"`
-	Warning *int `json:"warning_seconds"`
+	Changes []lifecycle.PluginChange `json:"changes"`
+	Restart bool                     `json:"restart"`
+	Warning *int                     `json:"warning_seconds"`
 }
 
 // fetch is a file that the host needs for a change.
@@ -56,7 +52,7 @@ func (s *Service) changePlugins(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	next, fetches, names, err := s.plan(ctx, x, r.base(), in, q.User.ID)
+	next, fetches, names, err := s.plan(ctx, x, r.base(), in.Changes, q.User.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -64,23 +60,9 @@ func (s *Service) changePlugins(q *httpapi.Request) (any, error) {
 		return nil, err
 	}
 
-	// From here on files move, but the server is not touched. The agent drops
-	// files that no job used within a day.
-	for _, f := range fetches {
-		path := f.upload
-		if path == "" {
-			got, err := s.files.download(ctx, f.source.site(), f.key, f.release)
-			if err != nil {
-				return nil, err
-			}
-			defer got.drop()
-			path, next[f.at].SHA256, next[f.at].Size = got.path, got.sha256, got.size
-		}
-		if err := s.send(ctx, x.HostID, next[f.at].SHA256, path); err != nil {
-			return nil, err
-		}
+	if err := s.deliver(ctx, x, next, fetches); err != nil {
+		return nil, err
 	}
-
 	return s.start(q, r, func(now server, r record) (jobs.NewJob, error) {
 		j := r.job(now, next)
 		c := j.Params.(change)
@@ -91,6 +73,33 @@ func (s *Service) changePlugins(q *httpapi.Request) (any, error) {
 		j.Params = c
 		return j, nil
 	}, obj{"changes": in.Changes, "restart": in.Restart})
+}
+
+// deliver sends new files to the host, and fills in their hashes. The server is
+// not touched. The agent drops files that no job used within a day.
+func (s *Service) deliver(ctx context.Context, x server, next []item, fetches []fetch) error {
+	one := func(f fetch) error {
+		path := f.upload
+		if path == "" {
+			got, err := s.files.download(ctx, f.source.site(), f.key, f.release)
+			if err != nil {
+				return err
+			}
+			defer got.drop()
+			path, next[f.at].SHA256, next[f.at].Size = got.path, got.sha256, got.size
+		}
+		return s.send(ctx, x.HostID, next[f.at].SHA256, path)
+	}
+	for _, f := range fetches {
+		if err := one(f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func errChanged() error {
+	return httpapi.Conflict("conflict", "The plugins were changed in the meantime. Look at the list again")
 }
 
 // start starts a sync_plugins job if nothing has changed since seen was read.
@@ -110,7 +119,7 @@ func (s *Service) start(q *httpapi.Request, seen record, build func(x server, r 
 			return err
 		}
 		if !equal(r, seen) {
-			return httpapi.Conflict("conflict", "The plugins were changed in the meantime. Look at the list again")
+			return errChanged()
 		}
 		n, err := build(x, r)
 		if err != nil {
@@ -143,7 +152,7 @@ func equal(a, b record) bool {
 
 // plan applies the changes to a copy of the list. It only reads. names holds
 // what the needed projects are called.
-func (s *Service) plan(ctx context.Context, x server, base []item, in changeBody, user string) (next []item, fetches []fetch, names map[string]string, err error) {
+func (s *Service) plan(ctx context.Context, x server, base []item, changes []lifecycle.PluginChange, user string) (next []item, fetches []fetch, names map[string]string, err error) {
 	all, err := s.access(ctx, s.Pool)
 	if err != nil {
 		return nil, nil, nil, err
@@ -152,7 +161,7 @@ func (s *Service) plan(ctx context.Context, x server, base []item, in changeBody
 	next = slices.Clone(base)
 	var removed []string
 	seen, conflicts := map[string]bool{}, map[string][]string{}
-	for _, c := range in.Changes {
+	for _, c := range changes {
 		id := ref(c.Source, c.ProjectID)
 		if seen[id] {
 			return nil, nil, nil, httpapi.Invalid("The same plugin is changed twice")

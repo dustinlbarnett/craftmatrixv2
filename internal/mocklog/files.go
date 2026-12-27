@@ -51,6 +51,8 @@ func Access(p string) (string, any) {
 		return "none", "platform"
 	case managed[p] != "":
 		return "read", managed[p]
+	case strings.HasPrefix(p, ".") && !strings.Contains(p, "/"):
+		return "read", "platform"
 	}
 	return "full", nil
 }

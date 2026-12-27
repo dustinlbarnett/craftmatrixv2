@@ -7,6 +7,7 @@ import { consoleLines } from "./logs/lines";
 import { planInstall } from "./plugins/resolve";
 import { differs, freeAlias, leaving, toAssignment, toDraft } from "./proxies/draft";
 import { byProxy } from "./servers/tree";
+import { changesFor, firstChoice, type Fit } from "./updates/plan";
 
 const template = { id: "t", name: "Paper", kind: "server", software: "paper", minecraft_version: "1.21.4", memory_mb: 4096, cpu_limit: null, settings: { max_players: 20 } } as Schema["Template"];
 
@@ -137,4 +138,21 @@ test("a provider and a region make the address of a storage, and back", () => {
   // One that the preset does not make, such as Amazon in China, stays as it is.
   const china = { provider: "aws", endpoint: "https://s3.cn-north-1.amazonaws.com.cn", region: "cn-north-1" } as const;
   expect(toAddress(fromAddress(china))).toEqual({ ...china, provider: "other" });
+});
+
+describe("plugins in a version change", () => {
+  const fit = (id: string, more: Partial<Fit>): Fit => ({ source: "modrinth", project_id: id, name: id, enabled: true, locked: false, fit: "fits", update: null, ...more });
+  const list = [
+    fit("stays", {}),
+    fit("newer", { fit: "update", update: { version_id: "2", version_name: "2.0" } }),
+    fit("silent", { fit: "missing" }),
+    fit("off", { fit: "missing", enabled: false }),
+    fit("upload", { fit: "unknown", source: "manual" }),
+    fit("forwarding", { fit: "missing", locked: true }),
+  ];
+  const ids = (mods: boolean) => changesFor(list, (p) => firstChoice(p, mods)).map((c) => `${c.action} ${c.project_id} ${c.version_id ?? ""}`.trim());
+  test("updates what has an update, and turns off only mods that would stop the server", () => {
+    expect(ids(false)).toEqual(["update newer 2"]);
+    expect(ids(true)).toEqual(["update newer 2", "disable silent"]);
+  });
 });

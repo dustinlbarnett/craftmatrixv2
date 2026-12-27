@@ -32,6 +32,7 @@ tags:
   - {name: logs, description: Logs operations}
   - {name: metrics, description: Metrics operations}
   - {name: imports, description: Imports operations}
+  - {name: updates, description: Updates operations}
 security:
   - session: []
 
@@ -564,6 +565,87 @@ paths:
         '202': {$ref: '#/components/responses/JobAccepted'}
         default: {$ref: '#/components/responses/Error'}
 
+  /instances/{id}/versions:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listInstanceVersions
+      tags: [updates]
+      x-module: M11
+      x-min-role: admin
+      summary: Newer Minecraft versions that the software of a server has, newest first
+      description: |
+        Empty for a proxy, which always gets the newest Velocity when it
+        restarts. Fails with `source_unavailable` while the site of the server
+        software does not answer.
+      responses:
+        '200': {description: Versions, content: {application/json: {schema: {$ref: '#/components/schemas/GameVersionList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/version-check:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: checkInstanceVersion
+      tags: [updates]
+      x-module: M3
+      x-min-role: admin
+      summary: What a change to a Minecraft version would mean for the plugins and the image. Changes nothing
+      parameters:
+        - {name: minecraft_version, in: query, required: true, schema: {$ref: '#/components/schemas/ReleaseVersion'}}
+      responses:
+        '200': {description: What would happen, content: {application/json: {schema: {$ref: '#/components/schemas/VersionCheck'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/version:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      operationId: changeInstanceVersion
+      tags: [updates]
+      x-module: M3
+      x-min-role: admin
+      summary: Move a server to a newer Minecraft version, after a backup
+      description: |
+        The batch stops the server, backs it up, changes the plugins, and starts
+        the new version. If a step after the backup fails, `rollback` puts the
+        backup and the version from before back. Nothing is lost, because nobody
+        can play between the backup and the end of the change. The server runs
+        afterwards, also if it was stopped before.
+
+        A newer version upgrades the world, which cannot be undone, so
+        `accept_world_upgrade` must be true. A world cannot go to an older
+        version. `restoreBackup` with `use_backup_version` goes back instead.
+
+        If the version needs a newer Java than the image has, the server moves
+        to the image of the same name with that Java, which is approved with
+        this request.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/VersionChange'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/BatchAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+
+  # -------------------------------------------------------------- M11 updates
+  /updates:
+    get:
+      operationId: listUpdates
+      tags: [updates]
+      x-module: M11
+      x-min-role: viewer
+      summary: What is out of date, as of the last check
+      description: |
+        The control plane checks every 6 hours, and a server again after each
+        start. Old agents are not listed here, but as `agent_outdated` on their
+        host.
+      responses:
+        '200': {description: Updates, content: {application/json: {schema: {$ref: '#/components/schemas/Updates'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /updates/check:
+    post:
+      operationId: checkUpdates
+      tags: [updates]
+      x-module: M11
+      x-min-role: operator
+      summary: Check for updates now. The result follows as an `updates` event
+      responses:
+        '202': {description: Checking, content: {application/json: {schema: {$ref: '#/components/schemas/Updates'}}}}
+        default: {$ref: '#/components/responses/Error'}
+
   # -------------------------------------------------------------- M3 settings
   /instances/{id}/settings:
     parameters: [{$ref: '#/components/parameters/Id'}]
@@ -876,6 +958,11 @@ paths:
         `world_downgrade` if the backup is from a newer Minecraft version than
         the target, and with `world_upgrade_not_confirmed` if it is from an older
         one and `accept_world_upgrade` is false.
+
+        With `use_backup_version`, the target also changes to the Minecraft
+        version of the backup, older or newer, with the image it had then. This
+        is a `change_version` batch like that of `changeInstanceVersion`: it
+        always makes a backup first, and the server runs afterwards.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BackupRestore'}}}}
       responses:
         '202': {$ref: '#/components/responses/BatchAccepted'}
@@ -1176,8 +1263,9 @@ paths:
       x-min-role: viewer
       summary: Live updates as server-sent events
       description: |
-        Event names are `job`, `batch`, `instance`, `host` and `import`. The
-        data is the full object with the same schema as its GET operation.
+        Event names are `job`, `batch`, `instance`, `host`, `import` and
+        `updates`. The data is the full object with the same schema as its GET
+        operation.
         Events are not replayed, so reload the lists after a reconnect.
       responses:
         '200': {description: Event stream, content: {text/event-stream: {schema: {type: string}}}}
@@ -2318,11 +2406,11 @@ components:
         kind: {$ref: '#/components/schemas/InstanceKind'}
         software: {$ref: '#/components/schemas/Software'}
         minecraft_version: {type: string, nullable: true}
-        origin: {type: string, enum: [manual, scheduled, before_restore]}
+        origin: {type: string, enum: [manual, scheduled, before_restore, before_version_change]}
         note: {type: string, nullable: true}
         state: {type: string, enum: [creating, ready, deleting], description: '`deleting` waits for the host or the storage'}
         size_bytes: {type: integer, format: int64, nullable: true}
-        delete_after: {type: string, format: date-time, nullable: true, description: Set for the one that a restore makes first. It is kept for 7 days}
+        delete_after: {type: string, format: date-time, nullable: true, description: Set for the one that a restore or a version change makes first. It is kept for 7 days}
         created_by: {type: string, description: User or schedule}
         created_at: {type: string, format: date-time}
         on_host: {type: boolean, description: False once the file is only in the storage}
@@ -2404,8 +2492,89 @@ components:
         confirm_name: {type: string, description: Must equal the name of the instance whose files are replaced}
         backup_first: {type: boolean, default: true, description: Backs up the current files before they are replaced. The restore does not start if that fails}
         accept_world_upgrade: {type: boolean, default: false}
+        use_backup_version: {type: boolean, default: false, description: Also change the server to the Minecraft version of the backup}
         warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 30}
         message: {type: string, maxLength: 200}
+
+    ReleaseVersion: {type: string, pattern: '^[0-9]+(\.[0-9]+){1,3}$', description: 'A Minecraft release, such as 26.3 or 1.21.11'}
+    GameVersion:
+      type: object
+      required: [version, stable]
+      properties:
+        version: {$ref: '#/components/schemas/ReleaseVersion'}
+        stable: {type: boolean, description: 'False while the server software only has test builds for it. Updates never suggest such a version'}
+    GameVersionList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/GameVersion'}}}}
+    VersionCheck:
+      type: object
+      required: [minecraft_version, image, new_image, plugins]
+      properties:
+        minecraft_version: {$ref: '#/components/schemas/ReleaseVersion'}
+        image: {type: string, description: The image that the server would run on}
+        new_image: {type: boolean, description: 'True if that is another one than now, because the version needs a newer Java'}
+        plugins:
+          type: array
+          description: Every plugin or mod that the platform installed
+          items:
+            type: object
+            required: [source, project_id, name, enabled, locked, fit, update]
+            properties:
+              source: {$ref: '#/components/schemas/PluginOrigin'}
+              project_id: {type: string}
+              name: {type: string}
+              enabled: {type: boolean}
+              locked: {type: boolean, description: The forwarding mod of a server behind a proxy. The change is refused unless it fits}
+              fit:
+                type: string
+                enum: [fits, update, missing, unknown]
+                description: |
+                  `fits` can stay. `update` needs the version in `update`.
+                  `missing` has no version that says it runs there, though it may
+                  still work. `unknown` is a manual file, or its source did not answer.
+              update:
+                type: object
+                nullable: true
+                required: [version_id, version_name]
+                properties: {version_id: {type: string}, version_name: {type: string}}
+    VersionChange:
+      type: object
+      additionalProperties: false
+      required: [minecraft_version]
+      properties:
+        minecraft_version: {$ref: '#/components/schemas/ReleaseVersion'}
+        accept_world_upgrade: {type: boolean, default: false}
+        plugin_changes: {type: array, maxItems: 200, items: {$ref: '#/components/schemas/PluginChange'}, description: Made together with the change}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 30}
+        message: {type: string, maxLength: 200}
+
+    Updates:
+      type: object
+      required: [checked_at, checking, unavailable, control_plane, instances]
+      properties:
+        checked_at: {type: string, format: date-time, nullable: true, description: Null before the first check}
+        checking: {type: boolean}
+        unavailable: {type: array, items: {type: string}, description: 'Names of sites that did not answer at the last check, so that updates may be missing'}
+        control_plane:
+          type: object
+          required: [version, latest]
+          properties:
+            version: {type: string}
+            latest: {type: string, nullable: true, description: The newest published version if it is newer}
+        instances: {type: array, items: {$ref: '#/components/schemas/InstanceUpdates'}, description: Only those with an update}
+    InstanceUpdates:
+      type: object
+      required: [instance_id, minecraft_version, software, plugins]
+      properties:
+        instance_id: {type: string, format: uuid}
+        minecraft_version: {type: string, nullable: true, description: The newest stable version of the server software if it is newer}
+        software:
+          type: object
+          nullable: true
+          description: 'A newer build for the Minecraft version it has, such as of Paper, or a newer Velocity. The next restart installs it'
+          required: [current, latest]
+          properties:
+            current: {type: string, description: 'Such as `build 270`, `loader 0.19.5` or `4.4.0`'}
+            latest: {type: string}
+        plugins: {type: integer, description: Plugins or mods with an update}
 
     ProxyConfig:
       type: object
@@ -2673,9 +2842,9 @@ components:
           type: string
           nullable: true
           enum: [running, succeeded, failed, null]
-          description: Only for proxy_assignment after a failure. Its jobs are added to the end of `jobs`
+          description: Only for proxy_assignment and change_version after a failure. Its jobs are added to the end of `jobs`
         id: {type: string, format: uuid}
-        kind: {type: string, enum: [group_restart, proxy_assignment, deploy_with_proxy, remove_with_proxy, group_backup, restore_backup]}
+        kind: {type: string, enum: [group_restart, proxy_assignment, deploy_with_proxy, remove_with_proxy, group_backup, restore_backup, change_version]}
         label: {type: string}
         state: {type: string, enum: [running, succeeded, failed, canceled]}
         jobs: {type: array, items: {$ref: '#/components/schemas/Job'}, description: In running order}
@@ -2808,6 +2977,15 @@ components:
           nullable: true
           description: Files that came with an import. The platform shows but never changes them. Null while the host is offline
           items: {type: string}
+    PluginChange:
+      type: object
+      additionalProperties: false
+      required: [action, source, project_id]
+      properties:
+        action: {type: string, enum: [install, update, enable, disable, remove]}
+        source: {$ref: '#/components/schemas/PluginOrigin'}
+        project_id: {type: string}
+        version_id: {type: string, description: Required for install and update}
     PluginChanges:
       type: object
       additionalProperties: false
@@ -2817,15 +2995,7 @@ components:
           type: array
           minItems: 1
           maxItems: 50
-          items:
-            type: object
-            additionalProperties: false
-            required: [action, source, project_id]
-            properties:
-              action: {type: string, enum: [install, update, enable, disable, remove]}
-              source: {$ref: '#/components/schemas/PluginOrigin'}
-              project_id: {type: string}
-              version_id: {type: string, description: Required for install and update}
+          items: {$ref: '#/components/schemas/PluginChange'}
         restart: {type: boolean, default: false, description: Restart now to apply the change}
         warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 30}
 

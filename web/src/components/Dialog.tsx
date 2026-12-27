@@ -30,6 +30,7 @@ export function Dialog({ title, description, wide, onClose, children }: DialogPr
 
 type ConfirmProps = {
   title: string;
+  wide?: boolean;
   description?: ReactNode;
   /** The button, named after what it does. */
   action: string;
@@ -47,7 +48,7 @@ type ConfirmProps = {
 export function ConfirmDialog(p: ConfirmProps) {
   const [typed, setTyped] = useState("");
   return (
-    <Dialog title={p.title} description={p.description} onClose={p.onClose}>
+    <Dialog title={p.title} wide={p.wide} description={p.description} onClose={p.onClose}>
       <Form onSubmit={p.onConfirm}>
         {p.children}
         {p.typeName && <TextField label={`Type ${p.typeName} to confirm`} value={typed} onChange={setTyped} mono />}

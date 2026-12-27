@@ -37,6 +37,7 @@ type fixture struct {
 	sites     *standIn
 	agent     *hoststest.Agent
 	host      string
+	servers   *lifecycle.Service
 	templates map[string]string // by software
 }
 
@@ -67,6 +68,7 @@ func setup(t *testing.T) *fixture {
 	must(err)
 	f.sites.use(f.Service)
 	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, Mods: f.Service, Plugins: f.Service, Started: f.Started, CheckEvery: time.Hour})
+	f.servers = servers
 	inventory.OnRemove(runner.HostRemoved)
 	inventory.OnRemove(servers.HostRemoved)
 	inventory.Observe(servers.Observe)

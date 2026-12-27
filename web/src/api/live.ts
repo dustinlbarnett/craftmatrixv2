@@ -35,6 +35,9 @@ export function applyEvent(client: QueryClient, name: string, data: unknown) {
     case "import":
       put(client, "imports", "import", data as Schema["Import"]);
       break;
+    case "updates":
+      client.setQueryData(["updates"], data as Schema["Updates"]);
+      break;
   }
 }
 
@@ -47,7 +50,7 @@ function onJob(client: QueryClient, job: Schema["Job"]) {
 
 /** A finished job can change settings, plugins, proxies, volumes, backups and free memory. */
 function refresh(client: QueryClient) {
-  for (const key of ["instances", "instance", "hosts", "host", "volumes", "backups", "backup-storage", "groups", "schedules"]) void client.invalidateQueries({ queryKey: [key] });
+  for (const key of ["instances", "instance", "hosts", "host", "volumes", "backups", "backup-storage", "groups", "schedules", "updates"]) void client.invalidateQueries({ queryKey: [key] });
 }
 
 /** Follows the event stream while the console is open. Returns whether it is connected. */
@@ -72,7 +75,7 @@ export function useLiveUpdates(): boolean {
         // The browser reconnects by itself, except after an error answer.
         if (source.readyState === EventSource.CLOSED) retry = setTimeout(open, 5_000);
       };
-      for (const name of ["job", "batch", "instance", "host", "import"]) {
+      for (const name of ["job", "batch", "instance", "host", "import", "updates"]) {
         source.addEventListener(name, (e) => applyEvent(client, name, JSON.parse((e as MessageEvent<string>).data)));
       }
     }

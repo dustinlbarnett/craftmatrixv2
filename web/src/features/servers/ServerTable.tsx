@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { queries, type Schema } from "@/api";
 import { DataTable, Meter, Stack, Status, Text, TextLink, type Column } from "@/components";
 import { num, ofMegabytes } from "@/lib/format";
+import { inShort, useNews } from "../updates/news";
 import { instanceStates, jobDoing, software } from "../words";
 import { ServerQuickActions } from "./ServerActions";
 import { byProxy } from "./tree";
@@ -16,6 +17,11 @@ export function ServerStatus({ instance }: { instance: Instance }) {
   return <Status tone={tone}>{word}</Status>;
 }
 
+function Update({ instance }: { instance: Instance }) {
+  const news = useNews(instance.id);
+  return news ? <Text size="small"><TextLink to="/updates">{`Update: ${inShort(news, instance)}`}</TextLink></Text> : null;
+}
+
 /** Servers under the proxy that leads to them. */
 export function ServerTable({ instances, hideHost, empty }: { instances: Instance[]; hideHost?: boolean; empty: ReactNode }) {
   const hosts = useQuery(queries.hosts());
@@ -24,7 +30,7 @@ export function ServerTable({ instances, hideHost, empty }: { instances: Instanc
   const columns: Column<(typeof rows)[number]>[] = [
     {
       header: "Name",
-      cell: ({ instance: i }) => <Stack gap="none"><TextLink to={`/servers/${i.id}`}>{i.name}</TextLink><Text tone="muted" size="small">{software(i)}</Text></Stack>,
+      cell: ({ instance: i }) => <Stack gap="none"><TextLink to={`/servers/${i.id}`}>{i.name}</TextLink><Text tone="muted" size="small">{software(i)}</Text><Update instance={i} /></Stack>,
     },
     { header: "Status", cell: ({ instance: i }) => <ServerStatus instance={i} /> },
     { header: "Players", numeric: true, cell: ({ instance: i }) => (i.players ? `${i.players.online} / ${i.players.max}` : <Text tone="muted">-</Text>) },

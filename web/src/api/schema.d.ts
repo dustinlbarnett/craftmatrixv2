@@ -602,6 +602,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Newer Minecraft versions that the software of a server has, newest first
+         * @description Empty for a proxy, which always gets the newest Velocity when it
+         *     restarts. Fails with `source_unavailable` while the site of the server
+         *     software does not answer.
+         */
+        get: operations["listInstanceVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/version-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** What a change to a Minecraft version would mean for the plugins and the image. Changes nothing */
+        get: operations["checkInstanceVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move a server to a newer Minecraft version, after a backup
+         * @description The batch stops the server, backs it up, changes the plugins, and starts
+         *     the new version. If a step after the backup fails, `rollback` puts the
+         *     backup and the version from before back. Nothing is lost, because nobody
+         *     can play between the backup and the end of the change. The server runs
+         *     afterwards, also if it was stopped before.
+         *
+         *     A newer version upgrades the world, which cannot be undone, so
+         *     `accept_world_upgrade` must be true. A world cannot go to an older
+         *     version. `restoreBackup` with `use_backup_version` goes back instead.
+         *
+         *     If the version needs a newer Java than the image has, the server moves
+         *     to the image of the same name with that Java, which is approved with
+         *     this request.
+         */
+        put: operations["changeInstanceVersion"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What is out of date, as of the last check
+         * @description The control plane checks every 6 hours, and a server again after each
+         *     start. Old agents are not listed here, but as `agent_outdated` on their
+         *     host.
+         */
+        get: operations["listUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/updates/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check for updates now. The result follows as an `updates` event */
+        post: operations["checkUpdates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instances/{id}/settings": {
         parameters: {
             query?: never;
@@ -954,6 +1070,11 @@ export interface paths {
          *     `world_downgrade` if the backup is from a newer Minecraft version than
          *     the target, and with `world_upgrade_not_confirmed` if it is from an older
          *     one and `accept_world_upgrade` is false.
+         *
+         *     With `use_backup_version`, the target also changes to the Minecraft
+         *     version of the backup, older or newer, with the image it had then. This
+         *     is a `change_version` batch like that of `changeInstanceVersion`: it
+         *     always makes a backup first, and the server runs afterwards.
          */
         post: operations["restoreBackup"];
         delete?: never;
@@ -1308,8 +1429,9 @@ export interface paths {
         };
         /**
          * Live updates as server-sent events
-         * @description Event names are `job`, `batch`, `instance`, `host` and `import`. The
-         *     data is the full object with the same schema as its GET operation.
+         * @description Event names are `job`, `batch`, `instance`, `host`, `import` and
+         *     `updates`. The data is the full object with the same schema as its GET
+         *     operation.
          *     Events are not replayed, so reload the lists after a reconnect.
          */
         get: operations["streamEvents"];
@@ -2544,7 +2666,7 @@ export interface components {
             software: components["schemas"]["Software"];
             minecraft_version: string | null;
             /** @enum {string} */
-            origin: "manual" | "scheduled" | "before_restore";
+            origin: "manual" | "scheduled" | "before_restore" | "before_version_change";
             note: string | null;
             /**
              * @description `deleting` waits for the host or the storage
@@ -2555,7 +2677,7 @@ export interface components {
             size_bytes: number | null;
             /**
              * Format: date-time
-             * @description Set for the one that a restore makes first. It is kept for 7 days
+             * @description Set for the one that a restore or a version change makes first. It is kept for 7 days
              */
             delete_after: string | null;
             /** @description User or schedule */
@@ -2665,9 +2787,92 @@ export interface components {
             backup_first?: boolean;
             /** @default false */
             accept_world_upgrade?: boolean;
+            /**
+             * @description Also change the server to the Minecraft version of the backup
+             * @default false
+             */
+            use_backup_version?: boolean;
             /** @default 30 */
             warning_seconds?: number;
             message?: string;
+        };
+        /** @description A Minecraft release, such as 26.3 or 1.21.11 */
+        ReleaseVersion: string;
+        GameVersion: {
+            version: components["schemas"]["ReleaseVersion"];
+            /** @description False while the server software only has test builds for it. Updates never suggest such a version */
+            stable: boolean;
+        };
+        GameVersionList: {
+            items: components["schemas"]["GameVersion"][];
+        };
+        VersionCheck: {
+            minecraft_version: components["schemas"]["ReleaseVersion"];
+            /** @description The image that the server would run on */
+            image: string;
+            /** @description True if that is another one than now, because the version needs a newer Java */
+            new_image: boolean;
+            /** @description Every plugin or mod that the platform installed */
+            plugins: {
+                source: components["schemas"]["PluginOrigin"];
+                project_id: string;
+                name: string;
+                enabled: boolean;
+                /** @description The forwarding mod of a server behind a proxy. The change is refused unless it fits */
+                locked: boolean;
+                /**
+                 * @description `fits` can stay. `update` needs the version in `update`.
+                 *     `missing` has no version that says it runs there, though it may
+                 *     still work. `unknown` is a manual file, or its source did not answer.
+                 * @enum {string}
+                 */
+                fit: "fits" | "update" | "missing" | "unknown";
+                update: {
+                    version_id: string;
+                    version_name: string;
+                } | null;
+            }[];
+        };
+        VersionChange: {
+            minecraft_version: components["schemas"]["ReleaseVersion"];
+            /** @default false */
+            accept_world_upgrade?: boolean;
+            /** @description Made together with the change */
+            plugin_changes?: components["schemas"]["PluginChange"][];
+            /** @default 30 */
+            warning_seconds?: number;
+            message?: string;
+        };
+        Updates: {
+            /**
+             * Format: date-time
+             * @description Null before the first check
+             */
+            checked_at: string | null;
+            checking: boolean;
+            /** @description Names of sites that did not answer at the last check, so that updates may be missing */
+            unavailable: string[];
+            control_plane: {
+                version: string;
+                /** @description The newest published version if it is newer */
+                latest: string | null;
+            };
+            /** @description Only those with an update */
+            instances: components["schemas"]["InstanceUpdates"][];
+        };
+        InstanceUpdates: {
+            /** Format: uuid */
+            instance_id: string;
+            /** @description The newest stable version of the server software if it is newer */
+            minecraft_version: string | null;
+            /** @description A newer build for the Minecraft version it has, such as of Paper, or a newer Velocity. The next restart installs it */
+            software: {
+                /** @description Such as `build 270`, `loader 0.19.5` or `4.4.0` */
+                current: string;
+                latest: string;
+            } | null;
+            /** @description Plugins or mods with an update */
+            plugins: number;
         };
         ProxyConfig: {
             /** Format: uuid */
@@ -2937,14 +3142,14 @@ export interface components {
         };
         Batch: {
             /**
-             * @description Only for proxy_assignment after a failure. Its jobs are added to the end of `jobs`
+             * @description Only for proxy_assignment and change_version after a failure. Its jobs are added to the end of `jobs`
              * @enum {string|null}
              */
             rollback: "running" | "succeeded" | "failed" | null;
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "group_restart" | "proxy_assignment" | "deploy_with_proxy" | "remove_with_proxy" | "group_backup" | "restore_backup";
+            kind: "group_restart" | "proxy_assignment" | "deploy_with_proxy" | "remove_with_proxy" | "group_backup" | "restore_backup" | "change_version";
             label: string;
             /** @enum {string} */
             state: "running" | "succeeded" | "failed" | "canceled";
@@ -3081,15 +3286,16 @@ export interface components {
             /** @description Files that came with an import. The platform shows but never changes them. Null while the host is offline */
             other_files: string[] | null;
         };
+        PluginChange: {
+            /** @enum {string} */
+            action: "install" | "update" | "enable" | "disable" | "remove";
+            source: components["schemas"]["PluginOrigin"];
+            project_id: string;
+            /** @description Required for install and update */
+            version_id?: string;
+        };
         PluginChanges: {
-            changes: {
-                /** @enum {string} */
-                action: "install" | "update" | "enable" | "disable" | "remove";
-                source: components["schemas"]["PluginOrigin"];
-                project_id: string;
-                /** @description Required for install and update */
-                version_id?: string;
-            }[];
+            changes: components["schemas"]["PluginChange"][];
             /**
              * @description Restart now to apply the change
              * @default false
@@ -4211,6 +4417,115 @@ export interface operations {
         };
         responses: {
             202: components["responses"]["JobAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listInstanceVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameVersionList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    checkInstanceVersion: {
+        parameters: {
+            query: {
+                minecraft_version: components["schemas"]["ReleaseVersion"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What would happen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionCheck"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    changeInstanceVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionChange"];
+            };
+        };
+        responses: {
+            202: components["responses"]["BatchAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Updates"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    checkUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Checking */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Updates"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

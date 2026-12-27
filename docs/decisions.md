@@ -20,7 +20,10 @@
 - Logs of all servers and proxies are kept for at least 30 days, also after a server is removed.
 - CPU, RAM and disk use are monitored, with history.
 - The console asks an Admin for the CurseForge API key when they first use CurseForge.
-- Changing a server's Minecraft version or type was waiting for backups, and can be built now.
+- The console shows which server software, plugins, agents and control plane are out of date. It checks every 6 hours and never updates anything by itself.
+- A restart installs the newest build of the same Minecraft version, so Operators can do that. Only Admins can change the version, because that makes a backup, can upgrade the world and can change plugins.
+- If a server does not start with its new version, its files, plugins and version from before return. An older version than the world has is only reached by restoring a backup.
+- Changing a server's type, such as from Paper to Fabric, is not built. Worlds and plugins do not carry over.
 - The 30-day logs cover console output and crash reports, but not separate log files that plugins write.
 - Logging pauses when a host has under 2 GB of free disk, which can leave a gap in the 30 days.
 - Operators can force kill a server, after a warning about data loss.

@@ -400,7 +400,7 @@ func reuseVolume(ctx context.Context, tx pgx.Tx, id, hostID string, t template, 
 		return httpapi.Conflict("unsupported_software", "This data belongs to a "+*v.Software+" server. Changing the server type is not supported yet")
 	}
 	if v.Version != nil && t.Version != nil {
-		switch c := compareVersions(*v.Version, *t.Version); {
+		switch c := CompareVersions(*v.Version, *t.Version); {
 		case c > 0:
 			return httpapi.Conflict("world_downgrade", "The world was saved by Minecraft "+*v.Version+", which is newer than the template")
 		case c < 0 && !acceptUpgrade:

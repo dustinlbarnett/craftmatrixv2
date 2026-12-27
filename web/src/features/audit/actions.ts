@@ -14,6 +14,7 @@ export const actions: Record<string, string> = {
   assignProxyServers: "Change servers behind proxy", setProxyAddressHost: "Match address to host",
   createGroup: "Create group", replaceGroup: "Change group", deleteGroup: "Delete group", restartGroup: "Restart group",
   createSchedule: "Create schedule", replaceSchedule: "Change schedule", deleteSchedule: "Delete schedule", cancelBatch: "Cancel the rest",
+  changeInstanceVersion: "Change Minecraft version",
   createImport: "Start import", cancelImport: "Cancel import", deployImport: "Import server",
   updatePluginSource: "Change plugin source", changePlugins: "Change plugins", discardPluginChanges: "Drop plugin changes", uploadPluginFile: "Upload plugin",
   downloadLogs: "Download logs", updateRetention: "Change how long data is kept",

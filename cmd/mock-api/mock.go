@@ -56,6 +56,12 @@ type mock struct {
 	madeBy    map[string]any    // backup id to its schedule
 	copyOf    map[string]obj    // job id to the copy it makes
 	onDone    map[string]func() // job id to its effect on success
+
+	oldBuild    map[string]bool   // instance ids with a newer build of their software
+	image       map[string]string // instance id to an image that differs from the first one
+	updatesAt   string
+	updatesBusy bool
+	undoVersion map[string]func() []obj // batch id to the jobs that undo it
 }
 
 func newMock(step time.Duration) *mock {
