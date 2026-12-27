@@ -190,6 +190,8 @@ test("uploads, edits, downloads and deletes files", async () => {
   await ui.field("Type kits to confirm").fill("kits");
   await ui.button("Delete").click();
   await expect(ui.link("kits")).toBeHidden();
+  // The next test restarts the host, which could not answer an open list of files.
+  await openTab("Overview");
 });
 
 test("servers come back after their host restarts", async () => {
