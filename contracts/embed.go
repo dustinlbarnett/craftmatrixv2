@@ -23,3 +23,6 @@ var SchemaAgentUpdates string
 
 //go:embed db/0005_version_changes.sql
 var SchemaVersionChanges string
+
+//go:embed db/0006_shared_players.sql
+var SchemaSharedPlayers string

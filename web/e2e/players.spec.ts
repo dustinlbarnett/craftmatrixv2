@@ -1,0 +1,60 @@
+import { expect, ids, test } from "./console";
+
+test("bans a player on every server, and lifts the ban", async ({ ui, page }) => {
+  await ui.enter("/players");
+  const bans = page.getByRole("region", { name: "Bans", exact: true });
+  await expect(ui.row(/lobby Up to date/)).toBeVisible();
+  await bans.getByLabel("Player name").fill("Griefer");
+  await bans.getByLabel("Reason").fill("Broke the bridge");
+  await bans.getByRole("button", { name: "Ban", exact: true }).click();
+  await expect(ui.text("Griefer is banned on all servers")).toBeVisible();
+  await expect(bans.getByRole("listitem")).toContainText("Broke the bridge. admin");
+  await expect(ui.row(/lobby Up to date/)).toBeVisible();
+  await expect(ui.row(/survival Up to date/)).toBeVisible();
+  for (const server of [ids.lobby, ids.survival]) {
+    await ui.open(`/servers/${server}/players`);
+    await expect(bans.getByRole("listitem")).toContainText("Broke the bridge");
+    await expect(bans.getByRole("listitem")).toContainText("All servers");
+    await expect(bans.getByText("Not on this server yet")).toBeHidden();
+    await expect(ui.button("Remove Griefer from bans")).toBeHidden();
+  }
+  await ui.link("Bans and whitelist").first().click();
+  await ui.button("Remove Griefer from bans").click();
+  await expect(bans).toContainText("Nobody");
+  await ui.open(`/servers/${ids.lobby}/players`);
+  await expect(bans).toContainText("Nobody");
+});
+
+test("says where the whitelist is off, and which servers wait or have a problem", async ({ ui, page }) => {
+  await ui.enter("/players");
+  const whitelist = page.getByRole("region", { name: "Whitelist", exact: true });
+  await expect(ui.row(/survival Up to date/)).toBeVisible();
+  await ui.hostStatus(ids.hostB, "offline");
+  await ui.failNext("manage_players", "command_failed");
+  await whitelist.getByLabel("Player name").fill("Alex");
+  await whitelist.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(ui.text("The whitelist is off on 2 servers")).toBeVisible();
+  await expect(ui.row(/survival Waits until it runs/)).toBeVisible();
+  await expect(ui.row(/lobby Did not work.*Simulated failure/)).toBeVisible();
+  await ui.hostStatus(ids.hostB, "online");
+  await expect(ui.row(/survival Up to date/)).toBeVisible();
+});
+
+test("keeps an entry on one server, and shares it later", async ({ ui, page }) => {
+  await ui.enter(`/servers/${ids.lobby}/players`);
+  const bans = page.getByRole("region", { name: "Bans", exact: true });
+  await bans.getByLabel("Player name").fill("Local");
+  await bans.getByRole("checkbox", { name: "On all servers" }).uncheck();
+  await bans.getByRole("button", { name: "Ban", exact: true }).click();
+  await expect(ui.button("Remove Local from bans")).toBeEnabled();
+  await ui.button("Use Local on all servers").click();
+  await expect(bans.getByRole("listitem")).toContainText("All servers");
+  await ui.open(`/servers/${ids.survival}/players`);
+  await expect(bans.getByRole("listitem")).toContainText("Local");
+});
+
+test("only admins see the lists", async ({ ui }) => {
+  await ui.enter("/servers", "operator");
+  await expect(ui.link("Hosts")).toBeVisible();
+  await expect(ui.link("Bans and whitelist")).toBeHidden();
+});

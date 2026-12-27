@@ -110,9 +110,12 @@ func (s *Service) changePlayers(q *httpapi.Request) (any, error) {
 	if err := q.Bind(&in); err != nil {
 		return nil, err
 	}
-	return s.startJob(q, func(_ pgx.Tx, i instance) (n jobs.NewJob, err error) {
+	return s.startJob(q, func(tx pgx.Tx, i instance) (n jobs.NewJob, err error) {
 		if i.Kind != "server" || i.State != "running" {
 			return n, httpapi.Conflict("wrong_state", "The player lists can only be changed while the server is running")
+		}
+		if err := refuseShared(q.Context(), tx, in.Changes); err != nil {
+			return n, err
 		}
 		return jobs.NewJob{Type: "manage_players", Params: params{Changes: in.Changes}}, nil
 	})

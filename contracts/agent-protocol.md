@@ -112,7 +112,7 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 - **A host reboot or crash** starts the server with the old spec, and the change keeps waiting.
 - **Rollback:** the agent keeps the previous spec until the new one passes its health check.
 - **`server.properties`:** the agent sets the fields and `properties` from the spec at each start, and leaves other entries as they are. It refuses locked entries itself, too. The list is in `InstanceSettings`.
-- **Players:** the server's own files are the source of truth, so changes made in the game are kept. `initial_whitelist` and `initial_operators` are used only for the first start on a new volume.
+- **Players:** the server's own files are the source of truth, so changes made in the game are kept. For bans and the whitelist of all servers, the control plane reads the files after each change and start, and sends what is missing with `manage_players`. `initial_whitelist` and `initial_operators` are used only for the first start on a new volume.
 - **Configuration files:** the agent keeps a waiting text on the host and applies it at the next start from any cause, in a `write_files` step before `start`. It keeps the previous copy, and restores it if the health check fails.
 - **Saved at once:** with `when: now`, the agent writes the text immediately and keeps the text before it as `previous`. Nothing checks whether the server still starts with it.
 - **Secrets in files:** see Files.
