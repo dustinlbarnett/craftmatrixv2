@@ -472,7 +472,7 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 					delete(m.instances, target)
 				case wasStopped:
 					inst.State = "stopped"
-				case code == "stop_timeout" || code == "config_rolled_back" || st["name"] == "check_files" || st["name"] == "unpack_backup" || action == "backup":
+				case code == "stop_timeout" || code == "config_rolled_back" || st["name"] == "check_files" || st["name"] == "unpack_backup" || action == "backup" || action == "manage_players":
 					inst.State = "running"
 				case st["name"] == "health_check":
 					inst.State = "unhealthy"

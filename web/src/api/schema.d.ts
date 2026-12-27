@@ -637,9 +637,35 @@ export interface paths {
         put?: never;
         /**
          * Change the lists at once, without a restart
-         * @description The server must be running, otherwise this fails with `wrong_state`.
+         * @description The server must be running, otherwise this fails with `wrong_state`. So
+         *     does removing an entry that `listSharedPlayers` has for every server.
          */
         post: operations["changePlayers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shared-players": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The bans and whitelist that cover every server, and which servers have them */
+        get: operations["listSharedPlayers"];
+        put?: never;
+        /**
+         * Ban, unban or whitelist players on every server
+         * @description Saved at once. Running servers follow within seconds, each with a
+         *     `manage_players` job of its own, and any other server once it runs.
+         *     New and imported servers get the lists too. Removing a name removes it
+         *     from every server, also where it was added by hand. Adding a name that
+         *     is there already, or removing one that is not, changes nothing.
+         */
+        post: operations["changeSharedPlayers"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2087,6 +2113,45 @@ export interface components {
             name: components["schemas"]["PlayerName"];
             /** @description For a ban */
             reason?: string;
+        };
+        SharedPlayers: {
+            whitelist: components["schemas"]["SharedPlayer"][];
+            bans: components["schemas"]["SharedPlayer"][];
+            servers: components["schemas"]["SharedPlayerServer"][];
+        };
+        SharedPlayer: {
+            name: string;
+            /** @description Of a ban */
+            reason: string | null;
+            /** @description User name */
+            added_by: string;
+            /** Format: date-time */
+            added_at: string;
+        };
+        SharedPlayerServer: {
+            /** Format: uuid */
+            instance_id: string;
+            name: string;
+            /**
+             * @description A server that failed is tried again by itself
+             * @enum {string}
+             */
+            state: "synced" | "waiting" | "failed";
+            /** @description False if it is stopped or its host is offline. It then waits until it runs */
+            running: boolean;
+            /** @description Why it failed, such as a name that does not exist */
+            problem: string | null;
+            /** @description Without it everyone can join, whoever is on the whitelist */
+            whitelist_enabled: boolean;
+        };
+        SharedPlayerChanges: {
+            changes: {
+                /** @enum {string} */
+                action: "whitelist_add" | "whitelist_remove" | "ban" | "unban";
+                name: components["schemas"]["PlayerName"];
+                /** @description For a ban */
+                reason?: string;
+            }[];
         };
         /** @description Path inside the data volume, such as plugins/LuckPerms/config.yml */
         ConfigPath: string;
@@ -4282,6 +4347,52 @@ export interface operations {
         };
         responses: {
             202: components["responses"]["JobAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listSharedPlayers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Shared lists */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedPlayers"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    changeSharedPlayers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedPlayerChanges"];
+            };
+        };
+        responses: {
+            /** @description The lists after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedPlayers"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

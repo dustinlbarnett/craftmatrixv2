@@ -34,7 +34,9 @@ type params struct {
 	World        *string  `json:"world,omitempty"`
 	Join         *join    `json:"join,omitempty"`
 
-	Changes []playerChange `json:"changes,omitempty"` // manage_players
+	// manage_players. Shared is set if it is for the lists of all servers.
+	Changes []playerChange `json:"changes,omitempty"`
+	Shared  bool           `json:"shared,omitempty"`
 
 	BackupID string `json:"backup_id,omitempty"` // backup, restore_backup and upload_backup
 
@@ -360,7 +362,10 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 	worked := o.State == jobs.Succeeded
 	switch j.Type {
 	case "deploy", "import":
-		err = s.doneCreate(ctx, tx, j, p, o)
+		exec(comparePlayers, j.InstanceID) // a reused volume has been elsewhere
+		if err == nil {
+			err = s.doneCreate(ctx, tx, j, p, o)
+		}
 	case "start", "restart", "configure_instance":
 		if p.Revision > 0 {
 			err = doneSettings(ctx, tx, *j.InstanceID, p.Revision, o)
@@ -374,6 +379,9 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 		if worked && p.ProxyRevision > 0 {
 			exec(proxyApplied, j.InstanceID, p.ProxyRevision)
 		}
+		exec(comparePlayers, j.InstanceID)
+	case "manage_players":
+		err = s.donePlayers(ctx, tx, j, p, o)
 	case "stop", "kill":
 		if worked {
 			exec(`UPDATE instances SET desired_state = 'stopped', updated_at = now() WHERE id = $1`, j.InstanceID)
@@ -399,6 +407,9 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 		err = s.doneBackup(ctx, tx, j, p, o)
 	case "restore_backup":
 		err = s.doneRestore(ctx, tx, j, p, o)
+		if worked {
+			exec(playersRestored, j.VolumeID, p.BackupID)
+		}
 	case "upload_backup":
 		err = s.doneUpload(ctx, tx, p, o)
 	case "delete_volume":

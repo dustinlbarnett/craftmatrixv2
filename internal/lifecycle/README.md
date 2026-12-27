@@ -2,7 +2,7 @@
 
 Decides what servers and proxies should look like, and starts the jobs that make it so: templates, placement checks, deploy, start, stop, restart, remove, data volumes, settings, players, files, groups, schedules, backups, and which servers are behind which proxy.
 
-Owns `approved_images`, `templates`, `instances`, `instance_ports`, `volumes`, `settings_revisions`, `proxy_configs`, `proxy_backends`, `groups`, `group_members`, `schedules`, `schedule_runs`, `backups` and `backup_storage`. M2 writes the observed state and the players of an instance.
+Owns `approved_images`, `templates`, `instances`, `instance_ports`, `volumes`, `settings_revisions`, `proxy_configs`, `proxy_backends`, `groups`, `group_members`, `schedules`, `schedule_runs`, `backups`, `backup_storage`, `shared_players` and `shared_player_syncs`. M2 writes the observed state and the players of an instance.
 
 ## Interface
 
@@ -11,7 +11,7 @@ servers := lifecycle.New(lifecycle.Config{Pool: ..., Runner: ..., Agents: ..., M
 api.Handle(servers.Handlers()) // servers.Streams() has those that send files
 inventory.OnRemove(servers.HostRemoved)
 inventory.Observe(servers.Observe)
-go servers.Run(ctx) // schedules, volumes and backups that are due, copies of backups, first templates
+go servers.Run(ctx) // schedules, volumes and backups that are due, copies of backups, player lists, first templates
 ```
 
 **For M6 (imports).** `CreateImported(q, tx, in)` creates the server or proxy and its `import` job in the caller's transaction. Call `AfterCommit` with the result after the commit. M6 writes the audit event. `Config.ImportDone` runs with every outcome of the job, in the transaction that stores it. If the import fails, the new instance and its volume are gone again, and the entry in `replaces_backend` stays an outside entry.
@@ -46,6 +46,8 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 **Copies of backups** (`copies.go`, `storage.go`) go straight from the host to the storage. The control plane starts a multipart upload, sends the host one signed link for each part with an `upload_backup` job, and finishes the upload itself. So a host never has the keys. The job has no instance, and the server can be used meanwhile. Each host sends one copy at a time. A restore on a host without the file gets a signed link to the copy.
 
 **Files** (`manager.go`) are streamed between the browser and the agent, and nothing is stored here. The agent decides what may be changed. `Streams()` returns the handlers for uploads and downloads. Changes and uploads are in the audit log with their paths, and reads and downloads are not.
+
+**Bans and whitelist for all servers** (`shared.go`) are kept here and written into each server's own files. After a change and after every start, the files are read, and a `manage_players` job sends what is missing. That repeats until nothing is, so a job that did half of its work does no harm. A removed name stays in the table as `removed`, and each volume notes the revision up to which it has seen removals. So a name is removed once, and can be banned on a single server later. A restored backup goes back to the revision of its time. A problem is tried again after 1 minute, 15 minutes, 1 hour and then every 4 hours. No sync starts on a server that has an unfinished job, also one that waits in a batch.
 
 **Proxy assignment** changes the database at once and sends one batch: old proxies first, then servers that join, then the proxy, then servers that leave. The setup from before is stored in the batch. If a job fails, that setup returns to the database and is sent again to everything the batch touched, in reverse order and with unreachable hosts last. The revision still goes up, so that an old browser tab cannot save over it.
 

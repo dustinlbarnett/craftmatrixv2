@@ -29,6 +29,7 @@
 - A world upload can be up to 4 GB, and a whole server archive up to 20 GB.
 - Admins can browse, edit, upload and download the files of servers and proxies. Files that the platform manages can be read there but only changed on their own page.
 - Hosts run Ubuntu LTS, Debian or Rocky Linux.
+- One list of bans and one whitelist cover all servers, and each server can have more entries of its own. The list for all servers wins over an unban in the game, from the next start on. Operators stay per server.
 
 ## Assumptions to check
 

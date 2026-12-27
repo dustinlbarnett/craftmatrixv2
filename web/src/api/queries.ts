@@ -18,6 +18,13 @@ export const queries = {
 
   settings: (id: string) => queryOptions({ queryKey: ["instance", id, "settings"], queryFn: () => call(api.GET("/instances/{id}/settings", at(id))) }),
   players: (id: string) => queryOptions({ queryKey: ["instance", id, "players"], queryFn: () => call(api.GET("/instances/{id}/players", at(id))) }),
+  sharedPlayers: () =>
+    queryOptions({
+      queryKey: ["shared-players"],
+      queryFn: () => call(api.GET("/shared-players")),
+      // A server can be up to date without a job to tell about it.
+      refetchInterval: (q) => (q.state.data?.servers.some((s) => s.state === "waiting" && s.running) ? 3_000 : false),
+    }),
   plugins: (id: string) => queryOptions({ queryKey: ["instance", id, "plugins"], queryFn: () => call(api.GET("/instances/{id}/plugins", at(id))) }),
   pluginSources: () => queryOptions({ queryKey: ["plugin-sources"], queryFn: () => items(call(api.GET("/plugin-sources"))) }),
   /** History that ends now. */

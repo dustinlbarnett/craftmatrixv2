@@ -612,10 +612,38 @@ paths:
       x-module: M3
       x-min-role: admin
       summary: Change the lists at once, without a restart
-      description: The server must be running, otherwise this fails with `wrong_state`.
+      description: |
+        The server must be running, otherwise this fails with `wrong_state`. So
+        does removing an entry that `listSharedPlayers` has for every server.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PlayerChanges'}}}}
       responses:
         '202': {$ref: '#/components/responses/JobAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /shared-players:
+    get:
+      operationId: listSharedPlayers
+      tags: [settings]
+      x-module: M3
+      x-min-role: admin
+      summary: The bans and whitelist that cover every server, and which servers have them
+      responses:
+        '200': {description: Shared lists, content: {application/json: {schema: {$ref: '#/components/schemas/SharedPlayers'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: changeSharedPlayers
+      tags: [settings]
+      x-module: M3
+      x-min-role: admin
+      summary: Ban, unban or whitelist players on every server
+      description: |
+        Saved at once. Running servers follow within seconds, each with a
+        `manage_players` job of its own, and any other server once it runs.
+        New and imported servers get the lists too. Removing a name removes it
+        from every server, also where it was added by hand. Adding a name that
+        is there already, or removing one that is not, changes nothing.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SharedPlayerChanges'}}}}
+      responses:
+        '200': {description: The lists after the change, content: {application/json: {schema: {$ref: '#/components/schemas/SharedPlayers'}}}}
         default: {$ref: '#/components/responses/Error'}
   /instances/{id}/config-files:
     parameters: [{$ref: '#/components/parameters/Id'}]
@@ -1923,6 +1951,48 @@ components:
         action: {type: string, enum: [whitelist_add, whitelist_remove, operator_add, operator_remove, ban, unban]}
         name: {$ref: '#/components/schemas/PlayerName'}
         reason: {type: string, maxLength: 100, description: For a ban}
+    SharedPlayers:
+      type: object
+      required: [whitelist, bans, servers]
+      properties:
+        whitelist: {type: array, items: {$ref: '#/components/schemas/SharedPlayer'}}
+        bans: {type: array, items: {$ref: '#/components/schemas/SharedPlayer'}}
+        servers: {type: array, items: {$ref: '#/components/schemas/SharedPlayerServer'}}
+    SharedPlayer:
+      type: object
+      required: [name, reason, added_by, added_at]
+      properties:
+        name: {type: string}
+        reason: {type: string, nullable: true, description: Of a ban}
+        added_by: {type: string, description: User name}
+        added_at: {type: string, format: date-time}
+    SharedPlayerServer:
+      type: object
+      required: [instance_id, name, state, running, problem, whitelist_enabled]
+      properties:
+        instance_id: {type: string, format: uuid}
+        name: {type: string}
+        state: {type: string, enum: [synced, waiting, failed], description: A server that failed is tried again by itself}
+        running: {type: boolean, description: 'False if it is stopped or its host is offline. It then waits until it runs'}
+        problem: {type: string, nullable: true, description: 'Why it failed, such as a name that does not exist'}
+        whitelist_enabled: {type: boolean, description: 'Without it everyone can join, whoever is on the whitelist'}
+    SharedPlayerChanges:
+      type: object
+      additionalProperties: false
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            type: object
+            additionalProperties: false
+            required: [action, name]
+            properties:
+              action: {type: string, enum: [whitelist_add, whitelist_remove, ban, unban]}
+              name: {$ref: '#/components/schemas/PlayerName'}
+              reason: {type: string, maxLength: 100, description: For a ban}
     ConfigPath: {type: string, minLength: 1, maxLength: 1000, description: 'Path inside the data volume, such as plugins/LuckPerms/config.yml'}
     ConfigFileVersion: {type: string, enum: [current, waiting, previous, failed], default: current}
     ConfigFileList:

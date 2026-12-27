@@ -4,11 +4,24 @@ import { fromAddress, toAddress } from "./backups/providers";
 import { restoreTargets } from "./backups/targets";
 import { badNames, emptyPlan, nameProblem, playerNames, toRequest, withTemplate } from "./deploy/plan";
 import { consoleLines } from "./logs/lines";
+import { adding, together } from "./players/lists";
 import { planInstall } from "./plugins/resolve";
 import { differs, freeAlias, leaving, toAssignment, toDraft } from "./proxies/draft";
 import { byProxy } from "./servers/tree";
 
 const template = { id: "t", name: "Paper", kind: "server", software: "paper", minecraft_version: "1.21.4", memory_mb: 4096, cpu_limit: null, settings: { max_players: 20 } } as Schema["Template"];
+
+describe("player lists", () => {
+  test("names on the list for all servers count once, however they are written", () => {
+    expect(together([{ name: "griefer", reason: "old" }, { name: "Local" }], [{ name: "Griefer", reason: "tnt" }, { name: "Later" }])).toEqual([
+      { name: "Griefer", reason: "tnt", shared: true, here: true }, { name: "Later", reason: undefined, shared: true, here: false }, { name: "Local", shared: false, here: true },
+    ]);
+  });
+  test("only a ban has a reason, and never one that is too long", () => {
+    expect(adding("whitelist", [{ name: "Alex", reason: "x" }])).toEqual([{ action: "whitelist_add", name: "Alex" }]);
+    expect(adding("bans", [{ name: "Alex", reason: "x".repeat(200) }, { name: "Steve", reason: null }])).toEqual([{ action: "ban", name: "Alex", reason: "x".repeat(100) }, { action: "ban", name: "Steve" }]);
+  });
+});
 
 describe("deploy plan", () => {
   test("starts from the template and asks for the proxy only when one is chosen", () => {

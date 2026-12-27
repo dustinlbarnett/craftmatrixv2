@@ -76,7 +76,8 @@ type Config struct {
 
 type Service struct {
 	Config
-	wake chan struct{} // runCopies has something to do
+	wake     chan struct{} // runCopies has something to do
+	wakeSync chan struct{} // and so has runPlayers
 }
 
 // New registers the module's job types and events.
@@ -87,7 +88,7 @@ func New(cfg Config) *Service {
 	if cfg.UndoFor == 0 {
 		cfg.UndoFor = 7 * 24 * time.Hour
 	}
-	s := &Service{Config: cfg, wake: make(chan struct{}, 1)}
+	s := &Service{Config: cfg, wake: make(chan struct{}, 1), wakeSync: make(chan struct{}, 1)}
 	s.registerJobs()
 	s.Hub.Register("instance", "viewer", func(ctx context.Context, id string) (any, error) {
 		v, err := s.instanceView(ctx, s.Pool, id)
@@ -128,6 +129,8 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"listSettingsRevisions":   s.listSettingsRevisions,
 		"listPlayers":             s.listPlayers,
 		"changePlayers":           s.changePlayers,
+		"listSharedPlayers":       s.listSharedPlayers,
+		"changeSharedPlayers":     s.changeSharedPlayers,
 		"listConfigFiles":         s.listConfigFiles,
 		"readConfigFile":          s.readConfigFile,
 		"saveConfigFile":          s.saveConfigFile,
@@ -173,15 +176,17 @@ func (s *Service) Streams() map[string]httpapi.Stream {
 	return map[string]httpapi.Stream{"downloadFile": s.downloadFile, "uploadFile": s.uploadFile, "downloadBackup": s.downloadBackup}
 }
 
-// Run starts what is scheduled, deletes volumes and backups that are due, and
-// copies backups to their storage, until ctx ends.
+// Run starts what is scheduled, deletes volumes and backups that are due,
+// copies backups to their storage, and keeps the player lists of servers up to
+// date, until ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	if err := s.addFirstTemplates(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("adding the first templates", "error", err)
 	}
-	var copies sync.WaitGroup
-	copies.Go(func() { s.runCopies(ctx) })
-	defer copies.Wait()
+	var others sync.WaitGroup
+	others.Go(func() { s.runCopies(ctx) })
+	others.Go(func() { s.runPlayers(ctx) })
+	defer others.Wait()
 	t := time.NewTicker(s.CheckEvery)
 	defer t.Stop()
 	for {
