@@ -20,6 +20,7 @@ var jobSteps = map[string][]string{
 	"manage_players":     {"run_commands"},
 	"delete_volume":      {"delete_volume"},
 	"backup":             {"pause_saving", "copy_files", "resume_saving"},
+	"upload_backup":      {"upload"},
 	"restore_backup":     {"unpack_backup", "warn_players", "save_world", "stop", "restore_files", "write_config", "start", "health_check"},
 }
 
@@ -200,6 +201,7 @@ func (m *mock) finished(j obj, outcome string) {
 	delete(m.onDone, j["id"].(string))
 	if outcome == "failed" {
 		m.dropBackup(j)
+		m.copyFailed(j)
 	}
 	m.publish("job", j)
 	var target obj
@@ -209,7 +211,14 @@ func (m *mock) finished(j obj, outcome string) {
 			target = i
 		}
 	}
-	if target == nil {
+	if j["volume_id"] == nil {
+		kind = "host"
+		for _, h := range m.t["hosts"] {
+			if h["id"] == j["host_id"] {
+				target = h
+			}
+		}
+	} else if target == nil {
 		kind = "volume"
 		for _, v := range m.t["volumes"] {
 			if v["id"] == j["volume_id"] {
@@ -360,7 +369,7 @@ func (m *mock) runSchedule(s obj) {
 	backup := s["action"] == "backup"
 	m.audit("schedule", nil, s["action"].(string), "schedule", s, "accepted")
 	if t["type"] == "group" && backup {
-		run["batch_id"] = m.groupBackup(m.find("groups", t["id"].(string)), by, s["id"])["id"]
+		run["batch_id"] = m.groupBackup(m.find("groups", t["id"].(string)), by, s)["id"]
 		return
 	}
 	if t["type"] == "group" {
@@ -371,7 +380,7 @@ func (m *mock) runSchedule(s obj) {
 	m.available(inst)
 	var j obj
 	if backup {
-		j = m.newBackup(inst, by, "queued", "scheduled", nil, s["id"])
+		j = m.newBackup(inst, by, "queued", "scheduled", nil, s["id"], m.copyTo(s["storage_id"], s["keep_on_host"]))
 	} else {
 		j = m.newJob("restart", inst, nil, by, "queued", nil)
 	}

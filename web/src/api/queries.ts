@@ -55,9 +55,10 @@ export const queries = {
     queryOptions({
       queryKey: ["backups"],
       queryFn: () => items(call(api.GET("/backups"))),
-      // The host deletes files on its own time, without a job to tell about it.
-      refetchInterval: (q) => (q.state.data?.some((b) => b.state !== "ready") ? 10_000 : false),
+      // Files are deleted, and copies finished, without a job to tell about it.
+      refetchInterval: (q) => (q.state.data?.some((b) => b.state !== "ready" || (b.copy && !["ready", "failed"].includes(b.copy.state))) ? 10_000 : false),
     }),
+  backupStorage: () => queryOptions({ queryKey: ["backup-storage"], queryFn: () => items(call(api.GET("/backup-storage"))) }),
   volumes: () => queryOptions({ queryKey: ["volumes"], queryFn: () => items(call(api.GET("/volumes"))) }),
 
   job: (id: string) =>

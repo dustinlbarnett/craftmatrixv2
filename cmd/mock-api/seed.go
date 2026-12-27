@@ -32,6 +32,7 @@ const (
 	instSurv  = "00000000-0000-4000-8000-000000000303"
 	groupAll  = "00000000-0000-4000-8000-000000000401"
 	schedule  = "00000000-0000-4000-8000-000000000501"
+	storageB2 = "00000000-0000-4000-8000-000000000601"
 )
 
 func (m *mock) seed() {
@@ -40,6 +41,7 @@ func (m *mock) seed() {
 	m.plugins, m.staged, m.uploads = map[string][]obj{}, map[string]obj{}, map[string]bool{}
 	m.revisions, m.files, m.players = map[string][]obj{}, map[string]mocklog.Files{}, map[string]*mocklog.Players{}
 	m.backedUp, m.backupOf, m.madeBy = map[string][]obj{}, map[string]string{}, map[string]any{}
+	m.copyOf = map[string]obj{}
 	m.subnet = "10.213.0.0/24"
 	m.keep = obj{"log_days": 30, "metric_days": 30}
 	m.temporary = map[string]bool{}
@@ -82,6 +84,6 @@ func (m *mock) seed() {
 	m.seedPlugins()
 	m.seedBackups()
 	m.add("groups", obj{"id": groupAll, "name": "Everything", "instance_ids": []any{instLobby, instSurv, instProxy}})
-	m.add("schedules", obj{"id": schedule, "name": "Nightly restart", "action": "restart", "keep": nil, "target": obj{"type": "group", "id": groupAll}, "cron": "0 4 * * *",
+	m.add("schedules", obj{"id": schedule, "name": "Nightly restart", "action": "restart", "keep": nil, "storage_id": nil, "keep_on_host": true, "target": obj{"type": "group", "id": groupAll}, "cron": "0 4 * * *",
 		"timezone": "America/Chicago", "warning_seconds": 300, "enabled": true, "next_run_at": ts(time.Now().Add(12 * time.Hour)), "updated_by": "admin"})
 }

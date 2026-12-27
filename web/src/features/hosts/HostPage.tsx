@@ -8,6 +8,7 @@ import {
   NumberField, Page, Section, Split, Stack, Status, Text, TextField, Time,
 } from "@/components";
 import { bytes, count } from "@/lib/format";
+import { hasCopy } from "../backups/targets";
 import { QueryView } from "../QueryView";
 import { ServerTable } from "../servers/ServerTable";
 import { checkNames } from "../words";
@@ -190,7 +191,7 @@ function RemoveHost({ host, onClose }: { host: Schema["Host"]; onClose: () => vo
   const instances = useQuery(queries.instances());
   const volumes = useQuery(queries.volumes());
   const kept = volumes.data?.filter((v) => v.host_id === host.id && (v.state === "retained" || v.state === "pending_deletion")) ?? [];
-  const backups = useQuery(queries.backups()).data?.filter((b) => b.host_id === host.id && b.state !== "deleting");
+  const backups = useQuery(queries.backups()).data?.filter((b) => b.host_id === host.id && b.state !== "deleting" && b.on_host && !hasCopy(b));
   const left = kept.length > 0 || (backups?.length ?? 0) > 0;
   const busy = instances.data?.some((i) => i.host_id === host.id);
   const remove = useAction(() => call(api.DELETE("/hosts/{id}", { params: { path: { id: host.id }, query: { abandon_volumes: abandon } } })), {

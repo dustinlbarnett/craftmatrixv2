@@ -50,24 +50,36 @@ type backup struct {
 	DeleteAfter *time.Time `json:"delete_after"`
 	CreatedBy   string     `json:"created_by"`
 	CreatedAt   time.Time  `json:"created_at"`
+
+	OnHost     bool        `json:"on_host"`
+	KeepOnHost bool        `json:"keep_on_host"`
+	Copy       *backupCopy `json:"copy"`
 }
 
 const selectBackups = `SELECT b.id, b.host_id, b.instance_id, b.volume_id, b.name, b.kind, b.software, b.minecraft_version, b.origin, b.note, b.state,
-	b.size_bytes, b.delete_after, b.requester_name, b.created_at FROM backups b`
+	b.size_bytes, b.delete_after, b.requester_name, b.created_at, b.on_host, b.keep_on_host, CASE WHEN b.storage_id IS NOT NULL THEN
+	jsonb_build_object('storage_id', b.storage_id, 'storage_name', (SELECT name FROM backup_storage WHERE id = b.storage_id), 'state', b.copy_state,
+		'error', b.copy_error, 'retry_at', b.copy_retry_at) END FROM backups b`
 
 // inUse is true for a backup that an open job still needs.
-const inUse = `EXISTS (SELECT FROM jobs j WHERE j.finished_at IS NULL AND j.type IN ('backup', 'restore_backup') AND j.params ->> 'backup_id' = b.id::text)`
+const inUse = `EXISTS (SELECT FROM jobs j WHERE j.finished_at IS NULL AND j.type IN ('backup', 'restore_backup', 'upload_backup') AND j.params ->> 'backup_id' = b.id::text)`
 
 func (s *Service) listBackups(q *httpapi.Request) (any, error) {
 	return items(collect[backup](q.Context(), s.Pool, selectBackups+` ORDER BY b.created_at DESC, b.id`))
 }
 
+// copyTo says where else a new backup goes. The zero value is nowhere.
+type copyTo struct {
+	StorageID  *string `json:"storage_id"`
+	KeepOnHost *bool   `json:"keep_on_host"` // nil is true
+}
+
 // newBackup lists a backup and returns the job that makes it.
-func newBackup(ctx context.Context, tx pgx.Tx, instanceID, origin string, note *string, by jobs.Requester) (n jobs.NewJob, err error) {
+func newBackup(ctx context.Context, tx pgx.Tx, instanceID, origin string, note *string, to copyTo, by jobs.Requester) (n jobs.NewJob, err error) {
 	var id string
-	err = tx.QueryRow(ctx, `INSERT INTO backups (host_id, instance_id, volume_id, name, kind, software, minecraft_version, origin, note, requester_name, schedule_id)
-		SELECT host_id, id, volume_id, name, kind, software, minecraft_version, $2, $3, $4, $5 FROM instances WHERE id = $1 RETURNING id, host_id, volume_id`,
-		instanceID, origin, note, by.Name, nullID(by.ScheduleID)).Scan(&id, &n.HostID, &n.VolumeID)
+	err = tx.QueryRow(ctx, `INSERT INTO backups (host_id, instance_id, volume_id, name, kind, software, minecraft_version, origin, note, requester_name, schedule_id, storage_id, copy_state, keep_on_host)
+		SELECT host_id, id, volume_id, name, kind, software, minecraft_version, $2, $3, $4, $5, $6::uuid, CASE WHEN $6::uuid IS NOT NULL THEN 'waiting' END, $6::uuid IS NULL OR coalesce($7, true) FROM instances WHERE id = $1 RETURNING id, host_id, volume_id`,
+		instanceID, origin, note, by.Name, nullID(by.ScheduleID), to.StorageID, to.KeepOnHost).Scan(&id, &n.HostID, &n.VolumeID)
 	n.Type, n.InstanceID, n.Params = "backup", instanceID, params{BackupID: id}
 	return n, err
 }
@@ -75,6 +87,7 @@ func newBackup(ctx context.Context, tx pgx.Tx, instanceID, origin string, note *
 func (s *Service) createBackup(q *httpapi.Request) (any, error) {
 	var in struct {
 		Note *string `json:"note"`
+		copyTo
 	}
 	if err := q.Bind(&in); err != nil {
 		return nil, err
@@ -88,7 +101,12 @@ func (s *Service) createBackup(q *httpapi.Request) (any, error) {
 		if err := i.fits("backup"); err != nil {
 			return n, err
 		}
-		return newBackup(q.Context(), tx, i.ID, "manual", in.Note, jobs.ByUser(q))
+		if in.StorageID != nil {
+			if _, err := lockStorage(q.Context(), tx, *in.StorageID); err != nil {
+				return n, err
+			}
+		}
+		return newBackup(q.Context(), tx, i.ID, "manual", in.Note, in.copyTo, jobs.ByUser(q))
 	})
 }
 
@@ -120,18 +138,27 @@ func (s *Service) doneBackup(ctx context.Context, tx pgx.Tx, j jobs.Job, p param
 		delete_after = CASE WHEN origin = 'before_restore' THEN now() + $4::interval END WHERE id = $1`, p.BackupID, result.Size, plugins, s.UndoFor); err != nil {
 		return err
 	}
-	// Only a backup that worked takes the place of an older one.
+	s.wakeCopies()
+	return retire(ctx, tx, p.BackupID)
+}
+
+// retire deletes the backups that a new one of the same schedule replaces. Only
+// one that worked takes the place of an older one. If the schedule wants copies
+// in a storage, that is one whose copy is ready.
+func retire(ctx context.Context, tx pgx.Tx, id string) error {
 	_, err := tx.Exec(ctx, `UPDATE backups b SET state = 'deleting' FROM (
-			SELECT o.id, s.keep, row_number() OVER (ORDER BY o.created_at DESC, o.id) AS nth
-			FROM backups x JOIN schedules s ON s.id = x.schedule_id JOIN backups o ON o.schedule_id = x.schedule_id AND o.volume_id = x.volume_id AND o.state = 'ready'
-			WHERE x.id = $1) old
-		WHERE b.id = old.id AND old.nth > old.keep AND NOT `+inUse, p.BackupID)
+			SELECT o.created_at, x.schedule_id, x.volume_id, s.keep, row_number() OVER (ORDER BY o.created_at DESC, o.id) AS nth
+			FROM backups x JOIN schedules s ON s.id = x.schedule_id JOIN backups o ON o.schedule_id = x.schedule_id AND o.volume_id = x.volume_id
+				AND o.state = 'ready' AND (s.storage_id IS NULL OR o.copy_state = 'ready')
+			WHERE x.id = $1) last
+		WHERE last.nth = last.keep AND b.schedule_id = last.schedule_id AND b.volume_id = last.volume_id AND b.state = 'ready' AND b.created_at < last.created_at
+			AND NOT `+inUse, id)
 	return err
 }
 
 // lockBackup returns a backup that can be used.
 func lockBackup(ctx context.Context, tx pgx.Tx, id string) (backup, error) {
-	b, err := one[backup](ctx, tx, "backup", selectBackups+` WHERE b.id = $1 FOR UPDATE`, id)
+	b, err := one[backup](ctx, tx, "backup", selectBackups+` WHERE b.id = $1 FOR UPDATE OF b`, id)
 	if err == nil && b.State != "ready" {
 		err = httpapi.Conflict("wrong_state", "This backup is "+map[string]string{"creating": "not finished", "deleting": "being deleted"}[b.State])
 	}
@@ -161,6 +188,7 @@ func (s *Service) deleteBackup(q *httpapi.Request) (any, error) {
 	if err := s.dropBackups(ctx, b.HostID); err != nil {
 		slog.Info("a backup is deleted later", "backup", b.ID, "error", err)
 	}
+	s.wakeCopies()
 	return nil, nil
 }
 
@@ -169,7 +197,7 @@ func (s *Service) deleteDueBackups(ctx context.Context) error {
 	if _, err := s.Pool.Exec(ctx, `UPDATE backups b SET state = 'deleting' WHERE state = 'ready' AND delete_after <= now() AND NOT `+inUse); err != nil {
 		return err
 	}
-	list, err := column[string](ctx, s.Pool, `SELECT DISTINCT b.host_id::text FROM backups b JOIN hosts h ON h.id = b.host_id WHERE b.state = 'deleting' AND h.status = 'online'`)
+	list, err := column[string](ctx, s.Pool, `SELECT DISTINCT b.host_id::text FROM backups b JOIN hosts h ON h.id = b.host_id WHERE b.state = 'deleting' AND b.on_host AND h.status = 'online'`)
 	for _, host := range list {
 		if e := s.dropBackups(ctx, host); e != nil && ctx.Err() == nil {
 			slog.Warn("a host could not delete old backups. The next try follows", "host", host, "error", e)
@@ -179,7 +207,7 @@ func (s *Service) deleteDueBackups(ctx context.Context) error {
 }
 
 // dropBackups deletes the files of a host that are marked, and then forgets
-// them.
+// those that are not in a storage either.
 func (s *Service) dropBackups(ctx context.Context, hostID string) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -187,7 +215,7 @@ func (s *Service) dropBackups(ctx context.Context, hostID string) error {
 	if err != nil {
 		return err
 	}
-	list, err := column[string](ctx, s.Pool, `SELECT id::text FROM backups WHERE host_id = $1 AND state = 'deleting'`, hostID)
+	list, err := column[string](ctx, s.Pool, `SELECT id::text FROM backups WHERE host_id = $1 AND state = 'deleting' AND on_host`, hostID)
 	if err != nil {
 		return err
 	}
@@ -195,7 +223,10 @@ func (s *Service) dropBackups(ctx context.Context, hostID string) error {
 		if err := c.Call(ctx, "DELETE", "/backups/"+id, nil, nil); err != nil {
 			return err
 		}
-		if _, err := s.Pool.Exec(ctx, `DELETE FROM backups WHERE id = $1`, id); err != nil {
+		if _, err := s.Pool.Exec(ctx, `UPDATE backups SET on_host = false WHERE id = $1`, id); err != nil {
+			return err
+		}
+		if _, err := s.Pool.Exec(ctx, `DELETE FROM backups WHERE id = $1 AND upload_id IS NULL AND object_key IS NULL`, id); err != nil {
 			return err
 		}
 	}
@@ -211,23 +242,11 @@ func (s *Service) downloadBackup(q *httpapi.Request) error {
 	if b.State != "ready" {
 		return httpapi.Conflict("wrong_state", "This backup is not ready")
 	}
-	c, err := s.client(ctx, b.HostID)
+	in, size, err := s.openBackup(ctx, b)
 	if err != nil {
 		return err
 	}
-	res, err := c.Send(ctx, "GET", "/backups/"+b.ID+"/content", nil, nil)
-	if agentapi.HasCode(err, "not_found") {
-		return httpapi.NotFound("file of this backup on the host any more")
-	}
-	var refused *agentapi.Error
-	if err != nil && !errors.As(err, &refused) {
-		slog.Warn("downloading a backup", "error", err)
-		return errOffline
-	}
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
+	defer in.Close()
 	// It holds secrets, so the log says who has a copy.
 	if err := s.write(ctx, func(tx pgx.Tx) error {
 		return audit.By(q, audit.Succeeded).On("backup", b.ID, b.Name).With("created_at", b.CreatedAt.UTC()).Write(ctx, tx)
@@ -237,14 +256,45 @@ func (s *Service) downloadBackup(q *httpapi.Request) error {
 	file := b.Name + "-" + b.CreatedAt.UTC().Format("2006-01-02-1504") + ".tar.gz"
 	q.W.Header().Set("Content-Type", "application/gzip")
 	q.W.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": file}))
-	if size := res.Header.Get("Content-Length"); size != "" {
+	if size != "" {
 		q.W.Header().Set("Content-Length", size)
 	}
-	if _, err := io.Copy(q.W, res.Body); err != nil {
+	if _, err := io.Copy(q.W, in); err != nil {
 		// Without its end, the browser sees that the file is not complete.
 		panic(http.ErrAbortHandler)
 	}
 	return nil
+}
+
+// openBackup returns the file and its length, from the host if that is there.
+func (s *Service) openBackup(ctx context.Context, b backup) (io.ReadCloser, string, error) {
+	copied := b.Copy != nil && b.Copy.State == "ready"
+	if !b.OnHost {
+		return s.openCopy(ctx, b.ID)
+	}
+	c, err := s.client(ctx, b.HostID)
+	if err != nil {
+		if copied {
+			return s.openCopy(ctx, b.ID)
+		}
+		return nil, "", err
+	}
+	res, err := c.Send(ctx, "GET", "/backups/"+b.ID+"/content", nil, nil)
+	if err == nil {
+		return res.Body, res.Header.Get("Content-Length"), nil
+	}
+	if copied {
+		return s.openCopy(ctx, b.ID)
+	}
+	if agentapi.HasCode(err, "not_found") {
+		return nil, "", httpapi.NotFound("file of this backup on the host any more")
+	}
+	var refused *agentapi.Error
+	if !errors.As(err, &refused) {
+		slog.Warn("downloading a backup", "error", err)
+		return nil, "", errOffline
+	}
+	return nil, "", err
 }
 
 func (s *Service) restoreBackup(q *httpapi.Request) (any, error) {
@@ -273,8 +323,8 @@ func (s *Service) restoreBackup(q *httpapi.Request) (any, error) {
 		if in.ConfirmName != i.Name {
 			return httpapi.Conflict("confirmation_mismatch", "The name does not match")
 		}
-		if i.HostID != b.HostID {
-			return httpapi.Conflict("wrong_state", "The backup is on another host than "+i.Name)
+		if (i.HostID != b.HostID || !b.OnHost) && (b.Copy == nil || b.Copy.State != "ready") {
+			return httpapi.Conflict("wrong_state", "The backup is on another host than "+i.Name+", and has no copy in a storage")
 		}
 		if i.Software != b.Software {
 			return httpapi.Conflict("unsupported_software", "The backup is of a "+b.Software+" server, and "+i.Name+" runs "+i.Software)
@@ -304,7 +354,7 @@ func (s *Service) restoreBackup(q *httpapi.Request) (any, error) {
 		}
 		by, list := jobs.ByUser(q), []jobs.NewJob{}
 		if in.BackupFirst {
-			first, err := newBackup(ctx, tx, i.ID, "before_restore", nil, by)
+			first, err := newBackup(ctx, tx, i.ID, "before_restore", nil, copyTo{}, by)
 			if err != nil {
 				return err
 			}
@@ -342,6 +392,15 @@ func (s *Service) requestRestore(ctx context.Context, q db.Querier, j jobs.Job, 
 		}
 	}
 	body["revision"] = revision
+	b, err := one[backup](ctx, q, "backup", selectBackups+` WHERE b.id = $1`, p.BackupID)
+	if err != nil {
+		return nil, err
+	}
+	if b.HostID != j.HostID || !b.OnHost {
+		if body["download"], err = s.download(ctx, q, b.ID); err != nil {
+			return nil, err
+		}
+	}
 	return body, nil
 }
 
@@ -370,7 +429,7 @@ func (s *Service) doneRestore(ctx context.Context, tx pgx.Tx, j jobs.Job, p para
 
 // startGroupBackup backs up the members one after another, also those that are
 // stopped. One that fails does not keep the others from it.
-func (s *Service) startGroupBackup(ctx context.Context, tx pgx.Tx, id string, by jobs.Requester) (jobs.Batch, error) {
+func (s *Service) startGroupBackup(ctx context.Context, tx pgx.Tx, id string, to copyTo, by jobs.Requester) (jobs.Batch, error) {
 	var none jobs.Batch
 	g, err := one[group](ctx, tx, "group", selectGroups+` WHERE g.id = $1 FOR SHARE`, id)
 	if err != nil {
@@ -389,7 +448,7 @@ func (s *Service) startGroupBackup(ctx context.Context, tx pgx.Tx, id string, by
 	}
 	list := []jobs.NewJob{}
 	for _, m := range members {
-		n, err := newBackup(ctx, tx, m, "scheduled", nil, by)
+		n, err := newBackup(ctx, tx, m, "scheduled", nil, to, by)
 		if err != nil {
 			return none, err
 		}

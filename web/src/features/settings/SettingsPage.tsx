@@ -4,6 +4,7 @@ import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { Button, ConfirmDialog, EntryList, FieldRow, Form, FormActions, Notice, NumberField, Page, Row, Section, SwitchField, Text, TextField } from "@/components";
 import { KeyDialog, sourceNames } from "../plugins/sources";
 import { QueryView } from "../QueryView";
+import { BackupStorage } from "./BackupStorage";
 
 export function SettingsPage() {
   const retention = useQuery(queries.retention());
@@ -11,6 +12,7 @@ export function SettingsPage() {
   return (
     <Page title="Settings">
       <PluginSources />
+      <BackupStorage />
       <QueryView query={retention}>{(r) => <Retention key={JSON.stringify(r)} saved={r} />}</QueryView>
       <QueryView query={wireguard}>{(w) => <PrivateNetwork key={w.subnet} saved={w} />}</QueryView>
     </Page>

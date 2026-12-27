@@ -47,7 +47,7 @@ function onJob(client: QueryClient, job: Schema["Job"]) {
 
 /** A finished job can change settings, plugins, proxies, volumes, backups and free memory. */
 function refresh(client: QueryClient) {
-  for (const key of ["instances", "instance", "hosts", "host", "volumes", "backups", "groups", "schedules"]) void client.invalidateQueries({ queryKey: [key] });
+  for (const key of ["instances", "instance", "hosts", "host", "volumes", "backups", "backup-storage", "groups", "schedules"]) void client.invalidateQueries({ queryKey: [key] });
 }
 
 /** Follows the event stream while the console is open. Returns whether it is connected. */

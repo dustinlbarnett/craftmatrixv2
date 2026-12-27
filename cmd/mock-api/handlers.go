@@ -241,12 +241,21 @@ func (m *mock) schedule(q *req) obj {
 	} else if keep == nil {
 		stop(400, "invalid_request", "Say how many backups to keep")
 	}
+	storage, onHost := in["storage_id"], in["keep_on_host"] != false
+	if action == "restart" {
+		storage = nil
+	}
+	if storage == nil {
+		onHost = true
+	} else {
+		m.find("backup_storage", storage.(string))
+	}
 	enabled := orDefault(in, "enabled", true)
 	var next any
 	if enabled == true {
 		next = ts(c.Next(time.Now().In(loc)))
 	}
-	return obj{"name": in["name"], "action": action, "keep": keep, "target": t, "cron": in["cron"], "timezone": in["timezone"], "enabled": enabled,
+	return obj{"name": in["name"], "action": action, "keep": keep, "storage_id": storage, "keep_on_host": onHost, "target": t, "cron": in["cron"], "timezone": in["timezone"], "enabled": enabled,
 		"warning_seconds": orDefault(in, "warning_seconds", 300), "next_run_at": next, "updated_by": nameOf(q.user)}
 }
 
@@ -407,12 +416,17 @@ func (m *mock) handlers() map[string]handlerFunc {
 			}
 		}
 		for _, b := range m.t["backups"] {
-			if b["host_id"] == q.id() && q.URL.Query().Get("abandon_volumes") != "true" {
+			if b["host_id"] == q.id() && !copyReady(b) && q.URL.Query().Get("abandon_volumes") != "true" {
 				stop(409, "host_not_empty", "The host still has backups")
 			}
 		}
 		m.audit("user", q.user, q.op, "host", host, "succeeded")
-		m.drop("backups", func(o obj) bool { return o["host_id"] == q.id() })
+		m.drop("backups", func(o obj) bool { return o["host_id"] == q.id() && !copyReady(o) })
+		for _, b := range m.t["backups"] {
+			if b["host_id"] == q.id() {
+				b["on_host"] = false
+			}
+		}
 		m.drop("hosts", func(o obj) bool { return o["id"] == q.id() })
 		m.drop("volumes", func(o obj) bool { return o["host_id"] == q.id() })
 		return nil
@@ -586,6 +600,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 	}
 
 	m.backupHandlers(h)
+	m.storageHandlers(h)
 
 	// Proxies
 	m.proxyHandlers(h)

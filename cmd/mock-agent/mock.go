@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -19,6 +21,7 @@ import (
 
 	"craftmatrix/contracts"
 	"craftmatrix/internal/mocklog"
+	"craftmatrix/internal/platform/s3"
 	"craftmatrix/internal/speccheck"
 	"craftmatrix/pkg/enroll"
 )
@@ -84,6 +87,7 @@ var steps = map[string][]string{
 	"manage_players":     {"run_commands"},
 	"delete_volume":      {"delete_volume"},
 	"backup":             {"pause_saving", "copy_files", "resume_saving"},
+	"upload_backup":      {"upload"},
 	"restore_backup":     {"unpack_backup", "warn_players", "save_world", "stop", "restore_files", "write_config", "start", "health_check"},
 }
 
@@ -93,7 +97,7 @@ var failAt = map[string]string{
 	"start_failed": "start", "health_check_failed": "health_check", "stop_timeout": "stop",
 	"archive_invalid": "unpack", "config_rolled_back": "health_check", "volume_missing": "create_volume",
 	"volume_in_use": "delete_volume", "plugin_file_missing": "check_files", "plugin_file_conflict": "check_files",
-	"backup_missing": "unpack_backup",
+	"backup_missing": "unpack_backup", "upload_failed": "upload", "download_failed": "fetch_backup",
 }
 
 func fail(w http.ResponseWriter, status int, code, msg string) {
@@ -337,7 +341,9 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 		}
 	case action == "manage_players" && inst.State != "running":
 		code = "not_running"
-	case action == "restore_backup" && m.backups[in["backup_id"].(string)] == nil:
+	case action == "upload_backup" && m.backups[in["backup_id"].(string)] == nil:
+		code = "upload_failed"
+	case action == "restore_backup" && in["download"] == nil && m.backups[in["backup_id"].(string)] == nil:
 		code = "backup_missing"
 	case action == "sync_plugins" && !m.have(in["plugins"]):
 		code = "plugin_file_missing"
@@ -364,6 +370,9 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 	}
 	if at := slices.Index(names, "start"); at >= 0 && inst != nil && inst.Files.Waiting() && action != "restore_backup" {
 		names = slices.Insert(names, at, "write_files")
+	}
+	if in["download"] != nil {
+		names = slices.Insert(names, 0, "fetch_backup")
 	}
 	list := make([]any, len(names))
 	isProxy := inst != nil && inst.Spec["kind"] == "proxy"
@@ -410,6 +419,7 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 	}
 	failStep := failAt[code]
 	known := false
+	var tags []string
 	for _, s := range list {
 		known = known || s.(obj)["name"] == failStep && s.(obj)["state"] == "pending"
 	}
@@ -432,6 +442,18 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 			return
 		}
 		time.Sleep(m.step)
+		if code == "" && st["name"] == "upload" {
+			if tags = sendCopy(in["urls"].([]any)); tags == nil {
+				code = "upload_failed"
+			}
+		}
+		if code == "" && st["name"] == "fetch_backup" && !fetchCopy(in["download"].(obj)["url"].(string)) {
+			code = "download_failed"
+		}
+		if code != "" {
+			failStep = failAt[code]
+			known = known || failStep == st["name"]
+		}
 		if code != "" && (st["name"] == failStep || !known) {
 			set(func() {
 				st["state"] = "failed"
@@ -512,9 +534,17 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 			}
 		case "backup":
 			m.backups[in["backup_id"].(string)] = obj{"plugins": slices.Clone(inst.Plugins)}
-			result["size_bytes"] = 412 << 20
+			result["size_bytes"] = len(mocklog.ArchiveFile())
+		case "upload_backup":
+			sum := sha256.Sum256(mocklog.ArchiveFile())
+			result["size_bytes"], result["parts"], result["sha256"] = len(mocklog.ArchiveFile()), tags, hex.EncodeToString(sum[:])
+			result["info"] = m.backups[in["backup_id"].(string)]
 		case "restore_backup":
-			inst.Plugins, _ = m.backups[in["backup_id"].(string)]["plugins"].([]any)
+			from := m.backups[in["backup_id"].(string)]
+			if d, ok := in["download"].(obj); ok {
+				from = d["info"].(obj)
+			}
+			inst.Plugins, _ = from["plugins"].([]any)
 			inst.Revision, inst.Staged = int(in["revision"].(float64)), nil
 			for path := range inst.Files {
 				inst.Files.Discard(path)
@@ -889,4 +919,29 @@ func (m *mock) controls() http.Handler {
 		w.WriteHeader(204)
 	})
 	return mux
+}
+
+// sendCopy sends the only part that the small archive has. It returns nil if the
+// storage does not take it.
+func sendCopy(urls []any) []string {
+	b := mocklog.ArchiveFile()
+	if len(urls) != 1 {
+		return nil
+	}
+	res, err := s3.Send(context.Background(), "PUT", urls[0].(string), bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		return nil
+	}
+	res.Body.Close()
+	return []string{res.Header.Get("ETag")}
+}
+
+func fetchCopy(url string) bool {
+	in, err := s3.Fetch(context.Background(), url, 0)
+	if err != nil {
+		return false
+	}
+	defer in.Close()
+	b, err := io.ReadAll(in)
+	return err == nil && bytes.Equal(b, mocklog.ArchiveFile())
 }

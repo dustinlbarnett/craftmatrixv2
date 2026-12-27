@@ -68,6 +68,9 @@ func (o *Ops) change(ctx context.Context, p *core.Progress, r Record, steps []st
 		secret := c.proxy.ForwardingSecret
 		a.next.Spec.ForwardingSecret = &secret
 	}
+	if c.in.Download != nil {
+		defer os.Remove(a.fetched())
+	}
 	a.rec.Trial = &Trial{Start: c.goal}
 	if err := a.save(); err != nil {
 		return nil, err
@@ -108,6 +111,8 @@ func (a *attempt) step(ctx context.Context, p *core.Progress, name string) (stri
 			err = a.save()
 		}
 		return msg, err
+	case "fetch_backup":
+		return a.fetchBackup(ctx, func(s string) { p.Note(name, s) })
 	case "unpack_backup":
 		return a.unpackBackup(ctx)
 	case "restore_files":

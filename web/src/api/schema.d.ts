@@ -844,9 +844,10 @@ export interface paths {
         put?: never;
         /**
          * Back up all files of a server or proxy, without stopping it
-         * @description The file stays on the host. It is listed as `creating` at once, and as
-         *     `ready` when the job succeeds. If the job fails, it disappears again.
-         *     Saving is paused while a running server is copied.
+         * @description It is listed as `creating` at once, and as `ready` when the job
+         *     succeeds. If the job fails, it disappears again. Saving is paused while a
+         *     running server is copied. With a `storage_id`, an `upload_backup` job
+         *     then copies the file to that storage.
          */
         post: operations["createBackup"];
         delete?: never;
@@ -869,7 +870,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a backup for good
-         * @description If the host is offline, the file is deleted when it is back.
+         * @description The copy in a storage goes too. If the host or the storage cannot be reached, that part is deleted when it can.
          */
         delete: operations["deleteBackup"];
         options?: never;
@@ -912,8 +913,9 @@ export interface paths {
         put?: never;
         /**
          * Replace all files of a server or proxy with those of a backup
-         * @description The target is the instance the backup is from, or another one on the
-         *     same host with the same software. What the platform manages stays as it
+         * @description The target is the instance the backup is from, or another one with the
+         *     same software. It has to be on the same host, unless the backup has a
+         *     `ready` copy in a storage, which the target's host then downloads. What the platform manages stays as it
          *     is now: memory and other settings, ports, and the servers of a proxy.
          *     Plugins go back to those of the backup, and plugin and file changes that
          *     wait for a restart are dropped.
@@ -926,6 +928,80 @@ export interface paths {
          */
         post: operations["restoreBackup"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backups/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy a backup that is on its host to a storage, or try a failed copy again now
+         * @description A backup has at most one copy. Its `upload_backup` job starts within
+         *     seconds, or once the host is back and has sent the copies before it.
+         */
+        post: operations["copyBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup-storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cloud storage for copies of backups. The secret keys are never returned */
+        get: operations["listBackupStorage"];
+        put?: never;
+        /**
+         * Add a bucket at any provider that speaks the S3 protocol
+         * @description Stores, reads and deletes a small object in the bucket first. If that does
+         *     not work, nothing is saved and the call fails with `storage_refused`.
+         */
+        post: operations["createBackupStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup-storage/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a storage, for example its keys
+         * @description Checks the bucket like `createBackupStorage`. The endpoint and the bucket
+         *     cannot change while there are copies in it (`in_use`).
+         */
+        put: operations["replaceBackupStorage"];
+        post?: never;
+        /**
+         * Remove a storage from the platform
+         * @description Fails with `in_use` while a schedule uses it, and while it has copies unless
+         *     `abandon_copies` is true. Those copies then stay in the bucket, and the
+         *     platform forgets them. A backup that is nowhere else leaves the list.
+         */
+        delete: operations["deleteBackupStorage"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1645,7 +1721,7 @@ export interface components {
              * @description Stable value for program logic
              * @enum {string}
              */
-            code: "invalid_request" | "unauthenticated" | "mfa_required" | "forbidden" | "csrf_failed" | "not_found" | "conflict" | "name_taken" | "in_use" | "instance_busy" | "wrong_state" | "host_offline" | "host_not_empty" | "insufficient_capacity" | "port_unavailable" | "unsupported_software" | "already_behind_proxy" | "eula_not_accepted" | "world_upgrade_not_confirmed" | "world_downgrade" | "forwarding_change_not_confirmed" | "confirmation_mismatch" | "last_admin" | "too_large" | "offset_mismatch" | "enrollment_failed" | "agent_unreachable" | "agent_outdated" | "stale_revision" | "locked_setting" | "file_not_allowed" | "plugin_incompatible" | "missing_dependency" | "plugin_locked" | "plugin_manual_download" | "download_mismatch" | "source_unavailable" | "source_key_missing" | "source_key_rejected" | "rate_limited" | "internal";
+            code: "invalid_request" | "unauthenticated" | "mfa_required" | "forbidden" | "csrf_failed" | "not_found" | "conflict" | "name_taken" | "in_use" | "instance_busy" | "wrong_state" | "host_offline" | "host_not_empty" | "insufficient_capacity" | "port_unavailable" | "unsupported_software" | "already_behind_proxy" | "eula_not_accepted" | "world_upgrade_not_confirmed" | "world_downgrade" | "forwarding_change_not_confirmed" | "confirmation_mismatch" | "last_admin" | "too_large" | "offset_mismatch" | "enrollment_failed" | "agent_unreachable" | "agent_outdated" | "stale_revision" | "locked_setting" | "file_not_allowed" | "plugin_incompatible" | "missing_dependency" | "plugin_locked" | "plugin_manual_download" | "download_mismatch" | "source_unavailable" | "source_key_missing" | "source_key_rejected" | "storage_refused" | "rate_limited" | "internal";
             /** @description Plain text that can be shown to the user */
             message: string;
             details?: {
@@ -2386,7 +2462,10 @@ export interface components {
         Backup: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description The host it was made on
+             */
             host_id: string;
             /**
              * Format: uuid
@@ -2404,7 +2483,7 @@ export interface components {
             origin: "manual" | "scheduled" | "before_restore";
             note: string | null;
             /**
-             * @description `deleting` waits for the host
+             * @description `deleting` waits for the host or the storage
              * @enum {string}
              */
             state: "creating" | "ready" | "deleting";
@@ -2419,12 +2498,96 @@ export interface components {
             created_by: string;
             /** Format: date-time */
             created_at: string;
+            /** @description False once the file is only in the storage */
+            on_host: boolean;
+            /** @description False deletes the file on the host as soon as the copy is ready */
+            keep_on_host: boolean;
+            copy: components["schemas"]["BackupCopy"] | null;
+        };
+        BackupCopy: {
+            /** Format: uuid */
+            storage_id: string;
+            storage_name: string;
+            /**
+             * @description `waiting` is before the first try, and between two tries. After four
+             *     that did not work it is `failed`, and only `copyBackup` tries again.
+             * @enum {string}
+             */
+            state: "waiting" | "uploading" | "finishing" | "ready" | "failed";
+            /** @description Why the last try did not work */
+            error: string | null;
+            /** Format: date-time */
+            retry_at: string | null;
+        };
+        BackupCopyRequest: {
+            /** Format: uuid */
+            storage_id: string;
+            /** @default true */
+            keep_on_host?: boolean;
+        };
+        /**
+         * @description Only for display. All of them are used in the same way
+         * @enum {string}
+         */
+        BackupStorageProvider: "aws" | "backblaze" | "cloudflare" | "wasabi" | "digitalocean" | "other";
+        BackupStorage: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            provider: components["schemas"]["BackupStorageProvider"];
+            endpoint: string;
+            region: string;
+            bucket: string;
+            prefix: string;
+            access_key_id: string;
+            upload_limit_mbit: number | null;
+            /** @description Backups that have a copy here */
+            copies: number;
+            /** Format: int64 */
+            copies_bytes: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        BackupStorageList: {
+            items: components["schemas"]["BackupStorage"][];
+        };
+        BackupStorageWrite: {
+            name: string;
+            provider: components["schemas"]["BackupStorageProvider"];
+            /** @description Address without a path, e.g. https://s3.eu-central-1.amazonaws.com. Every host with backups must reach it too */
+            endpoint: string;
+            /** @description As the provider names it. `auto` for Cloudflare R2 */
+            region: string;
+            bucket: string;
+            /**
+             * @description Folder in the bucket
+             * @default
+             */
+            prefix?: string;
+            access_key_id: string;
+            /**
+             * Format: password
+             * @description Needed for a new storage. Without it, a change keeps the stored key
+             */
+            secret_access_key?: string;
+            /** @description For each host, so that players do not notice an upload */
+            upload_limit_mbit?: number | null;
         };
         BackupList: {
             items: components["schemas"]["Backup"][];
         };
         BackupCreate: {
             note?: string;
+            /**
+             * Format: uuid
+             * @description Also copies the backup to this storage
+             */
+            storage_id?: string | null;
+            /**
+             * @description Only counts with a storage
+             * @default true
+             */
+            keep_on_host?: boolean;
         };
         BackupRestore: {
             /** Format: uuid */
@@ -2606,6 +2769,16 @@ export interface components {
             action?: components["schemas"]["ScheduleAction"];
             /** @description Needed for a backup. How many of its newest backups are kept of each instance */
             keep?: number | null;
+            /**
+             * Format: uuid
+             * @description Copies every backup to this storage. An old backup is then only deleted once a newer copy is ready
+             */
+            storage_id?: string | null;
+            /**
+             * @description Only counts with a storage
+             * @default true
+             */
+            keep_on_host?: boolean;
             target: components["schemas"]["ScheduleTarget"];
             /** @description Five fields, e.g. "0 4 * * *" */
             cron: string;
@@ -2625,6 +2798,9 @@ export interface components {
             name: string;
             action: components["schemas"]["ScheduleAction"];
             keep: number | null;
+            /** Format: uuid */
+            storage_id: string | null;
+            keep_on_host: boolean;
             target: components["schemas"]["ScheduleTarget"];
             cron: string;
             timezone: string;
@@ -2652,7 +2828,7 @@ export interface components {
             }[];
         };
         /** @enum {string} */
-        JobType: "deploy" | "import" | "start" | "stop" | "restart" | "kill" | "remove" | "configure_instance" | "configure_proxy" | "sync_plugins" | "manage_players" | "delete_volume" | "backup" | "restore_backup";
+        JobType: "deploy" | "import" | "start" | "stop" | "restart" | "kill" | "remove" | "configure_instance" | "configure_proxy" | "sync_plugins" | "manage_players" | "delete_volume" | "backup" | "restore_backup" | "upload_backup";
         /** @enum {string} */
         JobState: "waiting" | "queued" | "running" | "disconnected" | "succeeded" | "failed" | "canceled" | "skipped";
         JobStep: {
@@ -4465,6 +4641,129 @@ export interface operations {
         };
         responses: {
             202: components["responses"]["BatchAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    copyBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupCopyRequest"];
+            };
+        };
+        responses: {
+            /** @description Waiting to be copied */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Backup"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listBackupStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Storage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupStorageList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createBackupStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupStorageWrite"];
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupStorage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    replaceBackupStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupStorageWrite"];
+            };
+        };
+        responses: {
+            /** @description Changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupStorage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteBackupStorage: {
+        parameters: {
+            query?: {
+                abandon_copies?: boolean;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             default: components["responses"]["Error"];
         };
     };

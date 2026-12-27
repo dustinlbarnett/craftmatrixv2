@@ -54,6 +54,7 @@ type mock struct {
 	backedUp  map[string][]obj  // backup id to its plugins
 	backupOf  map[string]string // job id to the backup it makes
 	madeBy    map[string]any    // backup id to its schedule
+	copyOf    map[string]obj    // job id to the copy it makes
 	onDone    map[string]func() // job id to its effect on success
 }
 

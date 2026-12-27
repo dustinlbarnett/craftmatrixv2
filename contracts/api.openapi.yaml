@@ -803,9 +803,10 @@ paths:
       x-min-role: operator
       summary: Back up all files of a server or proxy, without stopping it
       description: |
-        The file stays on the host. It is listed as `creating` at once, and as
-        `ready` when the job succeeds. If the job fails, it disappears again.
-        Saving is paused while a running server is copied.
+        It is listed as `creating` at once, and as `ready` when the job
+        succeeds. If the job fails, it disappears again. Saving is paused while a
+        running server is copied. With a `storage_id`, an `upload_backup` job
+        then copies the file to that storage.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BackupCreate'}}}}
       responses:
         '202': {$ref: '#/components/responses/JobAccepted'}
@@ -818,7 +819,7 @@ paths:
       x-module: M3
       x-min-role: admin
       summary: Delete a backup for good
-      description: If the host is offline, the file is deleted when it is back.
+      description: The copy in a storage goes too. If the host or the storage cannot be reached, that part is deleted when it can.
       responses:
         '204': {description: Deleted}
         default: {$ref: '#/components/responses/Error'}
@@ -843,8 +844,9 @@ paths:
       x-min-role: admin
       summary: Replace all files of a server or proxy with those of a backup
       description: |
-        The target is the instance the backup is from, or another one on the
-        same host with the same software. What the platform manages stays as it
+        The target is the instance the backup is from, or another one with the
+        same software. It has to be on the same host, unless the backup has a
+        `ready` copy in a storage, which the target's host then downloads. What the platform manages stays as it
         is now: memory and other settings, ports, and the servers of a proxy.
         Plugins go back to those of the backup, and plugin and file changes that
         wait for a restart are dropped.
@@ -857,6 +859,74 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BackupRestore'}}}}
       responses:
         '202': {$ref: '#/components/responses/BatchAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /backups/{id}/copy:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: copyBackup
+      tags: [backups]
+      x-module: M3
+      x-min-role: admin
+      summary: Copy a backup that is on its host to a storage, or try a failed copy again now
+      description: |
+        A backup has at most one copy. Its `upload_backup` job starts within
+        seconds, or once the host is back and has sent the copies before it.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BackupCopyRequest'}}}}
+      responses:
+        '200': {description: Waiting to be copied, content: {application/json: {schema: {$ref: '#/components/schemas/Backup'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /backup-storage:
+    get:
+      operationId: listBackupStorage
+      tags: [backups]
+      x-module: M3
+      x-min-role: operator
+      summary: Cloud storage for copies of backups. The secret keys are never returned
+      responses:
+        '200': {description: Storage, content: {application/json: {schema: {$ref: '#/components/schemas/BackupStorageList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createBackupStorage
+      tags: [backups]
+      x-module: M3
+      x-min-role: admin
+      summary: Add a bucket at any provider that speaks the S3 protocol
+      description: |
+        Stores, reads and deletes a small object in the bucket first. If that does
+        not work, nothing is saved and the call fails with `storage_refused`.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BackupStorageWrite'}}}}
+      responses:
+        '201': {description: Added, content: {application/json: {schema: {$ref: '#/components/schemas/BackupStorage'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /backup-storage/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      operationId: replaceBackupStorage
+      tags: [backups]
+      x-module: M3
+      x-min-role: admin
+      summary: Change a storage, for example its keys
+      description: |
+        Checks the bucket like `createBackupStorage`. The endpoint and the bucket
+        cannot change while there are copies in it (`in_use`).
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BackupStorageWrite'}}}}
+      responses:
+        '200': {description: Changed, content: {application/json: {schema: {$ref: '#/components/schemas/BackupStorage'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: deleteBackupStorage
+      tags: [backups]
+      x-module: M3
+      x-min-role: admin
+      summary: Remove a storage from the platform
+      description: |
+        Fails with `in_use` while a schedule uses it, and while it has copies unless
+        `abandon_copies` is true. Those copies then stay in the bucket, and the
+        platform forgets them. A backup that is nowhere else leaves the list.
+      parameters:
+        - {name: abandon_copies, in: query, schema: {type: boolean, default: false}}
+      responses:
+        '204': {description: Removed}
         default: {$ref: '#/components/responses/Error'}
 
   # -------------------------------------------------------------- M3 proxies
@@ -1472,7 +1542,7 @@ components:
                  port_unavailable, unsupported_software, already_behind_proxy, eula_not_accepted,
                  world_upgrade_not_confirmed, world_downgrade, forwarding_change_not_confirmed, confirmation_mismatch, last_admin, too_large,
                  offset_mismatch, enrollment_failed, agent_unreachable, agent_outdated, stale_revision, locked_setting, file_not_allowed, plugin_incompatible, missing_dependency, plugin_locked,
-                 plugin_manual_download, download_mismatch, source_unavailable, source_key_missing, source_key_rejected, rate_limited, internal]
+                 plugin_manual_download, download_mismatch, source_unavailable, source_key_missing, source_key_rejected, storage_refused, rate_limited, internal]
         message: {type: string, description: Plain text that can be shown to the user}
         details: {type: object, additionalProperties: true}
     Role: {type: string, enum: [viewer, operator, admin]}
@@ -2185,10 +2255,10 @@ components:
 
     Backup:
       type: object
-      required: [id, host_id, instance_id, volume_id, name, kind, software, minecraft_version, origin, note, state, size_bytes, delete_after, created_by, created_at]
+      required: [id, host_id, instance_id, volume_id, name, kind, software, minecraft_version, origin, note, state, size_bytes, delete_after, created_by, created_at, on_host, keep_on_host, copy]
       properties:
         id: {type: string, format: uuid}
-        host_id: {type: string, format: uuid}
+        host_id: {type: string, format: uuid, description: The host it was made on}
         instance_id: {type: string, format: uuid, description: The one it was made of. It can be removed since}
         volume_id: {type: string, format: uuid}
         name: {type: string, description: Name of the instance at that time}
@@ -2197,17 +2267,81 @@ components:
         minecraft_version: {type: string, nullable: true}
         origin: {type: string, enum: [manual, scheduled, before_restore]}
         note: {type: string, nullable: true}
-        state: {type: string, enum: [creating, ready, deleting], description: '`deleting` waits for the host'}
+        state: {type: string, enum: [creating, ready, deleting], description: '`deleting` waits for the host or the storage'}
         size_bytes: {type: integer, format: int64, nullable: true}
         delete_after: {type: string, format: date-time, nullable: true, description: Set for the one that a restore makes first. It is kept for 7 days}
         created_by: {type: string, description: User or schedule}
         created_at: {type: string, format: date-time}
+        on_host: {type: boolean, description: False once the file is only in the storage}
+        keep_on_host: {type: boolean, description: False deletes the file on the host as soon as the copy is ready}
+        copy:
+          type: object
+          nullable: true
+          allOf: [{$ref: '#/components/schemas/BackupCopy'}]
+    BackupCopy:
+      type: object
+      required: [storage_id, storage_name, state, error, retry_at]
+      properties:
+        storage_id: {type: string, format: uuid}
+        storage_name: {type: string}
+        state:
+          type: string
+          enum: [waiting, uploading, finishing, ready, failed]
+          description: |
+            `waiting` is before the first try, and between two tries. After four
+            that did not work it is `failed`, and only `copyBackup` tries again.
+        error: {type: string, nullable: true, description: Why the last try did not work}
+        retry_at: {type: string, format: date-time, nullable: true}
+    BackupCopyRequest:
+      type: object
+      additionalProperties: false
+      required: [storage_id]
+      properties:
+        storage_id: {type: string, format: uuid}
+        keep_on_host: {type: boolean, default: true}
+    BackupStorageProvider:
+      type: string
+      enum: [aws, backblaze, cloudflare, wasabi, digitalocean, other]
+      description: Only for display. All of them are used in the same way
+    BackupStorage:
+      type: object
+      required: [id, name, provider, endpoint, region, bucket, prefix, access_key_id, upload_limit_mbit, copies, copies_bytes, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        provider: {$ref: '#/components/schemas/BackupStorageProvider'}
+        endpoint: {type: string}
+        region: {type: string}
+        bucket: {type: string}
+        prefix: {type: string}
+        access_key_id: {type: string}
+        upload_limit_mbit: {type: integer, nullable: true}
+        copies: {type: integer, description: Backups that have a copy here}
+        copies_bytes: {type: integer, format: int64}
+        created_at: {type: string, format: date-time}
+    BackupStorageList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/BackupStorage'}}}}
+    BackupStorageWrite:
+      type: object
+      additionalProperties: false
+      required: [name, provider, endpoint, region, bucket, access_key_id]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 64}
+        provider: {$ref: '#/components/schemas/BackupStorageProvider'}
+        endpoint: {type: string, maxLength: 300, pattern: '^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$', description: 'Address without a path, e.g. https://s3.eu-central-1.amazonaws.com. Every host with backups must reach it too'}
+        region: {type: string, pattern: '^[A-Za-z0-9-]{1,64}$', description: 'As the provider names it. `auto` for Cloudflare R2'}
+        bucket: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{1,62}$'}
+        prefix: {type: string, maxLength: 200, default: '', pattern: '^([A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)?$', description: Folder in the bucket}
+        access_key_id: {type: string, minLength: 1, maxLength: 200}
+        secret_access_key: {type: string, format: password, minLength: 1, maxLength: 500, description: 'Needed for a new storage. Without it, a change keeps the stored key'}
+        upload_limit_mbit: {type: integer, minimum: 1, maximum: 100000, nullable: true, description: 'For each host, so that players do not notice an upload'}
     BackupList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Backup'}}}}
     BackupCreate:
       type: object
       additionalProperties: false
       properties:
         note: {type: string, maxLength: 200}
+        storage_id: {type: string, format: uuid, nullable: true, description: Also copies the backup to this storage}
+        keep_on_host: {type: boolean, default: true, description: Only counts with a storage}
     BackupRestore:
       type: object
       additionalProperties: false
@@ -2393,6 +2527,8 @@ components:
         name: {type: string, minLength: 1, maxLength: 64}
         action: {allOf: [{$ref: '#/components/schemas/ScheduleAction'}], default: restart}
         keep: {type: integer, minimum: 1, maximum: 100, nullable: true, description: 'Needed for a backup. How many of its newest backups are kept of each instance'}
+        storage_id: {type: string, format: uuid, nullable: true, description: Copies every backup to this storage. An old backup is then only deleted once a newer copy is ready}
+        keep_on_host: {type: boolean, default: true, description: Only counts with a storage}
         target: {$ref: '#/components/schemas/ScheduleTarget'}
         cron: {type: string, description: 'Five fields, e.g. "0 4 * * *"', pattern: '^\S+( \S+){4}$'}
         timezone: {type: string, description: IANA name}
@@ -2400,12 +2536,14 @@ components:
         enabled: {type: boolean, default: true}
     Schedule:
       type: object
-      required: [id, name, action, keep, target, cron, timezone, warning_seconds, enabled, next_run_at, updated_by]
+      required: [id, name, action, keep, storage_id, keep_on_host, target, cron, timezone, warning_seconds, enabled, next_run_at, updated_by]
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
         action: {$ref: '#/components/schemas/ScheduleAction'}
         keep: {type: integer, nullable: true}
+        storage_id: {type: string, format: uuid, nullable: true}
+        keep_on_host: {type: boolean}
         target: {$ref: '#/components/schemas/ScheduleTarget'}
         cron: {type: string}
         timezone: {type: string}
@@ -2432,7 +2570,7 @@ components:
 
     JobType:
       type: string
-      enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume, backup, restore_backup]
+      enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume, backup, restore_backup, upload_backup]
     JobState:
       type: string
       enum: [waiting, queued, running, disconnected, succeeded, failed, canceled, skipped]

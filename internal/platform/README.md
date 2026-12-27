@@ -8,7 +8,8 @@ Shared by all control plane modules, written and owned by M1.
 | `db` | Connection pool and migrations, including River's tables |
 | `secrets` | AES-256-GCM for the `_enc` columns |
 | `events` | The `/events` stream |
-| `db/dbtest`, `apitest` | An empty database for each test, and a client that checks every answer against the contract |
+| `s3` | Signed links and the few calls that copies of backups need, for any storage with the S3 protocol. The agent uses it too, but only with links |
+| `db/dbtest`, `apitest`, `s3/s3test` | An empty database for each test, and a client that checks every answer against the contract, and a small storage in memory |
 
 ## Adding a module
 

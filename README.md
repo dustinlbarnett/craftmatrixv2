@@ -120,6 +120,7 @@ The rest of this page is for people who work on the code. This repository holds 
 | [contracts/agent.openapi.yaml](contracts/agent.openapi.yaml) | The exact agent requests and responses |
 | [contracts/db/0001_init.sql](contracts/db/0001_init.sql) | The PostgreSQL tables, with the owning module on each |
 | [contracts/db/0002_backups.sql](contracts/db/0002_backups.sql) | What backups add to them |
+| [contracts/db/0003_backup_storage.sql](contracts/db/0003_backup_storage.sql) | What cloud storage for backups adds |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](docs/decisions.md).
 
@@ -130,7 +131,7 @@ Decisions behind the contracts, and the assumptions still open, are in [docs/dec
 | `contracts/`, `docs/`, `cmd/mock-api/`, `cmd/mock-agent/`, `internal/speccheck/`, `internal/mocklog/` | M0 |
 | `pkg/enroll/` | M0 draft, used by M2 and M4 |
 | `internal/identity/` | M1 |
-| `internal/platform/` | M1, shared by all control plane modules: `httpapi`, `db`, `secrets` and `events` |
+| `internal/platform/` | M1, shared by all control plane modules: `httpapi`, `db`, `secrets`, `events` and `s3`, which M5 uses too |
 | `internal/hosts/`, `internal/jobs/` | M2 |
 | `internal/lifecycle/` | M3 |
 | `cmd/agent/`, `internal/agent/core/` | M4 |
@@ -172,7 +173,7 @@ go run ./cmd/mock-agent    # http://127.0.0.1:9443/v1
 go test ./...
 ```
 
-- **Mock API**, for M7: has two hosts, a proxy with two servers, a group and a schedule. Sign in as `admin`, `operator` or `viewer` with password `mock-password` and code `000000`. New users and reset accounts have the same password, and must first choose a new one, which the mock ignores. Data is in memory. Schedules do not fire by themselves. It accepts any CurseForge key except `bad-key`.
+- **Mock API**, for M7: has two hosts, a proxy with two servers, a group and a schedule. Sign in as `admin`, `operator` or `viewer` with password `mock-password` and code `000000`. New users and reset accounts have the same password, and must first choose a new one, which the mock ignores. Data is in memory. Schedules do not fire by themselves. It accepts any CurseForge key except `bad-key`, and any secret key of a storage except `wrong`.
 - **Mock agent**, for M2 and M3: starts no containers. With `-token`, it waits for enrollment and then uses mutual TLS like a real agent. Without it, it serves plain HTTP.
 
 Both can simulate trouble. The mock agent's controls listen on `127.0.0.1:9444`.
@@ -184,6 +185,7 @@ Both can simulate trouble. The mock agent's controls listen on `127.0.0.1:9444`.
 | API | `POST /__mock/fail-next {"type":"restart","code":"config_rolled_back"}` | The next restart rejects staged plugins, settings and files |
 | API | `POST /__mock/fail-next {"type":"enroll","code":"enrollment_failed"}` | The next new host fails to enroll. `agent_unreachable` works too |
 | API | `POST /__mock/fail-next {"type":"configure_proxy","code":"config_rolled_back"}` | The next change to a proxy's servers fails and is undone |
+| API | `POST /__mock/fail-next {"type":"upload_backup","code":"upload_failed"}` | The next copy of a backup to a storage fails |
 | API | `POST /__mock/schedules/{id}/run` | Runs a schedule now |
 | API | `POST /__mock/reset` | Restores the sample data, ends all sessions and forgets running jobs |
 | Agent | `POST /__mock/fail-next {"action":"deploy","code":"image_pull_failed"}` | The next deployment fails |

@@ -145,7 +145,11 @@ func (s *Service) HostRemoved(ctx context.Context, tx pgx.Tx, hostID string, _ b
 	if _, err := tx.Exec(ctx, `UPDATE volumes SET state = 'deleted', deleted_at = now() WHERE host_id = $1 AND state <> 'deleted'`, hostID); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM backups WHERE host_id = $1`, hostID); err != nil {
+	// What is in a storage can still be restored on another host.
+	if _, err := tx.Exec(ctx, `UPDATE backups SET on_host = false, state = CASE WHEN copy_state IN ('finishing', 'ready') THEN state ELSE 'deleting' END WHERE host_id = $1`, hostID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM backups WHERE host_id = $1 AND state = 'deleting' AND upload_id IS NULL AND object_key IS NULL`, hostID); err != nil {
 		return nil, err
 	}
 	_, err := tx.Exec(ctx, `UPDATE proxy_backends SET host_id = NULL WHERE host_id = $1`, hostID)

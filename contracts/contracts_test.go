@@ -45,12 +45,12 @@ func enum(d *openapi3.T, schema string, props ...string) (out []string) {
 }
 
 // schema is every migration in order.
-var schema = Schema + SchemaBackups
+var schema = Schema + SchemaBackups + SchemaBackupStorage
 
 // sqlEnum reads the values of a column from the last statement that sets them.
 func sqlEnum(t *testing.T, table, column string) (out []string) {
 	body := regexp.MustCompile(`(?s)CREATE TABLE ` + table + ` \(.*?\n\);`).FindString(schema)
-	for _, change := range regexp.MustCompile(`(?s)ALTER TABLE `+table+` .*?;`).FindAllString(schema, -1) {
+	for _, change := range regexp.MustCompile(`(?s)ALTER TABLE `+table+`\s.*?;`).FindAllString(schema, -1) {
 		if strings.Contains(change, "CHECK ("+column+" IN") {
 			body = change
 		}
@@ -98,8 +98,8 @@ func TestFeatureMapIsComplete(t *testing.T) {
 			}
 		}
 	}
-	if features != 30 {
-		t.Errorf("found %d features, want 30", features)
+	if features != 31 {
+		t.Errorf("found %d features, want 31", features)
 	}
 	for col, names := range known {
 		for _, n := range names {
@@ -141,6 +141,8 @@ func TestSharedValuesAgree(t *testing.T) {
 		{"player actions", enum(api, "PlayerChange", "action"), enum(agent, "PlayerChange", "action")},
 		{"schedule actions", enum(api, "ScheduleAction"), sqlEnum(t, "schedules", "action")},
 		{"backup states", enum(api, "Backup", "state"), sqlEnum(t, "backups", "state")},
+		{"backup copy states", enum(api, "BackupCopy", "state"), sqlEnum(t, "backups", "copy_state")},
+		{"storage providers", enum(api, "BackupStorageProvider"), sqlEnum(t, "backup_storage", "provider")},
 		{"backup origins", enum(api, "Backup", "origin"), sqlEnum(t, "backups", "origin")},
 		{"port binding", enum(agent, "InstanceSpec", "network", "bind"), sqlEnum(t, "instance_ports", "bind")},
 	} {

@@ -28,6 +28,8 @@ type schedule struct {
 	Name           string     `json:"name"`
 	Action         string     `json:"action"`
 	Keep           *int       `json:"keep"` // newest backups of each instance
+	StorageID      *string    `json:"storage_id"`
+	KeepOnHost     bool       `json:"keep_on_host"`
 	Target         target     `json:"target"`
 	Cron           string     `json:"cron"`
 	Timezone       string     `json:"timezone"`
@@ -38,13 +40,13 @@ type schedule struct {
 }
 
 func querySchedules(ctx context.Context, q db.Querier, sql string, args ...any) ([]schedule, error) {
-	rows, err := q.Query(ctx, `SELECT s.id, s.name, s.action, s.keep, CASE WHEN s.group_id IS NULL THEN 'instance' ELSE 'group' END, coalesce(s.group_id, s.instance_id), s.cron, s.timezone,
+	rows, err := q.Query(ctx, `SELECT s.id, s.name, s.action, s.keep, s.storage_id, s.keep_on_host, CASE WHEN s.group_id IS NULL THEN 'instance' ELSE 'group' END, coalesce(s.group_id, s.instance_id), s.cron, s.timezone,
 		s.warning_seconds, s.enabled, s.next_run_at, (SELECT username FROM users WHERE id = s.updated_by) FROM schedules s`+sql, args...)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (x schedule, err error) {
-		err = row.Scan(&x.ID, &x.Name, &x.Action, &x.Keep, &x.Target.Type, &x.Target.ID, &x.Cron, &x.Timezone, &x.WarningSeconds, &x.Enabled, &x.NextRunAt, &x.UpdatedBy)
+		err = row.Scan(&x.ID, &x.Name, &x.Action, &x.Keep, &x.StorageID, &x.KeepOnHost, &x.Target.Type, &x.Target.ID, &x.Cron, &x.Timezone, &x.WarningSeconds, &x.Enabled, &x.NextRunAt, &x.UpdatedBy)
 		x.NextRunAt = utc(x.NextRunAt)
 		return x, err
 	})
@@ -77,17 +79,17 @@ func (x schedule) next(now time.Time) (*time.Time, error) {
 }
 
 func (s *Service) createSchedule(q *httpapi.Request) (any, error) {
-	return s.saveSchedule(q, `INSERT INTO schedules (name, instance_id, group_id, cron, timezone, warning_seconds, enabled, next_run_at, updated_by, action, keep)
-		SELECT $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 WHERE $1::uuid IS NULL RETURNING id`, nil)
+	return s.saveSchedule(q, `INSERT INTO schedules (name, instance_id, group_id, cron, timezone, warning_seconds, enabled, next_run_at, updated_by, action, keep, storage_id, keep_on_host)
+		SELECT $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14 WHERE $1::uuid IS NULL RETURNING id`, nil)
 }
 
 func (s *Service) replaceSchedule(q *httpapi.Request) (any, error) {
 	return s.saveSchedule(q, `UPDATE schedules SET name = $2, instance_id = $3, group_id = $4, cron = $5, timezone = $6, warning_seconds = $7, enabled = $8,
-		next_run_at = $9, updated_by = $10, action = $11, keep = $12, updated_at = now() WHERE id = $1 RETURNING id`, new(q.ID()))
+		next_run_at = $9, updated_by = $10, action = $11, keep = $12, storage_id = $13, keep_on_host = $14, updated_at = now() WHERE id = $1 RETURNING id`, new(q.ID()))
 }
 
 func (s *Service) saveSchedule(q *httpapi.Request, sql string, id *string) (any, error) {
-	in := schedule{Action: "restart", WarningSeconds: 300, Enabled: true}
+	in := schedule{Action: "restart", WarningSeconds: 300, Enabled: true, KeepOnHost: true}
 	if err := q.Bind(&in); err != nil {
 		return nil, err
 	}
@@ -99,7 +101,10 @@ func (s *Service) saveSchedule(q *httpapi.Request, sql string, id *string) (any,
 		return nil, httpapi.Invalid("Say how many backups to keep")
 	}
 	if in.Action != "backup" {
-		in.Keep = nil
+		in.Keep, in.StorageID = nil, nil
+	}
+	if in.StorageID == nil {
+		in.KeepOnHost = true
 	}
 	next, err := in.next(time.Now())
 	if err != nil {
@@ -128,8 +133,13 @@ func (s *Service) saveSchedule(q *httpapi.Request, sql string, id *string) (any,
 			}
 			group = &in.Target.ID
 		}
+		if in.StorageID != nil {
+			if _, err := lockStorage(ctx, tx, *in.StorageID); err != nil {
+				return err
+			}
+		}
 		var saved string
-		err := tx.QueryRow(ctx, sql, id, in.Name, server, group, in.Cron, in.Timezone, in.WarningSeconds, in.Enabled, next, q.User.ID, in.Action, in.Keep).Scan(&saved)
+		err := tx.QueryRow(ctx, sql, id, in.Name, server, group, in.Cron, in.Timezone, in.WarningSeconds, in.Enabled, next, q.User.ID, in.Action, in.Keep, in.StorageID, in.KeepOnHost).Scan(&saved)
 		if db.NotFound(err) {
 			return httpapi.NotFound("schedule")
 		}
@@ -265,11 +275,11 @@ func (s *Service) runSchedule(ctx context.Context, tx pgx.Tx, id string, now tim
 
 func (s *Service) startScheduled(ctx context.Context, tx pgx.Tx, x schedule, run *scheduleRun) error {
 	by := jobs.Requester{Name: x.Name, ScheduleID: x.ID}
-	p := params{WarningSeconds: x.WarningSeconds}
+	p, to := params{WarningSeconds: x.WarningSeconds}, copyTo{x.StorageID, &x.KeepOnHost}
 	if x.Target.Type == "group" {
 		start := func() (jobs.Batch, error) { return s.startGroup(ctx, tx, x.Target.ID, p, by) }
 		if x.Action == "backup" {
-			start = func() (jobs.Batch, error) { return s.startGroupBackup(ctx, tx, x.Target.ID, by) }
+			start = func() (jobs.Batch, error) { return s.startGroupBackup(ctx, tx, x.Target.ID, to, by) }
 		}
 		b, err := start()
 		run.BatchID = &b.ID
@@ -287,7 +297,7 @@ func (s *Service) startScheduled(ctx context.Context, tx pgx.Tx, x schedule, run
 	}
 	n := jobs.NewJob{Type: "restart", HostID: i.HostID, InstanceID: i.ID, Params: p}
 	if x.Action == "backup" {
-		if n, err = newBackup(ctx, tx, i.ID, "scheduled", nil, by); err != nil {
+		if n, err = newBackup(ctx, tx, i.ID, "scheduled", nil, to, by); err != nil {
 			return err
 		}
 	}

@@ -14,3 +14,6 @@ var Schema string
 
 //go:embed db/0002_backups.sql
 var SchemaBackups string
+
+//go:embed db/0003_backup_storage.sql
+var SchemaBackupStorage string

@@ -51,6 +51,7 @@ export const jobNames: Record<S["JobType"], string> = {
   delete_volume: "Delete data",
   backup: "Back up",
   restore_backup: "Restore a backup",
+  upload_backup: "Copy a backup",
 };
 
 /** The same, while it is happening. */
@@ -69,6 +70,7 @@ export const jobDoing: Record<S["JobType"], string> = {
   delete_volume: "Deleting data",
   backup: "Backing up",
   restore_backup: "Restoring a backup",
+  upload_backup: "Copying a backup",
 };
 
 const steps: Record<string, string> = {
@@ -92,6 +94,8 @@ const steps: Record<string, string> = {
   pause_saving: "Pause saving",
   copy_files: "Copy the files",
   resume_saving: "Resume saving",
+  upload: "Send it to the cloud storage",
+  fetch_backup: "Download the backup from the cloud storage",
   unpack_backup: "Unpack the backup",
   restore_files: "Replace the files",
 };
