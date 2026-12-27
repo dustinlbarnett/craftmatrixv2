@@ -181,6 +181,11 @@ func (m *mock) settingsHandlers(h map[string]handlerFunc) {
 			stop(409, "wrong_state", "This needs a running server")
 		}
 		changes := q.in["changes"].([]any)
+		for _, c := range changes {
+			if list, removes := sharedList(c.(obj)["action"]); removes && m.sharedEntry(list, c.(obj)["name"]) != nil {
+				stop(409, "wrong_state", c.(obj)["name"].(string)+" is on the list for all servers. Remove the name there")
+			}
+		}
 		return m.single(q, "manage_players", inst, func() { m.players[inst["id"].(string)].Apply(changes) })
 	}
 	file := func(q *req) (mocklog.Files, string) {

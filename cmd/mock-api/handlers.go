@@ -173,6 +173,9 @@ func (m *mock) create(q *req, hostID, kind, source string, vol obj) obj {
 	m.add("instances", inst)
 	m.newConfig(inst, nameOf(q.user), tpl["stop_timeout_seconds"])
 	m.players[inst["id"].(string)] = &mocklog.Players{Whitelist: mocklog.Strings(in["initial_whitelist"]), Operators: mocklog.Strings(in["initial_operators"])}
+	if tpl["kind"] == "server" {
+		m.shared[inst["id"].(string)] = m.shareAll()
+	}
 	if tpl["kind"] == "proxy" {
 		m.add("proxies", obj{"id": inst["id"], "revision": 1, "applied_revision": 1, "backends": []obj{}, "forced_hosts": []any{}})
 	}
@@ -602,6 +605,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 
 	m.backupHandlers(h)
 	m.storageHandlers(h)
+	m.sharedHandlers(h)
 
 	// Proxies
 	m.proxyHandlers(h)

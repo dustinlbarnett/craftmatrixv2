@@ -1,56 +1,92 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, queries, useAction, type Schema } from "@/api";
-import { Button, Columns, EntryList, Form, IconButton, Notice, Section, Text, TextField } from "@/components";
+import { Button, CheckboxField, Columns, EntryList, IconButton, Notice, Row, Section, Stack, Tag, Text, TextLink } from "@/components";
+import { AddPlayer } from "../players/AddPlayer";
+import { adding, together, type Entry, type ListName } from "../players/lists";
+import { useShare } from "../players/useShare";
 import { QueryView } from "../QueryView";
 import { useServer } from "./ServerPage";
 
 type Change = Schema["PlayerChange"];
+type OnChange = (c: Change) => Promise<unknown>;
 
 export function PlayersTab() {
   const server = useServer();
   const query = useQuery(queries.players(server.id));
+  const shared = useQuery(queries.sharedPlayers());
   const change = useAction((c: Change) => call(api.POST("/instances/{id}/players", { params: { path: { id: server.id } }, body: { changes: [c] } })), { changes: [["instance", server.id]] });
-  const off = server.state !== "running" || server.active_job_id !== null || change.isPending;
+  // The lists for all servers are on their way here with a job of their own.
+  const updating = shared.data?.servers.some((s) => s.instance_id === server.id && s.state === "waiting");
+  const off = server.state !== "running" || server.active_job_id !== null || updating || change.isPending;
   const list = { off, onChange: (c: Change) => change.mutateAsync(c) };
   return (
     <>
-      {server.state !== "running" && <Notice>Start the server to change these lists. They live in the server's own files.</Notice>}
+      {server.state !== "running" && <Notice>Start the server to change its own entries. They live in the server's own files. Changes for all servers reach it once it runs.</Notice>}
       <QueryView query={query}>
         {(p) => (
-          <Columns>
-            <Players {...list} title="Whitelist" add="whitelist_add" remove="whitelist_remove" names={p.whitelist.map((name) => ({ name }))}
-              hint={server.settings.whitelist_enabled ? "Only these players can join." : "The whitelist is off, so everyone can join. Turn it on under Settings."} />
-            <Players {...list} title="Operators" add="operator_add" remove="operator_remove" names={p.operators.map((name) => ({ name }))} hint="They can use every command in the game." />
-            <Players {...list} title="Bans" add="ban" remove="unban" names={p.bans} hint="They cannot join." reason />
-          </Columns>
+          <QueryView query={shared}>
+            {(all) => (
+              <Columns>
+                <Shareable {...list} list="whitelist" title="Whitelist" add="whitelist_add" remove="whitelist_remove" entries={together(p.whitelist.map((name) => ({ name })), all.whitelist)}
+                  hint={server.settings.whitelist_enabled ? "Only these players can join." : "The whitelist is off, so everyone can join. Turn it on under Settings."} />
+                <Operators {...list} names={p.operators} />
+                <Shareable {...list} list="bans" title="Bans" add="ban" remove="unban" entries={together(p.bans, all.bans)} hint="They cannot join." />
+              </Columns>
+            )}
+          </QueryView>
         )}
       </QueryView>
     </>
   );
 }
 
-function Players({ title, hint, names, add, remove, reason, off, onChange }: {
-  title: string; hint: string; names: { name: string; reason?: string | null }[]; add: Change["action"]; remove: Change["action"]; reason?: boolean; off: boolean; onChange: (c: Change) => Promise<unknown>;
-}) {
-  const [name, setName] = useState("");
-  const [why, setWhy] = useState("");
-  function submit() {
-    onChange({ action: add, name, ...(why ? { reason: why } : {}) }).then(() => { setName(""); setWhy(""); }, () => { /* already reported */ });
-  }
+function Operators({ names, off, onChange }: { names: string[]; off: boolean; onChange: OnChange }) {
   return (
-    <Section title={title} description={hint}>
-      <Form onSubmit={submit}>
+    <Section title="Operators" description="They can use every command in the game.">
+      <Stack>
         {names.length === 0 ? <Text tone="muted">Nobody</Text> : (
-          <EntryList label={title} entries={names.map((n) => ({
-            key: n.name, title: n.name, note: n.reason,
-            end: <IconButton icon="close" label={`Remove ${n.name} from ${title.toLowerCase()}`} disabled={off} onClick={() => void onChange({ action: remove, name: n.name }).catch(() => { /* already reported */ })} />,
+          <EntryList label="Operators" entries={names.map((name) => ({
+            key: name, title: name, end: <Remove name={name} from="operators" off={off} onClick={() => onChange({ action: "operator_remove", name })} />,
           }))} />
         )}
-        <TextField label="Player name" value={name} onChange={setName} pattern="[A-Za-z0-9_]{3,16}" maxLength={16} disabled={off} required />
-        {reason && <TextField label="Reason" value={why} onChange={setWhy} maxLength={100} disabled={off} optional />}
-        <Button submit icon={reason ? "ban" : "add"} disabled={off || !name}>{reason ? "Ban" : "Add"}</Button>
-      </Form>
+        <AddPlayer ban={false} off={off} onAdd={(p) => onChange({ action: "operator_add", ...p })} />
+      </Stack>
     </Section>
   );
+}
+
+/** A list of this server, with the entries that are meant for all servers. */
+function Shareable({ list, title, hint, entries, add, remove, off, onChange }: {
+  list: ListName; title: string; hint: string; entries: Entry[]; add: Change["action"]; remove: Change["action"]; off: boolean; onChange: OnChange;
+}) {
+  const [everywhere, setEverywhere] = useState(true);
+  const share = useShare();
+  const own = entries.filter((e) => !e.shared);
+  return (
+    <Section title={title} description={hint}>
+      <Stack>
+        {entries.length === 0 ? <Text tone="muted">Nobody</Text> : (
+          <EntryList label={title} entries={entries.map((e) => ({
+            key: e.name, title: e.name, note: [e.reason, e.here ? null : "Not on this server yet"].filter(Boolean).join(". "),
+            end: e.shared ? <Tag>All servers</Tag> : (
+              <Row>
+                <IconButton icon="everywhere" label={`Use ${e.name} on all servers`} disabled={share.isPending} onClick={() => share.mutate(adding(list, [e]))} />
+                <Remove name={e.name} from={title.toLowerCase()} off={off} onClick={() => onChange({ action: remove, name: e.name })} />
+              </Row>
+            ),
+          }))} />
+        )}
+        {own.length > 1 && <Row><Button small icon="everywhere" disabled={share.isPending} onClick={() => share.mutate(adding(list, own.slice(0, 1000)))}>Use all on all servers</Button></Row>}
+        {own.length < entries.length && <Text tone="muted" size="small">Remove names for all servers under <TextLink to="/players">Bans and whitelist</TextLink>.</Text>}
+        <AddPlayer ban={list === "bans"} off={off && !everywhere} busy={share.isPending} onAdd={(p) => (everywhere ? share.mutateAsync(adding(list, [p])) : onChange({ action: add, ...p }))}>
+          <CheckboxField label="On all servers" checked={everywhere} onChange={setEverywhere} />
+        </AddPlayer>
+      </Stack>
+    </Section>
+  );
+}
+
+function Remove({ name, from, off, onClick }: { name: string; from: string; off: boolean; onClick: () => Promise<unknown> }) {
+  return <IconButton icon="close" label={`Remove ${name} from ${from}`} disabled={off} onClick={() => void onClick().catch(() => { /* already reported */ })} />;
 }

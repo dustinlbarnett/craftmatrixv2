@@ -123,6 +123,7 @@ The rest of this page is for people who work on the code. This repository holds 
 | [contracts/db/0003_backup_storage.sql](contracts/db/0003_backup_storage.sql) | What cloud storage for backups adds |
 | [contracts/db/0004_agent_updates.sql](contracts/db/0004_agent_updates.sql) | What agent updates from the console add |
 | [contracts/db/0005_version_changes.sql](contracts/db/0005_version_changes.sql) | What changing the version of a server adds |
+| [contracts/db/0006_shared_players.sql](contracts/db/0006_shared_players.sql) | What bans and a whitelist for all servers add |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](docs/decisions.md).
 
