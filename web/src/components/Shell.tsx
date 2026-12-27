@@ -1,6 +1,6 @@
 import { Dialog as Radix } from "radix-ui";
 import { Menu as MenuIcon, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Link, NavLink } from "react-router";
 import { icons, type IconName } from "./icons";
 import css from "./Shell.module.css";
@@ -47,6 +47,27 @@ function Account({ children, version, onPick }: { children: ReactNode; version?:
     <div className={css.account}>
       {children}
       {version && <Link to="/about" className={css.version} onClick={onPick}>Version {version}</Link>}
+    </div>
+  );
+}
+
+/** A few choices side by side in the navigation, of which one is on. `label` says more than `text` and contains it. */
+export function NavChoice<T extends string>({ label, value, onChange, options }: {
+  label: string; value: T; onChange: (value: T) => void; options: { value: T; text: string; label: string; icon: IconName }[];
+}) {
+  const name = useId();
+  return (
+    <div role="radiogroup" aria-label={label} className={css.segments}>
+      {options.map((o) => {
+        const Icon = icons[o.icon];
+        return (
+          <label key={o.value} className={css.segment} title={o.label}>
+            <input type="radio" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} aria-label={o.label} />
+            <Icon size={15} aria-hidden="true" />
+            {o.text}
+          </label>
+        );
+      })}
     </div>
   );
 }

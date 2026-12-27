@@ -1,0 +1,269 @@
+/*
+ * The colors of Minecraft biomes. Each works in light and dark mode. What a biome does not
+ * set, such as the colors for good and bad, comes from the default look, so that a warning is
+ * the same everywhere.
+ */
+
+/* Forest: oak leaves, moss and dark wood */
+[data-theme="forest"] {
+  --color-canvas: light-dark(#f1f5ec, #0f140c);
+  --color-surface: light-dark(#fdfefb, #171e13);
+  --color-surface-sunken: light-dark(#e8eee1, #11170e);
+  --color-surface-hover: light-dark(#eff5e8, #1f281a);
+  --color-border: light-dark(#d5dfca, #2c3825);
+  --color-border-strong: light-dark(#7c8c6c, #6c7d5f);
+
+  --color-nav: light-dark(#223319, #0a0f07);
+  --color-nav-text: light-dark(#c5d4b7, #b2c2a5);
+  --color-nav-strong: #ffffff;
+  --color-nav-active: light-dark(#39522b, #22301a);
+  --color-nav-mark: #93d15f;
+  --color-nav-mark-soft: #5d8f3a;
+
+  --color-text: light-dark(#182012, #e9f0e2);
+  --color-text-muted: light-dark(#546249, #a0b093);
+
+  --color-accent: light-dark(#35691c, #98d468);
+  --color-accent-hover: light-dark(#274f14, #b6e690);
+  --color-accent-soft: light-dark(#e2f0d6, #22361a);
+  --color-on-accent: light-dark(#ffffff, #12230a);
+
+  --color-data-track: light-dark(#dfe7d6, #28331f);
+  --color-data-grid: light-dark(#e2e9da, #263020);
+  --color-picture: light-dark(#dfe7d6, #4f5f44);
+
+  --color-console: #10160d;
+  --color-console-text: #dde8d3;
+  --color-console-muted: #93a585;
+}
+
+/* Desert: sand, sandstone and cactus */
+[data-theme="desert"] {
+  --color-canvas: light-dark(#f8f1de, #17130a);
+  --color-surface: light-dark(#fffcf3, #211b10);
+  --color-surface-sunken: light-dark(#f1e8d0, #1a150c);
+  --color-surface-hover: light-dark(#faf3e0, #2b2416);
+  --color-border: light-dark(#e5d8b6, #3d3320);
+  --color-border-strong: light-dark(#978561, #857653);
+
+  --color-nav: light-dark(#ecd9a4, #110d05);
+  --color-nav-text: light-dark(#5a4718, #cbbd9b);
+  --color-nav-strong: light-dark(#2b2006, #ffffff);
+  --color-nav-active: light-dark(#d9bf7c, #352b16);
+  --color-nav-mark: light-dark(#4a6414, #e6c775);
+  --color-nav-mark-soft: light-dark(#9a8138, #94793a);
+
+  --color-text: light-dark(#271f0e, #f4ecd9);
+  --color-text-muted: light-dark(#685a3c, #b6a785);
+
+  --color-accent: light-dark(#4c6512, #e6c775);
+  --color-accent-hover: light-dark(#394d0b, #f3dca0);
+  --color-accent-soft: light-dark(#e9efcb, #3a2f14);
+  --color-on-accent: light-dark(#ffffff, #2a1f04);
+
+  --color-data-track: light-dark(#ebe0c4, #352c1a);
+  --color-data-grid: light-dark(#eee4cb, #32291a);
+  --color-picture: light-dark(#ebe0c4, #66593c);
+
+  --color-console: #17120a;
+  --color-console-text: #eee3c9;
+  --color-console-muted: #ab9b78;
+}
+
+/* Cherry grove: petals and dark bark */
+[data-theme="cherry"] {
+  --color-canvas: light-dark(#fdf1f5, #180f14);
+  --color-surface: light-dark(#fffbfd, #22161d);
+  --color-surface-sunken: light-dark(#f8e6ed, #1b1116);
+  --color-surface-hover: light-dark(#fdf0f5, #2d1e26);
+  --color-border: light-dark(#f0d3df, #402b36);
+  --color-border-strong: light-dark(#a77d8f, #89687a);
+
+  --color-nav: light-dark(#f7cfde, #120a0e);
+  --color-nav-text: light-dark(#64294a, #ceb4c1);
+  --color-nav-strong: light-dark(#2e0c1f, #ffffff);
+  --color-nav-active: light-dark(#ecadc6, #38222d);
+  --color-nav-mark: light-dark(#a02468, #f7a3c7);
+  --color-nav-mark-soft: light-dark(#d9739f, #a8507a);
+
+  --color-text: light-dark(#2a141f, #f7e8ef);
+  --color-text-muted: light-dark(#71505f, #bba0ad);
+
+  --color-accent: light-dark(#a82a6f, #f7a3c7);
+  --color-accent-hover: light-dark(#841d55, #fcc4dc);
+  --color-accent-soft: light-dark(#fce1ed, #44202f);
+  --color-on-accent: light-dark(#ffffff, #3a0a22);
+
+  --color-data-track: light-dark(#f4dde6, #38262f);
+  --color-data-grid: light-dark(#f5e1e9, #34232c);
+  --color-picture: light-dark(#f4dde6, #6a5060);
+
+  --color-console: #170e13;
+  --color-console-text: #f2dfe8;
+  --color-console-muted: #b096a3;
+}
+
+/* Ocean: deep water, prismarine and kelp */
+[data-theme="ocean"] {
+  --color-canvas: light-dark(#ecf4f9, #081219);
+  --color-surface: light-dark(#fbfeff, #0e1b25);
+  --color-surface-sunken: light-dark(#e0edf5, #0a151d);
+  --color-surface-hover: light-dark(#eaf4fa, #142531);
+  --color-border: light-dark(#cadde9, #1f3546);
+  --color-border-strong: light-dark(#70899b, #5c7a8f);
+
+  --color-nav: light-dark(#0c3350, #050d13);
+  --color-nav-text: light-dark(#b4d3e6, #a3bdce);
+  --color-nav-strong: #ffffff;
+  --color-nav-active: light-dark(#1a4f77, #143044);
+  --color-nav-mark: #5fd0e6;
+  --color-nav-mark-soft: #2b83b5;
+
+  --color-text: light-dark(#0d1e2b, #e2eff7);
+  --color-text-muted: light-dark(#496172, #92abbb);
+
+  --color-accent: light-dark(#03639b, #62c6f2);
+  --color-accent-hover: light-dark(#024a75, #94dafa);
+  --color-accent-soft: light-dark(#d8eefb, #0f3247);
+  --color-on-accent: light-dark(#ffffff, #04222f);
+
+  --color-data-track: light-dark(#d8e6ef, #1b2f3e);
+  --color-data-grid: light-dark(#dce9f1, #1a2c39);
+  --color-picture: light-dark(#d8e6ef, #43606f);
+
+  --color-console: #09141c;
+  --color-console-text: #d6e6f0;
+  --color-console-muted: #88a2b3;
+}
+
+/* Ice spikes: snow, packed ice and a cold sky */
+[data-theme="ice"] {
+  --color-canvas: light-dark(#f4f8fb, #121921);
+  --color-surface: light-dark(#ffffff, #1b242e);
+  --color-surface-sunken: light-dark(#e9f1f7, #151d26);
+  --color-surface-hover: light-dark(#f2f7fb, #243140);
+  --color-border: light-dark(#d3e0ea, #344454);
+  --color-border-strong: light-dark(#74899b, #7d93a8);
+
+  --color-nav: light-dark(#d5e7f4, #0c1219);
+  --color-nav-text: light-dark(#34506a, #b3c5d6);
+  --color-nav-strong: light-dark(#0f2233, #ffffff);
+  --color-nav-active: light-dark(#b0d0e6, #2a3b4d);
+  --color-nav-mark: light-dark(#2f5f9e, #cdeafc);
+  --color-nav-mark-soft: light-dark(#7fb4dc, #6ea3cb);
+
+  --color-text: light-dark(#142230, #eef5fb);
+  --color-text-muted: light-dark(#51657a, #a3b5c6);
+
+  --color-accent: light-dark(#3a57a6, #bfe3fa);
+  --color-accent-hover: light-dark(#2b4283, #def1fd);
+  --color-accent-soft: light-dark(#e3eafb, #263c50);
+  --color-on-accent: light-dark(#ffffff, #0c2536);
+
+  --color-data-track: light-dark(#dfe9f1, #2c3a48);
+  --color-data-grid: light-dark(#e2ebf2, #293643);
+  --color-picture: light-dark(#dfe9f1, #566b7e);
+
+  --color-console: #111820;
+  --color-console-text: #e3edf6;
+  --color-console-muted: #98abbd;
+}
+
+/* Crimson forest: nether wart, netherrack and shroomlight */
+[data-theme="crimson"] {
+  --color-canvas: light-dark(#f8efed, #170a0b);
+  --color-surface: light-dark(#fffbfa, #221112);
+  --color-surface-sunken: light-dark(#f0e2df, #1a0c0d);
+  --color-surface-hover: light-dark(#f9eeeb, #2e191a);
+  --color-border: light-dark(#e6cfca, #43272a);
+  --color-border-strong: light-dark(#987a74, #8d6664);
+
+  --color-nav: light-dark(#4a0f16, #100506);
+  --color-nav-text: light-dark(#e8bfbd, #d2b0ae);
+  --color-nav-strong: #ffffff;
+  --color-nav-active: light-dark(#6f1c25, #431519);
+  --color-nav-mark: #ffb066;
+  --color-nav-mark-soft: light-dark(#c5452f, #b8402c);
+
+  --color-text: light-dark(#2a1211, #f7e6e3);
+  --color-text-muted: light-dark(#6b4d49, #be9f9b);
+
+  --color-accent: light-dark(#99430a, #ffb066);
+  --color-accent-hover: light-dark(#753205, #ffcb99);
+  --color-accent-soft: light-dark(#fce5d3, #45260f);
+  --color-on-accent: light-dark(#ffffff, #331600);
+
+  --color-data-track: light-dark(#ebd9d5, #3a2122);
+  --color-data-grid: light-dark(#eddedb, #361f20);
+  --color-picture: light-dark(#ebd9d5, #6e4d4b);
+
+  --color-console: #17090a;
+  --color-console-text: #f3dedb;
+  --color-console-muted: #b69692;
+}
+
+/* Warped forest: cyan fungus and soul light */
+[data-theme="warped"] {
+  --color-canvas: light-dark(#ebf5f3, #071413);
+  --color-surface: light-dark(#fafffe, #0d1e1d);
+  --color-surface-sunken: light-dark(#deedea, #091817);
+  --color-surface-hover: light-dark(#e8f5f2, #132928);
+  --color-border: light-dark(#c7deda, #1e3b39);
+  --color-border-strong: light-dark(#698b86, #58807b);
+
+  --color-nav: light-dark(#083d3e, #041010);
+  --color-nav-text: light-dark(#a9d9d3, #9cc3be);
+  --color-nav-strong: #ffffff;
+  --color-nav-active: light-dark(#13595a, #0f3635);
+  --color-nav-mark: #ff9a62;
+  --color-nav-mark-soft: #1f9c91;
+
+  --color-text: light-dark(#0c2120, #def2ef);
+  --color-text-muted: light-dark(#45635f, #8eb0ab);
+
+  --color-accent: light-dark(#08696a, #4fd8c8);
+  --color-accent-hover: light-dark(#054e4f, #8aeade);
+  --color-accent-soft: light-dark(#d2f1ed, #0f3a37);
+  --color-on-accent: light-dark(#ffffff, #02231f);
+
+  --color-data-track: light-dark(#d5e6e3, #1a3432);
+  --color-data-grid: light-dark(#d9e9e6, #19302e);
+  --color-picture: light-dark(#d5e6e3, #41645f);
+
+  --color-console: #081615;
+  --color-console-text: #d3eae6;
+  --color-console-muted: #84a7a2;
+}
+
+/* The End: end stone, chorus and the void */
+[data-theme="end"] {
+  --color-canvas: light-dark(#f6f5e6, #0d0a13);
+  --color-surface: light-dark(#fefef8, #16111f);
+  --color-surface-sunken: light-dark(#eeecd6, #100c17);
+  --color-surface-hover: light-dark(#f7f6e8, #201930);
+  --color-border: light-dark(#deddbd, #322843);
+  --color-border-strong: light-dark(#8b8867, #776a8c);
+
+  --color-nav: light-dark(#241433, #07050b);
+  --color-nav-text: light-dark(#cdbedd, #b9adc9);
+  --color-nav-strong: #ffffff;
+  --color-nav-active: light-dark(#42285a, #2b1c3d);
+  --color-nav-mark: #e3e59a;
+  --color-nav-mark-soft: #9259b5;
+
+  --color-text: light-dark(#1f1a28, #efe9f7);
+  --color-text-muted: light-dark(#5f586b, #a99dbb);
+
+  --color-accent: light-dark(#76379c, #d3a4f2);
+  --color-accent-hover: light-dark(#59267a, #e4c6f9);
+  --color-accent-soft: light-dark(#f1e4f9, #33204a);
+  --color-on-accent: light-dark(#ffffff, #250838);
+
+  --color-data-track: light-dark(#e7e5cd, #2a2139);
+  --color-data-grid: light-dark(#e9e8d4, #271f35);
+  --color-picture: light-dark(#e7e5cd, #574b69);
+
+  --color-console: #0e0a15;
+  --color-console-text: #e6def0;
+  --color-console-muted: #9c90ae;
+}

@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { api, call, messageOf, useAction } from "@/api";
 import { useUser } from "@/app/session";
-import { Button, Facts, Form, FormActions, Notice, Page, Section, TextField, Time } from "@/components";
+import { Button, ChoiceField, Facts, Form, FormActions, Notice, Page, Section, TextField, ThemePreview, Time } from "@/components";
+import { setTheme, themes, useLook } from "@/theme";
 import { NewPassword } from "../auth/SignIn";
 import { roleNames } from "../users/UsersPage";
 
 export function AccountPage() {
   const user = useUser();
+  const { theme } = useLook();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const change = useAction(() => call(api.PUT("/auth/password", { body: { current_password: current, new_password: next } })), {
@@ -16,6 +18,9 @@ export function AccountPage() {
     <Page title="Your account">
       <Section title={user.username}>
         <Facts items={[{ label: "Role", value: roleNames[user.role] }, { label: "Sign-in codes", value: "On, from your authenticator app" }, { label: "Created", value: <Time value={user.created_at} /> }]} />
+      </Section>
+      <Section title="Color theme" description="The colors of Minecraft biomes. Each works in light and dark mode, and your choice is saved in this browser.">
+        <ChoiceField label="Theme" value={theme} onChange={setTheme} inline options={themes.map((t) => ({ value: t.name, label: t.label, preview: <ThemePreview theme={t.name} /> }))} />
       </Section>
       <Section title="Change password" description="This signs you out on your other devices. If you get a new phone, ask an admin to reset your sign-in codes.">
         <Form onSubmit={() => change.mutate()}>
