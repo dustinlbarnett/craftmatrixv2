@@ -12,6 +12,7 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "tsBuildInfoFile": "./node_modules/.tmp/node.tsbuildinfo"
   },
   "include": ["vite.config.ts", "licenses.ts", "playwright.config.ts", "playwright.live.config.ts", "e2e", "e2e-live"]

@@ -66,6 +66,7 @@ function Frame() {
   const user = useUser();
   const connected = useLiveUpdates();
   const updates = useUpdateCount();
+  const version = useQuery(queries.updates()).data?.control_plane.version;
   useEffect(() => void renewDevice().catch(() => {}), []); // the next start tries again
   useOpenedAlerts();
   const groups = navigation
@@ -75,6 +76,7 @@ function Frame() {
     <AppShell
       nav={groups}
       account={<AccountMenu />}
+      version={version}
       notice={
         <>
           {!connected && <Notice tone="warn" title="Live updates are interrupted">What you see may be out of date. The console is trying to reconnect.</Notice>}

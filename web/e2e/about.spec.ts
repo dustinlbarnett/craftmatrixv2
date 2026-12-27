@@ -1,5 +1,17 @@
 import { expect, test } from "./console";
 
+test("shows the version under the name, also on a phone", async ({ ui, page }) => {
+  await ui.enter("/servers", "viewer");
+  await ui.link("Version 0.1.0-mock").click();
+  await expect(ui.heading("About CraftMatrix")).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 800 });
+  await ui.open("/servers");
+  await ui.button("Open menu").click();
+  await ui.link("Version 0.1.0-mock").click();
+  await expect(ui.heading("About CraftMatrix")).toBeVisible();
+  await expect(ui.dialog("Menu")).toBeHidden();
+});
+
 test("shows the versions and the licenses to everyone", async ({ ui, page }) => {
   await ui.enter("/servers", "viewer");
   await ui.menu("Account: viewer", "About CraftMatrix");

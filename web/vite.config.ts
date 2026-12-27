@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import { Marked } from "marked";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
-import { licenses } from "./licenses";
+import { licenses } from "./licenses.ts";
 
 // The mock API by default. Point it at a real control plane to try the console on one.
 const api = process.env.CRAFTMATRIX_API ?? "http://127.0.0.1:8080";

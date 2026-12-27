@@ -1,7 +1,7 @@
 import { Dialog as Radix } from "radix-ui";
 import { Menu as MenuIcon, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { NavLink } from "react-router";
+import { Link, NavLink } from "react-router";
 import { icons, type IconName } from "./icons";
 import css from "./Shell.module.css";
 
@@ -42,8 +42,17 @@ function Nav({ groups, onPick }: { groups: NavGroup[]; onPick?: () => void }) {
   );
 }
 
-/** The frame around every signed-in screen. */
-export function AppShell(props: { nav: NavGroup[]; account: ReactNode; notice?: ReactNode; children: ReactNode }) {
+function Account({ children, version, onPick }: { children: ReactNode; version?: string; onPick?: () => void }) {
+  return (
+    <div className={css.account}>
+      {children}
+      {version && <Link to="/about" className={css.version} onClick={onPick}>Version {version}</Link>}
+    </div>
+  );
+}
+
+/** The frame around every signed-in screen. The version leads to the page about it. */
+export function AppShell(props: { nav: NavGroup[]; account: ReactNode; version?: string; notice?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className={css.shell}>
@@ -51,7 +60,7 @@ export function AppShell(props: { nav: NavGroup[]; account: ReactNode; notice?: 
       <aside className={css.side}>
         <Brand />
         <Nav groups={props.nav} />
-        <div className={css.account}>{props.account}</div>
+        <Account version={props.version}>{props.account}</Account>
       </aside>
       <header className={css.top}>
         <Brand />
@@ -63,7 +72,7 @@ export function AppShell(props: { nav: NavGroup[]; account: ReactNode; notice?: 
               <Radix.Title className={css.hidden}>Menu</Radix.Title>
               <Radix.Close className={css.menuButton} aria-label="Close menu"><X size={20} /></Radix.Close>
               <Nav groups={props.nav} onPick={() => setOpen(false)} />
-              <div className={css.account}>{props.account}</div>
+              <Account version={props.version} onPick={() => setOpen(false)}>{props.account}</Account>
             </Radix.Content>
           </Radix.Portal>
         </Radix.Root>
