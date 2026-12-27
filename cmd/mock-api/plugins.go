@@ -3,7 +3,13 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"io"
+	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -38,6 +44,23 @@ func (m *mock) seedPlugins() {
 }
 
 func (p project) url() string { return "https://example.invalid/" + p.source + "/" + p.id }
+
+// picture leaves one project without a picture.
+func (p project) picture() any {
+	if p.name == "ExternalOnly" {
+		return nil
+	}
+	return "/api/v1/plugin-pictures?" + url.Values{"address": {p.url() + ".png"}}.Encode()
+}
+
+// pluginPicture draws a square in a color made from the address.
+func (m *mock) pluginPicture(w http.ResponseWriter, r *http.Request) {
+	c := sha256.Sum256([]byte(r.URL.Query().Get("address")))
+	img := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{c[0], c[1], c[2], 255}), image.Point{}, draw.Src)
+	w.Header().Set("Content-Type", "image/png")
+	png.Encode(w, img)
+}
 
 func (p project) file(version string) string { return p.name + "-" + version + ".jar" }
 
@@ -144,7 +167,7 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 				!slices.Contains(p.software, inst["software"].(string)) || !strings.Contains(strings.ToLower(p.name+" "+p.summary), query) {
 				continue
 			}
-			items = append(items, obj{"source": p.source, "project_id": p.id, "name": p.name, "summary": p.summary, "url": p.url(), "picture_url": nil,
+			items = append(items, obj{"source": p.source, "project_id": p.id, "name": p.name, "summary": p.summary, "url": p.url(), "picture_url": p.picture(),
 				"downloads": p.downloads, "updated_at": time.Now().UTC().AddDate(0, 0, -i), "installed": has(installed(inst), p.source, p.id)})
 		}
 		// The catalog already has the last updated first.
@@ -173,6 +196,7 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 		}
 		return obj{"items": items}
 	}
+	h["getPluginPicture"] = func(*req) any { return nil } // see pluginPicture
 	h["uploadPluginFile"] = func(q *req) any {
 		h := sha256.New()
 		n, _ := io.Copy(h, io.LimitReader(q.Body, 100<<20+1))

@@ -42,7 +42,7 @@ https://{$CRAFTMATRIX_HOST} {
 		encode
 		header {
 			Cache-Control "no-cache"
-			Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://cdn.modrinth.com https://hangarcdn.papermc.io https://media.forgecdn.net; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+			Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 			Referrer-Policy "same-origin"
 			X-Content-Type-Options "nosniff"
 		}

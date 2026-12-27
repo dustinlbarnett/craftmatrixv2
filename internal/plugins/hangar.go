@@ -21,7 +21,7 @@ type hangar struct {
 
 // Hangar limits requests without saying how many are allowed.
 func newHangar(agent string) *hangar {
-	return &hangar{newWeb("Hangar", agent, 2, 10, true, "hangar.papermc.io", "hangarcdn.papermc.io").pictures("hangarcdn.papermc.io"), "https://hangar.papermc.io/api/v1"}
+	return &hangar{newWeb("Hangar", agent, 2, 10, true, "hangar.papermc.io", "hangarcdn.papermc.io").withPictures("hangarcdn.papermc.io"), "https://hangar.papermc.io/api/v1"}
 }
 
 func (h *hangar) site() *web             { return h.web }

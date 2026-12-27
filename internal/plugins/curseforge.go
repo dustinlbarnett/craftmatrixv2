@@ -22,7 +22,7 @@ type curseforge struct {
 // CurseForge has a quota that it does not publish. Files come from
 // edge.forgecdn.net and mediafilez.forgecdn.net, which also want the key.
 func newCurseForge(agent string) *curseforge {
-	return &curseforge{newWeb("CurseForge", agent, 2, 10, false, "forgecdn.net", "api.curseforge.com").pictures("media.forgecdn.net"), "https://api.curseforge.com/v1"}
+	return &curseforge{newWeb("CurseForge", agent, 2, 10, false, "forgecdn.net", "api.curseforge.com").withPictures("media.forgecdn.net"), "https://api.curseforge.com/v1"}
 }
 
 const (

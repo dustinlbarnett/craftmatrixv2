@@ -77,6 +77,9 @@ func setup(t *testing.T) *fixture {
 	for _, h := range []map[string]httpapi.Handler{inventory.Handlers(), runner.Handlers(), servers.Handlers(), f.Handlers()} {
 		srv.Handle(h)
 	}
+	for op, h := range f.Streams() {
+		srv.HandleStream(op, h)
+	}
 	h, err := srv.Build()
 	must(err)
 	f.Client = apitest.Serve(t, h).Client()
@@ -321,6 +324,77 @@ func TestBrowse(t *testing.T) {
 	f.Fails(t, "invalid_request", "GET", at+"?sort=nonsense", nil)
 }
 
+// left counts files that were not deleted. The directory of the pictures stays.
+func (f *fixture) left() (n int) {
+	all, _ := os.ReadDir(f.Dir)
+	for _, x := range all {
+		if !x.IsDir() {
+			n++
+		}
+	}
+	return n
+}
+
+func TestPictures(t *testing.T) {
+	f := setup(t)
+	f.key(t)
+	id := f.deploy(t, "lobby", "paper", nil)
+	picture := func(name string) string {
+		t.Helper()
+		for _, x := range f.Must(t, "GET", "/instances/"+id+"/plugins/search", nil)["items"].([]any) {
+			if x.(obj)["name"] == name {
+				s, _ := x.(obj)["picture_url"].(string)
+				return strings.TrimPrefix(s, "/api/v1")
+			}
+		}
+		t.Fatal("no", name)
+		return ""
+	}
+	at := func(address string) string { return "/plugin-pictures?" + url.Values{"address": {address}}.Encode() }
+	check(t, "without a picture", picture("LuckPerms"), "")
+
+	hangar := picture("ViaVersion")
+	for range 2 {
+		r := f.Do(t, "GET", hangar, nil)
+		check(t, "status", r.Status, 200)
+		check(t, "type", r.Header.Get("Content-Type"), "image/png")
+		check(t, "browser", r.Header.Get("Cache-Control"), "private, max-age=604800")
+	}
+	check(t, "asked once", f.sites.count("pictures"), 1)
+	f.sites.set(func() { f.sites.pictures["ok.png"] = nil })
+	check(t, "kept when the site is down", f.Do(t, "GET", hangar, nil).Status, 200)
+
+	// Nothing of CurseForge may be kept.
+	curse := picture("WorldEdit")
+	f.Fails(t, "not_found", "GET", curse, nil)
+	f.sites.set(func() { f.sites.pictures["ok.png"] = []byte("GIF89a picture") })
+	r := f.Do(t, "GET", curse, nil)
+	check(t, "type", r.Header.Get("Content-Type"), "image/gif")
+	check(t, "browser", r.Header.Get("Cache-Control"), "no-store")
+	kept := func() int { all, _ := os.ReadDir(f.files.pictures()); return len(all) }
+	check(t, "kept", kept(), 1)
+
+	f.Fails(t, "not_found", "GET", at(f.sites.URL+"/pictures/bad.svg"), nil)
+	f.Fails(t, "not_found", "GET", at(f.sites.URL+"/pictures/big.png"), nil)
+	before := f.sites.count("")
+	for _, address := range []string{"http://10.0.0.1/ok.png", "http://127.0.0.1.example/ok.png", "file:///etc/passwd", "https://example.com/ok.png", "x"} {
+		f.Fails(t, "invalid_request", "GET", at(address), nil)
+	}
+	check(t, "requests", f.sites.count(""), before)
+
+	// Old pictures go first when there are too many.
+	if err := f.files.keepPicture(f.files.pictures()+"/old", make([]byte, 100)); err != nil {
+		t.Fatal(err)
+	}
+	os.Chtimes(f.files.pictures()+"/old", time.Time{}, time.Now().Add(-time.Hour))
+	f.files.cleanPictures(time.Now().Add(-2*time.Hour), 1000)
+	check(t, "kept", kept(), 2)
+	f.files.cleanPictures(time.Now().Add(-2*time.Hour), 100)
+	check(t, "kept", kept(), 1)
+	f.files.cleanPictures(time.Now().Add(time.Hour), 1000)
+	check(t, "kept", kept(), 0)
+}
+
 func TestSourcesAndSearch(t *testing.T) {
 	f := setup(t)
 	id := f.deploy(t, "lobby", "paper", nil)
@@ -432,8 +506,7 @@ func TestInstallUpdateRemove(t *testing.T) {
 	if s := f.sql(t, `SELECT string_agg(details::text, ' ') FROM audit_events WHERE action = 'changePlugins'`); !strings.Contains(s, "2101") || strings.Contains(s, "WorldEdit") {
 		t.Error("audit log:", s)
 	}
-	left, _ := os.ReadDir(f.Dir)
-	check(t, "downloads that were kept", len(left), 0)
+	check(t, "downloads that were kept", f.left(), 0)
 
 	// Now, with a new change on top of a staged one.
 	f.do(t, "succeeded", "POST", post, changes(change1("update", "hangar", "11", "5.1")))
@@ -496,8 +569,7 @@ func TestRefusedChanges(t *testing.T) {
 		f.Fails(t, c.code, "POST", post, c.body)
 	}
 	check(t, "jobs", f.sql(t, `SELECT count(*) FROM jobs WHERE type = 'sync_plugins'`), "0")
-	left, _ := os.ReadDir(f.Dir)
-	check(t, "files left", len(left), 0)
+	check(t, "files left", f.left(), 0)
 
 	// Installed together, both are needed.
 	f.do(t, "succeeded", "POST", post, now(changes(change1("install", "hangar", "12", "5.1"), change1("install", "hangar", "11", "5.1"))))

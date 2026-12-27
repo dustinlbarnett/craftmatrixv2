@@ -18,7 +18,7 @@ type modrinth struct {
 
 // Modrinth allows 300 requests a minute for each address.
 func newModrinth(agent string) *modrinth {
-	return &modrinth{newWeb("Modrinth", agent, 4, 20, true, "cdn.modrinth.com").pictures("cdn.modrinth.com"), "https://api.modrinth.com/v2"}
+	return &modrinth{newWeb("Modrinth", agent, 4, 20, true, "cdn.modrinth.com").withPictures("cdn.modrinth.com"), "https://api.modrinth.com/v2"}
 }
 
 func (m *modrinth) site() *web             { return m.web }

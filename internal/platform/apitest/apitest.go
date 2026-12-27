@@ -139,7 +139,7 @@ func (c *Client) check(t testing.TB, method, path string, res *http.Response, ra
 	if err != nil {
 		return // not in the contract, so the answer is a plain 404
 	}
-	if ct := res.Header.Get("Content-Type"); strings.HasPrefix(ct, "application/octet-stream") {
+	if ct := res.Header.Get("Content-Type"); strings.HasPrefix(ct, "application/octet-stream") || strings.HasPrefix(ct, "image/") {
 		return
 	}
 	opts := &openapi3filter.Options{IncludeResponseStatus: true}

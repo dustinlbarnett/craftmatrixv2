@@ -31,6 +31,7 @@ type standIn struct {
 	agents   map[string]bool
 	leaked   bool // the key reached something other than CurseForge
 	extra    []standInVersion
+	pictures map[string][]byte
 	page     int // projects on a page, 20 if it is 0
 }
 
@@ -134,7 +135,12 @@ func (x *standIn) use(s *Service) {
 		w.plain, w.files = true, []string{"127.0.0.1"}
 		w.limit.SetLimit(1000)
 		w.limit.SetBurst(1000)
+		w.pictures.plain, w.pictures.files = true, []string{"127.0.0.1"}
 	}
+	s.curseforge.pictures.files = []string{"localhost"}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.pictures = map[string][]byte{"ok.png": []byte("\x89PNG\r\n\x1a\n picture"), "bad.svg": []byte("<svg onload='x()'/>"), "big.png": append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, maxPicture)...)}
 }
 
 func (x *standIn) set(f func()) {
@@ -198,6 +204,14 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(code)
 		return
 	}
+	if source == "pictures" {
+		if b := x.pictures[path]; b != nil {
+			w.Write(b)
+		} else {
+			fail(404)
+		}
+		return
+	}
 	if source == "curseforge" && key != x.key {
 		fail(403)
 		return
@@ -237,7 +251,7 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "hangar":
 		project := func(id string) obj {
 			n, _ := strconv.Atoi(id)
-			return obj{"id": n, "name": standInNames["hangar "+id], "namespace": obj{"owner": "someone", "slug": standInNames["hangar "+id]}, "description": "About it", "stats": obj{"downloads": standInFacts["hangar "+id].downloads}, "lastUpdated": day("hangar " + id)}
+			return obj{"id": n, "name": standInNames["hangar "+id], "namespace": obj{"owner": "someone", "slug": standInNames["hangar "+id]}, "description": "About it", "stats": obj{"downloads": standInFacts["hangar "+id].downloads}, "lastUpdated": day("hangar " + id), "avatarUrl": x.URL + "/pictures/ok.png"}
 		}
 		version := func(v standInVersion) obj {
 			channel := v.channel
@@ -295,7 +309,7 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "modrinth":
 		project := func(id string) obj {
 			return obj{"id": id, "project_id": id, "title": standInNames["modrinth "+id], "description": "About it",
-				"downloads": standInFacts["modrinth "+id].downloads, "date_modified": day("modrinth " + id), "updated": day("modrinth " + id)}
+				"downloads": standInFacts["modrinth "+id].downloads, "date_modified": day("modrinth " + id), "updated": day("modrinth " + id), "icon_url": nil}
 		}
 		version := func(v standInVersion) obj {
 			needs := []obj{}
@@ -361,7 +375,7 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				file, _ := strconv.Atoi(v.id)
 				latest = append(latest, obj{"gameVersion": mc, "fileId": file, "filename": v.file(), "releaseType": 1, "modLoader": nil})
 			}
-			return obj{"id": n, "name": standInNames["curseforge "+id], "summary": "About it", "classId": 5, "downloadCount": standInFacts["curseforge "+id].downloads, "dateModified": day("curseforge " + id),
+			return obj{"id": n, "name": standInNames["curseforge "+id], "summary": "About it", "classId": 5, "downloadCount": standInFacts["curseforge "+id].downloads, "dateModified": day("curseforge " + id), "logo": obj{"thumbnailUrl": strings.Replace(x.URL, "127.0.0.1", "localhost", 1) + "/pictures/ok.png"},
 				"links": obj{"websiteUrl": "https://www.curseforge.com/minecraft/bukkit-plugins/" + id}, "latestFilesIndexes": latest}
 		}
 		file := func(v standInVersion) obj {

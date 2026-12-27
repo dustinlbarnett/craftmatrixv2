@@ -33,7 +33,7 @@ type Config struct {
 	Hub    *events.Hub
 	Runner *jobs.Runner
 	Agents jobs.Agents
-	// Dir holds uploads and forwarding mods for a day. It is created if needed.
+	// Dir holds uploads and forwarding mods for a day, and pictures for 30. It is created if needed.
 	Dir string
 	// UserAgent tells the sources who is asking. Modrinth blocks clients
 	// that do not say.
@@ -71,6 +71,9 @@ func (s *Service) Run(ctx context.Context) {
 		if err := s.files.clean(time.Now().Add(-keepFiles)); err != nil {
 			slog.Error("deleting old plugin files", "error", err)
 		}
+		if err := s.files.cleanPictures(time.Now().Add(-keepPictures), maxPictures); err != nil {
+			slog.Error("deleting old plugin pictures", "error", err)
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -91,6 +94,11 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"discardPluginChanges": s.discardPluginChanges,
 		"uploadPluginFile":     s.uploadPluginFile,
 	}
+}
+
+// Streams returns the operations that do not answer with JSON.
+func (s *Service) Streams() map[string]httpapi.Stream {
+	return map[string]httpapi.Stream{"getPluginPicture": s.getPluginPicture}
 }
 
 // sourceNames is the order in which the console shows them.

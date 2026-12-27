@@ -1,9 +1,13 @@
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const units: [Intl.RelativeTimeFormatUnit, number][] = [["day", 86_400], ["hour", 3_600], ["minute", 60]];
 
-/** "5 minutes ago" or "in 2 hours". */
+const long = new Intl.RelativeTimeFormat("en", { numeric: "always" });
+
+/** "3 years ago", "5 minutes ago" or "in 2 hours". */
 export function ago(value: string, now = Date.now()): string {
   const seconds = (new Date(value).getTime() - now) / 1000;
+  const years = Math.trunc(seconds / 31_557_600);
+  if (years !== 0) return long.format(years, "year");
   for (const [unit, size] of units) {
     if (Math.abs(seconds) >= size) return relative.format(Math.trunc(seconds / size), unit);
   }

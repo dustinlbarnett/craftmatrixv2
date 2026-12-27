@@ -34,16 +34,17 @@ const (
 // web calls one source. It stays below the source's rate limit and stops for
 // as long as the source asks.
 type web struct {
-	pictureHost string
-	name        string // shown to people
-	agent       string // User-Agent
-	limit       *rate.Limiter
+	name  string // shown to people
+	agent string // User-Agent
+	limit *rate.Limiter
 	// files are the hosts that downloads may come from, also after a
 	// redirect. The entries cover their subdomains.
 	files []string
 	plain bool // allows http, for tests
 	cache bool // CurseForge's terms forbid saving answers
 	http  *http.Client
+	// pictures calls the host of the pictures.
+	pictures *web
 
 	mu     sync.Mutex
 	paused time.Time // no requests before this time
@@ -73,22 +74,6 @@ func newWeb(name, agent string, perSecond float64, burst int, cache bool, files 
 		return nil
 	}}
 	return w
-}
-
-// pictures sets the host that the site's pictures come from. The browser loads
-// them from there, so deploy/Caddyfile has to allow the same host.
-func (w *web) pictures(host string) *web {
-	w.pictureHost = host
-	return w
-}
-
-// picture returns the address of a picture that the console may load, or "".
-func (w *web) picture(address string) string {
-	u, err := url.Parse(address)
-	if err != nil || u.Scheme != "https" || u.Host != w.pictureHost {
-		return ""
-	}
-	return address
 }
 
 // trusted reports whether a file may come from this address.
