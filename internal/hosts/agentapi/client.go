@@ -44,7 +44,8 @@ type Client struct {
 func New(addr string, cfg *tls.Config) *Client {
 	return &Client{base: "https://" + addr + "/v1", http: &http.Client{Transport: &http.Transport{
 		TLSClientConfig: cfg, TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: 8,
-		DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
+		ExpectContinueTimeout: 10 * time.Second,
+		DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
 	}}}
 }
 

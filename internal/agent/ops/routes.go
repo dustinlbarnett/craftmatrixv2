@@ -30,6 +30,10 @@ func (o *Ops) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/instances/{id}/config-files/content", o.forInstance(o.readText))
 	mux.HandleFunc("PUT /v1/instances/{id}/config-files/content", o.forInstance(o.stageText))
 	mux.HandleFunc("DELETE /v1/instances/{id}/config-files/content", o.forInstance(o.discardText))
+	mux.HandleFunc("GET /v1/instances/{id}/files", o.forInstance(o.listFiles))
+	mux.HandleFunc("POST /v1/instances/{id}/files", o.forInstance(o.changeFiles))
+	mux.HandleFunc("GET /v1/instances/{id}/files/content", o.downloadFile)
+	mux.HandleFunc("PUT /v1/instances/{id}/files/content", o.forInstance(o.uploadFile))
 	mux.HandleFunc("PUT /v1/plugin-files/{sha256}", o.storePlugin)
 }
 
@@ -105,26 +109,29 @@ func (o *Ops) listTexts(r *http.Request, i Record) (any, error) {
 		if !editable(f.Path) {
 			continue
 		}
-		it := item{f.Path, f.Size, f.Modified, []string{"current"}}
-		k := kept[f.Path]
-		for name, v := range map[string]*string{"waiting": k.Waiting, "previous": k.Previous, "failed": k.Failed} {
-			if v != nil {
-				it.Versions = append(it.Versions, name)
-			}
-		}
-		slices.Sort(it.Versions)
-		items = append(items, it)
+		items = append(items, item{f.Path, f.Size, f.Modified, append([]string{"current"}, kept[f.Path].versions()...)})
 	}
 	slices.SortFunc(items, func(a, b item) int { return strings.Compare(a.Path, b.Path) })
 	return map[string]any{"items": items}, nil
 }
 
-func textPath(r *http.Request) (string, error) {
+// textPath returns the path of a request and what may be done with it.
+func (o *Ops) textPath(r *http.Request, i Record) (string, string, error) {
 	p := r.URL.Query().Get("path")
-	if !volume.Clean(p) || !editable(p) {
-		return "", core.Refusef(403, "file_not_allowed", "This file cannot be edited here")
+	if !volume.Clean(p) {
+		return "", "", notAllowed("This is not a path inside the server's data")
 	}
-	return p, nil
+	allowed, err := o.rules(i)
+	return p, allowed.of(p).access, err
+}
+
+// textToChange is textPath for a request that changes a text.
+func (o *Ops) textToChange(r *http.Request, i Record) (p, access string, err error) {
+	p, access, err = o.textPath(r, i)
+	if err == nil && access != accessFull && access != accessEdit {
+		err = notAllowed("%s is managed by the platform", p)
+	}
+	return p, access, err
 }
 
 func textAnswer(path, version, text string) map[string]any {
@@ -144,7 +151,7 @@ func (o *Ops) currentText(ctx context.Context, i Record, path string) (string, e
 	}
 	switch f := res.Files[0]; f.Problem {
 	case "":
-		return hideSecret(f.Text, i.Spec.secret()), nil
+		return hide(i, path, f.Text), nil
 	case "missing":
 		return "", core.Refusef(404, "not_found", "There is no file %s", path)
 	case "large":
@@ -157,9 +164,12 @@ func (o *Ops) currentText(ctx context.Context, i Record, path string) (string, e
 }
 
 func (o *Ops) readText(r *http.Request, i Record) (any, error) {
-	path, err := textPath(r)
+	path, access, err := o.textPath(r, i)
 	if err != nil {
 		return nil, err
+	}
+	if access == accessNone {
+		return nil, notAllowed("This file holds a secret and stays on the host")
 	}
 	version := r.URL.Query().Get("version")
 	if version == "" || version == "current" {
@@ -178,13 +188,14 @@ func (o *Ops) readText(r *http.Request, i Record) (any, error) {
 }
 
 func (o *Ops) stageText(r *http.Request, i Record) (any, error) {
-	path, err := textPath(r)
+	path, access, err := o.textToChange(r, i)
 	if err != nil {
 		return nil, err
 	}
 	var in struct {
 		BasedOn string `json:"based_on"`
 		Content string `json:"content"`
+		When    string `json:"when"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		return nil, core.Refusef(400, "invalid_request", "%v", err)
@@ -195,15 +206,20 @@ func (o *Ops) stageText(r *http.Request, i Record) (any, error) {
 	if !utf8.ValidString(in.Content) || strings.ContainsRune(in.Content, 0) {
 		return nil, core.Refusef(400, "invalid_request", "The text contains characters that a settings file cannot have")
 	}
-	base, err := o.currentText(r.Context(), i, path)
+	if in.When == "now" && access != accessFull {
+		return nil, notAllowed("%s can only change at the next restart", path)
+	}
+	// Locked by volume, so that no start applies the texts at this moment.
+	unlock, err := o.lockFiles(r.Context(), i)
 	if err != nil {
 		return nil, err
 	}
-	// Locked by volume, so that no start applies the texts at this moment.
-	if _, taken := o.volumes.LoadOrStore(i.Spec.VolumeName, true); taken {
-		return nil, core.Refusef(409, "instance_busy", "An operation is changing this instance. Try again when it has finished")
+	defer unlock()
+	current, err := o.currentText(r.Context(), i, path)
+	if err != nil {
+		return nil, err
 	}
-	defer o.volumes.Delete(i.Spec.VolumeName)
+	base := current
 	kept, err := o.store.texts(i.ID)
 	if err != nil {
 		return nil, err
@@ -215,6 +231,15 @@ func (o *Ops) stageText(r *http.Request, i Record) (any, error) {
 	if in.BasedOn != sum(base) {
 		return nil, core.Refusef(409, "stale_file", "The file has changed since it was opened")
 	}
+	if in.When == "now" {
+		ctx := context.WithoutCancel(r.Context()) // it has a time limit of its own
+		text := putSecret(in.Content, i.Spec.secret())
+		if err := o.applyEdits(ctx, i.volume(), []edit{{path, &text}}); err != nil {
+			return nil, err
+		}
+		kept[path] = texts{Previous: &current}
+		return textAnswer(path, "current", in.Content), o.store.setTexts(i.ID, kept)
+	}
 	k.Waiting, k.Failed = &in.Content, nil
 	kept[path] = k
 	if err := o.store.setTexts(i.ID, kept); err != nil {
@@ -224,14 +249,15 @@ func (o *Ops) stageText(r *http.Request, i Record) (any, error) {
 }
 
 func (o *Ops) discardText(r *http.Request, i Record) (any, error) {
-	path, err := textPath(r)
+	path, _, err := o.textToChange(r, i)
 	if err != nil {
 		return nil, err
 	}
-	if _, taken := o.volumes.LoadOrStore(i.Spec.VolumeName, true); taken {
-		return nil, core.Refusef(409, "instance_busy", "An operation is changing this instance. Try again when it has finished")
+	unlock, err := o.lockFiles(r.Context(), i)
+	if err != nil {
+		return nil, err
 	}
-	defer o.volumes.Delete(i.Spec.VolumeName)
+	defer unlock()
 	kept, err := o.store.texts(i.ID)
 	if err != nil {
 		return nil, err

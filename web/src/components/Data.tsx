@@ -20,22 +20,52 @@ type TableProps<T> = {
   /** Rows that belong to the row above them. */
   nested?: (row: T) => boolean;
   empty?: ReactNode;
+  /** Lets the person tick rows. */
+  select?: {
+    selected: ReadonlySet<string | number>;
+    onChange: (selected: Set<string | number>) => void;
+    /** What a row is called, for screen readers. */
+    name: (row: T) => string;
+    allowed: (row: T) => boolean;
+  };
 };
 
 /** A table that becomes a list of labelled cards on a narrow screen. */
-export function DataTable<T>({ label, columns, rows, rowKey, nested, empty }: TableProps<T>) {
+export function DataTable<T>({ label, columns, rows, rowKey, nested, empty, select }: TableProps<T>) {
   if (rows.length === 0 && empty) return <>{empty}</>;
+  const free = select ? rows.filter(select.allowed).map(rowKey) : [];
+  const all = free.length > 0 && free.every((k) => select?.selected.has(k));
+  const some = free.some((k) => select?.selected.has(k));
+  function tick(key: string | number, on: boolean) {
+    const next = new Set(select!.selected);
+    if (on) next.add(key);
+    else next.delete(key);
+    select!.onChange(next);
+  }
   return (
     <div className={css.scroll}>
-      <table className={css.table} aria-label={label}>
+      <table className={`${css.table} ${select ? css.selectable : ""}`} aria-label={label}>
         <thead>
-          <tr>{columns.map((c) => <th key={c.header} scope="col" className={c.numeric ? css.numeric : undefined}>{c.actions ? <span className={css.hidden}>{c.header}</span> : c.header}</th>)}</tr>
+          <tr>
+            {select && (
+              <th scope="col" className={css.tick}>
+                <input type="checkbox" aria-label="Select all" checked={all} disabled={free.length === 0} ref={(box) => { if (box) box.indeterminate = some && !all; }} onChange={() => select.onChange(new Set(all ? [] : free))} />
+              </th>
+            )}
+            {columns.map((c) => <th key={c.header} scope="col" className={c.numeric ? css.numeric : undefined}>{c.actions ? <span className={css.hidden}>{c.header}</span> : c.header}</th>)}
+          </tr>
         </thead>
         <tbody>
           {rows.map((row) => {
             const inner = nested?.(row);
+            const key = rowKey(row);
             return (
-              <tr key={rowKey(row)}>
+              <tr key={key}>
+                {select && (
+                  <td className={css.tick}>
+                    {select.allowed(row) && <input type="checkbox" aria-label={`Select ${select.name(row)}`} checked={select.selected.has(key)} onChange={(e) => tick(key, e.target.checked)} />}
+                  </td>
+                )}
                 {columns.map((c, i) => (
                   <td key={c.header} data-label={c.actions ? undefined : c.header} className={c.actions ? css.actions : c.numeric ? css.numeric : undefined}>
                     {i === 0 && inner ? <div className={css.nested}><CornerDownRight size={15} aria-hidden="true" /><div>{c.cell(row)}</div></div> : c.cell(row)}

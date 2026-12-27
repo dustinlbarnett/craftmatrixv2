@@ -153,12 +153,14 @@ test("changes the player lists", async ({ ui, page }) => {
 
 test("edits a settings file", async ({ ui }) => {
   await ui.enter(`${lobby}/files`);
+  await ui.button("Settings files").click();
+  await expect(ui.link("server.properties")).toBeHidden();
   await ui.link("bukkit.yml").click();
   await ui.field("Text of bukkit.yml").fill("settings:\n  allow-end: false\n");
   await ui.button("Save for next restart").click();
   await expect(ui.text("A saved text is waiting for the next restart")).toBeVisible();
   await ui.button("In use").click();
-  await expect(ui.field("Text of bukkit.yml")).not.toHaveValue(/allow-end: false/);
+  await expect(ui.field("Text of bukkit.yml")).not.toContainText("allow-end: false");
   await ui.button("Drop it").click();
   await expect(ui.text("A saved text is waiting for the next restart")).toBeHidden();
 });

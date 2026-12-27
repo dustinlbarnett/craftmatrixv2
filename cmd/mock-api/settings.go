@@ -1,11 +1,16 @@
 package main
 
 import (
+	"io"
+	"mime"
+	"net/http"
+	"path"
 	"reflect"
 	"slices"
 	"strings"
 
 	"craftmatrix/internal/mocklog"
+	"craftmatrix/internal/speccheck"
 )
 
 // newConfig records the settings of a new instance as revision 1.
@@ -181,11 +186,14 @@ func (m *mock) settingsHandlers(h map[string]handlerFunc) {
 	file := func(q *req) (mocklog.Files, string) {
 		m.find("instances", q.id())
 		p := q.URL.Query().Get("path")
-		if !mocklog.Allowed(p) {
+		if !mocklog.Allowed(p) && (q.Method != "GET" || !mocklog.Readable(p)) {
 			stop(403, "file_not_allowed", "This file cannot be edited")
 		}
 		if m.files[q.id()][p] == nil {
 			stop(404, "not_found", "No such file")
+		}
+		if !m.files[q.id()].Text(p) {
+			stop(403, "file_not_allowed", "This is not a text file")
 		}
 		return m.files[q.id()], p
 	}
@@ -203,16 +211,71 @@ func (m *mock) settingsHandlers(h map[string]handlerFunc) {
 	}
 	h["saveConfigFile"] = func(q *req) any {
 		f, p := file(q)
-		if !f.Stage(p, q.in["based_on"].(string), q.in["content"].(string)) {
+		save, version := f.Stage, "waiting"
+		if q.in["when"] == "now" {
+			save, version = f.Save, "current"
+		}
+		if !save(p, q.in["based_on"].(string), q.in["content"].(string)) {
 			stop(409, "stale_revision", "The file has changed")
 		}
 		m.audit("user", q.user, q.op, "instance", m.find("instances", q.id()), "succeeded")
-		v, _ := f.Read(p, "waiting")
+		v, _ := f.Read(p, version)
 		return v
 	}
 	h["discardConfigFile"] = func(q *req) any {
 		f, p := file(q)
 		f.Discard(p)
 		return nil
+	}
+
+	refuse := func(p mocklog.Problem) {
+		switch p {
+		case "not_found":
+			stop(404, "not_found", "There is no such file or folder")
+		case "file_exists":
+			stop(409, "name_taken", "Something with this name exists already")
+		case "file_not_allowed":
+			stop(403, "file_not_allowed", "This file is managed by the platform")
+		}
+	}
+	h["listFiles"] = func(q *req) any {
+		m.find("instances", q.id())
+		out, p := m.files[q.id()].Folder(q.URL.Query().Get("path"))
+		refuse(p)
+		return out
+	}
+	h["changeFiles"] = func(q *req) any {
+		inst := m.find("instances", q.id())
+		refuse(m.files[q.id()].Change(q.in["changes"].([]any)))
+		m.audit("user", q.user, q.op, "instance", inst, "succeeded")
+		return nil
+	}
+	h["downloadFile"] = func(*req) any { return nil } // served by m.downloadFile
+	h["uploadFile"] = func(q *req) any {
+		inst, v := m.find("instances", q.id()), q.URL.Query()
+		b, err := io.ReadAll(q.Body)
+		if err != nil {
+			stop(400, "invalid_request", "The upload broke off")
+		}
+		refuse(m.files[q.id()].Put(v.Get("path"), string(b), v.Get("replace") == "true"))
+		m.audit("user", q.user, q.op, "instance", inst, "succeeded")
+		return nil
+	}
+}
+
+func (m *mock) downloadFile(w http.ResponseWriter, r *http.Request) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f, p := m.files[r.PathValue("id")], r.URL.Query().Get("path")
+	name := path.Base(p)
+	if i := m.find("instances", r.PathValue("id")); p == "" && i != nil {
+		name = i["name"].(string)
+	}
+	if _, file := f[p]; !file {
+		name += ".zip"
+	}
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	if problem := f.Get(w, p); problem != "" {
+		speccheck.WriteError(w, map[mocklog.Problem]int{"not_found": 404}[problem]+map[mocklog.Problem]int{"file_not_allowed": 403}[problem], string(problem), "This file cannot be downloaded")
 	}
 }

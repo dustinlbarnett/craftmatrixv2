@@ -123,6 +123,10 @@ func (m *mock) handler() (http.Handler, error) {
 	mux.HandleFunc("GET /v1/instances/{id}/config-files/content", lock(m.forInstance(readFile)))
 	mux.HandleFunc("PUT /v1/instances/{id}/config-files/content", lock(m.forInstance(stageFile)))
 	mux.HandleFunc("DELETE /v1/instances/{id}/config-files/content", lock(m.forInstance(discardFile)))
+	mux.HandleFunc("GET /v1/instances/{id}/files", lock(m.forInstance(listFolder)))
+	mux.HandleFunc("POST /v1/instances/{id}/files", lock(m.forInstance(changeFiles)))
+	mux.HandleFunc("GET /v1/instances/{id}/files/content", lock(m.forInstance(downloadFile)))
+	mux.HandleFunc("PUT /v1/instances/{id}/files/content", lock(m.forInstance(uploadFile)))
 	mux.HandleFunc("GET /v1/log-sets", lock(m.logSets))
 	mux.HandleFunc("GET /v1/log-sets/{id}/lines", lock(m.logs))
 	mux.HandleFunc("GET /v1/log-sets/{id}/download", lock(m.downloadLogs))
@@ -637,8 +641,10 @@ func (m *mock) forInstance(f func(*instance, http.ResponseWriter, *http.Request)
 
 func readFile(i *instance, w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("path")
-	if !mocklog.Allowed(p) {
-		fail(w, 403, "file_not_allowed", "This file cannot be edited")
+	if !mocklog.Readable(p) {
+		fail(w, 403, "file_not_allowed", "This file cannot be read")
+	} else if i.Files[p] != nil && !i.Files.Text(p) {
+		fail(w, 403, "file_not_allowed", "This is not a text file")
 	} else if f, ok := i.Files.Read(p, r.URL.Query().Get("version")); ok {
 		speccheck.WriteJSON(w, 200, f)
 	} else {
@@ -648,15 +654,19 @@ func readFile(i *instance, w http.ResponseWriter, r *http.Request) {
 
 func stageFile(i *instance, w http.ResponseWriter, r *http.Request) {
 	p, in := r.URL.Query().Get("path"), body(r)
+	save, version := i.Files.Stage, "waiting"
+	if in["when"] == "now" {
+		save, version = i.Files.Save, "current"
+	}
 	switch {
 	case !mocklog.Allowed(p):
 		fail(w, 403, "file_not_allowed", "This file cannot be edited")
 	case i.Files[p] == nil:
 		fail(w, 404, "not_found", "No such file")
-	case !i.Files.Stage(p, in["based_on"].(string), in["content"].(string)):
+	case !save(p, in["based_on"].(string), in["content"].(string)):
 		fail(w, 409, "stale_file", "The file has changed")
 	default:
-		f, _ := i.Files.Read(p, "waiting")
+		f, _ := i.Files.Read(p, version)
 		speccheck.WriteJSON(w, 200, f)
 	}
 }
@@ -664,6 +674,40 @@ func stageFile(i *instance, w http.ResponseWriter, r *http.Request) {
 func discardFile(i *instance, w http.ResponseWriter, r *http.Request) {
 	i.Files.Discard(r.URL.Query().Get("path"))
 	w.WriteHeader(204)
+}
+
+func refuse(w http.ResponseWriter, p mocklog.Problem) bool {
+	status := map[mocklog.Problem]int{"not_found": 404, "file_exists": 409, "file_not_allowed": 403}[p]
+	if status != 0 {
+		fail(w, status, string(p), "Refused: "+string(p))
+	}
+	return status != 0
+}
+
+func listFolder(i *instance, w http.ResponseWriter, r *http.Request) {
+	if out, p := i.Files.Folder(r.URL.Query().Get("path")); !refuse(w, p) {
+		speccheck.WriteJSON(w, 200, out)
+	}
+}
+
+func changeFiles(i *instance, w http.ResponseWriter, r *http.Request) {
+	if !refuse(w, i.Files.Change(body(r)["changes"].([]any))) {
+		w.WriteHeader(204)
+	}
+}
+
+func downloadFile(i *instance, w http.ResponseWriter, r *http.Request) {
+	refuse(w, i.Files.Get(w, r.URL.Query().Get("path")))
+}
+
+func uploadFile(i *instance, w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	b, err := io.ReadAll(r.Body)
+	if err != nil || strconv.Itoa(len(b)) != q.Get("size_bytes") {
+		fail(w, 400, "invalid_request", "The file does not have the announced length")
+	} else if !refuse(w, i.Files.Put(q.Get("path"), string(b), q.Get("replace") == "true")) {
+		w.WriteHeader(204)
+	}
 }
 
 // have reports whether every file in the list was sent before.

@@ -8,7 +8,7 @@ export const actions: Record<string, string> = {
   approveImage: "Approve image", deleteImage: "Remove image", createTemplate: "Create template", replaceTemplate: "Change template", archiveTemplate: "Remove template",
   deployInstance: "Deploy server", removeInstance: "Remove server", startInstance: "Start server", stopInstance: "Stop server", restartInstance: "Restart server", killInstance: "Force kill server",
   setInstanceExposure: "Change how players join", saveInstanceSettings: "Save settings", discardInstanceSettings: "Drop waiting settings", changePlayers: "Change player lists",
-  saveConfigFile: "Save settings file", discardConfigFile: "Drop settings file", deleteVolume: "Delete data", restoreVolume: "Keep data",
+  saveConfigFile: "Save settings file", discardConfigFile: "Drop settings file", changeFiles: "Change files", uploadFile: "Upload file", deleteVolume: "Delete data", restoreVolume: "Keep data",
   assignProxyServers: "Change servers behind proxy", setProxyAddressHost: "Match address to host",
   createGroup: "Create group", replaceGroup: "Change group", deleteGroup: "Delete group", restartGroup: "Restart group",
   createSchedule: "Create schedule", replaceSchedule: "Change schedule", deleteSchedule: "Delete schedule", cancelBatch: "Cancel restarts",

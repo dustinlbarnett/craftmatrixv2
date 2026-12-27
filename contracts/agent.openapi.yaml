@@ -200,12 +200,12 @@ paths:
     put:
       operationId: stageConfigFile
       x-module: M5
-      summary: Keep a new text for the next start
+      summary: Keep a new text for the next start, or write it at once
       parameters:
         - {name: path, in: query, required: true, schema: {$ref: '#/components/schemas/ConfigPath'}}
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ConfigFileSave'}}}}
       responses:
-        '200': {description: Waiting for a start, content: {application/json: {schema: {$ref: '#/components/schemas/ConfigFile'}}}}
+        '200': {description: 'The text that waits or, with `now`, is in use', content: {application/json: {schema: {$ref: '#/components/schemas/ConfigFile'}}}}
         default: {$ref: '#/components/responses/Error'}
     delete:
       operationId: discardConfigFile
@@ -215,6 +215,67 @@ paths:
         - {name: path, in: query, required: true, schema: {$ref: '#/components/schemas/ConfigPath'}}
       responses:
         '204': {description: Dropped}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/files:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listFiles
+      x-module: M5
+      summary: What is in one folder of the data volume
+      description: |
+        `access` says what may be done with an entry, see FileAccess. Fails with
+        `file_not_allowed` if the path leads through a link.
+      parameters:
+        - {name: path, in: query, description: The top folder if missing, schema: {$ref: '#/components/schemas/FilePath'}}
+      responses:
+        '200': {description: Folder, content: {application/json: {schema: {$ref: '#/components/schemas/FileList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: changeFiles
+      x-module: M5
+      summary: Create folders, move, rename and delete, at once and without a restart
+      description: |
+        All changes are checked first, then made in this order. The first one that
+        fails ends the request, and those before it stay. Nothing is overwritten:
+        `file_exists` means that something has the new name already. Deleted files
+        cannot be restored.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/FileChanges'}}}}
+      responses:
+        '204': {description: Done}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/files/content:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: downloadFile
+      x-module: M5
+      summary: One file as it is, or a folder as a .zip file
+      description: |
+        Without a path, everything. Secrets that the platform manages are replaced
+        by a fixed marker, and a .zip file leaves out links and files with access
+        `none`. A running server may change its world during the download.
+      parameters:
+        - {name: path, in: query, schema: {$ref: '#/components/schemas/FilePath'}}
+      responses:
+        '200':
+          description: Content
+          content:
+            application/octet-stream: {schema: {type: string, format: binary}}
+            application/zip: {schema: {type: string, format: binary}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: uploadFile
+      x-module: M5
+      summary: Create or replace one file of up to 4 GB, at once and without a restart
+      description: |
+        Missing folders are created. The file appears under its name only once it is
+        complete. It drops a text that waits for a restart under the same name.
+      parameters:
+        - {name: path, in: query, required: true, schema: {$ref: '#/components/schemas/FilePath'}}
+        - {name: replace, in: query, description: Otherwise a file with this name leads to `file_exists`, schema: {type: boolean, default: false}}
+        - {name: size_bytes, in: query, required: true, description: The exact length of the body, schema: {type: integer, format: int64, minimum: 0, maximum: 4294967296}}
+      requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+      responses:
+        '204': {description: Stored}
         default: {$ref: '#/components/responses/Error'}
   /import-folder:
     get:
@@ -309,7 +370,7 @@ components:
       properties:
         code:
           type: string
-          enum: [invalid_request, not_found, instance_busy, operation_mismatch, operation_running, offset_mismatch, hash_mismatch, stale_file, file_not_allowed,
+          enum: [invalid_request, not_found, instance_busy, operation_mismatch, operation_running, offset_mismatch, hash_mismatch, stale_file, file_not_allowed, file_exists,
                  too_large, not_enough_disk, not_enrolled, already_enrolled, bad_certificate, wrong_network_mode, network_failed, internal]
         message: {type: string}
     EnrollmentBegin:
@@ -474,7 +535,7 @@ components:
         action: {type: string, enum: [whitelist_add, whitelist_remove, operator_add, operator_remove, ban, unban]}
         name: {$ref: '#/components/schemas/PlayerName'}
         reason: {type: string, maxLength: 100, description: For a ban}
-    ConfigPath: {type: string, minLength: 1, maxLength: 300, description: 'Path inside the data volume, such as plugins/LuckPerms/config.yml'}
+    ConfigPath: {type: string, minLength: 1, maxLength: 1000, description: 'Path inside the data volume, such as plugins/LuckPerms/config.yml'}
     ConfigFileVersion: {type: string, enum: [current, waiting, previous, failed], default: current}
     ConfigFileList:
       type: object
@@ -498,6 +559,48 @@ components:
         version: {$ref: '#/components/schemas/ConfigFileVersion'}
         content: {type: string, description: Secrets that the platform manages are replaced by a fixed marker}
         sha256: {type: string}
+    FilePath: {type: string, minLength: 1, maxLength: 1000, description: 'Path inside the data volume, such as plugins/LuckPerms'}
+    FileAccess:
+      type: string
+      enum: [full, edit, read, none]
+      description: |
+        `full` allows everything. `edit` allows a new text for the next restart, but
+        not to move, replace or delete the file. `read` allows only to read it, and
+        `none` not even that.
+    FileList:
+      type: object
+      required: [path, items, truncated]
+      properties:
+        path: {type: string, description: Empty for the top folder}
+        truncated: {type: boolean, description: The folder has more than the 5000 entries listed here}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/FileEntry'}
+    FileEntry:
+      type: object
+      required: [name, type, size_bytes, modified_at, access, managed_by, versions]
+      properties:
+        name: {type: string}
+        type: {type: string, enum: [file, folder, link, other]}
+        size_bytes: {type: integer, format: int64, nullable: true, description: Only for files}
+        modified_at: {type: string, format: date-time}
+        access: {$ref: '#/components/schemas/FileAccess'}
+        managed_by: {type: string, nullable: true, enum: [settings, players, plugins, proxy, platform, null], description: 'What controls the file, if access is not `full`'}
+        versions: {type: array, items: {$ref: '#/components/schemas/ConfigFileVersion'}, description: Other versions of a text that can be read}
+    FileChanges:
+      type: object
+      additionalProperties: false
+      required: [changes]
+      properties:
+        changes: {type: array, minItems: 1, maxItems: 500, items: {$ref: '#/components/schemas/FileChange'}}
+    FileChange:
+      type: object
+      additionalProperties: false
+      required: [action, path]
+      properties:
+        action: {type: string, enum: [create_folder, move, delete]}
+        path: {$ref: '#/components/schemas/FilePath'}
+        to: {type: string, minLength: 1, maxLength: 1000, description: 'The new path, only for `move`'}
     ConfigFileSave:
       type: object
       additionalProperties: false
@@ -505,6 +608,12 @@ components:
       properties:
         based_on: {type: string, description: SHA-256 of the text the change is based on}
         content: {type: string, maxLength: 1048576}
+        when:
+          type: string
+          enum: [restart, now]
+          description: |
+            `restart` if missing. `now` writes the text at once, and a running server
+            may not notice it or overwrite it. It needs access `full`.
     VolumeSource:
       type: object
       additionalProperties: false

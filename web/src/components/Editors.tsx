@@ -1,17 +1,15 @@
 import { GripVertical } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ComponentProps, type ReactNode } from "react";
 import { IconButton } from "./Button";
+import { Loading } from "./Status";
 import css from "./Editors.module.css";
 
-/** A settings file as plain text. Tab moves on, as everywhere else. */
-export function CodeField({ label, value, onChange, readOnly }: { label: string; value: string; onChange?: (value: string) => void; readOnly?: boolean }) {
-  const id = useId();
-  return (
-    <div className={css.code}>
-      <label htmlFor={id} className={css.hidden}>{label}</label>
-      <textarea id={id} value={value} readOnly={readOnly} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off" onChange={(e) => onChange?.(e.target.value)} />
-    </div>
-  );
+// The editor is large, and most screens have none.
+const CodeEditor = lazy(() => import("./CodeEditor"));
+
+/** A text file, with line numbers, colors and search (Ctrl+F). Tab moves on, as everywhere else. */
+export function CodeField(props: ComponentProps<typeof CodeEditor>) {
+  return <Suspense fallback={<Loading label="Loading the editor" />}><CodeEditor {...props} /></Suspense>;
 }
 
 /** A list in an order that matters. Rows move by dragging or with their buttons. */

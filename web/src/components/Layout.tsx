@@ -71,6 +71,11 @@ export function Stack({ gap = "normal", children }: { gap?: "none" | "tight" | "
   return <div className={`${css.stack} ${css[gap]}`}>{children}</div>;
 }
 
+/** The usual space around something inside a flush section. */
+export function Inset({ children }: { children: ReactNode }) {
+  return <div className={css.inset}>{children}</div>;
+}
+
 export function Row({ spread, children }: { spread?: boolean; children: ReactNode }) {
   return <div className={`${css.row} ${spread ? css.spread : ""}`}>{children}</div>;
 }
