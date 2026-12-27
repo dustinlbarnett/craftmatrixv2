@@ -296,6 +296,9 @@ func TestInstanceStates(t *testing.T) {
 	var inst string
 	ctx := context.Background()
 	f.Pool.QueryRow(ctx, `SELECT id FROM instances`).Scan(&inst)
+	// The control plane also reads the host by itself meanwhile, so what must hold
+	// for one report is set up in its transaction, by `before`.
+	before := ""
 	store := func(asked time.Time, list ...agentapi.InstanceStatus) (state string, changed []string) {
 		t.Helper()
 		tx, err := f.Pool.Begin(ctx)
@@ -303,6 +306,9 @@ func TestInstanceStates(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer tx.Rollback(ctx)
+		if _, err := tx.Exec(ctx, before); err != nil {
+			t.Fatal(err)
+		}
 		if changed, err = storeInstances(ctx, tx, id, list, asked); err != nil {
 			t.Fatal(err)
 		}
@@ -322,7 +328,7 @@ func TestInstanceStates(t *testing.T) {
 	if state, _ := store(time.Now()); state != "stopped" {
 		t.Errorf("%s during a job", state)
 	}
-	f.exec(t, `UPDATE jobs SET state = 'succeeded', finished_at = now()`)
+	before = `UPDATE jobs SET state = 'succeeded', finished_at = now()`
 	if state, _ := store(time.Now().Add(-time.Minute), running); state != "stopped" {
 		t.Errorf("a report from before the end of a job was stored: %s", state)
 	}
