@@ -34,6 +34,16 @@ export function setMode(mode: Mode) {
 function applyMode(mode: Mode) {
   if (mode === "system") delete document.documentElement.dataset.mode;
   else document.documentElement.dataset.mode = mode;
+  colorWindow();
+}
+
+/** Gives the window of the installed app, or the bar of a phone's browser, the color of the navigation. */
+function colorWindow() {
+  const probe = document.createElement("div");
+  probe.style.color = "var(--color-nav)";
+  document.documentElement.append(probe);
+  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = getComputedStyle(probe).color;
+  probe.remove();
 }
 
 /** Call before the first render. `?theme=test` picks another theme for one page load. */
@@ -41,4 +51,5 @@ export function startTheme() {
   const wanted = new URLSearchParams(location.search).get("theme") ?? import.meta.env.VITE_THEME ?? "default";
   document.documentElement.dataset.theme = themes.includes(wanted) ? wanted : "default";
   applyMode(getMode());
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", colorWindow);
 }

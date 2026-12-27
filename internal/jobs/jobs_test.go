@@ -101,7 +101,7 @@ func setup(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f.inventory, err = hosts.New(hosts.Config{Pool: f.pool, Box: box, CA: ca, Hub: f.hub, PublicURL: "https://panel.example", Install: hoststest.Files(),
-		PollEvery: 100 * time.Millisecond, EnrollEvery: 100 * time.Millisecond, OfflineAfter: time.Second})
+		PollEvery: 100 * time.Millisecond, EnrollEvery: 100 * time.Millisecond, OfflineAfter: 3 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +407,7 @@ func TestForgottenJobAndLostAcknowledgment(t *testing.T) {
 	if err := c.Call(context.Background(), "PUT", "/operations/"+id, obj{"action": "stop", "instance_id": inst, "warning_seconds": 0}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a.Control(t, "offline", obj{"seconds": 2})
+	a.Control(t, "offline", obj{"seconds": 5}) // longer than OfflineAfter
 	f.waitHost(t, host, "offline")
 	f.waitHost(t, host, "online")
 	hoststest.Eventually(t, "the acknowledgment", func() bool { return f.agentJobs(t, host) == 0 })
@@ -511,7 +511,7 @@ func TestRollback(t *testing.T) {
 	id := f.batch(t, n)
 	f.Fails(t, "wrong_state", "POST", "/batches/"+id+"/cancel", nil)
 	f.wait(t, f.Must(t, "GET", "/batches/"+id, nil)["jobs"].([]any)[0].(obj)["id"].(string), Succeeded)
-	b.Control(t, "offline", obj{"seconds": 2})
+	b.Control(t, "offline", obj{"seconds": 5}) // longer than OfflineAfter
 	got, states := f.waitBatch(t, id)
 	if got["state"] != Failed || got["rollback"] != Succeeded || states != "succeeded failed skipped succeeded succeeded" {
 		t.Errorf("got %v, rollback %v: %s", got["state"], got["rollback"], states)
