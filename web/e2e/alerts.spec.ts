@@ -1,0 +1,55 @@
+import { devices } from "@playwright/test";
+import { expect, ids, test } from "./console";
+
+test("shows problems as they come and go", async ({ ui, page }) => {
+  await ui.enter("/alerts", "viewer");
+  const open = page.getByRole("list", { name: "Open problems" });
+  await expect(open).toContainText("High memory use on host-a");
+  await expect(ui.row(/survival has crashed/)).toBeVisible();
+  await expect(ui.heading("Discord")).toBeHidden();
+  await expect(ui.heading("When use is too high")).toBeHidden();
+  await ui.hostStatus(ids.hostB, "offline");
+  await expect(open).toContainText("host-b is offline");
+  await ui.hostStatus(ids.hostB, "online");
+  await expect(open).not.toContainText("host-b is offline");
+  await expect(ui.row(/host-b is offline/)).toBeVisible();
+});
+
+test("adds a Discord channel and changes the limits", async ({ ui, page }) => {
+  await ui.enter("/alerts");
+  await ui.button("Add channel").click();
+  await ui.field("Webhook address").fill("https://discord.com/api/webhooks/1/wrong");
+  await ui.field("Name").fill("ops");
+  await ui.check("Performance").uncheck();
+  await ui.button("Send a message and save").click();
+  await expect(ui.text(/Discord does not know this webhook/)).toBeVisible();
+  await ui.field("Webhook address").fill("https://discord.com/api/webhooks/1/right");
+  await ui.button("Send a message and save").click();
+  const list = page.getByRole("list", { name: "Discord channels" });
+  await expect(list).toContainText("Only offline and failures");
+  await ui.button("Test ops").click();
+  await expect(ui.text("A test is on its way to ops")).toBeVisible();
+  await ui.button("Remove ops").click();
+  await ui.button("Stop alerts").click();
+  await expect(ui.text("No Discord channel yet")).toBeVisible();
+
+  await ui.field("Disk").fill("95");
+  await ui.button("Save").click();
+  await expect(ui.button("Save")).toBeDisabled();
+  await expect(ui.field("Disk")).toHaveValue("95");
+});
+
+test("says why a device cannot get alerts", async ({ ui }) => {
+  await ui.enter("/alerts"); // the service worker is blocked here, as with a certificate that is not trusted
+  await expect(ui.text("This browser does not trust the certificate")).toBeVisible();
+});
+
+test.describe("iPhone", () => {
+  const { userAgent, viewport, isMobile, hasTouch } = devices["iPhone 15"]!;
+  test.use({ userAgent, viewport, isMobile, hasTouch });
+
+  test("asks for the Home Screen first", async ({ ui }) => {
+    await ui.enter("/alerts");
+    await expect(ui.text("Add CraftMatrix to your Home Screen first")).toBeVisible();
+  });
+});

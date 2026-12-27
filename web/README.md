@@ -58,6 +58,8 @@ Browsers can install the console, because it has a manifest, icons and a service
 only shows `offline.html` when the control plane does not answer. It stores no screens and no data, so an installed
 console is always the version of the control plane. It runs in builds only, not in `npm run dev`.
 
+The service worker also shows the alerts that the control plane pushes. `src/app/push.ts` turns them on for a browser.
+
 On a phone or tablet, `InstallNotice` offers the app above every screen. It has an **Install** button where the browser
 allows that, which is Chrome and its relatives on Android, and names the steps everywhere else. **Not now** hides it for good in that
 browser, and so does installing.

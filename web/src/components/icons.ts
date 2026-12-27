@@ -1,12 +1,12 @@
 import {
-  Activity, Archive, ArrowDown, ArrowUp, Ban, Boxes, CalendarClock, Check, CircleUser, CloudUpload, Copy, Download, Ellipsis, FileText,
+  Activity, Archive, ArrowDown, ArrowUp, Ban, Bell, Boxes, CalendarClock, Check, CircleUser, CloudUpload, Copy, Download, Ellipsis, FileText,
   FilePlus, Folder, Globe, FolderInput, FolderPlus, HardDrive, KeyRound, Layers, LayoutTemplate, Link, LogOut, Network, Pause, Play, Plus, RotateCw, ScrollText, Server,
   Settings, ShieldCheck, Square, Trash2, Undo2, Upload, RefreshCw, Users, X, Zap, Pencil, Search, Monitor, Moon, Sun, Palette,
 } from "lucide-react";
 
 /** Icons by what they stand for, so a screen never names a drawing. */
 export const icons = {
-  servers: Boxes, hosts: Server, groups: Layers, schedules: CalendarClock, activity: Activity, logs: ScrollText,
+  servers: Boxes, hosts: Server, groups: Layers, schedules: CalendarClock, activity: Activity, alerts: Bell, logs: ScrollText,
   data: Archive, users: Users, templates: LayoutTemplate, audit: ShieldCheck, settings: Settings, account: CircleUser,
   start: Play, stop: Square, restart: RotateCw, kill: Zap, remove: Trash2, add: Plus, import: Upload, download: Download,
   more: Ellipsis, copy: Copy, close: X, up: ArrowUp, down: ArrowDown, undo: Undo2, edit: Pencil, search: Search,

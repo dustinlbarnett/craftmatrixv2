@@ -5,8 +5,8 @@ The API service. It wires together the control plane modules in `internal/`. Thi
 | Variable | Meaning |
 | --- | --- |
 | `CRAFTMATRIX_DATABASE_URL` | PostgreSQL 16. The schema is created and updated at the start |
-| `CRAFTMATRIX_PUBLIC_URL` | Address of the console, such as `https://panel.example`. Hosts download the installer from it |
-| `CRAFTMATRIX_INSTALL_URL` | Where hosts download the installer, if not at the public address. Compose sets only this one. Plain HTTP is fine, because the install command has the checksum |
+| `CRAFTMATRIX_PUBLIC_URL` | Address of the console, such as `https://panel.example`. Hosts download the installer from it, and alerts in Discord link to it |
+| `CRAFTMATRIX_INSTALL_URL` | Where hosts download the installer, if not at the public address. Plain HTTP is fine, because the install command has the checksum |
 | `CRAFTMATRIX_DATA_DIR` | Holds `secret.key` and `ca.pem`, created at the first start. Back both up with the database. Also holds the API's own log in `logs`, and in `plugins` uploads for a day and up to 200 MB of plugin pictures. Default `/var/lib/craftmatrix` |
 | `CRAFTMATRIX_INSTALL_DIR` | The files of `downloadInstallFile`. Default `/usr/share/craftmatrix/install` |
 | `CRAFTMATRIX_LISTEN` | Default `:8080` |

@@ -1,11 +1,14 @@
 import { useSyncExternalStore } from "react";
 
+/** The service worker, or nothing if the browser refused it. */
+export let worker: Promise<ServiceWorkerRegistration | undefined> = Promise.resolve(undefined);
+
 const reloadedKey = "craftmatrix.reloaded";
 
 /** Lets browsers install the console as an app. The rest of it is in public/: manifest.webmanifest, sw.js and offline.html. */
 export function startApp() {
   // Browsers refuse this without a trusted certificate. The console works the same without it.
-  if (import.meta.env.PROD) navigator.serviceWorker?.register("/sw.js").catch(() => {});
+  if (import.meta.env.PROD && navigator.serviceWorker) worker = navigator.serviceWorker.register("/sw.js").catch(() => undefined);
 
   // An installed app can stay open while the control plane is updated, and the
   // screens it has not loaded yet are then gone. A new start gets the new version.
@@ -32,7 +35,7 @@ export function startApp() {
 type InstallPrompt = Event & { prompt: () => Promise<unknown> };
 
 const hiddenKey = "craftmatrix.install-hidden";
-const device = findDevice();
+export const device = findDevice();
 let prompt: InstallPrompt | undefined;
 let hidden = isHidden();
 const listeners = new Set<() => void>();
@@ -47,8 +50,12 @@ function findDevice(): "android" | "apple" | undefined {
   if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) return "apple";
 }
 
+export function isApp(): boolean {
+  return matchMedia("(display-mode: standalone)").matches || !!(navigator as { standalone?: boolean }).standalone;
+}
+
 function isHidden(): boolean {
-  if (matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone) return true; // this is the app
+  if (isApp()) return true;
   try {
     return localStorage.getItem(hiddenKey) !== null;
   } catch {
