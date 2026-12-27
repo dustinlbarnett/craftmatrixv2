@@ -11,6 +11,7 @@ export default defineConfig<{ theme: string }>({
   timeout: 20_000,
   expect: { timeout: 5_000 },
   reporter: "list",
-  use: { ...devices["Desktop Chrome"], locale: "en-US", timezoneId: "America/Chicago", trace: "retain-on-failure" },
+  // Requests of a page with a service worker do not reach page.route(). install.spec.ts allows it.
+  use: { ...devices["Desktop Chrome"], locale: "en-US", timezoneId: "America/Chicago", trace: "retain-on-failure", serviceWorkers: "block" },
   projects: themes.map((theme) => ({ name: theme, use: { theme } })),
 });

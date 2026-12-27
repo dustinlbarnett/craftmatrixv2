@@ -32,6 +32,9 @@ Set `CRAFTMATRIX_API` to use a real control plane instead, such as `CRAFTMATRIX_
 - `PUT /api/v1/instances/{id}/files/content` for files of up to 4 GB in one request. A reverse proxy in front must allow that size.
 - `PATCH /api/v1/uploads/{id}` for resumable uploads (tus 1.0.0), sent in pieces.
 
+- `sw.js` and `manifest.webmanifest` from `public/` at `/`, also not cached, and HTTPS with a certificate that the browser trusts.
+  Without that the console works, but cannot be installed as an app.
+
 It loads nothing from other sites, so a content security policy of `default-src 'self'` works if styles also allow
 `'unsafe-inline'`, which the scroll lock behind open dialogs needs.
 
@@ -48,6 +51,15 @@ It loads nothing from other sites, so a content security policy of `default-src 
 | `e2e/` | Browser tests. Each test gets its own mock API |
 
 What the console calls states, jobs and steps is in `src/features/words.ts`.
+
+## Installed as an app
+
+Browsers can install the console, because it has a manifest, icons and a service worker in `public/`. The service worker
+only shows `offline.html` when the control plane does not answer. It stores no screens and no data, so an installed
+console is always the version of the control plane. It runs in builds only, not in `npm run dev`.
+
+The PNG icons are drawn from `icon.svg`. The maskable one and Apple's have no round corners and more space around the
+mark, because the device cuts them to its own shape.
 
 ## Change the look
 

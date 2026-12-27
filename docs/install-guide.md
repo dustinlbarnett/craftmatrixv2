@@ -85,6 +85,8 @@ Copy that file to your computer and add it to the trusted root certificates:
 - **Windows:** open the file, choose Install Certificate, Local Machine, then the store Trusted Root Certification Authorities.
 - **macOS:** open the file in Keychain Access, then set it to Always Trust.
 - **Firefox:** Settings, Certificates, View Certificates, Authorities, Import.
+- **Android:** open Settings, search for **CA certificate**, and choose the file.
+- **iPhone and iPad:** open the file, then install the profile in Settings, General, VPN & Device Management. Then turn it on in Settings, General, About, Certificate Trust Settings.
 
 ### Use your own certificate
 
@@ -95,6 +97,17 @@ sudo ./craftmatrix install --certificate files
 ```
 
 After you replace the files, run `sudo docker restart craftmatrix-caddy-1`.
+
+### Install the console as an app
+
+The console can have its own icon and window on a computer or phone. The browser must trust the certificate, so [do that first](#trust-a-private-certificate) if the machine made its own. Open the console, then:
+
+- **Chrome and Edge on a computer:** choose the install icon in the address bar.
+- **Android:** in Chrome's menu, choose **Add to Home screen**, then **Install**.
+- **iPhone and iPad:** in Safari, choose **Share**, then **Add to Home Screen**.
+- **Safari on a Mac:** choose **File**, then **Add to Dock**.
+
+The app may ask you to sign in once more. It needs a connection to the control plane, like the console in the browser.
 
 ## Add a game host
 
