@@ -65,18 +65,21 @@ browser, and so does installing.
 The PNG icons are drawn from `icon.svg`. The maskable one and Apple's have no round corners and more space around the
 mark, because the device cuts them to its own shape.
 
-## Light and dark mode
+## Light and dark mode, and color themes
 
 The switch at the bottom of the navigation picks light mode, dark mode or that of the device, which is the default. The
-choice is saved in the browser, not in the account. `public/mode.js` applies it before the page is first drawn.
+choice is saved in the browser, not in the account. `public/look.js` applies it before the page is first drawn.
+
+**Your account** has the color themes, which are named after Minecraft biomes and are in `src/theme/biomes.css`. Each has
+colors for both modes, and is saved in the same way.
 
 ## Change the look
 
 A theme is one CSS file such as `src/theme/default.css`. To add one:
 
-1. Copy `src/theme/default.css`, change the selector to `:root[data-theme="name"]` and change the values.
-2. Import it and add its name in `src/theme/index.ts`.
-3. Build with `VITE_THEME=name`, or open the console with `?theme=name` to try it.
+1. Copy `src/theme/default.css`, change the selector to `[data-theme="name"]` and change the values. What you leave out stays as in the default.
+2. Import it and add it to `themes` in `src/theme/index.ts`. People can then pick it.
+3. Build with `VITE_THEME=name` to make it the theme of everyone who has not picked one, or open the console with `?theme=name` to try it.
 
 Components take props that say what something is for (`kind="danger"`, `tone="warn"`), not how it looks. The build
 enforces the split: `npm run lint` fails if a screen uses an HTML element, a class, a style or an icon directly, or if a

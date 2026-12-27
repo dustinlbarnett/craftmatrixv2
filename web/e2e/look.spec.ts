@@ -85,6 +85,47 @@ test("the choice of dark mode counts in every tab, and before the console has lo
   await expect(other.locator("html")).toHaveAttribute("data-mode", "dark");
 });
 
+const biomes = ["Forest", "Desert", "Cherry grove", "Ocean", "Crimson forest", "Warped forest", "The End"];
+
+test("the person picks a color theme, which stays", async ({ ui, page, theme }) => {
+  test.skip(theme !== "default", "it starts from the default theme");
+  await page.emulateMedia({ colorScheme: "light" });
+  await ui.enter("/servers");
+  await ui.menu("Account: admin", "Color theme");
+  await expect(ui.choice("CraftMatrix")).toBeChecked();
+  await ui.choice("Ocean").check();
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(236, 244, 249)");
+  await ui.choice("Dark mode").check();
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(8, 18, 25)");
+  await ui.open("/hosts");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "ocean");
+  await ui.open("/account");
+  await expect(ui.choice("Ocean")).toBeChecked();
+  await ui.choice("CraftMatrix").check();
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(15, 18, 22)");
+});
+
+for (const mode of ["Light mode", "Dark mode"]) {
+  test(`every color theme is readable: ${mode}`, async ({ ui, page, theme }) => {
+    test.skip(theme !== "default", "it goes through the themes itself");
+    test.setTimeout(90_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await ui.enter("/account");
+    await ui.choice(mode).check();
+    for (const biome of [...biomes, "CraftMatrix"]) {
+      await ui.open("/account");
+      await ui.choice(new RegExp(`^${biome}$`)).check();
+      for (const path of ["/account", "/servers", lobby, `${lobby}/logs`, `${lobby}/files?file=bukkit.yml`]) {
+        await ui.open(path);
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        await expect(page.getByRole("status").filter({ hasText: /Loading|Reading/ })).toHaveCount(0);
+        const { violations } = await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze();
+        expect.soft(violations.flatMap((v) => v.nodes.map((n) => `${biome} ${path}: ${n.target} ${n.failureSummary?.split("\n")[1]}`))).toEqual([]);
+      }
+    }
+  });
+}
+
 test("the choice of mode is in the menu of a phone", async ({ ui, page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await ui.enter("/servers");

@@ -3,7 +3,7 @@ import { Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
 import { ApiError, api, call, codeOf, messageOf, queries, setCsrf, useAction, useLiveUpdates, whenSignedOut } from "@/api";
 import { AppShell, Button, EmptyState, GateLayout, LinkButton, Loading, Menu, NavChoice, Notice, Page, ToastProvider } from "@/components";
-import { setMode, useMode } from "@/theme";
+import { setMode, useLook } from "@/theme";
 import { SignIn } from "@/features/auth/SignIn";
 import { useUpdateCount } from "@/features/updates/news";
 import { InstallNotice } from "./InstallNotice";
@@ -86,7 +86,7 @@ function Frame() {
 
 function ModeChoice() {
   return (
-    <NavChoice label="Appearance" value={useMode()} onChange={setMode} options={[
+    <NavChoice label="Appearance" value={useLook().mode} onChange={setMode} options={[
       { value: "system", text: "Device", label: "Match device", icon: "device" },
       { value: "light", text: "Light", label: "Light mode", icon: "light" },
       { value: "dark", text: "Dark", label: "Dark mode", icon: "dark" },
@@ -107,6 +107,7 @@ function AccountMenu() {
   return (
     <Menu label={`Account: ${user.username}`} text={user.username} icon="account" onNav items={[
       { label: "Your account", icon: "key", onSelect: () => void navigate("/account") },
+      { label: "Color theme", icon: "theme", onSelect: () => void navigate("/account") },
       "separator",
       { label: "Sign out", icon: "signOut", onSelect: () => signOut.mutate() },
     ]} />
