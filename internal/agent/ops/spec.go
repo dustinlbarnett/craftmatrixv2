@@ -156,7 +156,8 @@ func heap(memoryMB int) int {
 func (s Spec) env() []string {
 	mem := fmt.Sprintf("MEMORY=%dM", heap(s.MemoryMB))
 	if s.proxy() {
-		return []string{"TYPE=VELOCITY", mem, "ENABLE_RCON=false", fmt.Sprintf("SERVER_PORT=%d", gamePort)}
+		// A proxy starts small and takes more only when it needs it.
+		return []string{"TYPE=VELOCITY", mem, "INIT_MEMORY=64M", "ENABLE_RCON=false", fmt.Sprintf("SERVER_PORT=%d", gamePort)}
 	}
 	out := []string{
 		"EULA=TRUE", mem, "TYPE=" + strings.ToUpper(s.Software),

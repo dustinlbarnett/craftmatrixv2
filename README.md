@@ -60,6 +60,7 @@ services:
 
   db:
     image: postgres:16-alpine
+    command: postgres -c shared_buffers=32MB -c maintenance_work_mem=16MB -c max_parallel_workers_per_gather=0 -c jit=off
     restart: unless-stopped
     environment:
       POSTGRES_USER: craftmatrix

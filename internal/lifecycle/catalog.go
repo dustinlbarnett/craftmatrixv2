@@ -228,7 +228,7 @@ func (s *Service) addFirstTemplates(ctx context.Context) error {
 			memory                      int
 		}{
 			{"docker.io/itzg/minecraft-server:java25", "server", "Paper 26.3", "paper", new("26.3"), 4096},
-			{"docker.io/itzg/mc-proxy:java25", "proxy", "Velocity", "velocity", nil, 1024},
+			{"docker.io/itzg/mc-proxy:java25", "proxy", "Velocity", "velocity", nil, 512},
 		} {
 			if _, err := tx.Exec(ctx, `WITH i AS (INSERT INTO approved_images (reference, kind) VALUES ($1, $2) RETURNING id)
 				INSERT INTO templates (name, kind, software, minecraft_version, image_id, memory_mb) SELECT $3, $2, $4, $5, id, $6 FROM i`,

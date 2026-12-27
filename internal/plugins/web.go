@@ -25,7 +25,7 @@ const (
 	maxAnswer  = 16 << 20
 	maxFile    = 100 << 20
 	cacheFor   = 5 * time.Minute
-	cacheSize  = 500
+	cacheSize  = 8 << 20 // bytes of answers for each source
 	// maxPause is how long a request waits for a source that asked us to slow
 	// down. Beyond that, the user gets an answer instead.
 	maxPause = 3 * time.Second
@@ -245,14 +245,39 @@ func (w *web) call(ctx context.Context, address, key string, in, out any) error 
 		return w.unavailable("sent an answer that this version does not understand")
 	}
 	if cached {
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		if len(w.saved) >= cacheSize {
-			clear(w.saved)
-		}
-		w.saved[address] = saved{b, time.Now().Add(cacheFor)}
+		w.save(address, b)
 	}
 	return nil
+}
+
+// save keeps an answer for a while. It drops the outdated ones, and then the
+// oldest ones if there are too many.
+func (w *web) save(address string, body []byte) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.saved, address)
+	if len(body) > cacheSize/2 {
+		return
+	}
+	now, size := time.Now(), len(body)
+	for a, x := range w.saved {
+		if now.Before(x.until) {
+			size += len(x.body)
+		} else {
+			delete(w.saved, a)
+		}
+	}
+	for size > cacheSize {
+		oldest := ""
+		for a, x := range w.saved {
+			if oldest == "" || x.until.Before(w.saved[oldest].until) {
+				oldest = a
+			}
+		}
+		size -= len(w.saved[oldest].body)
+		delete(w.saved, oldest)
+	}
+	w.saved[address] = saved{bytes.Clone(body), now.Add(cacheFor)} // without the spare room of ReadAll
 }
 
 // link returns an address from a source only if a browser may safely open it.

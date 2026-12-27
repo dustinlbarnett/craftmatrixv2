@@ -53,6 +53,9 @@ services:
   db:
     <<: *service
     image: postgres:16-alpine
+    # The defaults are for a machine of its own: 128 MB of cache, and a compiler
+    # and more processes for large queries, which this does not have.
+    command: postgres -c shared_buffers=32MB -c maintenance_work_mem=16MB -c max_parallel_workers_per_gather=0 -c jit=off
     environment:
       POSTGRES_USER: craftmatrix
       POSTGRES_PASSWORD: ${CRAFTMATRIX_DATABASE_PASSWORD}

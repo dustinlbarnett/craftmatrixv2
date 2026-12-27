@@ -241,10 +241,69 @@ func TestCrash(t *testing.T) {
 	l = openStore(t, dir, c).Set(id)
 	same(t, all(t, l, Query{}), []string{"a", "b"})
 	// Stopped after compressing a block, before deleting the plain file.
-	name, text := l.open.name(), bytes.Clone(l.open.text)
+	name, text := l.open.name(), must(l.open.text())
 	l.compress()
 	os.WriteFile(filepath.Join(dir, id, name), text, 0o600)
 	same(t, all(t, openStore(t, dir, c).Set(id), Query{}), []string{"a", "b"})
+}
+
+func must(b []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// Only the end of the open block is in memory. The rest comes from the file.
+func TestOpenBlockLargerThanItsTail(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(Options{Dir: dir, MinFree: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := s.Set(id)
+	var want []string
+	for i := range 90 {
+		// Lines of many sizes, up to one that is longer than the tail.
+		x := fmt.Sprintf("line %d %s", i, strings.Repeat("x", i*i%5000))
+		if i == 70 {
+			x += strings.Repeat("y", keepTail+10_000)
+		}
+		want = append(want, x)
+		add(t, l, start.Add(time.Duration(i)*time.Second), nil, x)
+		if n := len(l.open.tail); n > 2*keepTail && i != 70 || int64(n) > l.open.size {
+			t.Fatalf("%d bytes in memory after line %d", n, i)
+		}
+		if text := must(l.open.text()); !bytes.HasSuffix(text, l.open.tail) || !strings.HasSuffix(string(lastLine(l.open.tail)), x) {
+			t.Fatalf("the tail is wrong after line %d", i)
+		}
+	}
+	check := func(l *Set) {
+		t.Helper()
+		if l.open == nil || l.open.size < 3*keepTail {
+			t.Fatal("this needs a large open block")
+		}
+		same(t, all(t, l, Query{Limit: 7}), want)
+		for i := range want {
+			at := start.Add(time.Duration(i) * time.Second)
+			same(t, all(t, l, Query{From: at}), want[i:])
+			lines, _, err := l.After(at, 1000)
+			if err != nil || len(lines) != len(want)-i-1 {
+				t.Fatalf("%d lines after line %d, %v", len(lines), i, err)
+			}
+		}
+	}
+	check(l)
+	s.Flush()
+	if s, err = Open(Options{Dir: dir, MinFree: 1}); err != nil {
+		t.Fatal(err)
+	}
+	l = s.Set(id)
+	check(l)
+	if err := l.compress(); err != nil {
+		t.Fatal(err)
+	}
+	same(t, all(t, l, Query{}), want)
 }
 
 func TestCleanText(t *testing.T) {

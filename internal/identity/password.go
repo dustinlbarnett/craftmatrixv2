@@ -6,6 +6,8 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
+	"runtime"
+	"runtime/debug"
 	"strings"
 
 	"golang.org/x/crypto/argon2"
@@ -19,8 +21,9 @@ const (
 	argonKey     = 32
 )
 
-// hashing limits how much memory sign-ins can use at the same time.
-var hashing = make(chan struct{}, 4)
+// hashing limits how much memory sign-ins can use at the same time. One hash
+// keeps argonThreads cores busy, so more at once would not be faster.
+var hashing = make(chan struct{}, min(4, max(1, runtime.GOMAXPROCS(0)/argonThreads)))
 
 func argon(ctx context.Context, password string, salt []byte, memory, time uint32, threads uint8, size uint32) ([]byte, error) {
 	select {
@@ -29,7 +32,11 @@ func argon(ctx context.Context, password string, salt []byte, memory, time uint3
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	return argon2.IDKey([]byte(password), salt, time, memory, threads, size), nil
+	key := argon2.IDKey([]byte(password), salt, time, memory, threads, size)
+	// Without this, the program would keep the memory of several hashes for
+	// minutes. It takes little time next to the hash.
+	debug.FreeOSMemory()
+	return key, nil
 }
 
 // hashPassword returns a PHC string, which keeps the parameters with the hash
