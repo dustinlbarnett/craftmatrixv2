@@ -27,7 +27,16 @@
 .link:hover { color: var(--color-nav-strong); }
 .link[aria-current="page"] { background: var(--color-nav-active); color: var(--color-nav-strong); }
 .side :focus-visible, .top :focus-visible, .drawer :focus-visible { outline-color: var(--color-nav-strong); outline-offset: -2px; }
-.account { margin-top: auto; }
+.account { display: grid; gap: var(--space-2); margin-top: auto; }
+.segments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: var(--border-width) solid var(--color-nav-active); border-radius: var(--radius-control); }
+.segment {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: 2.25rem;
+  border-radius: var(--radius-control); font-size: var(--text-small); font-weight: var(--weight-medium); cursor: pointer;
+}
+.segment:hover { color: var(--color-nav-strong); }
+.segment:has(:checked) { background: var(--color-nav-active); color: var(--color-nav-strong); }
+.segment:has(:focus-visible) { outline: 2px solid var(--color-nav-strong); outline-offset: -2px; }
+.segment input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .top { display: none; }
 .main { min-width: 0; padding: var(--space-6) var(--space-6) var(--space-7); outline: none; }
 .notice { display: grid; gap: var(--space-3); max-width: 76rem; margin: 0 auto var(--space-5); }

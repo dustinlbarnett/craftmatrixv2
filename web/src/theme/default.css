@@ -1,8 +1,8 @@
-/* The default look. A theme sets every variable listed here and nothing else. */
-:root,
-:root[data-theme="default"] {
-  color-scheme: light dark;
+/* The default look. A theme sets any of these variables and nothing else. */
+:root { color-scheme: light dark; }
 
+:root,
+[data-theme="default"] {
   /* Surfaces */
   --color-canvas: light-dark(#f3f5f8, #0f1216);
   --color-surface: light-dark(#ffffff, #171b21);

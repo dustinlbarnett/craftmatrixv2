@@ -58,9 +58,9 @@ test("the window has the color of the navigation", async ({ ui, page, theme }) =
   await ui.enter("/servers");
   const color = page.locator('meta[name="theme-color"]');
   await expect(color).toHaveAttribute("content", "rgb(27, 34, 48)");
-  await ui.menu("Account: admin", "Dark");
+  await ui.choice("Dark mode").check();
   await expect(color).toHaveAttribute("content", "rgb(11, 14, 18)");
-  await ui.menu("Account: admin", "Match device");
+  await ui.choice("Match device").check();
   await expect(color).toHaveAttribute("content", "rgb(27, 34, 48)");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(color).toHaveAttribute("content", "rgb(11, 14, 18)");

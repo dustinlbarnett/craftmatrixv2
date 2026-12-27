@@ -23,6 +23,11 @@ textarea.input { height: auto; resize: vertical; line-height: 1.5; }
 .choice[data-disabled], .check[data-disabled] { opacity: 0.6; cursor: not-allowed; }
 .choice input, .check input { accent-color: var(--color-accent); width: 1.05rem; height: 1.05rem; flex: none; margin: var(--space-1) 0 0; }
 .choiceLabel { font-weight: var(--weight-medium); display: block; }
+.theme { display: grid; grid-template-columns: 1fr 1fr; flex: none; width: 2.75rem; height: 2.75rem; margin-left: auto; overflow: hidden; border: var(--border-width) solid var(--color-border-strong); border-radius: var(--radius-small); }
+.theme > :nth-child(1) { background: var(--color-nav); }
+.theme > :nth-child(2) { background: var(--color-nav-mark); }
+.theme > :nth-child(3) { background: var(--color-canvas); }
+.theme > :nth-child(4) { background: var(--color-accent); }
 .check { display: flex; gap: var(--space-3); cursor: pointer; }
 .switchRow { display: inline-flex; align-items: center; gap: var(--space-3); cursor: pointer; }
 .switch { width: 2.5rem; height: 1.5rem; padding: 0; flex: none; position: relative; border: 0; border-radius: var(--radius-pill); background: var(--color-border-strong); cursor: pointer; }

@@ -2,8 +2,8 @@ import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tan
 import { Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
 import { ApiError, api, call, codeOf, messageOf, queries, setCsrf, useAction, useLiveUpdates, whenSignedOut } from "@/api";
-import { AppShell, Button, EmptyState, GateLayout, LinkButton, Loading, Menu, Notice, Page, ToastProvider } from "@/components";
-import { getMode, setMode, type Mode } from "@/theme";
+import { AppShell, Button, EmptyState, GateLayout, LinkButton, Loading, Menu, NavChoice, Notice, Page, ToastProvider } from "@/components";
+import { setMode, useLook } from "@/theme";
 import { SignIn } from "@/features/auth/SignIn";
 import { useUpdateCount } from "@/features/updates/news";
 import { InstallNotice } from "./InstallNotice";
@@ -74,7 +74,7 @@ function Frame() {
   return (
     <AppShell
       nav={groups}
-      account={<AccountMenu />}
+      account={<><ModeChoice /><AccountMenu /></>}
       notice={
         <>
           {!connected && <Notice tone="warn" title="Live updates are interrupted">What you see may be out of date. The console is trying to reconnect.</Notice>}
@@ -84,6 +84,16 @@ function Frame() {
     >
       <Suspense fallback={<Loading />}><Outlet /></Suspense>
     </AppShell>
+  );
+}
+
+function ModeChoice() {
+  return (
+    <NavChoice label="Appearance" value={useLook().mode} onChange={setMode} options={[
+      { value: "system", text: "Device", label: "Match device", icon: "device" },
+      { value: "light", text: "Light", label: "Light mode", icon: "light" },
+      { value: "dark", text: "Dark", label: "Dark mode", icon: "dark" },
+    ]} />
   );
 }
 
@@ -110,13 +120,10 @@ function AccountMenu() {
       void navigate("/sign-in");
     },
   });
-  const mode = getMode();
-  const look = (value: Mode, label: string) => ({ label, icon: mode === value ? ("done" as const) : undefined, onSelect: () => setMode(value) });
   return (
     <Menu label={`Account: ${user.username}`} text={user.username} icon="account" onNav items={[
       { label: "Your account", icon: "key", onSelect: () => void navigate("/account") },
-      "separator",
-      look("system", "Match device"), look("light", "Light"), look("dark", "Dark"),
+      { label: "Color theme", icon: "theme", onSelect: () => void navigate("/account") },
       "separator",
       { label: "Sign out", icon: "signOut", onSelect: () => signOut.mutate() },
     ]} />

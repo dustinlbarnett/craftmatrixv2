@@ -73,7 +73,7 @@ export function TextAreaField({ rows = 3, ...p }: TextFieldProps & { rows?: numb
   );
 }
 
-export type Option<T extends string> = { value: T; label: string; description?: ReactNode; disabled?: boolean };
+export type Option<T extends string> = { value: T; label: string; description?: ReactNode; disabled?: boolean; /** Shown by ChoiceField. */ preview?: ReactNode };
 
 export function SelectField<T extends string>({ value, onChange, options, placeholder, required, disabled, ...field }: FieldProps & {
   value: T | ""; onChange: (value: T) => void; options: Option<T>[]; placeholder?: string; required?: boolean; disabled?: boolean;
@@ -90,6 +90,11 @@ export function SelectField<T extends string>({ value, onChange, options, placeh
   );
 }
 
+/** The main colors of a theme, in the current mode. */
+export function ThemePreview({ theme }: { theme: string }) {
+  return <span className={css.theme} data-theme={theme} aria-hidden="true"><span /><span /><span /><span /></span>;
+}
+
 /** One choice out of a few, each explained. */
 export function ChoiceField<T extends string>({ label, value, onChange, options, hint, inline }: {
   label: string; value: T | null; onChange: (value: T) => void; options: Option<T>[]; hint?: ReactNode; inline?: boolean;
@@ -103,6 +108,7 @@ export function ChoiceField<T extends string>({ label, value, onChange, options,
           <label key={o.value} className={css.choice} data-disabled={o.disabled || undefined}>
             <input type="radio" name={name} value={o.value} checked={value === o.value} disabled={o.disabled} onChange={() => onChange(o.value)} />
             <span><span className={css.choiceLabel}>{o.label}</span>{o.description && <span className={css.hint}>{o.description}</span>}</span>
+            {o.preview}
           </label>
         ))}
       </div>
