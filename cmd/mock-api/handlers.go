@@ -658,6 +658,9 @@ func (m *mock) handlers() map[string]handlerFunc {
 	h["getBatch"] = func(q *req) any { return m.find("batches", q.id()) }
 	h["cancelBatch"] = func(q *req) any {
 		b := m.find("batches", q.id())
+		if b["kind"] == "change_version" {
+			stop(409, "wrong_state", "A change of the version cannot be stopped halfway")
+		}
 		for _, j := range b["jobs"].([]obj) {
 			if j["state"] == "waiting" {
 				j["state"], j["finished_at"] = "canceled", now()
@@ -668,6 +671,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 	h["streamEvents"] = func(*req) any { return nil } // served by m.events
 
 	m.pluginHandlers(h)
+	m.updateHandlers(h)
 	m.logHandlers(h)
 	m.settingsHandlers(h)
 
