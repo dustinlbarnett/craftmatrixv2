@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 const reloadedKey = "craftmatrix.reloaded";
 
 /** Lets browsers install the console as an app. The rest of it is in public/: manifest.webmanifest, sw.js and offline.html. */
@@ -16,4 +18,71 @@ export function startApp() {
     }
     location.reload();
   });
+
+  addEventListener("beforeinstallprompt", (e) => {
+    if (!device) return; // a computer's browser offers it in its own way
+    e.preventDefault();
+    prompt = e as InstallPrompt;
+    changed();
+  });
+  addEventListener("appinstalled", hideOffer);
+}
+
+/** What a browser gives to a page that may open its install dialog. Not in Safari and Firefox. */
+type InstallPrompt = Event & { prompt: () => Promise<unknown> };
+
+const hiddenKey = "craftmatrix.install-hidden";
+const device = findDevice();
+let prompt: InstallPrompt | undefined;
+let hidden = isHidden();
+const listeners = new Set<() => void>();
+
+function changed() {
+  for (const tell of listeners) tell();
+}
+
+function findDevice(): "android" | "apple" | undefined {
+  if (/Android/.test(navigator.userAgent)) return "android";
+  // An iPad says that it is a Mac, but no Mac has a touch screen.
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) return "apple";
+}
+
+function isHidden(): boolean {
+  if (matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone) return true; // this is the app
+  try {
+    return localStorage.getItem(hiddenKey) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Stops offering the app in this browser, for good. */
+export function hideOffer() {
+  hidden = true;
+  try {
+    localStorage.setItem(hiddenKey, "yes");
+  } catch {
+    // It then comes back with the next page load.
+  }
+  changed();
+}
+
+/** Opens the browser's install dialog. It works once, so the offer goes away whatever the answer is. */
+export async function install() {
+  try {
+    await prompt?.prompt();
+  } finally {
+    hideOffer();
+  }
+}
+
+type Offer = "button" | "android" | "apple" | undefined;
+const offer = (): Offer => (hidden || !device ? undefined : prompt ? "button" : device);
+
+/** How to install the console on this phone or tablet: with a button, or by hand. Nothing on a computer, or if it is not wanted. */
+export function useInstallOffer(): Offer {
+  return useSyncExternalStore((tell) => {
+    listeners.add(tell);
+    return () => listeners.delete(tell);
+  }, offer);
 }
