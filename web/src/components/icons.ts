@@ -1,7 +1,7 @@
 import {
   Activity, Archive, ArrowDown, ArrowUp, Ban, Boxes, CalendarClock, Check, CircleUser, CloudUpload, Copy, Download, Ellipsis, FileText,
   FilePlus, Folder, FolderInput, FolderPlus, HardDrive, KeyRound, Layers, LayoutTemplate, Link, LogOut, Network, Pause, Play, Plus, RotateCw, ScrollText, Server,
-  Settings, ShieldCheck, Square, Trash2, Undo2, Upload, Users, X, Zap, Pencil, Search,
+  Settings, ShieldCheck, Square, Trash2, Undo2, Upload, RefreshCw, Users, X, Zap, Pencil, Search,
 } from "lucide-react";
 
 /** Icons by what they stand for, so a screen never names a drawing. */
@@ -11,6 +11,6 @@ export const icons = {
   start: Play, stop: Square, restart: RotateCw, kill: Zap, remove: Trash2, add: Plus, import: Upload, download: Download,
   more: Ellipsis, copy: Copy, close: X, up: ArrowUp, down: ArrowDown, undo: Undo2, edit: Pencil, search: Search,
   signOut: LogOut, key: KeyRound, network: Network, disk: HardDrive, file: FileText, done: Check, ban: Ban, pause: Pause,
-  folder: Folder, link: Link, newFile: FilePlus, newFolder: FolderPlus, move: FolderInput, cloud: CloudUpload,
+  folder: Folder, link: Link, newFile: FilePlus, newFolder: FolderPlus, move: FolderInput, cloud: CloudUpload, updates: RefreshCw,
 };
 export type IconName = keyof typeof icons;
