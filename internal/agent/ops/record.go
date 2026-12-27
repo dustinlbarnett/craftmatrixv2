@@ -79,6 +79,20 @@ type texts struct {
 	Failed   *string `json:"failed,omitempty"`
 }
 
+// versions names the texts that exist, in a fixed order.
+func (t texts) versions() []string {
+	out := []string{}
+	for _, v := range []struct {
+		name string
+		text *string
+	}{{"failed", t.Failed}, {"previous", t.Previous}, {"waiting", t.Waiting}} {
+		if v.text != nil {
+			out = append(out, v.name)
+		}
+	}
+	return out
+}
+
 // store keeps all records in the agent's state folder.
 type store struct {
 	dir     string

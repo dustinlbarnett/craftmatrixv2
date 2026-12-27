@@ -335,14 +335,15 @@ func putSecret(text, secret string) string { return strings.ReplaceAll(text, sec
 
 var textTypes = []string{".yml", ".yaml", ".toml", ".json", ".json5", ".properties", ".conf", ".cfg", ".ini", ".txt", ".hocon"}
 
-// notEditable are files that are managed in another way, or not settings.
+// notEditable are files that the list of settings files leaves out, because
+// they are managed in another way or are not settings.
 var notEditable = []string{"server.properties", velocityFile, secretFile, "eula.txt", "whitelist.json", "ops.json", "banned-players.json",
 	"banned-ips.json", ".rcon-cli.env", ".rcon-cli.yaml", "usercache.json", "usernamecache.json", "version_history.json", "help.yml"}
 
 // notSettings are folders without settings files.
 var notSettings = []string{"logs", "libraries", "versions", "cache", "crash-reports", "bundler", "plugins/.paper-remapped", "debug"}
 
-// editable reports whether an Admin may read and change the file.
+// editable reports whether a file belongs in the list of settings files.
 func editable(p string) bool {
 	if slices.Contains(notEditable, p) || !slices.Contains(textTypes, strings.ToLower(path.Ext(p))) {
 		return false

@@ -476,14 +476,23 @@ func (e *Engine) PutTar(ctx context.Context, name, dir string, tar io.Reader) er
 	return err
 }
 
-// ReadFile returns one file of a container that need not run.
-func (e *Engine) ReadFile(ctx context.Context, name, path string, limit int64) ([]byte, error) {
+// GetTar returns a file or folder of a container that need not run.
+func (e *Engine) GetTar(ctx context.Context, name, path string) (io.ReadCloser, error) {
 	res, err := e.raw(ctx, "GET", "/containers/"+name+"/archive?path="+url.QueryEscape(path), "", nil)
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
-	tr := tar.NewReader(res.Body)
+	return res.Body, nil
+}
+
+// ReadFile returns one file of a container that need not run.
+func (e *Engine) ReadFile(ctx context.Context, name, path string, limit int64) ([]byte, error) {
+	body, err := e.GetTar(ctx, name, path)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	tr := tar.NewReader(body)
 	h, err := tr.Next()
 	if err != nil {
 		return nil, err

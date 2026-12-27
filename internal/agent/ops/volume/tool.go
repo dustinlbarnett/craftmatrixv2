@@ -34,13 +34,26 @@ const (
 
 // Request is one job for the tool. Paths are relative to the volume.
 type Request struct {
-	Op     string   `json:"op"` // read, texts, jars, apply or size
+	Op     string   `json:"op"` // read, texts, jars, apply, size, list, stat, change or place
 	Paths  []string `json:"paths,omitempty"`
 	Dir    string   `json:"dir,omitempty"`
 	Skip   []string `json:"skip,omitempty"`
 	Ext    []string `json:"ext,omitempty"`
 	Writes []Write  `json:"writes,omitempty"`
 	Delete []string `json:"delete,omitempty"`
+
+	Changes []Change `json:"changes,omitempty"` // for `change`
+	// Replace lets `place` put the file sent with Client.Send, which is called
+	// From, over one that exists.
+	From    string `json:"from,omitempty"`
+	Replace bool   `json:"replace,omitempty"`
+}
+
+// Change is one step in the file manager.
+type Change struct {
+	Action string `json:"action"` // create_folder, move or delete
+	Path   string `json:"path"`
+	To     string `json:"to,omitempty"`
 }
 
 // Write is one new file: a text, or a file that was sent along under Blob.
@@ -50,7 +63,7 @@ type Write struct {
 	Blob string `json:"blob,omitempty"`
 }
 
-// File is one answer of `read`, `texts` or `jars`.
+// File is one answer of `read`, `texts`, `jars`, `list` or `stat`.
 type File struct {
 	Path     string    `json:"path"`
 	Text     string    `json:"text,omitempty"`
@@ -58,13 +71,28 @@ type File struct {
 	Modified time.Time `json:"modified"`
 	// Problem is "missing", "link", "large" or "binary" when Text is not filled in.
 	Problem string `json:"problem,omitempty"`
+	// Kind is set by `list` and `stat`: file, folder, link or other.
+	Kind string `json:"kind,omitempty"`
 }
 
 type Response struct {
-	Files []File `json:"files,omitempty"`
-	Bytes int64  `json:"bytes,omitempty"`
-	Error string `json:"error,omitempty"`
+	Files     []File `json:"files,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"` // `list` found more than maxItems
+	Done      int    `json:"done,omitempty"`      // changes that `change` made, also if a later one failed
+	Bytes     int64  `json:"bytes,omitempty"`
+	Error     string `json:"error,omitempty"`
+	Code      string `json:"code,omitempty"` // of a Refusal
 }
+
+// Refusal is a request that the files in the volume do not allow.
+type Refusal struct {
+	Code    string // missing, link or exists
+	Message string
+}
+
+func (r *Refusal) Error() string { return r.Message }
+
+func refuse(code, format string, a ...any) error { return &Refusal{code, fmt.Sprintf(format, a...)} }
 
 // Clean reports whether p is a plain relative path without "..".
 func Clean(p string) bool {
@@ -84,7 +112,10 @@ func Tool() error {
 	}
 	out, err := Perform(dataDir, jobDir, in)
 	if err != nil {
-		out = Response{Error: err.Error()}
+		out = Response{Done: out.Done, Error: err.Error()}
+		if r := (*Refusal)(nil); errors.As(err, &r) {
+			out.Code = r.Code
+		}
 	}
 	if b, err = json.Marshal(out); err != nil {
 		return err
@@ -132,14 +163,33 @@ func Perform(dir, job string, in Request) (out Response, err error) {
 			}
 			return nil
 		})
+	case "list":
+		out, err = list(root, in.Dir)
+	case "stat":
+		for _, p := range in.Paths {
+			info, problem, err := look(root, p)
+			if err != nil {
+				return out, err
+			}
+			f := File{Path: p, Problem: problem}
+			if info != nil {
+				f = describe(p, info)
+			}
+			out.Files = append(out.Files, f)
+		}
+	case "change":
+		out.Done, err = change(root, in.Changes)
+	case "place":
+		err = place(root, in)
 	default:
 		err = fmt.Errorf("unknown request %q", in.Op)
 	}
 	return out, err
 }
 
-// find looks at a path and refuses links in any part of it.
-func find(root *os.Root, p string) (fs.FileInfo, string, error) {
+// look describes what is at a path, which can itself be a link. The problem is
+// "link" if a folder on the way is one, or "missing".
+func look(root *os.Root, p string) (fs.FileInfo, string, error) {
 	parts := strings.Split(p, "/")
 	for i := range parts {
 		info, err := root.Lstat(strings.Join(parts[:i+1], "/"))
@@ -148,16 +198,27 @@ func find(root *os.Root, p string) (fs.FileInfo, string, error) {
 			return nil, "missing", nil
 		case err != nil:
 			return nil, "", err
+		case i == len(parts)-1:
+			return info, "", nil
 		case info.Mode()&fs.ModeSymlink != 0:
 			return nil, "link", nil
-		case i == len(parts)-1:
-			if !info.Mode().IsRegular() {
-				return nil, "missing", nil
-			}
-			return info, "", nil
 		}
 	}
 	return nil, "missing", nil
+}
+
+// find looks for a regular file and refuses links in any part of its path.
+func find(root *os.Root, p string) (fs.FileInfo, string, error) {
+	info, problem, err := look(root, p)
+	switch {
+	case err != nil || problem != "":
+		return nil, problem, err
+	case info.Mode()&fs.ModeSymlink != 0:
+		return nil, "link", nil
+	case !info.Mode().IsRegular():
+		return nil, "missing", nil
+	}
+	return info, "", nil
 }
 
 func read(root *os.Root, p string) (File, error) {
@@ -268,29 +329,11 @@ func write(root *os.Root, job string, w Write) error {
 	if problem == "link" {
 		return errors.New("the path contains a link")
 	}
-	// New folders belong to the server, or it could not write next to our file.
 	dir := path.Dir(w.Path)
-	if dir != "." {
-		parts := strings.Split(dir, "/")
-		for i := range parts {
-			d := strings.Join(parts[:i+1], "/")
-			switch err := root.Mkdir(d, 0o755); {
-			case err == nil:
-				if err := root.Lchown(d, serverID, serverID); err != nil {
-					return err
-				}
-			case !errors.Is(err, fs.ErrExist):
-				return err
-			}
-		}
+	if err := makeFolders(root, dir); err != nil {
+		return err
 	}
-	mode, uid, gid := fs.FileMode(0o640), serverID, serverID
-	if info != nil {
-		mode = info.Mode().Perm()
-		if st, ok := info.Sys().(*syscall.Stat_t); ok {
-			uid, gid = int(st.Uid), int(st.Gid)
-		}
-	}
+	mode, uid, gid := owner(info)
 	var src io.Reader = strings.NewReader(w.Text)
 	if w.Blob != "" {
 		f, err := os.Open(path.Join(job, w.Blob))
@@ -317,4 +360,37 @@ func write(root *os.Root, job string, w Write) error {
 		root.Remove(tmp)
 	}
 	return err
+}
+
+// makeFolders creates what is missing of a folder. New ones belong to the
+// server, or it could not write next to our file.
+func makeFolders(root *os.Root, dir string) error {
+	if dir == "." {
+		return nil
+	}
+	parts := strings.Split(dir, "/")
+	for i := range parts {
+		d := strings.Join(parts[:i+1], "/")
+		switch err := root.Mkdir(d, 0o755); {
+		case err == nil:
+			if err := root.Lchown(d, serverID, serverID); err != nil {
+				return err
+			}
+		case !errors.Is(err, fs.ErrExist):
+			return err
+		}
+	}
+	return nil
+}
+
+// owner returns the mode and owner for a file that replaces old, which can be nil.
+func owner(old fs.FileInfo) (mode fs.FileMode, uid, gid int) {
+	mode, uid, gid = 0o640, serverID, serverID
+	if old != nil {
+		mode = old.Mode().Perm()
+		if st, ok := old.Sys().(*syscall.Stat_t); ok {
+			uid, gid = int(st.Uid), int(st.Gid)
+		}
+	}
+	return mode, uid, gid
 }

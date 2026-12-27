@@ -657,8 +657,9 @@ export interface paths {
         };
         /**
          * Text settings files of the server, its plugins and its mods
-         * @description Only .yml, .yaml, .toml, .json, .properties, .conf and .cfg files up to
-         *     1 MB inside the data volume. Files the platform controls are left out.
+         * @description A shortcut to what `listFiles` spreads over many folders: files with an
+         *     ending such as .yml, .toml, .json, .properties, .conf or .txt up to 1 MB.
+         *     Files that cannot be changed here are left out.
          */
         get: operations["listConfigFiles"];
         put?: never;
@@ -678,10 +679,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read one file */
+        /** Read a text file of up to 1 MB. Any text, not only settings files */
         get: operations["readConfigFile"];
         /**
-         * Save one file, applied at the next restart
+         * Save a text file, applied at the next restart or at once
          * @description `based_on` is the SHA-256 of the current or waiting text the Admin edited,
          *     and `stale_revision` means that the file has changed since. If the server
          *     does not start with it, the previous file is restored and the text is
@@ -691,6 +692,65 @@ export interface paths {
         post?: never;
         /** Drop a waiting or failed text */
         delete: operations["discardConfigFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What is in one folder of the data volume
+         * @description `access` says what may be done with an entry, see FileAccess. Fails with
+         *     `file_not_allowed` if the path leads through a link.
+         */
+        get: operations["listFiles"];
+        put?: never;
+        /**
+         * Create folders, move, rename and delete, at once and without a restart
+         * @description All changes are checked first, then made in this order. The first one that
+         *     fails ends the request, and those before it stay. Nothing is overwritten:
+         *     `name_taken` means that something has the new name already. Deleted files
+         *     cannot be restored.
+         */
+        post: operations["changeFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/files/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One file as it is, or a folder as a .zip file
+         * @description Without a path, everything. Secrets that the platform manages are replaced
+         *     by a fixed marker, and a .zip file leaves out links and files with access
+         *     `none`. A running server may change its world during the download.
+         */
+        get: operations["downloadFile"];
+        /**
+         * Create or replace one file of up to 4 GB, at once and without a restart
+         * @description Missing folders are created. The file appears under its name only once it is
+         *     complete. It drops a text that waits for a restart under the same name.
+         */
+        put: operations["uploadFile"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1463,7 +1523,7 @@ export interface components {
              * @description Stable value for program logic
              * @enum {string}
              */
-            code: "invalid_request" | "unauthenticated" | "mfa_required" | "forbidden" | "csrf_failed" | "not_found" | "conflict" | "name_taken" | "in_use" | "instance_busy" | "wrong_state" | "host_offline" | "host_not_empty" | "insufficient_capacity" | "port_unavailable" | "unsupported_software" | "already_behind_proxy" | "eula_not_accepted" | "world_upgrade_not_confirmed" | "world_downgrade" | "forwarding_change_not_confirmed" | "confirmation_mismatch" | "last_admin" | "too_large" | "offset_mismatch" | "enrollment_failed" | "agent_unreachable" | "stale_revision" | "locked_setting" | "file_not_allowed" | "plugin_incompatible" | "missing_dependency" | "plugin_locked" | "plugin_manual_download" | "download_mismatch" | "source_unavailable" | "source_key_missing" | "source_key_rejected" | "rate_limited" | "internal";
+            code: "invalid_request" | "unauthenticated" | "mfa_required" | "forbidden" | "csrf_failed" | "not_found" | "conflict" | "name_taken" | "in_use" | "instance_busy" | "wrong_state" | "host_offline" | "host_not_empty" | "insufficient_capacity" | "port_unavailable" | "unsupported_software" | "already_behind_proxy" | "eula_not_accepted" | "world_upgrade_not_confirmed" | "world_downgrade" | "forwarding_change_not_confirmed" | "confirmation_mismatch" | "last_admin" | "too_large" | "offset_mismatch" | "enrollment_failed" | "agent_unreachable" | "agent_outdated" | "stale_revision" | "locked_setting" | "file_not_allowed" | "plugin_incompatible" | "missing_dependency" | "plugin_locked" | "plugin_manual_download" | "download_mismatch" | "source_unavailable" | "source_key_missing" | "source_key_rejected" | "rate_limited" | "internal";
             /** @description Plain text that can be shown to the user */
             message: string;
             details?: {
@@ -1832,10 +1892,62 @@ export interface components {
             content: string;
             sha256: string;
         };
+        /** @description Path inside the data volume, such as plugins/LuckPerms */
+        FilePath: string;
+        /**
+         * @description `full` allows everything. `edit` allows a new text for the next restart, but
+         *     not to move, replace or delete the file. `read` allows only to read it, and
+         *     `none` not even that.
+         * @enum {string}
+         */
+        FileAccess: "full" | "edit" | "read" | "none";
+        FileList: {
+            /** @description Empty for the top folder */
+            path: string;
+            /** @description The folder has more than the 5000 entries listed here */
+            truncated: boolean;
+            items: components["schemas"]["FileEntry"][];
+        };
+        FileEntry: {
+            name: string;
+            /** @enum {string} */
+            type: "file" | "folder" | "link" | "other";
+            /**
+             * Format: int64
+             * @description Only for files
+             */
+            size_bytes: number | null;
+            /** Format: date-time */
+            modified_at: string;
+            access: components["schemas"]["FileAccess"];
+            /**
+             * @description What controls the file, if access is not `full`
+             * @enum {string|null}
+             */
+            managed_by: "settings" | "players" | "plugins" | "proxy" | "platform" | null;
+            /** @description Other versions of a text that can be read */
+            versions: components["schemas"]["ConfigFileVersion"][];
+        };
+        FileChanges: {
+            changes: components["schemas"]["FileChange"][];
+        };
+        FileChange: {
+            /** @enum {string} */
+            action: "create_folder" | "move" | "delete";
+            path: components["schemas"]["FilePath"];
+            /** @description The new path, only for `move` */
+            to?: string;
+        };
         ConfigFileSave: {
             /** @description SHA-256 of the text the change is based on */
             based_on: string;
             content: string;
+            /**
+             * @description `restart` if missing. `now` writes the text at once, and a running server
+             *     may not notice it or overwrite it. It needs access `full`.
+             * @enum {string}
+             */
+            when?: "restart" | "now";
         };
         TemplateWrite: {
             name: string;
@@ -3841,7 +3953,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Waiting for a restart */
+            /** @description The text that waits or, with `now`, is in use */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3867,6 +3979,112 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Dropped */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listFiles: {
+        parameters: {
+            query?: {
+                /** @description The top folder if missing */
+                path?: components["schemas"]["FilePath"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Folder */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    changeFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileChanges"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    downloadFile: {
+        parameters: {
+            query?: {
+                path?: components["schemas"]["FilePath"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Content */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "application/zip": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    uploadFile: {
+        parameters: {
+            query: {
+                path: components["schemas"]["FilePath"];
+                /** @description Otherwise a file with this name leads to `name_taken` */
+                replace?: boolean;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Stored */
             204: {
                 headers: {
                     [name: string]: unknown;

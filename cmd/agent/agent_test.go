@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -397,8 +398,8 @@ func file(t *testing.T, id, path string) string {
 	return strings.TrimRight(string(b[512:]), "\x00")
 }
 
-// exec runs a command in the container of an instance.
-func (a *agent) exec(id string, command ...string) {
+// exec runs a command in the container of an instance and returns what it says.
+func (a *agent) exec(id string, command ...string) string {
 	a.t.Helper()
 	cli := os.Getenv("CM_TEST_ENGINE")
 	if cli == "" {
@@ -408,9 +409,11 @@ func (a *agent) exec(id string, command ...string) {
 	if cli == "docker" {
 		c = exec.Command("docker", append([]string{"-H", "unix://" + os.Getenv("CM_TEST_SOCKET"), "exec", "-u", "1000", "cm-" + id}, command...)...)
 	}
-	if out, err := c.CombinedOutput(); err != nil {
+	out, err := c.CombinedOutput()
+	if err != nil {
 		a.t.Fatalf("%v: %v %s", command, err, out)
 	}
+	return strings.TrimSpace(string(out))
 }
 
 // logs returns the output of a container.
@@ -661,9 +664,11 @@ func TestSettingsAndRollback(t *testing.T) {
 		t.Error("the list has files that cannot be edited:", list)
 	}
 	at := func(p string) string { return "/instances/" + id + "/config-files/content?path=" + url.QueryEscape(p) }
-	for _, p := range []string{"server.properties", "../etc/passwd", "/etc/passwd", "plugins/../ops.json", ".rcon-cli.yaml", "plugins/Demo/link.yml"} {
+	for _, p := range []string{"../etc/passwd", "/etc/passwd", "plugins/../ops.json", ".rcon-cli.yaml", "plugins/Demo/link.yml"} {
 		a.call(403, "GET", at(p), nil)
 	}
+	want(t, "server.properties", fmt.Sprint(a.call(200, "GET", at("server.properties"), nil)), "rcon.password=<managed by CraftMatrix>")
+	a.call(403, "PUT", at("server.properties"), obj{"based_on": "x", "content": "x"})
 	a.call(404, "GET", at("plugins/none.yml"), nil)
 	cur := a.call(200, "GET", at("plugins/Demo/config.yml"), nil)
 	a.call(409, "PUT", at("plugins/Demo/config.yml"), obj{"based_on": "x", "content": "a: 2\n"})
@@ -724,6 +729,162 @@ func TestSettingsAndRollback(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// The file manager on a server and on a proxy, both running.
+func TestFileManager(t *testing.T) {
+	a := start(t)
+	server, proxy := newID(7), newID(8)
+	wipe(t, server, proxy)
+	a.ok(deploy(proxy, with(spec(proxy, a.port+1), func(o obj) {
+		o["kind"], o["software"], o["image"], o["minecraft_version"], o["settings"] = "proxy", "velocity", "localhost/cm-test-proxy", nil, obj{}
+		o["forwarding_secret"] = secret
+		o["network"].(obj)["proxy_network"] = "cm-test-files"
+	})))
+	jar := sha256.Sum256([]byte("jar"))
+	a.call(204, "PUT", "/plugin-files/"+hex.EncodeToString(jar[:]), []byte("jar"))
+	a.ok(with(deploy(server, with(spec(server, 0), func(o obj) {
+		o["network"] = obj{"bind": "none", "host_port": nil, "proxy_network": "cm-test-files"}
+		o["forwarding_secret"] = secret
+	})), func(o obj) {
+		o["plugins"] = []obj{{"file_name": "Ours.jar", "sha256": hex.EncodeToString(jar[:]), "enabled": true}}
+	}))
+
+	for _, id := range []string{server, proxy} {
+		files := "/instances/" + id + "/files"
+		root := map[string]string{server: "/data/", proxy: "/server/"}[id]
+		list := func(dir string) string {
+			t.Helper()
+			out := ""
+			for _, x := range a.call(200, "GET", files+strings.TrimSuffix("?path="+url.QueryEscape(dir), "?path="), nil)["items"].([]any) {
+				e := x.(obj)
+				out += fmt.Sprint(" ", e["name"], ":", e["type"], ":", e["access"], ":", e["managed_by"], " ")
+			}
+			return out
+		}
+		at := func(p string) string {
+			if p == "" {
+				return files + "/content"
+			}
+			return files + "/content?path=" + url.QueryEscape(p)
+		}
+		send := func(status int, p, more string, body []byte) {
+			t.Helper()
+			a.call(status, "PUT", at(p)+fmt.Sprintf("&size_bytes=%d", len(body))+more, body)
+		}
+		get := func(p string) string {
+			t.Helper()
+			r, err := a.try("GET", at(p), nil)
+			must(t, err)
+			if r.status != 200 {
+				t.Fatalf("download of %q: %d %s", p, r.status, r.body)
+			}
+			return string(r.body)
+		}
+
+		// Up and down again, small and too large to be looked at as text.
+		large := bytes.Repeat([]byte("0123456789abcdef"), 3<<16)
+		send(204, "my files/deep/large.bin", "", large)
+		send(204, "my files/ünï.txt", "", []byte("key: <managed by CraftMatrix>"))
+		send(204, "my files/empty", "", nil)
+		if got := get("my files/deep/large.bin"); got != string(large) {
+			t.Errorf("a file of %d bytes came back with %d", len(large), len(got))
+		}
+		if got := a.exec(id, "cat", root+"my files/ünï.txt"); got != "key: "+secret {
+			t.Errorf("the secret was not put back: %q", got)
+		}
+		if got := get("my files/ünï.txt"); got != "key: <managed by CraftMatrix>" {
+			t.Errorf("the secret left the host: %q", got)
+		}
+		if got := a.exec(id, "stat", "-c", "%u %a", root+"my files/deep", root+"my files/deep/large.bin"); got != "1000 755\n1000 640" {
+			t.Errorf("owner and mode: %q", got)
+		}
+		send(409, "my files/empty", "", []byte("x"))
+		send(204, "my files/empty", "&replace=true", []byte("x"))
+		a.call(400, "PUT", at("short")+"&size_bytes=5", []byte("four"))
+		a.call(400, "PUT", at("long")+"&size_bytes=3", []byte("four"))
+		a.call(400, "PUT", at("long")+fmt.Sprintf("&size_bytes=%d", len(large)-1), large)
+		if top := a.exec(id, "ls", "-A", root); strings.Contains(top, "craftmatrix-upload") || strings.Contains(top, "short") || strings.Contains(top, "long") {
+			t.Error("a broken upload left something behind:", top)
+		}
+
+		// Folders are .zip files, without what must stay.
+		a.exec(id, "ln", "-s", "/etc/hostname", root+"my files/link")
+		want(t, "list", list("my files"), " deep:folder:full:<nil> ", " link:link:full:<nil> ", " empty:file:full:<nil> ")
+		all := get("")
+		z, err := zip.NewReader(strings.NewReader(all), int64(len(all)))
+		must(t, err)
+		names := ""
+		for _, f := range z.File {
+			names += " " + f.Name + " "
+			r, err := f.Open()
+			must(t, err)
+			b, err := io.ReadAll(r)
+			must(t, err)
+			if strings.Contains(string(b), secret) {
+				t.Errorf("%s in the .zip file holds the secret", f.Name)
+			}
+		}
+		want(t, "zip", names, " my files/deep/large.bin ", " my files/empty ")
+		for _, n := range []string{"link", "forwarding.secret", ".rcon-cli"} {
+			if strings.Contains(names, n) {
+				t.Errorf("the .zip file has %s: %s", n, names)
+			}
+		}
+
+		// Links and paths out of the volume lead nowhere.
+		a.call(403, "GET", at("my files/link"), nil)
+		send(403, "my files/link", "&replace=true", []byte("x"))
+		for _, p := range []string{"..", "/etc", "my files/../..", "forwarding.secret"} {
+			a.call(403, "GET", at(p), nil)
+			send(403, p, "&replace=true", []byte("x"))
+		}
+		a.call(404, "GET", at("none"), nil)
+		a.call(404, "GET", files+"?path=none", nil)
+		a.call(403, "GET", files+"?path=..", nil)
+
+		change := func(status int, c ...obj) { t.Helper(); a.call(status, "POST", files, obj{"changes": c}) }
+		change(204, obj{"action": "create_folder", "path": "new/folder"}, obj{"action": "move", "path": "my files/empty", "to": "new/folder/x.txt"})
+		change(409, obj{"action": "move", "path": "my files/deep", "to": "new/folder"})
+		change(400, obj{"action": "move", "path": "new", "to": "new/folder/inside"})
+		change(404, obj{"action": "delete", "path": "none"})
+		if got := file(t, id, root+"new/folder/x.txt"); got != "x" {
+			t.Errorf("moved file: %q", got)
+		}
+
+		// A text can be saved at once, and keeps the version before it.
+		text := "/instances/" + id + "/config-files/content?path=" + url.QueryEscape("new/folder/x.txt")
+		cur := a.call(200, "GET", text, nil)
+		a.call(409, "PUT", text, obj{"based_on": "x", "content": "y", "when": "now"})
+		a.call(200, "PUT", text, obj{"based_on": cur["sha256"], "content": "y", "when": "now"})
+		if got := file(t, id, root+"new/folder/x.txt"); got != "y" {
+			t.Errorf("saved text: %q", got)
+		}
+		change(204, obj{"action": "move", "path": "new", "to": "newer"})
+		if got := a.call(200, "GET", strings.Replace(text, "new", "newer", 1)+"&version=previous", nil)["content"]; got != "x" {
+			t.Errorf("the previous version did not move along: %q", got)
+		}
+		change(204, obj{"action": "delete", "path": "my files"}, obj{"action": "delete", "path": "newer"})
+		if top := list(""); strings.Contains(top, "my files") || strings.Contains(top, "newer") {
+			t.Error("still there:", top)
+		}
+		a.wantState(id, "running", "running")
+	}
+
+	// What the platform manages.
+	files := "/instances/" + server + "/files"
+	a.exec(server, "sh", "-c", "echo '[]' > whitelist.json")
+	top := fmt.Sprint(a.call(200, "GET", files, nil))
+	want(t, "top folder", top, "managed_by:settings", "managed_by:players", "name:server.properties")
+	want(t, "plugins", fmt.Sprint(a.call(200, "GET", files+"?path=plugins", nil)), "access:read managed_by:plugins")
+	for _, p := range []string{"plugins", "plugins/Ours.jar", "config", "config/paper-global.yml", "server.properties"} {
+		a.call(403, "POST", files, obj{"changes": []obj{{"action": "delete", "path": p}}})
+	}
+	forwarding := "/instances/" + server + "/config-files/content?path=config/paper-global.yml"
+	cur := a.call(200, "GET", forwarding, nil)
+	a.call(403, "PUT", forwarding, obj{"based_on": cur["sha256"], "content": "x: 1", "when": "now"})
+	a.call(200, "PUT", forwarding, obj{"based_on": cur["sha256"], "content": cur["content"], "when": "restart"})
+	want(t, "proxy", fmt.Sprint(a.call(200, "GET", "/instances/"+proxy+"/files", nil)), "name:velocity.toml")
 }
 
 func TestPlugins(t *testing.T) {

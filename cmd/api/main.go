@@ -134,7 +134,7 @@ func run(ctx context.Context) error {
 	api.Handle(addons.Handlers())
 	api.Handle(uploads.Handlers())
 	api.Handle(monitoring.Handlers())
-	for _, streams := range []map[string]httpapi.Stream{inventory.Streams(), runner.Streams(), uploads.Streams(), monitoring.Streams()} {
+	for _, streams := range []map[string]httpapi.Stream{inventory.Streams(), runner.Streams(), uploads.Streams(), servers.Streams(), monitoring.Streams()} {
 		for op, h := range streams {
 			api.HandleStream(op, h)
 		}

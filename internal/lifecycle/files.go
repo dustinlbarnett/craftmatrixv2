@@ -27,23 +27,34 @@ const readTimeout = 20 * time.Second
 // ask calls the agent of an instance's host for something under
 // /instances/{id}. The answer has the same schema in both APIs.
 func (s *Service) ask(q *httpapi.Request, method, path string, body any) (instance, json.RawMessage, error) {
-	ctx, cancel := context.WithTimeout(q.Context(), readTimeout)
+	return s.askFor(q, readTimeout, method, path, body, method != "DELETE")
+}
+
+// askFor is ask with a time limit. answers is false for a call that has none.
+func (s *Service) askFor(q *httpapi.Request, limit time.Duration, method, path string, body any, answers bool) (instance, json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(q.Context(), limit)
 	defer cancel()
+	i, c, err := s.agentOf(ctx, q)
+	if err != nil {
+		return i, nil, err
+	}
+	var out json.RawMessage
+	var into any
+	if answers {
+		into = &out
+	}
+	err = c.Call(ctx, method, "/instances/"+i.ID+path, body, into)
+	return i, out, agentError(err)
+}
+
+// agentOf returns the instance of a request and the agent of its host.
+func (s *Service) agentOf(ctx context.Context, q *httpapi.Request) (instance, *agentapi.Client, error) {
 	i, err := getInstance(ctx, s.Pool, q.ID())
 	if err != nil {
 		return i, nil, err
 	}
 	c, err := s.client(ctx, i.HostID)
-	if err != nil {
-		return i, nil, err
-	}
-	var out json.RawMessage
-	var into any = &out
-	if method == "DELETE" {
-		into = nil
-	}
-	err = c.Call(ctx, method, "/instances/"+i.ID+path, body, into)
-	return i, out, agentError(err)
+	return i, c, err
 }
 
 // agentError turns a refusal by the agent into one of the API.
@@ -57,11 +68,19 @@ func agentError(err error) error {
 	}
 	switch e.Code {
 	case "not_found":
+		// Agents from before the file manager say this about the whole path.
+		if e.Message == "The agent has no such function" {
+			return httpapi.Conflict("agent_outdated", "The agent on this host is too old for this. Update it on the host's page")
+		}
 		return httpapi.Fail(404, "not_found", e.Message)
 	case "stale_file":
 		return httpapi.Conflict("stale_revision", "The file has changed since you opened it")
 	case "file_not_allowed":
-		return httpapi.Fail(403, "file_not_allowed", "This file cannot be edited here")
+		return httpapi.Fail(403, "file_not_allowed", e.Message)
+	case "file_exists":
+		return httpapi.Conflict("name_taken", e.Message)
+	case "not_enough_disk":
+		return httpapi.Conflict("insufficient_capacity", e.Message)
 	case "too_large":
 		return httpapi.Fail(413, "too_large", "The file is too large")
 	case "instance_busy":
@@ -104,16 +123,24 @@ func (s *Service) listConfigFiles(q *httpapi.Request) (any, error) {
 	return out, err
 }
 
-// filePath builds the agent's path for one file. The agent checks the real
-// path, but nothing that looks wrong needs to be sent.
+// checkPath refuses what is not a plain path. The agent checks the real path,
+// but nothing that looks wrong needs to be sent.
+func checkPath(name string) error {
+	for part := range strings.SplitSeq(name, "/") {
+		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, "\\\x00") {
+			return httpapi.Fail(403, "file_not_allowed", "This is not a path inside the server's data")
+		}
+	}
+	return nil
+}
+
+// filePath builds the agent's path for one text file.
 func filePath(q *httpapi.Request) (name, path string, err error) {
 	if p := q.Query("path"); p != nil {
 		name = *p
 	}
-	for part := range strings.SplitSeq(name, "/") {
-		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, "\\\x00") {
-			return name, "", httpapi.Fail(403, "file_not_allowed", "This is not a path inside the server's data")
-		}
+	if err := checkPath(name); err != nil {
+		return name, "", err
 	}
 	v := url.Values{"path": {name}}
 	if version := q.Query("version"); version != nil {
@@ -135,9 +162,14 @@ func (s *Service) saveConfigFile(q *httpapi.Request) (any, error) {
 	var in struct {
 		BasedOn string `json:"based_on"`
 		Content string `json:"content"`
+		// Agents from before the file manager refuse a field they do not know.
+		When string `json:"when,omitempty"`
 	}
 	if err := q.Bind(&in); err != nil {
 		return nil, err
+	}
+	if in.When == "restart" {
+		in.When = ""
 	}
 	return s.changeFile(q, "PUT", in)
 }
