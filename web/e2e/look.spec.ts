@@ -85,7 +85,7 @@ test("the choice of dark mode counts in every tab, and before the console has lo
   await expect(other.locator("html")).toHaveAttribute("data-mode", "dark");
 });
 
-const biomes = ["Forest", "Desert", "Cherry grove", "Ocean", "Crimson forest", "Warped forest", "The End"];
+const biomes = ["Forest", "Desert", "Cherry grove", "Ocean", "Ice spikes", "Crimson forest", "Warped forest", "The End"];
 
 test("the person picks a color theme, which stays", async ({ ui, page, theme }) => {
   test.skip(theme !== "default", "it starts from the default theme");

@@ -16,6 +16,7 @@ export const themes = [
   { name: "desert", label: "Desert" },
   { name: "cherry", label: "Cherry grove" },
   { name: "ocean", label: "Ocean" },
+  { name: "ice", label: "Ice spikes" },
   { name: "crimson", label: "Crimson forest" },
   { name: "warped", label: "Warped forest" },
   { name: "end", label: "The End" },

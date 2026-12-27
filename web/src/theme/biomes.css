@@ -136,6 +136,39 @@
   --color-console-muted: #88a2b3;
 }
 
+/* Ice spikes: snow, packed ice and a cold sky */
+[data-theme="ice"] {
+  --color-canvas: light-dark(#f4f8fb, #121921);
+  --color-surface: light-dark(#ffffff, #1b242e);
+  --color-surface-sunken: light-dark(#e9f1f7, #151d26);
+  --color-surface-hover: light-dark(#f2f7fb, #243140);
+  --color-border: light-dark(#d3e0ea, #344454);
+  --color-border-strong: light-dark(#74899b, #7d93a8);
+
+  --color-nav: light-dark(#d5e7f4, #0c1219);
+  --color-nav-text: light-dark(#34506a, #b3c5d6);
+  --color-nav-strong: light-dark(#0f2233, #ffffff);
+  --color-nav-active: light-dark(#b0d0e6, #2a3b4d);
+  --color-nav-mark: light-dark(#2f5f9e, #cdeafc);
+  --color-nav-mark-soft: light-dark(#7fb4dc, #6ea3cb);
+
+  --color-text: light-dark(#142230, #eef5fb);
+  --color-text-muted: light-dark(#51657a, #a3b5c6);
+
+  --color-accent: light-dark(#3a57a6, #bfe3fa);
+  --color-accent-hover: light-dark(#2b4283, #def1fd);
+  --color-accent-soft: light-dark(#e3eafb, #263c50);
+  --color-on-accent: light-dark(#ffffff, #0c2536);
+
+  --color-data-track: light-dark(#dfe9f1, #2c3a48);
+  --color-data-grid: light-dark(#e2ebf2, #293643);
+  --color-picture: light-dark(#dfe9f1, #566b7e);
+
+  --color-console: #111820;
+  --color-console-text: #e3edf6;
+  --color-console-muted: #98abbd;
+}
+
 /* Crimson forest: nether wart, netherrack and shroomlight */
 [data-theme="crimson"] {
   --color-canvas: light-dark(#f8efed, #170a0b);
