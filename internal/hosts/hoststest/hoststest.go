@@ -67,12 +67,19 @@ func FreePort(t testing.TB) int {
 // the test.
 func Start(t testing.TB, port int, token string) *Agent {
 	t.Helper()
+	return StartWith(t, port, token, 20*time.Millisecond)
+}
+
+// StartWith is Start with another time for each step of a job. A test that must
+// see a job while it runs needs a slow agent, or it can look too late.
+func StartWith(t testing.TB, port int, token string, step time.Duration) *Agent {
+	t.Helper()
 	bin, err := build()
 	if err != nil {
 		t.Fatal(err)
 	}
 	a := &Agent{Port: port, control: "127.0.0.1:" + strconv.Itoa(FreePort(t))}
-	a.cmd = exec.Command(bin, "-listen", "127.0.0.1:"+strconv.Itoa(port), "-control", a.control, "-token", token, "-step", "20ms")
+	a.cmd = exec.Command(bin, "-listen", "127.0.0.1:"+strconv.Itoa(port), "-control", a.control, "-token", token, "-step", step.String())
 	a.cmd.Stderr = os.Stderr // says why it ended, if it does
 	if err := a.cmd.Start(); err != nil {
 		t.Fatal(err)
