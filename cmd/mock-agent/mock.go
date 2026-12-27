@@ -59,6 +59,7 @@ type mock struct {
 	ops       map[string]*operation
 	uploads   map[string]*upload
 	logged    map[string]bool   // instances that ever ran, also removed ones
+	backups   map[string]obj    // what a restore brings back
 	files     map[string]bool   // SHA-256 of stored plugin files
 	failNext  map[string]string // action to error code
 	offline   time.Time
@@ -66,7 +67,7 @@ type mock struct {
 
 func newMock(hostID string, step time.Duration) *mock {
 	return &mock{hostID: hostID, step: step, instances: map[string]*instance{}, volumes: map[string]bool{},
-		ops: map[string]*operation{}, uploads: map[string]*upload{}, files: map[string]bool{}, logged: map[string]bool{hostID: true}, failNext: map[string]string{}}
+		ops: map[string]*operation{}, uploads: map[string]*upload{}, files: map[string]bool{}, backups: map[string]obj{}, logged: map[string]bool{hostID: true}, failNext: map[string]string{}}
 }
 
 var steps = map[string][]string{
@@ -82,6 +83,8 @@ var steps = map[string][]string{
 	"sync_plugins":       {"check_files"},
 	"manage_players":     {"run_commands"},
 	"delete_volume":      {"delete_volume"},
+	"backup":             {"pause_saving", "copy_files", "resume_saving"},
+	"restore_backup":     {"unpack_backup", "warn_players", "save_world", "stop", "restore_files", "write_config", "start", "health_check"},
 }
 
 // failAt is the step that shows a simulated error.
@@ -90,6 +93,7 @@ var failAt = map[string]string{
 	"start_failed": "start", "health_check_failed": "health_check", "stop_timeout": "stop",
 	"archive_invalid": "unpack", "config_rolled_back": "health_check", "volume_missing": "create_volume",
 	"volume_in_use": "delete_volume", "plugin_file_missing": "check_files", "plugin_file_conflict": "check_files",
+	"backup_missing": "unpack_backup",
 }
 
 func fail(w http.ResponseWriter, status int, code, msg string) {
@@ -139,6 +143,17 @@ func (m *mock) handler() (http.Handler, error) {
 	mux.HandleFunc("PUT /v1/settings", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
 	mux.HandleFunc("GET /v1/instances/{id}/plugin-files", lock(m.pluginFiles))
 	mux.HandleFunc("PUT /v1/plugin-files/{sha256}", lock(m.storePluginFile))
+	mux.HandleFunc("DELETE /v1/backups/{id}", lock(func(w http.ResponseWriter, r *http.Request) {
+		delete(m.backups, r.PathValue("id"))
+		w.WriteHeader(204)
+	}))
+	mux.HandleFunc("GET /v1/backups/{id}/content", lock(func(w http.ResponseWriter, r *http.Request) {
+		if m.backups[r.PathValue("id")] == nil {
+			fail(w, 404, "not_found", "No such backup")
+			return
+		}
+		mocklog.Archive(w)
+	}))
 	mux.HandleFunc("GET /v1/import-folder", func(w http.ResponseWriter, _ *http.Request) { speccheck.WriteJSON(w, 200, mocklog.ImportFolder()) })
 	mux.HandleFunc("GET /v1/uploads/{id}/forwarding-secret", lock(func(w http.ResponseWriter, r *http.Request) {
 		if u := m.uploads[r.PathValue("id")]; u == nil || u.content != "proxy" || u.view["state"] != "ready" {
@@ -322,6 +337,8 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 		}
 	case action == "manage_players" && inst.State != "running":
 		code = "not_running"
+	case action == "restore_backup" && m.backups[in["backup_id"].(string)] == nil:
+		code = "backup_missing"
 	case action == "sync_plugins" && !m.have(in["plugins"]):
 		code = "plugin_file_missing"
 	case action == "delete_volume":
@@ -342,18 +359,19 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 		names = append(names, "write_plugins")
 	} else if action == "sync_plugins" && in["restart"] == true {
 		names = append(names, "warn_players", "save_world", "stop", "write_plugins", "start", "health_check")
-	} else if at := slices.Index(names, "start"); at >= 0 && inst != nil && inst.Staged != nil {
+	} else if at := slices.Index(names, "start"); at >= 0 && inst != nil && inst.Staged != nil && action != "restore_backup" {
 		names = slices.Insert(names, at, "write_plugins")
 	}
-	if at := slices.Index(names, "start"); at >= 0 && inst != nil && inst.Files.Waiting() {
+	if at := slices.Index(names, "start"); at >= 0 && inst != nil && inst.Files.Waiting() && action != "restore_backup" {
 		names = slices.Insert(names, at, "write_files")
 	}
 	list := make([]any, len(names))
 	isProxy := inst != nil && inst.Spec["kind"] == "proxy"
 	for i, n := range names {
 		state := "pending"
+		restored := stopped && action == "restore_backup" && (n == "start" || n == "health_check")
 		configure := action == "configure_instance" && in["start"] != true || action == "configure_proxy"
-		if (isProxy || stopped) && (n == "warn_players" || n == "save_world") ||
+		if (isProxy || stopped) && (n == "warn_players" || n == "save_world" || n == "pause_saving" || n == "resume_saving") || restored ||
 			configure && stopped && (n == "stop" || n == "start" || n == "health_check" || n == "write_files" || n == "write_plugins") ||
 			stopped && n == "stop" {
 			state = "skipped"
@@ -432,7 +450,7 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 					delete(m.instances, target)
 				case wasStopped:
 					inst.State = "stopped"
-				case code == "stop_timeout" || code == "config_rolled_back" || st["name"] == "check_files":
+				case code == "stop_timeout" || code == "config_rolled_back" || st["name"] == "check_files" || st["name"] == "unpack_backup" || action == "backup":
 					inst.State = "running"
 				case st["name"] == "health_check":
 					inst.State = "unhealthy"
@@ -489,6 +507,19 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 					inst.Outside = append(inst.Outside, obj{"alias": b["alias"], "online": true, "version": "Paper 1.21.4"})
 				}
 			}
+			if !wasStopped {
+				inst.State = "running"
+			}
+		case "backup":
+			m.backups[in["backup_id"].(string)] = obj{"plugins": slices.Clone(inst.Plugins)}
+			result["size_bytes"] = 412 << 20
+		case "restore_backup":
+			inst.Plugins, _ = m.backups[in["backup_id"].(string)]["plugins"].([]any)
+			inst.Revision, inst.Staged = int(in["revision"].(float64)), nil
+			for path := range inst.Files {
+				inst.Files.Discard(path)
+			}
+			result["plugins_revision"] = inst.Revision
 			if !wasStopped {
 				inst.State = "running"
 			}

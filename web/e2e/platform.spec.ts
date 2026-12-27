@@ -77,7 +77,7 @@ test("schedules restarts and shows past runs", async ({ ui, page }) => {
   await expect(ui.button("New group")).toBeHidden();
   await ui.button("New schedule").click();
   await ui.field("Name").fill("Weekend");
-  await ui.field("Restart").selectOption("lobby");
+  await ui.field("Server or group").selectOption("lobby");
   await ui.field("How often").selectOption("On certain days");
   await ui.field("Time").fill("05:30");
   await ui.check("Monday").uncheck();

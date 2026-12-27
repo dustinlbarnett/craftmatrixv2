@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Schema } from "@/api/client";
+import { restoreTargets } from "./backups/targets";
 import { badNames, emptyPlan, nameProblem, playerNames, toRequest, withTemplate } from "./deploy/plan";
 import { consoleLines } from "./logs/lines";
 import { planInstall } from "./plugins/resolve";
@@ -111,4 +112,12 @@ test("servers are listed under their proxy", () => {
   const i = (id: string, kind: string, proxy_id: string | null = null) => ({ id, name: id, kind, proxy_id }) as Schema["Instance"];
   const rows = byProxy([i("z", "server", "p"), i("alone", "server"), i("p", "proxy"), i("elsewhere", "server", "other-host")]);
   expect(rows.map((r) => [r.instance.id, r.nested])).toEqual([["p", false], ["z", true], ["alone", false], ["elsewhere", false]]);
+});
+
+test("a backup goes back to its own server first, and only where it fits", () => {
+  const server = (id: string, more = {}) => ({ id, name: id, host_id: "h", software: "paper", ...more }) as Schema["Instance"];
+  const backup = { instance_id: "lobby", host_id: "h", software: "paper" } as Schema["Backup"];
+  const all = [server("a"), server("far", { host_id: "x" }), server("lobby"), server("mods", { software: "fabric" })];
+  expect(restoreTargets(backup, all).map((i) => i.id)).toEqual(["lobby", "a"]);
+  expect(restoreTargets(backup, all.slice(0, 2)).map((i) => i.id)).toEqual(["a"]);
 });

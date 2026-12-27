@@ -36,6 +36,8 @@ type params struct {
 
 	Changes []playerChange `json:"changes,omitempty"` // manage_players
 
+	BackupID string `json:"backup_id,omitempty"` // backup and restore_backup
+
 	// These are set when the request is built, so that Done knows what was
 	// sent even if somebody saved a newer change since.
 	Revision      int `json:"revision,omitempty"`       // of the waiting settings
@@ -64,6 +66,8 @@ func (s *Service) registerJobs() {
 		"configure_proxy":    s.requestProxy,
 		"manage_players":     requestPlayers,
 		"delete_volume":      requestDeleteVolume,
+		"backup":             requestBackup,
+		"restore_backup":     s.requestRestore,
 	} {
 		s.Runner.Register(name, jobs.Action{
 			Request: func(ctx context.Context, q db.Querier, j jobs.Job) (any, error) {
@@ -390,6 +394,10 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 				err = forget(ctx, tx, *j.InstanceID)
 			}
 		}
+	case "backup":
+		err = s.doneBackup(ctx, tx, j, p, o)
+	case "restore_backup":
+		err = s.doneRestore(ctx, tx, j, p, o)
 	case "delete_volume":
 		if worked || o.Code == "volume_missing" {
 			exec(`UPDATE volumes SET state = 'deleted', deleted_at = now() WHERE id = $1 AND state <> 'deleted'`, j.VolumeID)

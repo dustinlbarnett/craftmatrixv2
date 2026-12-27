@@ -23,6 +23,7 @@ tags:
   - {name: settings, description: Settings operations}
   - {name: files, description: Files operations}
   - {name: volumes, description: Volumes operations}
+  - {name: backups, description: Backups operations}
   - {name: proxies, description: Proxies operations}
   - {name: groups, description: Groups operations}
   - {name: schedules, description: Schedules operations}
@@ -256,7 +257,7 @@ paths:
       x-module: M2
       x-min-role: admin
       summary: Forget an empty host and revoke its certificate
-      description: Fails with `host_not_empty` while it has instances. Volumes also block it unless `abandon_volumes` is true, which leaves their data on the host.
+      description: Fails with `host_not_empty` while it has instances. Volumes and backups also block it unless `abandon_volumes` is true, which leaves their data on the host.
       parameters:
         - {name: abandon_volumes, in: query, schema: {type: boolean, default: false}}
       responses:
@@ -782,6 +783,82 @@ paths:
         '200': {description: Retained again, content: {application/json: {schema: {$ref: '#/components/schemas/Volume'}}}}
         default: {$ref: '#/components/responses/Error'}
 
+  # -------------------------------------------------------------- M3 backups
+  /backups:
+    get:
+      operationId: listBackups
+      tags: [backups]
+      x-module: M3
+      x-min-role: viewer
+      summary: Backups of servers and proxies, newest first, including those of removed ones
+      responses:
+        '200': {description: Backups, content: {application/json: {schema: {$ref: '#/components/schemas/BackupList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/backups:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: createBackup
+      tags: [backups]
+      x-module: M3
+      x-min-role: operator
+      summary: Back up all files of a server or proxy, without stopping it
+      description: |
+        The file stays on the host. It is listed as `creating` at once, and as
+        `ready` when the job succeeds. If the job fails, it disappears again.
+        Saving is paused while a running server is copied.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BackupCreate'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /backups/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    delete:
+      operationId: deleteBackup
+      tags: [backups]
+      x-module: M3
+      x-min-role: admin
+      summary: Delete a backup for good
+      description: If the host is offline, the file is deleted when it is back.
+      responses:
+        '204': {description: Deleted}
+        default: {$ref: '#/components/responses/Error'}
+  /backups/{id}/download:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: downloadBackup
+      tags: [backups]
+      x-module: M3
+      x-min-role: admin
+      summary: The whole backup as one .tar.gz file, which the import also accepts
+      description: Contains secrets, such as the forwarding secret between a proxy and its servers.
+      responses:
+        '200': {description: Gzip of a tar archive, content: {application/gzip: {schema: {type: string, format: binary}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /backups/{id}/restore:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: restoreBackup
+      tags: [backups]
+      x-module: M3
+      x-min-role: admin
+      summary: Replace all files of a server or proxy with those of a backup
+      description: |
+        The target is the instance the backup is from, or another one on the
+        same host with the same software. What the platform manages stays as it
+        is now: memory and other settings, ports, and the servers of a proxy.
+        Plugins go back to those of the backup, and plugin and file changes that
+        wait for a restart are dropped.
+
+        If a server that was running does not start with the backup, its files
+        from before return. A stopped one stays stopped. Fails with
+        `world_downgrade` if the backup is from a newer Minecraft version than
+        the target, and with `world_upgrade_not_confirmed` if it is from an older
+        one and `accept_world_upgrade` is false.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BackupRestore'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/BatchAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+
   # -------------------------------------------------------------- M3 proxies
   /instances/{id}/proxy:
     parameters: [{$ref: '#/components/parameters/Id'}]
@@ -904,7 +981,7 @@ paths:
       tags: [schedules]
       x-module: M3
       x-min-role: viewer
-      summary: Scheduled restarts
+      summary: Scheduled restarts and backups
       responses:
         '200': {description: Schedules, content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleList'}}}}
         default: {$ref: '#/components/responses/Error'}
@@ -913,7 +990,7 @@ paths:
       tags: [schedules]
       x-module: M3
       x-min-role: operator
-      summary: Schedule restarts of one instance or one group
+      summary: Schedule restarts or backups of one instance or one group
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleWrite'}}}}
       responses:
         '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Schedule'}}}}
@@ -2106,6 +2183,43 @@ components:
         created_at: {type: string, format: date-time}
     VolumeList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Volume'}}}}
 
+    Backup:
+      type: object
+      required: [id, host_id, instance_id, volume_id, name, kind, software, minecraft_version, origin, note, state, size_bytes, delete_after, created_by, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        host_id: {type: string, format: uuid}
+        instance_id: {type: string, format: uuid, description: The one it was made of. It can be removed since}
+        volume_id: {type: string, format: uuid}
+        name: {type: string, description: Name of the instance at that time}
+        kind: {$ref: '#/components/schemas/InstanceKind'}
+        software: {$ref: '#/components/schemas/Software'}
+        minecraft_version: {type: string, nullable: true}
+        origin: {type: string, enum: [manual, scheduled, before_restore]}
+        note: {type: string, nullable: true}
+        state: {type: string, enum: [creating, ready, deleting], description: '`deleting` waits for the host'}
+        size_bytes: {type: integer, format: int64, nullable: true}
+        delete_after: {type: string, format: date-time, nullable: true, description: Set for the one that a restore makes first. It is kept for 7 days}
+        created_by: {type: string, description: User or schedule}
+        created_at: {type: string, format: date-time}
+    BackupList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Backup'}}}}
+    BackupCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        note: {type: string, maxLength: 200}
+    BackupRestore:
+      type: object
+      additionalProperties: false
+      required: [instance_id, confirm_name]
+      properties:
+        instance_id: {type: string, format: uuid}
+        confirm_name: {type: string, description: Must equal the name of the instance whose files are replaced}
+        backup_first: {type: boolean, default: true, description: Backs up the current files before they are replaced. The restore does not start if that fails}
+        accept_world_upgrade: {type: boolean, default: false}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 30}
+        message: {type: string, maxLength: 200}
+
     ProxyConfig:
       type: object
       required: [proxy_id, revision, applied_revision, backends]
@@ -2270,23 +2384,28 @@ components:
       properties:
         type: {type: string, enum: [instance, group]}
         id: {type: string, format: uuid}
+    ScheduleAction: {type: string, enum: [restart, backup]}
     ScheduleWrite:
       type: object
       additionalProperties: false
       required: [name, target, cron, timezone]
       properties:
         name: {type: string, minLength: 1, maxLength: 64}
+        action: {allOf: [{$ref: '#/components/schemas/ScheduleAction'}], default: restart}
+        keep: {type: integer, minimum: 1, maximum: 100, nullable: true, description: 'Needed for a backup. How many of its newest backups are kept of each instance'}
         target: {$ref: '#/components/schemas/ScheduleTarget'}
         cron: {type: string, description: 'Five fields, e.g. "0 4 * * *"', pattern: '^\S+( \S+){4}$'}
         timezone: {type: string, description: IANA name}
-        warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 300, description: The countdown starts at the scheduled time}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 300, description: 'The countdown starts at the scheduled time. A backup needs none'}
         enabled: {type: boolean, default: true}
     Schedule:
       type: object
-      required: [id, name, target, cron, timezone, warning_seconds, enabled, next_run_at, updated_by]
+      required: [id, name, action, keep, target, cron, timezone, warning_seconds, enabled, next_run_at, updated_by]
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
+        action: {$ref: '#/components/schemas/ScheduleAction'}
+        keep: {type: integer, nullable: true}
         target: {$ref: '#/components/schemas/ScheduleTarget'}
         cron: {type: string}
         timezone: {type: string}
@@ -2313,7 +2432,7 @@ components:
 
     JobType:
       type: string
-      enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume]
+      enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume, backup, restore_backup]
     JobState:
       type: string
       enum: [waiting, queued, running, disconnected, succeeded, failed, canceled, skipped]
@@ -2365,7 +2484,7 @@ components:
           enum: [running, succeeded, failed, null]
           description: Only for proxy_assignment after a failure. Its jobs are added to the end of `jobs`
         id: {type: string, format: uuid}
-        kind: {type: string, enum: [group_restart, proxy_assignment, deploy_with_proxy, remove_with_proxy]}
+        kind: {type: string, enum: [group_restart, proxy_assignment, deploy_with_proxy, remove_with_proxy, group_backup, restore_backup]}
         label: {type: string}
         state: {type: string, enum: [running, succeeded, failed, canceled]}
         jobs: {type: array, items: {$ref: '#/components/schemas/Job'}, description: In running order}

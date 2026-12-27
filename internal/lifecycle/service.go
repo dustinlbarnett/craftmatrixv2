@@ -58,6 +58,8 @@ type Config struct {
 
 	// Mods may be nil. Fabric and Forge servers then cannot join a proxy.
 	Mods ForwardingMods
+	// Plugins may be nil. Backups then know nothing about plugins.
+	Plugins PluginLists
 	// ImportDone may be nil. It runs with the outcome of every import job.
 	ImportDone func(ctx context.Context, tx pgx.Tx, uploadID string, succeeded bool) error
 	// Started may be nil. It runs after every job that can have started an
@@ -67,7 +69,7 @@ type Config struct {
 	Started func(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcome) error
 
 	// Timing. Zero uses the default.
-	CheckEvery time.Duration // schedules and due volumes, 10 seconds
+	CheckEvery time.Duration // schedules, due volumes and due backups, 10 seconds
 	UndoFor    time.Duration // before deleted data is really deleted, 7 days
 }
 
@@ -133,6 +135,11 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"deleteVolume":  s.deleteVolume,
 		"restoreVolume": s.restoreVolume,
 
+		"listBackups":   s.listBackups,
+		"createBackup":  s.createBackup,
+		"deleteBackup":  s.deleteBackup,
+		"restoreBackup": s.restoreBackup,
+
 		"getProxyConfig":      func(q *httpapi.Request) (any, error) { return s.proxyView(q.Context(), s.Pool, q.ID()) },
 		"previewProxyServers": s.previewProxyServers,
 		"assignProxyServers":  s.assignProxyServers,
@@ -153,11 +160,11 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 
 // Streams returns the operations that do not answer with JSON.
 func (s *Service) Streams() map[string]httpapi.Stream {
-	return map[string]httpapi.Stream{"downloadFile": s.downloadFile, "uploadFile": s.uploadFile}
+	return map[string]httpapi.Stream{"downloadFile": s.downloadFile, "uploadFile": s.uploadFile, "downloadBackup": s.downloadBackup}
 }
 
-// Run starts scheduled restarts and deletes volumes that are due, until ctx
-// ends.
+// Run starts what is scheduled, and deletes volumes and backups that are due,
+// until ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	if err := s.addFirstTemplates(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("adding the first templates", "error", err)
@@ -170,6 +177,9 @@ func (s *Service) Run(ctx context.Context) {
 		}
 		if err := s.deleteDueVolumes(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("deleting volumes", "error", err)
+		}
+		if err := s.deleteDueBackups(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("deleting backups", "error", err)
 		}
 		select {
 		case <-ctx.Done():

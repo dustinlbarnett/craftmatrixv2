@@ -80,6 +80,9 @@ func (r rules) of(p string) rule {
 	if x, ok := r[p]; ok {
 		return x
 	}
+	if volume.Aside(p) { // these can hold copies of any other file
+		return rule{accessNone, "platform"}
+	}
 	if strings.HasPrefix(p, ".") { // the image's own notes, in the top folder
 		return rule{accessRead, "platform"}
 	}
@@ -151,6 +154,12 @@ func (o *Ops) lockFiles(ctx context.Context, i Record) (func(), error) {
 	unlock, ok := o.lock(ctx, i.Spec.VolumeName, 0)
 	if !ok {
 		return nil, core.Refusef(409, "instance_busy", "An operation is changing this instance. Try again when it has finished")
+	}
+	// Undoing a restore replaces all files, and with them any change made now.
+	_, checking := o.recovering.Load(i.ID)
+	if now, _ := o.store.get(i.ID); checking || now.Trial != nil && now.Trial.Restore != nil {
+		unlock()
+		return nil, core.Refusef(409, "instance_busy", "The files from before an interrupted change are not back yet. Try again in a moment, or restart the server")
 	}
 	return unlock, nil
 }
@@ -477,7 +486,7 @@ func writeZip(w io.Writer, in *tar.Reader, i Record, allowed rules, p string) er
 		// The first part is the name of the folder, or of the volume.
 		_, rest, _ := strings.Cut(strings.TrimPrefix(path.Clean(h.Name), "/"), "/")
 		full := path.Join(p, rest)
-		if rest == "" || allowed.of(full).access == accessNone || strings.HasPrefix(full, volume.Incoming) {
+		if rest == "" || allowed.of(full).access == accessNone {
 			continue
 		}
 		head := &zip.FileHeader{Name: path.Join(path.Base(p), rest), Modified: h.ModTime, Method: zip.Deflate}

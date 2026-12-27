@@ -26,7 +26,7 @@ batch, err := runner.StartBatch(ctx, tx, jobs.NewBatch{Kind: jobs.GroupRestart, 
 | Host unreachable before a job was sent | `failed` with `host_offline` after 30 seconds |
 | Agent forgot a job it had started | `failed` with `agent_restarted`, and never sent again |
 | Control plane restarted | Open jobs continue at the next start |
-| Job fails in a batch | The rest is `skipped` |
+| Job fails in a batch | The rest is `skipped`. Only a `group_backup` goes on |
 | `proxy_assignment` fails | The jobs from `RegisterRollback` run in order. One failure does not stop the others, and each waits for its host and instance |
 
 A `proxy_assignment` cannot be canceled, because half of the servers would keep the wrong proxy.

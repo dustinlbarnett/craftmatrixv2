@@ -81,6 +81,9 @@ func New(o Options) (*Ops, error) {
 	}
 	ops := &Ops{Options: o, engine: o.Engine, store: s, files: &volume.Client{Engine: o.Engine, Binary: o.Binary, Owner: o.StateDir}, begin: time.Now(),
 		seen: monitor{live: map[string]live{}, outside: map[string][]core.OutsideServer{}, sizes: map[string]int64{}, busy: map[string]string{}}}
+	if err := ops.openBackups(); err != nil {
+		return nil, err
+	}
 	for _, r := range s.all() {
 		ops.recovering.Store(r.ID, true)
 	}
@@ -153,6 +156,7 @@ type request struct {
 	Revision         int            `json:"revision"`
 	VolumeName       string         `json:"volume_name"`
 	Changes          []playerChange `json:"changes"`
+	BackupID         string         `json:"backup_id"`
 	ProxyConfig
 }
 
@@ -200,7 +204,18 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 		}
 		return plan, nil
 	}
+	if (in.Action == "backup" || in.Action == "restore_backup") && !core.ValidID(in.BackupID) {
+		return nil, core.Refusef(400, "invalid_request", "backup_id must be a lower case UUID")
+	}
 	switch in.Action {
+	case "backup":
+		plan.Steps = []string{"pause_saving", "copy_files", "resume_saving"}
+		if r.Spec.proxy() || !running {
+			plan.Skip = []string{"pause_saving", "resume_saving"}
+		}
+		return work(func(ctx context.Context, p *core.Progress) (map[string]any, error) {
+			return o.backup(ctx, p, r, in.BackupID)
+		})
 	case "manage_players":
 		if r.Spec.proxy() {
 			return nil, core.Refusef(400, "invalid_request", "A proxy has no player lists")
@@ -272,11 +287,15 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 		case in.Restart:
 			plan.Steps = slices.Concat(plan.Steps, stopSteps, []string{"write_plugins"}, end)
 		}
+	case "restore_backup":
+		plan.Steps = slices.Concat([]string{"unpack_backup"}, stopSteps, []string{"restore_files", "write_config"}, end)
+		// A server that crashed should run, so it gets another try.
+		goal = running || r.Desired == "running"
 	default:
 		return nil, core.Refusef(400, "invalid_request", "Unknown action %q", in.Action)
 	}
 	c2.goal = goal
-	if at := slices.Index(plan.Steps, "start"); at >= 0 && goal {
+	if at := slices.Index(plan.Steps, "start"); at >= 0 && goal && in.Action != "restore_backup" {
 		if r.Staged != nil && !slices.Contains(plan.Steps, "write_plugins") {
 			plan.Steps = slices.Insert(plan.Steps, at, "write_plugins")
 			at++
@@ -633,6 +652,12 @@ func (o *Ops) reconcile(ctx context.Context, startAll bool) {
 					log.Error("the interrupted deployment could not be removed", "error", err)
 				}
 				return
+			}
+			if r.Replaced && r.Trial == nil {
+				var err error
+				if r, err = o.dropReplaced(ctx, r); err != nil {
+					log.Error("the record could not be saved", "error", err)
+				}
 			}
 			start := startAll
 			if t := r.Trial; t != nil {

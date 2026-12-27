@@ -6,7 +6,8 @@ This guide sets up CraftMatrix from nothing. You install the **control plane** o
 - [Install the control plane](#install-the-control-plane)
 - [Add a game host](#add-a-game-host)
 - [Your first server](#your-first-server)
-- [Back up and restore](#back-up-and-restore)
+- [Back up your servers](#back-up-your-servers)
+- [Back up and restore the control plane](#back-up-and-restore-the-control-plane)
 - [Update](#update)
 - [Change, move or remove](#change-move-or-remove)
 - [Problems and fixes](#problems-and-fixes)
@@ -173,7 +174,19 @@ Certificates already keep everyone else out. To close the port for them as well,
 
 One server without a proxy works, too: choose **Directly** and a port for it.
 
-## Back up and restore
+## Back up your servers
+
+Open a server or proxy in the console and choose **Backups**, then **Back up now**. The backup holds the world, plugins and all other files. Players can go on playing while it is made.
+
+To back up every night, open **Groups and schedules**, choose **New schedule** and then **Back up**. **Backups to keep** says how many of each server stay. Older ones of that schedule are deleted.
+
+**Restore** replaces all files of the server with those of the backup. The console backs up the current files first, unless you turn that off, and keeps them for 7 days. If the server does not start with the backup, its files from before return.
+
+**The backups are on the same machine as the server.** If its disk breaks, both are gone. An Admin can **Download** a backup and keep it somewhere else. To use it on another host, import it as a whole server. Keep the file private, because it contains secrets.
+
+The folder on the host is `/var/lib/craftmatrix/agent/backups`. You can mount another disk there, which has to belong to the user `craftmatrix`. The disk with the server needs room for a second copy of its files during a restore.
+
+## Back up and restore the control plane
 
 ```
 sudo ./craftmatrix backup
@@ -181,7 +194,7 @@ sudo ./craftmatrix backup
 
 This saves accounts, hosts, settings, history and all keys in one file in `backups/`. **Keep a copy on another machine, and keep it private.** Without the keys, you would have to connect every host again.
 
-The backup does **not** contain worlds. They are on the game hosts, in the volumes of Docker or Podman.
+This backup does **not** contain worlds. [Back up your servers](#back-up-your-servers) as well.
 
 To back up every night at 4:00, run `sudo crontab -e` and add this line with your own folder:
 
@@ -220,7 +233,7 @@ If an update changes the agent, the console marks those hosts. Open the host, ch
 | Remove a host | Remove its servers in the console, then run `sudo craftmatrix-agent uninstall` on the host, then **Remove host** in the console |
 | Remove the control plane | `sudo ./craftmatrix uninstall`. Its data stays, unless you add `--delete-data` |
 
-`sudo craftmatrix-agent uninstall` stops the servers cleanly and removes the agent. Worlds and stored logs stay on the host, unless you add `--delete-data`.
+`sudo craftmatrix-agent uninstall` stops the servers cleanly and removes the agent. Worlds, backups and stored logs stay on the host, unless you add `--delete-data`.
 
 ## Problems and fixes
 

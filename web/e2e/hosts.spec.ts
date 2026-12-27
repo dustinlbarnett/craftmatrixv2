@@ -58,7 +58,7 @@ test("removes only an empty host", async ({ ui }) => {
   await expect(ui.row(/^survival/)).toBeHidden();
   await ui.open(`/hosts/${ids.hostB}`);
   await ui.menu("More actions for host-b", "Remove host");
-  await expect(ui.text("Data from removed servers is still on this host")).toBeVisible();
+  await expect(ui.text("This host still holds data")).toBeVisible();
   await ui.check("Leave this data on the host").check();
   await ui.button("Remove host").click();
   await expect(ui.heading("Hosts")).toBeVisible();

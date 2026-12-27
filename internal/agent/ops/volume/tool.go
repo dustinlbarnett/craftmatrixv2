@@ -34,13 +34,15 @@ const (
 
 // Request is one job for the tool. Paths are relative to the volume.
 type Request struct {
-	Op     string   `json:"op"` // read, texts, jars, apply, size, list, stat, change or place
+	// read, texts, jars, apply, size, list, stat, change, place, archive, unpack, swap, unswap or clean
+	Op     string   `json:"op"`
 	Paths  []string `json:"paths,omitempty"`
 	Dir    string   `json:"dir,omitempty"`
 	Skip   []string `json:"skip,omitempty"`
 	Ext    []string `json:"ext,omitempty"`
 	Writes []Write  `json:"writes,omitempty"`
 	Delete []string `json:"delete,omitempty"`
+	File   string   `json:"file,omitempty"` // the backup that archive writes and unpack reads
 
 	Changes []Change `json:"changes,omitempty"` // for `change`
 	// Replace lets `place` put the file sent with Client.Send, which is called
@@ -109,6 +111,10 @@ func Tool() error {
 	var in Request
 	if err := json.Unmarshal(b, &in); err != nil {
 		return err
+	}
+	if in.File != "" {
+		// Leave the processor to the servers. This covers all threads.
+		_ = syscall.Setpriority(syscall.PRIO_PGRP, 0, 10)
 	}
 	out, err := Perform(dataDir, jobDir, in)
 	if err != nil {
@@ -181,6 +187,16 @@ func Perform(dir, job string, in Request) (out Response, err error) {
 		out.Done, err = change(root, in.Changes)
 	case "place":
 		err = place(root, in)
+	case "archive":
+		out.Bytes, err = archive(root, in.File)
+	case "unpack":
+		err = unpack(root, in.File)
+	case "swap":
+		err = swap(root)
+	case "unswap":
+		err = unswap(root)
+	case "clean":
+		err = root.RemoveAll(restoreDir)
 	default:
 		err = fmt.Errorf("unknown request %q", in.Op)
 	}

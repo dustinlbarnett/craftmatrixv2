@@ -24,7 +24,7 @@ func Uninstall(args []string) error {
 	i := &installer{ui: newUI(), release: core.OSRelease()}
 	f := flag.NewFlagSet("uninstall", flag.ContinueOnError)
 	yes := f.Bool("yes", false, "do not ask for confirmation")
-	data := f.Bool("delete-data", false, "also delete all worlds, logs and settings of the servers. This cannot be undone")
+	data := f.Bool("delete-data", false, "also delete all worlds, backups, logs and settings of the servers. This cannot be undone")
 	if err := f.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return nil
 	} else if err != nil {
@@ -52,9 +52,9 @@ func Uninstall(args []string) error {
 		"  - Remove the agent, its services, its certificate, its firewall rule and its WireGuard connection\n" +
 		"  - Close the firewall ports that the installer opened")
 	if *data {
-		i.say("  - DELETE all worlds, logs and settings of these servers. This cannot be undone")
+		i.say("  - DELETE all worlds, backups, logs and settings of these servers. This cannot be undone")
 	} else {
-		i.say("  - Keep all worlds, logs and settings in their %s volumes", c.EngineName)
+		i.say("  - Keep all worlds, logs and settings in their %s volumes, and all backups in %s/backups", c.EngineName, stateDir)
 	}
 	i.say("  - Keep %s and other installed packages\n", c.EngineName)
 	if !*yes {
@@ -117,7 +117,7 @@ func Uninstall(args []string) error {
 	} else {
 		state, _ := filepath.Glob(stateDir + "/*")
 		for _, p := range state {
-			if filepath.Base(p) != "logs" { // stored server logs
+			if n := filepath.Base(p); n != "logs" && n != "backups" { // of the servers
 				gone = append(gone, p)
 			}
 		}

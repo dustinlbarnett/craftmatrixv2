@@ -114,7 +114,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory,
-		ImportDone: uploads.ImportDone, Mods: addons, Started: addons.Started})
+		ImportDone: uploads.ImportDone, Mods: addons, Plugins: addons, Started: addons.Started})
 	uploads.Deployer = importDeployer{servers}
 	inventory.OnRemove(servers.HostRemoved)
 	inventory.Observe(servers.Observe)
@@ -134,7 +134,7 @@ func run(ctx context.Context) error {
 	api.Handle(addons.Handlers())
 	api.Handle(uploads.Handlers())
 	api.Handle(monitoring.Handlers())
-	for _, streams := range []map[string]httpapi.Stream{inventory.Streams(), runner.Streams(), uploads.Streams(), servers.Streams(), monitoring.Streams()} {
+	for _, streams := range []map[string]httpapi.Stream{inventory.Streams(), runner.Streams(), servers.Streams(), uploads.Streams(), monitoring.Streams()} {
 		for op, h := range streams {
 			api.HandleStream(op, h)
 		}

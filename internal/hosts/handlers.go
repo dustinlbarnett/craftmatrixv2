@@ -244,6 +244,15 @@ func (s *Service) deleteHost(q *httpapi.Request) (any, error) {
 			e.Details = obj{"volumes": volumes}
 			return e
 		}
+		var backups int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM backups WHERE host_id = $1 AND state <> 'deleting'`, id).Scan(&backups); err != nil {
+			return err
+		}
+		if backups > 0 && !abandon {
+			e := httpapi.Conflict("host_not_empty", "This host still holds backups")
+			e.Details = obj{"backups": backups}
+			return e
+		}
 		for _, f := range s.remove {
 			done, err := f(ctx, tx, id, abandon)
 			if err != nil {
@@ -271,6 +280,9 @@ func (s *Service) deleteHost(q *httpapi.Request) (any, error) {
 		e := audit.By(q, audit.Succeeded).On("host", id, name)
 		if len(volumes) > 0 {
 			e = e.With("abandoned_volumes", volumes)
+		}
+		if backups > 0 {
+			e = e.With("abandoned_backups", backups)
 		}
 		return e.Write(ctx, tx)
 	})

@@ -66,7 +66,7 @@ export function JobPage() {
   );
 }
 
-const batchNames: Record<Schema["Batch"]["kind"], string> = { group_restart: "Restart group", proxy_assignment: "Change servers behind", deploy_with_proxy: "Deploy", remove_with_proxy: "Remove" };
+const batchNames: Record<Schema["Batch"]["kind"], string> = { group_restart: "Restart group", proxy_assignment: "Change servers behind", deploy_with_proxy: "Deploy", remove_with_proxy: "Remove", group_backup: "Back up group", restore_backup: "Restore a backup to" };
 const batchStates: Record<Schema["Batch"]["state"], [Tone, string]> = { running: ["busy", "Running"], succeeded: ["good", "Done"], failed: ["bad", "Failed"], canceled: ["idle", "Canceled"] };
 
 export function BatchPage() {
@@ -81,7 +81,7 @@ function BatchDetail({ batch }: { batch: Schema["Batch"] }) {
   const current = batch.jobs.find((j) => !isDone(j) && j.state !== "waiting") ?? batch.jobs.find((j) => j.state === "failed");
   const [tone, word] = batchStates[batch.state];
   // Stopping a proxy change halfway would leave it unfinished, so only group restarts offer it.
-  const canCancel = operator && batch.kind === "group_restart" && batch.state === "running" && batch.jobs.some((j) => j.state === "waiting");
+  const canCancel = operator && ["group_restart", "group_backup", "restore_backup"].includes(batch.kind) && batch.state === "running" && batch.jobs.some((j) => j.state === "waiting");
   return (
     <Page title={`${batchNames[batch.kind]} ${batch.label}`} parent={parent} status={<Status tone={tone}>{word}</Status>} description={<>Started by {batch.requested_by}, <Time value={batch.created_at} exact /></>}
       actions={canCancel && <Button onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel the rest</Button>}>

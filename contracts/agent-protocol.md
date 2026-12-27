@@ -76,9 +76,11 @@ Step names are stable, so the UI can translate them.
 | `manage_players` | `run_commands` | Needs a running server, otherwise `not_running` |
 | `configure_proxy` | `write_config`, `stop`, `start`, `health_check` | Takes the complete server list and the domains that lead to certain servers. If the proxy does not come back, restores the last configuration and fails with `config_rolled_back` |
 | `sync_plugins` | `check_files`, then with a restart `warn_players`, `save_world`, `stop`, `write_plugins`, `start`, `health_check` | Takes the complete list. See Plugins and mods |
+| `backup` | `pause_saving`, `copy_files`, `resume_saving` | Copies the whole volume while the server runs. See Backups |
+| `restore_backup` | `unpack_backup`, `warn_players`, `save_world`, `stop`, `restore_files`, `write_config`, `start`, `health_check` | Replaces the whole volume. If the server does not come back, puts the files from before back and fails with `config_rolled_back`. See Backups |
 | `delete_volume` | `delete_volume` | Refuses a volume that a container uses |
 
-For a stopped instance, `configure_proxy` and `configure_instance` with `start: false` skip the stop, start and health check steps, and the instance stays stopped. Proxies skip `warn_players` and `save_world`, because the console warns the person first.
+For a stopped instance, `configure_proxy` and `configure_instance` with `start: false` skip the stop, start and health check steps, and the instance stays stopped. So does `restore_backup`. A backup of a stopped instance or a proxy only has the step `copy_files`, and the other two are skipped. Proxies skip `warn_players` and `save_world`, because the console warns the person first.
 
 ### Clean stop and wanted state
 
@@ -118,18 +120,28 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 | `whitelist.json`, `ops.json`, the ban lists | `read` | Players |
 | Plugin and mod files that the platform installed | `read` | Plugins |
 | `eula.txt`, and names in the top folder that start with a dot | `read` | Nothing |
-| `forwarding.secret` and the RCON files | `none` | Nothing |
+| `forwarding.secret`, the RCON files, and what an upload or a restore in progress keeps in the volume | `none` | Nothing |
 | The file with the forwarding settings, while the server is behind a proxy | `edit` | Its text, at the next restart, so that the agent can put its own values back |
 
 - **Secrets:** Paper and the forwarding mods keep the forwarding secret in a settings file. When a file of up to 1 MB leaves the host, the agent replaces that secret and the RCON password in `server.properties` with a marker. When such a text comes back, the agent puts the secret back.
 - **Uploads:** the agent streams the file into the volume under a hidden name, checks its length, and then renames it. A broken upload leaves nothing behind. At least 2 GB of the disk stay free.
 - **Ownership:** new files and folders belong to the server's user.
 - **Waiting texts:** they follow a file that is moved, and are dropped when it is deleted or replaced.
-- **Busy:** the agent refuses a change with `instance_busy` while an operation changes the instance. An operation that starts during a change waits for it for up to 30 seconds.
+- **Busy:** the agent refuses a change with `instance_busy` while an operation changes the instance. An operation that starts during a change waits for it for up to 30 seconds. Changes are also refused while the files from before a restore are not back yet, because they would be lost.
+
+### Backups
+
+- **Where.** A backup is one `.tar.gz` of the whole volume, with the server's files at its root, in the agent's own folder on the host. `readBackup` streams it, and an import accepts it.
+- **While the server runs.** `save-off` and `save-all flush` come first, so that the world on the disk is complete and does not change while it is copied. `save-on` always follows, also after a failure or a restart of the agent. A running server that takes no commands is not backed up, and the operation fails with `command_failed`.
+- **Restore.** The backup is unpacked beside the files in use while the server still runs, so a damaged one changes nothing (`archive_invalid`). Then the server stops, and the two sets of files change places by renaming. The files from before are deleted only after the health check.
+- **What a restore leaves alone.** Ports, memory and other settings, the forwarding secret and the servers of a proxy stay as the platform knows them, because `write_config` puts them into the restored files. Plugins become those of the backup, under the `revision` of the request. Plugins and files that wait for a start are dropped.
+- **File manager.** Files cannot be changed during a backup or a restore. An upload that is still being sent is in no backup, survives a restore, and is put in place after it.
+- **Disk space.** Both actions leave 2 GB free, or fail with `not_enough_disk`. A restore needs room for a second copy of the files.
+- **Deleting.** The agent never deletes a backup by itself. The control plane decides, and `deleteBackup` can be repeated.
 
 ### Server commands
 
-The agent runs `rcon-cli` inside the container through the engine's exec call. It uses a fixed set of commands: `list`, `say`, `save-all flush`, `stop`, and for players `whitelist add`, `whitelist remove`, `op`, `deop`, `ban` and `pardon`. The control plane can only supply player names, which must match the name pattern, and warning and ban texts, which are passed with control characters removed. The prototype confirmed this on Docker 29.10 and rootless Podman 4.9, using the real image with a stand-in server file. It still needs a test with a real Minecraft server.
+The agent runs `rcon-cli` inside the container through the engine's exec call. It uses a fixed set of commands: `list`, `say`, `save-off`, `save-all flush`, `save-on`, `stop`, and for players `whitelist add`, `whitelist remove`, `op`, `deop`, `ban` and `pardon`. The control plane can only supply player names, which must match the name pattern, and warning and ban texts, which are passed with control characters removed. The prototype confirmed this on Docker 29.10 and rootless Podman 4.9, using the real image with a stand-in server file. It still needs a test with a real Minecraft server.
 
 No request mentions RCON. The image creates a random password at each start, and `rcon-cli` finds it inside the container, so the control plane never holds one.
 

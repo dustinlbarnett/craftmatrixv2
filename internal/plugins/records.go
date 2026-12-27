@@ -11,6 +11,7 @@ import (
 	"craftmatrix/internal/jobs"
 	"craftmatrix/internal/lifecycle"
 	"craftmatrix/internal/platform/db"
+	"craftmatrix/internal/platform/httpapi"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -316,4 +317,60 @@ func (s *Service) Observe(ctx context.Context, tx pgx.Tx, report hosts.Report) e
 		}
 	}
 	return nil
+}
+
+// ---------------------------------------------------------------- backups
+
+var _ lifecycle.PluginLists = (*Service)(nil)
+
+// Snapshot is what a backup keeps about its plugins.
+func (s *Service) Snapshot(ctx context.Context, q db.Querier, volumeID string) (json.RawMessage, error) {
+	r, err := load(ctx, q, volumeID)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(r.Active)
+}
+
+func fromSnapshot(raw json.RawMessage) ([]item, error) {
+	if len(raw) == 0 {
+		return []item{}, nil
+	}
+	return decode[[]item](raw)
+}
+
+// Fits is for the forwarding mod of a Fabric or Forge server.
+func (s *Service) Fits(software string, snapshot json.RawMessage, behindProxy bool) error {
+	project, needed := forwardingMods[software]
+	if !needed {
+		return nil
+	}
+	list, err := fromSnapshot(snapshot)
+	if err != nil {
+		return err
+	}
+	at := find(list, "modrinth", project)
+	switch has := at >= 0 && list[at].Enabled; {
+	case behindProxy && !has:
+		return httpapi.Conflict("missing_dependency", "The backup is from before the server was behind a proxy, and lacks the mod for it. Take the server out from behind its proxy, restore, and then put it back")
+	case !behindProxy && has:
+		return httpapi.Conflict("wrong_state", "The backup is from when the server was behind a proxy, and nobody could join without one. Put the server behind a proxy first")
+	}
+	return nil
+}
+
+func (s *Service) NextRevision(ctx context.Context, q db.Querier, volumeID string) (int, error) {
+	r, err := load(ctx, q, volumeID)
+	return r.Revision + 1, err
+}
+
+func (s *Service) Restored(ctx context.Context, tx pgx.Tx, volumeID, software string, snapshot json.RawMessage, behindProxy bool, revision int) error {
+	list, err := fromSnapshot(snapshot)
+	if err != nil {
+		return err
+	}
+	for i := range list {
+		list[i].Locked = behindProxy && list[i].Source == "modrinth" && list[i].ProjectID == forwardingMods[software]
+	}
+	return record{Revision: revision, Applied: revision, State: "applied", Active: list}.store(ctx, tx, volumeID)
 }

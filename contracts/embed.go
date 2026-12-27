@@ -11,3 +11,6 @@ var Agent []byte
 
 //go:embed db/0001_init.sql
 var Schema string
+
+//go:embed db/0002_backups.sql
+var SchemaBackups string

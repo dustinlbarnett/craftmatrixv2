@@ -335,6 +335,24 @@ paths:
       responses:
         '204': {description: Deleted}
         default: {$ref: '#/components/responses/Error'}
+  /backups/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    delete:
+      operationId: deleteBackup
+      x-module: M5
+      summary: Delete the file of a backup. An unknown id is no error, so this is safe to repeat
+      responses:
+        '204': {description: Deleted}
+        default: {$ref: '#/components/responses/Error'}
+  /backups/{id}/content:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readBackup
+      x-module: M5
+      summary: The compressed archive
+      responses:
+        '200': {description: Gzip of a tar archive, content: {application/gzip: {schema: {type: string, format: binary}}}}
+        default: {$ref: '#/components/responses/Error'}
   /instances/{id}/plugin-files:
     parameters: [{$ref: '#/components/parameters/Id'}]
     get:
@@ -631,6 +649,8 @@ components:
         - {$ref: '#/components/schemas/SyncPluginsRequest'}
         - {$ref: '#/components/schemas/ManagePlayersRequest'}
         - {$ref: '#/components/schemas/DeleteVolumeRequest'}
+        - {$ref: '#/components/schemas/BackupRequest'}
+        - {$ref: '#/components/schemas/RestoreBackupRequest'}
       discriminator:
         propertyName: action
         mapping:
@@ -646,6 +666,8 @@ components:
           sync_plugins: '#/components/schemas/SyncPluginsRequest'
           manage_players: '#/components/schemas/ManagePlayersRequest'
           delete_volume: '#/components/schemas/DeleteVolumeRequest'
+          backup: '#/components/schemas/BackupRequest'
+          restore_backup: '#/components/schemas/RestoreBackupRequest'
     DeployRequest:
       type: object
       additionalProperties: false
@@ -768,12 +790,32 @@ components:
       properties:
         action: {type: string, enum: [delete_volume]}
         volume_name: {type: string}
+    BackupRequest:
+      type: object
+      additionalProperties: false
+      required: [action, instance_id, backup_id]
+      properties:
+        action: {type: string, enum: [backup]}
+        instance_id: {type: string, format: uuid}
+        backup_id: {type: string, format: uuid}
+    RestoreBackupRequest:
+      type: object
+      description: The backup can be from another instance on this host.
+      additionalProperties: false
+      required: [action, instance_id, backup_id, revision, warning_seconds]
+      properties:
+        action: {type: string, enum: [restore_backup]}
+        instance_id: {type: string, format: uuid}
+        backup_id: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1, description: New plugin revision for the list that the backup brings back}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600}
+        message: {type: string, maxLength: 200}
     Operation:
       type: object
       required: [id, action, instance_id, state, revision, progress, steps, error, result, started_at, finished_at]
       properties:
         id: {type: string, format: uuid}
-        action: {type: string, enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume]}
+        action: {type: string, enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume, backup, restore_backup]}
         instance_id: {type: string, format: uuid, nullable: true}
         state: {type: string, enum: [running, succeeded, failed]}
         revision: {type: integer, description: Goes up on every change}
@@ -801,13 +843,14 @@ components:
           properties:
             image_digest: {type: string}
             applied_revision: {type: integer, description: Proxy configuration now in use}
-            plugins_revision: {type: integer, description: Set when a start applied staged plugins}
+            plugins_revision: {type: integer, description: Set when a start applied staged plugins or a backup was restored}
+            size_bytes: {type: integer, format: int64, description: Size of a new backup}
         started_at: {type: string, format: date-time}
         finished_at: {type: string, format: date-time, nullable: true}
     OperationErrorCode:
       type: string
       enum: [image_pull_failed, port_unavailable, not_enough_disk, start_failed, health_check_failed, stop_timeout,
-             container_missing, volume_missing, volume_in_use, archive_invalid, config_rolled_back, plugin_file_missing, plugin_file_conflict, not_running, command_failed, engine_error,
+             container_missing, volume_missing, volume_in_use, archive_invalid, config_rolled_back, plugin_file_missing, plugin_file_conflict, not_running, command_failed, backup_missing, engine_error,
              agent_restarted, internal]
     OperationList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Operation'}}}}
     LogLine:

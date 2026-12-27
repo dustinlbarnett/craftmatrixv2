@@ -9,7 +9,7 @@ Owns `plugin_sources`, `plugin_syncs` and `volume_plugins`.
 ```go
 addons, err := plugins.New(plugins.Config{Pool: ..., Box: ..., Hub: ..., Runner: ..., Agents: ..., Dir: ..., UserAgent: ...})
 api.Handle(addons.Handlers())
-lifecycle.Config{Mods: addons, Started: addons.Started}
+lifecycle.Config{Mods: addons, Plugins: addons, Started: addons.Started}
 inventory.Observe(addons.Observe)
 go addons.Run(ctx) // deletes old files
 ```
@@ -26,6 +26,7 @@ go addons.Run(ctx) // deletes old files
 | The server does not start with it | The host restores the old files, and the list is `failed`. The next change builds on what runs |
 | Discard | The host gets the active list again |
 | The host restarted by itself | Its next report shows the new revision, and the staged list becomes active |
+| A backup is restored | Its list becomes the active one, with a new revision. A staged list is dropped |
 | A needed plugin is missing | Refused with `missing_dependency`, but only if this change causes it |
 | The file does not match the published checksum, or there is none | Refused with `download_mismatch` |
 | The author does not allow the download | `manual_url` leads to the page. The Admin uploads the file |
@@ -33,7 +34,7 @@ go addons.Run(ctx) // deletes old files
 
 **Browsing** is a search without a text. "Most downloaded" and "last updated" hold across the three sites and all pages. Each site has its own categories, so ours stand for the closest one of each. A site without any is reported as `no_category`. CurseForge only takes numbers for them, which are asked for each time.
 
-**Behind a proxy**, Fabric and Forge servers need a mod: FabricProxy-Lite or Proxy Compatible Forge, both from Modrinth with whatever they need. It is installed when the server joins and locked while it stays. When the server leaves, the mod is turned off. If no version fits, the server cannot join.
+**Behind a proxy**, Fabric and Forge servers need a mod: FabricProxy-Lite or Proxy Compatible Forge, both from Modrinth with whatever they need. It is installed when the server joins and locked while it stays. When the server leaves, the mod is turned off. If no version fits, the server cannot join. A backup from before the server joined cannot be restored while it is behind the proxy, nor the other way round, because nobody could connect.
 
 ## The three sites
 

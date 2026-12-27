@@ -51,6 +51,13 @@ export const queries = {
       refetchInterval: (q) => (q.state.data && q.state.data.state !== "running" && q.state.data.rollback !== "running" ? false : 5_000),
     }),
 
+  backups: () =>
+    queryOptions({
+      queryKey: ["backups"],
+      queryFn: () => items(call(api.GET("/backups"))),
+      // The host deletes files on its own time, without a job to tell about it.
+      refetchInterval: (q) => (q.state.data?.some((b) => b.state !== "ready") ? 10_000 : false),
+    }),
   volumes: () => queryOptions({ queryKey: ["volumes"], queryFn: () => items(call(api.GET("/volumes"))) }),
 
   job: (id: string) =>

@@ -235,12 +235,18 @@ func (m *mock) schedule(q *req) obj {
 	if err != nil {
 		stop(400, "invalid_request", "Bad cron expression: "+err.Error())
 	}
+	action, keep := orDefault(in, "action", "restart"), in["keep"]
+	if action == "restart" {
+		keep = nil
+	} else if keep == nil {
+		stop(400, "invalid_request", "Say how many backups to keep")
+	}
 	enabled := orDefault(in, "enabled", true)
 	var next any
 	if enabled == true {
 		next = ts(c.Next(time.Now().In(loc)))
 	}
-	return obj{"name": in["name"], "target": t, "cron": in["cron"], "timezone": in["timezone"], "enabled": enabled,
+	return obj{"name": in["name"], "action": action, "keep": keep, "target": t, "cron": in["cron"], "timezone": in["timezone"], "enabled": enabled,
 		"warning_seconds": orDefault(in, "warning_seconds", 300), "next_run_at": next, "updated_by": nameOf(q.user)}
 }
 
@@ -400,7 +406,13 @@ func (m *mock) handlers() map[string]handlerFunc {
 				stop(409, "host_not_empty", "The host still has retained volumes")
 			}
 		}
+		for _, b := range m.t["backups"] {
+			if b["host_id"] == q.id() && q.URL.Query().Get("abandon_volumes") != "true" {
+				stop(409, "host_not_empty", "The host still has backups")
+			}
+		}
 		m.audit("user", q.user, q.op, "host", host, "succeeded")
+		m.drop("backups", func(o obj) bool { return o["host_id"] == q.id() })
 		m.drop("hosts", func(o obj) bool { return o["id"] == q.id() })
 		m.drop("volumes", func(o obj) bool { return o["host_id"] == q.id() })
 		return nil
@@ -572,6 +584,8 @@ func (m *mock) handlers() map[string]handlerFunc {
 		m.audit("user", q.user, q.op, "volume", v, "succeeded")
 		return v
 	}
+
+	m.backupHandlers(h)
 
 	// Proxies
 	m.proxyHandlers(h)

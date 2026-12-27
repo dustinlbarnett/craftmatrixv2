@@ -34,6 +34,7 @@ function ServerFrame({ instance: i }: { instance: Instance }) {
     { to: `${to}/players`, label: "Players", show: admin && i.kind === "server" && !removed },
     { to: `${to}/settings`, label: "Settings", show: admin && !removed },
     { to: `${to}/files`, label: "Files", show: admin && !removed },
+    { to: `${to}/backups`, label: "Backups", show: true },
   ].filter((t) => t.show);
   return (
     <Page title={i.name} parent={{ to: "/servers", label: "Servers" }} status={<ServerStatus instance={i} />}

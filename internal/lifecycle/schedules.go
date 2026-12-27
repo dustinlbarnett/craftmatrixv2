@@ -15,7 +15,7 @@ import (
 	"github.com/robfig/cron/v3"
 )
 
-// tooLate is when a missed restart is skipped instead of caught up.
+// tooLate is when a missed run is skipped instead of caught up.
 const tooLate = 10 * time.Minute
 
 type target struct {
@@ -26,6 +26,8 @@ type target struct {
 type schedule struct {
 	ID             string     `json:"id"`
 	Name           string     `json:"name"`
+	Action         string     `json:"action"`
+	Keep           *int       `json:"keep"` // newest backups of each instance
 	Target         target     `json:"target"`
 	Cron           string     `json:"cron"`
 	Timezone       string     `json:"timezone"`
@@ -36,13 +38,13 @@ type schedule struct {
 }
 
 func querySchedules(ctx context.Context, q db.Querier, sql string, args ...any) ([]schedule, error) {
-	rows, err := q.Query(ctx, `SELECT s.id, s.name, CASE WHEN s.group_id IS NULL THEN 'instance' ELSE 'group' END, coalesce(s.group_id, s.instance_id), s.cron, s.timezone,
+	rows, err := q.Query(ctx, `SELECT s.id, s.name, s.action, s.keep, CASE WHEN s.group_id IS NULL THEN 'instance' ELSE 'group' END, coalesce(s.group_id, s.instance_id), s.cron, s.timezone,
 		s.warning_seconds, s.enabled, s.next_run_at, (SELECT username FROM users WHERE id = s.updated_by) FROM schedules s`+sql, args...)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (x schedule, err error) {
-		err = row.Scan(&x.ID, &x.Name, &x.Target.Type, &x.Target.ID, &x.Cron, &x.Timezone, &x.WarningSeconds, &x.Enabled, &x.NextRunAt, &x.UpdatedBy)
+		err = row.Scan(&x.ID, &x.Name, &x.Action, &x.Keep, &x.Target.Type, &x.Target.ID, &x.Cron, &x.Timezone, &x.WarningSeconds, &x.Enabled, &x.NextRunAt, &x.UpdatedBy)
 		x.NextRunAt = utc(x.NextRunAt)
 		return x, err
 	})
@@ -75,23 +77,29 @@ func (x schedule) next(now time.Time) (*time.Time, error) {
 }
 
 func (s *Service) createSchedule(q *httpapi.Request) (any, error) {
-	return s.saveSchedule(q, `INSERT INTO schedules (name, instance_id, group_id, cron, timezone, warning_seconds, enabled, next_run_at, updated_by)
-		SELECT $2, $3, $4, $5, $6, $7, $8, $9, $10 WHERE $1::uuid IS NULL RETURNING id`, nil)
+	return s.saveSchedule(q, `INSERT INTO schedules (name, instance_id, group_id, cron, timezone, warning_seconds, enabled, next_run_at, updated_by, action, keep)
+		SELECT $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 WHERE $1::uuid IS NULL RETURNING id`, nil)
 }
 
 func (s *Service) replaceSchedule(q *httpapi.Request) (any, error) {
 	return s.saveSchedule(q, `UPDATE schedules SET name = $2, instance_id = $3, group_id = $4, cron = $5, timezone = $6, warning_seconds = $7, enabled = $8,
-		next_run_at = $9, updated_by = $10, updated_at = now() WHERE id = $1 RETURNING id`, new(q.ID()))
+		next_run_at = $9, updated_by = $10, action = $11, keep = $12, updated_at = now() WHERE id = $1 RETURNING id`, new(q.ID()))
 }
 
 func (s *Service) saveSchedule(q *httpapi.Request, sql string, id *string) (any, error) {
-	in := schedule{WarningSeconds: 300, Enabled: true}
+	in := schedule{Action: "restart", WarningSeconds: 300, Enabled: true}
 	if err := q.Bind(&in); err != nil {
 		return nil, err
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
 		return nil, httpapi.Invalid("The schedule needs a name")
+	}
+	if in.Action == "backup" && in.Keep == nil {
+		return nil, httpapi.Invalid("Say how many backups to keep")
+	}
+	if in.Action != "backup" {
+		in.Keep = nil
 	}
 	next, err := in.next(time.Now())
 	if err != nil {
@@ -121,7 +129,7 @@ func (s *Service) saveSchedule(q *httpapi.Request, sql string, id *string) (any,
 			group = &in.Target.ID
 		}
 		var saved string
-		err := tx.QueryRow(ctx, sql, id, in.Name, server, group, in.Cron, in.Timezone, in.WarningSeconds, in.Enabled, next, q.User.ID).Scan(&saved)
+		err := tx.QueryRow(ctx, sql, id, in.Name, server, group, in.Cron, in.Timezone, in.WarningSeconds, in.Enabled, next, q.User.ID, in.Action, in.Keep).Scan(&saved)
 		if db.NotFound(err) {
 			return httpapi.NotFound("schedule")
 		}
@@ -136,7 +144,7 @@ func (s *Service) saveSchedule(q *httpapi.Request, sql string, id *string) (any,
 			return err
 		}
 		out = list[0]
-		return audit.By(q, audit.Succeeded).On("schedule", saved, in.Name).With("cron", in.Cron).With("timezone", in.Timezone).
+		return audit.By(q, audit.Succeeded).On("schedule", saved, in.Name).With("action", in.Action).With("cron", in.Cron).With("timezone", in.Timezone).
 			With("target", in.Target).With("enabled", in.Enabled).Write(ctx, tx)
 	})
 	return out, err
@@ -230,6 +238,9 @@ func (s *Service) runSchedule(ctx context.Context, tx pgx.Tx, id string, now tim
 	if x.Target.Type == "instance" {
 		e.Action, e.TargetType, name = "restartInstance", "instance", `SELECT name FROM instances WHERE id = $1`
 	}
+	if x.Action == "backup" {
+		e.Action = "createBackup"
+	}
 	if err := tx.QueryRow(ctx, name, x.Target.ID).Scan(&e.TargetName); err != nil {
 		return "", err
 	}
@@ -256,7 +267,11 @@ func (s *Service) startScheduled(ctx context.Context, tx pgx.Tx, x schedule, run
 	by := jobs.Requester{Name: x.Name, ScheduleID: x.ID}
 	p := params{WarningSeconds: x.WarningSeconds}
 	if x.Target.Type == "group" {
-		b, err := s.startGroup(ctx, tx, x.Target.ID, p, by)
+		start := func() (jobs.Batch, error) { return s.startGroup(ctx, tx, x.Target.ID, p, by) }
+		if x.Action == "backup" {
+			start = func() (jobs.Batch, error) { return s.startGroupBackup(ctx, tx, x.Target.ID, by) }
+		}
+		b, err := start()
 		run.BatchID = &b.ID
 		return err
 	}
@@ -267,10 +282,16 @@ func (s *Service) startScheduled(ctx context.Context, tx pgx.Tx, x schedule, run
 	if err := i.available(); err != nil {
 		return err
 	}
-	if err := i.fits("restart"); err != nil {
+	if err := i.fits(x.Action); err != nil {
 		return err
 	}
-	j, err := s.Runner.Start(ctx, tx, jobs.NewJob{Type: "restart", HostID: i.HostID, InstanceID: i.ID, Params: p}, by)
+	n := jobs.NewJob{Type: "restart", HostID: i.HostID, InstanceID: i.ID, Params: p}
+	if x.Action == "backup" {
+		if n, err = newBackup(ctx, tx, i.ID, "scheduled", nil, by); err != nil {
+			return err
+		}
+	}
+	j, err := s.Runner.Start(ctx, tx, n, by)
 	run.JobID = &j.ID
 	return err
 }

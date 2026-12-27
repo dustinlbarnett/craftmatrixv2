@@ -16,7 +16,7 @@ const Incoming = ".craftmatrix-upload-"
 
 // ours are files of the platform that nobody needs to see.
 func ours(p string) bool {
-	return strings.HasPrefix(p, Incoming) || path.Base(p) == ".craftmatrix-new"
+	return Aside(p) || path.Base(p) == ".craftmatrix-new"
 }
 
 func describe(p string, info fs.FileInfo) File {

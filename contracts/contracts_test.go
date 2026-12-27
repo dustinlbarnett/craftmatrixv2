@@ -44,8 +44,17 @@ func enum(d *openapi3.T, schema string, props ...string) (out []string) {
 	return
 }
 
+// schema is every migration in order.
+var schema = Schema + SchemaBackups
+
+// sqlEnum reads the values of a column from the last statement that sets them.
 func sqlEnum(t *testing.T, table, column string) (out []string) {
-	body := regexp.MustCompile(`(?s)CREATE TABLE ` + table + ` \(.*?\n\);`).FindString(Schema)
+	body := regexp.MustCompile(`(?s)CREATE TABLE ` + table + ` \(.*?\n\);`).FindString(schema)
+	for _, change := range regexp.MustCompile(`(?s)ALTER TABLE `+table+` .*?;`).FindAllString(schema, -1) {
+		if strings.Contains(change, "CHECK ("+column+" IN") {
+			body = change
+		}
+	}
 	m := regexp.MustCompile(`(?s)CHECK \(` + column + ` IN\s*\((.*?)\)\)`).FindStringSubmatch(body)
 	if m == nil {
 		t.Fatalf("no enum for %s.%s", table, column)
@@ -64,7 +73,7 @@ func TestFeatureMapIsComplete(t *testing.T) {
 	}
 	api, agent := load(t, API), load(t, Agent)
 	var tables []string
-	for _, m := range regexp.MustCompile(`CREATE TABLE (\w+) \(`).FindAllStringSubmatch(Schema, -1) {
+	for _, m := range regexp.MustCompile(`CREATE TABLE (\w+) \(`).FindAllStringSubmatch(schema, -1) {
 		tables = append(tables, m[1])
 	}
 	known := map[int][]string{2: operations(api), 3: append(operations(agent), enum(agent, "Operation", "action")...), 4: tables}
@@ -89,8 +98,8 @@ func TestFeatureMapIsComplete(t *testing.T) {
 			}
 		}
 	}
-	if features != 28 {
-		t.Errorf("found %d features, want 28", features)
+	if features != 30 {
+		t.Errorf("found %d features, want 30", features)
 	}
 	for col, names := range known {
 		for _, n := range names {
@@ -130,6 +139,9 @@ func TestSharedValuesAgree(t *testing.T) {
 		{"log gaps", enum(api, "LogGap", "reason"), enum(agent, "LogGap", "reason")},
 		{"settings states", enum(api, "SettingsRevision", "state"), sqlEnum(t, "settings_revisions", "state")},
 		{"player actions", enum(api, "PlayerChange", "action"), enum(agent, "PlayerChange", "action")},
+		{"schedule actions", enum(api, "ScheduleAction"), sqlEnum(t, "schedules", "action")},
+		{"backup states", enum(api, "Backup", "state"), sqlEnum(t, "backups", "state")},
+		{"backup origins", enum(api, "Backup", "origin"), sqlEnum(t, "backups", "origin")},
 		{"port binding", enum(agent, "InstanceSpec", "network", "bind"), sqlEnum(t, "instance_ports", "bind")},
 	} {
 		if !slices.Equal(c.a, c.b) {

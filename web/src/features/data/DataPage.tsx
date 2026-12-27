@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
-import { Button, CheckboxField, ConfirmDialog, DataTable, EmptyState, LinkButton, Notice, Page, Section, Status, Text, TextLink, Time } from "@/components";
+import { Button, CheckboxField, ConfirmDialog, DataTable, EmptyState, LinkButton, Page, Section, Status, Text, TextLink, Time } from "@/components";
 import { megabytes } from "@/lib/format";
+import { BackupTable, SameDisk } from "../backups/Backups";
 import { QueryView } from "../QueryView";
 
 type Volume = Schema["Volume"];
@@ -17,8 +18,7 @@ export function DataPage() {
   const host = (id: string) => hosts.data?.find((h) => h.id === id)?.name ?? "";
   const size = (v: Volume) => (v.size_mb === null ? "Not measured" : megabytes(v.size_mb));
   return (
-    <Page title="Stored data" description="Worlds and files. Removing a server keeps its data here until an admin deletes it.">
-      <Notice tone="warn" title="This is not a backup">It protects against removing something by mistake. A broken disk or a damaged world cannot be restored, so keep your own copies.</Notice>
+    <Page title="Stored data" description="Worlds, files and backups. Removing a server keeps its data here until an admin deletes it.">
       <QueryView query={volumes}>
         {(all) => (
           <>
@@ -48,6 +48,10 @@ export function DataPage() {
           </>
         )}
       </QueryView>
+      <Section title="Backups" flush>
+        <BackupTable named show={() => true} empty={<EmptyState title="No backups yet">Open a server to back it up, or add a schedule.</EmptyState>} />
+      </Section>
+      <SameDisk />
       {deleting && <DeleteData volume={deleting} onClose={() => setDeleting(null)} />}
     </Page>
   );
@@ -61,7 +65,7 @@ function DeleteData({ volume: v, onClose }: { volume: Volume; onClose: () => voi
   });
   return (
     <ConfirmDialog title={now ? `Delete ${v.label} right now?` : `Delete ${v.label}?`} danger action={now ? "Delete for good" : "Delete in 7 days"} typeName={v.label} busy={run.isPending} disabled={now && !sure} error={messageOf(run.error)} onConfirm={() => run.mutate()} onClose={onClose}
-      description={now ? "This frees the disk space at once. The world cannot be restored." : "You can undo this for 7 days. After that, the world and all files are gone."}>
+      description={now ? "This frees the disk space at once. The world cannot be restored, except from a backup." : "You can undo this for 7 days. After that, the world and all files are gone. Its backups stay."}>
       {now && <CheckboxField label="I understand that this cannot be undone" checked={sure} onChange={setSure} />}
     </ConfirmDialog>
   );

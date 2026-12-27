@@ -5,6 +5,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -33,7 +35,7 @@ func TestFileRules(t *testing.T) {
 	for p, want := range map[string]string{
 		"bukkit.yml": accessFull, "world/level.dat": accessFull, "plugins/c.jar": accessFull, "plugins/.hidden/a": accessFull, "plugins/b.jar": accessFull,
 		"plugins/a.jar": accessRead, "plugins/b.jar.disabled": accessRead, "server.properties": accessRead, "ops.json": accessRead, ".fabric/x": accessRead,
-		"config/paper-global.yml": accessEdit, "forwarding.secret": accessNone, ".rcon-cli.env": accessNone,
+		"config/paper-global.yml": accessEdit, "forwarding.secret": accessNone, ".rcon-cli.env": accessNone, ".craftmatrix-restore/old/a.yml": accessNone,
 	} {
 		if got := allowed.of(p).access; got != want {
 			t.Errorf("%s: %s, want %s", p, got, want)
@@ -114,4 +116,38 @@ func TestDownloadsHideSecrets(t *testing.T) {
 		delete(got, "world/big.mca")
 		t.Errorf("%q", got)
 	}
+}
+
+func TestFilesWaitForOperations(t *testing.T) {
+	o, r := filesFixture(t)
+	try := func(want bool, when string) {
+		t.Helper()
+		unlock, err := o.lockFiles(t.Context(), r)
+		if (err == nil) != want {
+			t.Errorf("%s: %v", when, err)
+		}
+		if err == nil {
+			unlock()
+		}
+	}
+	try(true, "idle")
+	unlock, _ := o.lock(t.Context(), r.Spec.VolumeName, 0)
+	try(false, "during a backup or restore")
+	unlock()
+	o.recovering.Store(r.ID, true)
+	try(false, "before the agent has checked the instance")
+	o.recovering.Delete(r.ID)
+	if err := os.MkdirAll(filepath.Join(o.store.dir, "instances"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.Trial = &Trial{Restore: &Restore{}}
+	if err := o.store.put(r); err != nil {
+		t.Fatal(err)
+	}
+	try(false, "before a restore is undone")
+	r.Trial = nil
+	if err := o.store.put(r); err != nil {
+		t.Fatal(err)
+	}
+	try(true, "after it")
 }
