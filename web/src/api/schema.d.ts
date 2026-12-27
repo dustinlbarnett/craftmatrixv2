@@ -1213,8 +1213,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Search the sources for projects that match this instance's software and Minecraft version
-         * @description With `source=curseforge` and no saved key, this fails with
+         * Search or browse the sources for projects that match this instance's software and Minecraft version
+         * @description Without `q`, this browses everything that fits, the most downloaded first.
+         *     `sort=relevance` then means the same as `sort=downloads`. The orders
+         *     `downloads` and `updated` hold across all sources and pages. A page can have
+         *     between 1 and 60 projects.
+         *
+         *     With `source=curseforge` and no saved key, this fails with
          *     `source_key_missing`, and the UI asks the Admin for the key, saves it with
          *     `updatePluginSource` and searches again. A key that stopped working gives
          *     `source_key_rejected`, with the same prompt.
@@ -2417,6 +2422,13 @@ export interface components {
         };
         /** @enum {string} */
         PluginSourceName: "hangar" | "modrinth" | "curseforge";
+        /** @enum {string} */
+        PluginSort: "relevance" | "downloads" | "updated";
+        /**
+         * @description Stands for the closest category of each source. One without any is `unavailable` with `no_category`
+         * @enum {string}
+         */
+        PluginCategory: "admin" | "chat" | "economy" | "gameplay" | "minigames" | "performance" | "protection" | "world" | "library";
         PluginSource: {
             source: components["schemas"]["PluginSourceName"];
             enabled: boolean;
@@ -2442,6 +2454,8 @@ export interface components {
             url: string;
             /** Format: int64 */
             downloads: number;
+            /** Format: date-time */
+            updated_at: string;
             installed: boolean;
         };
         PluginSearchResult: {
@@ -2451,7 +2465,7 @@ export interface components {
             unavailable: {
                 source: components["schemas"]["PluginSourceName"];
                 /** @enum {string} */
-                reason: "key_missing" | "key_rejected" | "no_answer";
+                reason: "key_missing" | "key_rejected" | "no_answer" | "no_category";
             }[];
         };
         PluginVersion: {
@@ -4666,9 +4680,12 @@ export interface operations {
     };
     searchPlugins: {
         parameters: {
-            query: {
-                q: string;
+            query?: {
+                q?: string;
                 source?: components["schemas"]["PluginSourceName"];
+                category?: components["schemas"]["PluginCategory"];
+                /** @description By default `relevance` with `q`, and `downloads` without */
+                sort?: components["schemas"]["PluginSort"];
                 /** @description next_cursor from the previous page */
                 cursor?: components["parameters"]["Cursor"];
             };

@@ -40,7 +40,13 @@ func list(v ...string) string {
 
 func (m *modrinth) page(projectID string) string { return "https://modrinth.com/project/" + projectID }
 
-func (m *modrinth) search(ctx context.Context, t target, _, text string, offset int) ([]project, bool, error) {
+// Protection has no counterpart on Modrinth.
+var modrinthCategories = map[string]string{
+	"admin": "management", "chat": "social", "economy": "economy", "gameplay": "game-mechanics", "minigames": "minigame",
+	"world": "worldgen", "performance": "optimization", "library": "library",
+}
+
+func (m *modrinth) search(ctx context.Context, t target, _ string, f query, offset int) ([]project, bool, error) {
 	var any []string
 	for _, l := range m.loaders(t) {
 		any = append(any, "categories:"+l)
@@ -52,24 +58,32 @@ func (m *modrinth) search(ctx context.Context, t target, _, text string, offset 
 	if t.mods() {
 		facets = append(facets, []string{"environment!=client_only"}, []string{"environment!=singleplayer_only"})
 	}
+	if f.Category != "" {
+		c := modrinthCategories[f.Category]
+		if c == "" {
+			return nil, false, errNoCategory
+		}
+		facets = append(facets, []string{"categories:" + c})
+	}
 	b, _ := json.Marshal(facets)
 	var in struct {
 		Hits []struct {
-			ID          string `json:"project_id"`
-			Title       string `json:"title"`
-			Description string `json:"description"`
-			Downloads   int64  `json:"downloads"`
+			ID          string    `json:"project_id"`
+			Title       string    `json:"title"`
+			Description string    `json:"description"`
+			Downloads   int64     `json:"downloads"`
+			Updated     time.Time `json:"date_modified"`
 		} `json:"hits"`
 		Total int `json:"total_hits"`
 	}
-	err := m.call(ctx, m.base+"/search?"+url.Values{"query": {text}, "facets": {string(b)}, "offset": {strconv.Itoa(offset)},
+	err := m.call(ctx, m.base+"/search?"+url.Values{"query": {f.Text}, "index": {f.Sort}, "facets": {string(b)}, "offset": {strconv.Itoa(offset)},
 		"limit": {strconv.Itoa(pageSize)}}.Encode(), "", nil, &in)
 	if err != nil {
 		return nil, false, err
 	}
 	var out []project
 	for _, h := range in.Hits {
-		out = append(out, project{h.ID, h.Title, h.Description, m.page(h.ID), h.Downloads})
+		out = append(out, project{h.ID, h.Title, h.Description, m.page(h.ID), h.Downloads, h.Updated})
 	}
 	return out, len(in.Hits) > 0 && offset+len(in.Hits) < in.Total, nil
 }
@@ -256,16 +270,17 @@ func (m *modrinth) projects(ctx context.Context, _ string, ids []string) (map[st
 	out := map[string]project{}
 	for part := range slices.Chunk(ids, 100) {
 		var in []struct {
-			ID        string `json:"id"`
-			Title     string `json:"title"`
-			Summary   string `json:"description"`
-			Downloads int64  `json:"downloads"`
+			ID        string    `json:"id"`
+			Title     string    `json:"title"`
+			Summary   string    `json:"description"`
+			Downloads int64     `json:"downloads"`
+			Updated   time.Time `json:"updated"`
 		}
 		if err := m.call(ctx, m.base+"/projects?"+url.Values{"ids": {list(part...)}}.Encode(), "", nil, &in); err != nil {
 			return nil, err
 		}
 		for _, p := range in {
-			out[p.ID] = project{p.ID, p.Title, p.Summary, m.page(p.ID), p.Downloads}
+			out[p.ID] = project{p.ID, p.Title, p.Summary, m.page(p.ID), p.Downloads, p.Updated}
 		}
 	}
 	return out, nil

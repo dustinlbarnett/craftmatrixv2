@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 )
 
 const mockBadKey = "bad-key" // the mock refuses this key and accepts any other
@@ -16,16 +17,18 @@ type project struct {
 	software                  []string
 	needs                     string // id of a required project
 	manual                    bool
+	category                  string
+	downloads                 int
 }
 
 var catalog = []project{
-	{"hangar", "ViaVersion/ViaVersion", "ViaVersion", "Lets newer clients join older servers", []string{"paper", "velocity"}, "", false},
-	{"hangar", "ViaVersion/ViaBackwards", "ViaBackwards", "Lets older clients join newer servers", []string{"paper", "velocity"}, "ViaVersion/ViaVersion", false},
-	{"hangar", "mock/ExternalOnly", "ExternalOnly", "Hosted on the author's own site", []string{"paper"}, "", true},
-	{"modrinth", "mock-luckperms", "LuckPerms", "Permissions", []string{"paper", "fabric", "forge", "velocity"}, "", false},
-	{"modrinth", "mock-lithium", "Lithium", "Server performance", []string{"fabric"}, "", false},
-	{"curseforge", "100001", "WorldEdit", "Edits many blocks at once", []string{"paper", "fabric", "forge"}, "", false},
-	{"curseforge", "100002", "NoThirdParty", "The author does not allow other tools to distribute it", []string{"paper"}, "", true},
+	{"hangar", "ViaVersion/ViaVersion", "ViaVersion", "Lets newer clients join older servers", []string{"paper", "velocity"}, "", false, "gameplay", 9000},
+	{"hangar", "ViaVersion/ViaBackwards", "ViaBackwards", "Lets older clients join newer servers", []string{"paper", "velocity"}, "ViaVersion/ViaVersion", false, "gameplay", 8000},
+	{"hangar", "mock/ExternalOnly", "ExternalOnly", "Hosted on the author's own site", []string{"paper"}, "", true, "chat", 300},
+	{"modrinth", "mock-luckperms", "LuckPerms", "Permissions", []string{"paper", "fabric", "forge", "velocity"}, "", false, "admin", 20000},
+	{"modrinth", "mock-lithium", "Lithium", "Server performance", []string{"fabric"}, "", false, "performance", 15000},
+	{"curseforge", "100001", "WorldEdit", "Edits many blocks at once", []string{"paper", "fabric", "forge"}, "", false, "world", 30000},
+	{"curseforge", "100002", "NoThirdParty", "The author does not allow other tools to distribute it", []string{"paper"}, "", true, "economy", 500},
 }
 
 func (m *mock) seedPlugins() {
@@ -122,6 +125,7 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 	h["searchPlugins"] = func(q *req) any {
 		inst, items := m.find("instances", q.id()), []obj{}
 		query, only := strings.ToLower(q.URL.Query().Get("q")), q.URL.Query().Get("source")
+		category, sort := q.URL.Query().Get("category"), q.URL.Query().Get("sort")
 		if only != "" {
 			m.usable(only)
 		}
@@ -133,12 +137,19 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 		}
 		for i, p := range catalog {
 			src := m.find("sources", p.source)
+			if category != "" && category != p.category {
+				continue
+			}
 			if only != "" && only != p.source || src["enabled"] != true || keyMissing(src) ||
 				!slices.Contains(p.software, inst["software"].(string)) || !strings.Contains(strings.ToLower(p.name+" "+p.summary), query) {
 				continue
 			}
 			items = append(items, obj{"source": p.source, "project_id": p.id, "name": p.name, "summary": p.summary, "url": p.url(),
-				"downloads": 1000 * (i + 1), "installed": has(installed(inst), p.source, p.id)})
+				"downloads": p.downloads, "updated_at": time.Now().UTC().AddDate(0, 0, -i), "installed": has(installed(inst), p.source, p.id)})
+		}
+		// The catalog already has the last updated first.
+		if sort == "downloads" || query == "" && sort != "updated" {
+			slices.SortStableFunc(items, func(a, b obj) int { return b["downloads"].(int) - a["downloads"].(int) })
 		}
 		return obj{"items": items, "next_cursor": nil, "unavailable": unavailable}
 	}

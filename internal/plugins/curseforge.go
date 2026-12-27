@@ -3,6 +3,7 @@ package plugins
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"net/url"
 	"slices"
 	"strconv"
@@ -50,11 +51,12 @@ func (c *curseforge) checkKey(ctx context.Context, key string) error {
 }
 
 type curseMod struct {
-	ID        int64  `json:"id"`
-	Name      string `json:"name"`
-	Summary   string `json:"summary"`
-	Class     *int   `json:"classId"`
-	Downloads int64  `json:"downloadCount"`
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	Summary   string    `json:"summary"`
+	Class     *int      `json:"classId"`
+	Downloads int64     `json:"downloadCount"`
+	Updated   time.Time `json:"dateModified"`
 	Links     struct {
 		Website string `json:"websiteUrl"`
 	} `json:"links"`
@@ -69,7 +71,7 @@ type curseMod struct {
 
 func (m curseMod) convert() project {
 	id := strconv.FormatInt(m.ID, 10)
-	return project{id, m.Name, m.Summary, link(m.Links.Website, "https://www.curseforge.com/projects/"+id), m.Downloads}
+	return project{id, m.Name, m.Summary, link(m.Links.Website, "https://www.curseforge.com/projects/"+id), m.Downloads, m.Updated}
 }
 
 type curseFile struct {
@@ -142,14 +144,61 @@ func (c *curseforge) convert(f curseFile, page string) (release, bool) {
 	return r, true
 }
 
-func (c *curseforge) search(ctx context.Context, t target, key, text string, offset int) ([]project, bool, error) {
+// The categories by class, as they are called in addresses.
+var curseCategories = map[int]map[string][]string{
+	cursePlugins: {
+		"admin": {"admin-tools"}, "chat": {"chat-related"}, "economy": {"economy"}, "gameplay": {"mechanics"},
+		"protection": {"anti-griefing-tools"}, "world": {"world-editing-and-management", "world-generators"}, "library": {"developer-tools"},
+	},
+	curseMods: {"admin": {"server-utility"}, "world": {"world-gen"}, "performance": {"performance"}, "library": {"library-api"}},
+}
+
+// The default order ignores the text, so popularity stands in for relevance.
+var curseSort = map[string]string{byRelevance: "2", byUpdated: "3", byDownloads: "6"}
+
+// categories asks for the ids of a category, which only the API knows.
+func (c *curseforge) categories(ctx context.Context, t target, key, category string) (string, error) {
+	slugs := curseCategories[c.class(t)][category]
+	if len(slugs) == 0 {
+		return "", errNoCategory
+	}
+	var in struct {
+		Data []struct {
+			ID   int64  `json:"id"`
+			Slug string `json:"slug"`
+		} `json:"data"`
+	}
+	q := url.Values{"gameId": {strconv.Itoa(curseMinecraft)}, "classId": {strconv.Itoa(c.class(t))}}
+	if err := c.call(ctx, c.base+"/categories?"+q.Encode(), key, nil, &in); err != nil {
+		return "", err
+	}
+	ids := []int64{}
+	for _, x := range in.Data {
+		if slices.Contains(slugs, x.Slug) {
+			ids = append(ids, x.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return "", errNoCategory
+	}
+	b, err := json.Marshal(ids)
+	return string(b), err
+}
+
+func (c *curseforge) search(ctx context.Context, t target, key string, f query, offset int) ([]project, bool, error) {
 	if offset+pageSize > curseMaxIndex {
 		return nil, false, nil
 	}
-	// Sorted by popularity, because the default order ignores the text.
-	q := url.Values{"gameId": {strconv.Itoa(curseMinecraft)}, "classId": {strconv.Itoa(c.class(t))}, "gameVersion": {t.Version}, "searchFilter": {text},
-		"sortField": {"2"}, "sortOrder": {"desc"}, "index": {strconv.Itoa(offset)}, "pageSize": {strconv.Itoa(pageSize)}}
+	q := url.Values{"gameId": {strconv.Itoa(curseMinecraft)}, "classId": {strconv.Itoa(c.class(t))}, "gameVersion": {t.Version}, "searchFilter": {f.Text},
+		"sortField": {curseSort[f.Sort]}, "sortOrder": {"desc"}, "index": {strconv.Itoa(offset)}, "pageSize": {strconv.Itoa(pageSize)}}
 	c.loader(q, t)
+	if f.Category != "" {
+		ids, err := c.categories(ctx, t, key, f.Category)
+		if err != nil {
+			return nil, false, err
+		}
+		q.Set("categoryIds", ids)
+	}
 	var in struct {
 		Data       []curseMod `json:"data"`
 		Pagination struct {
