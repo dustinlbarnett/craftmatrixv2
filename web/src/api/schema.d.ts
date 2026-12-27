@@ -33,7 +33,7 @@ export interface paths {
         put?: never;
         /**
          * Check the password and set the session cookie
-         * @description The session can only reach `/auth/*` until `next_step` is `none`. Repeated failures return 429 with `Retry-After`.
+         * @description The session can only reach `/auth/*` until `next_step` is `none`. A trusted device skips `enter_mfa`. Repeated failures return 429 with `Retry-After`.
          */
         post: operations["login"];
         delete?: never;
@@ -51,7 +51,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Finish sign-in with a TOTP or recovery code */
+        /**
+         * Finish sign-in with a TOTP or recovery code
+         * @description With `trust_device`, the `cm_trusted_device` cookie lets this browser sign in with only the password for 30 days.
+         */
         post: operations["verifyMfa"];
         delete?: never;
         options?: never;
@@ -72,6 +75,23 @@ export interface paths {
         /** Get a new TOTP secret to scan */
         post: operations["startMfaEnrollment"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/trusted-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Ask for a code again on all of your devices */
+        delete: operations["forgetTrustedDevices"];
         options?: never;
         head?: never;
         patch?: never;
@@ -103,7 +123,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Change your own password and end your other sessions */
+        /** Change your own password, end your other sessions and forget your other trusted devices */
         put: operations["changeOwnPassword"];
         post?: never;
         delete?: never;
@@ -160,7 +180,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set a temporary password, optionally clear MFA, and end the user's sessions */
+        /** Set a temporary password, optionally clear MFA, end the user's sessions and forget their trusted devices */
         put: operations["resetUserCredentials"];
         post?: never;
         delete?: never;
@@ -2107,6 +2127,15 @@ export interface components {
             /** @description Six digits or a recovery code */
             code: string;
         };
+        MfaVerification: {
+            /** @description Six digits or a recovery code */
+            code: string;
+            /**
+             * @description Do not ask this browser for a code for 30 days
+             * @default false
+             */
+            trust_device?: boolean;
+        };
         MfaEnrollment: {
             secret: string;
             otpauth_uri: string;
@@ -3779,7 +3808,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MfaCode"];
+                "application/json": components["schemas"]["MfaVerification"];
             };
         };
         responses: {
@@ -3837,6 +3866,25 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MfaEnrollment"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    forgetTrustedDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No device is trusted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

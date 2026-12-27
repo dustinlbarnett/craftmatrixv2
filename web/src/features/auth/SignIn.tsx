@@ -57,7 +57,8 @@ function Password({ onDone }: { onDone: (s: Schema["Session"]) => void }) {
 function EnterCode({ onDone, onBack }: { onDone: (s: Schema["Session"]) => void; onBack: () => void }) {
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState(false);
-  const verify = useAction(() => call(api.POST("/auth/mfa", { body: { code: code.trim() } })), { quiet: true, onSuccess: onDone });
+  const [trust, setTrust] = useState(false);
+  const verify = useAction(() => call(api.POST("/auth/mfa", { body: { code: code.trim(), trust_device: trust } })), { quiet: true, onSuccess: onDone });
   const signOut = useAction(() => call(api.DELETE("/auth/session")), { onSuccess: onBack });
   return (
     <GateLayout title="Enter your code" description={recovery ? "Each recovery code works once." : "Open your authenticator app and enter the 6-digit code for CraftMatrix."}>
@@ -65,6 +66,7 @@ function EnterCode({ onDone, onBack }: { onDone: (s: Schema["Session"]) => void;
         {recovery
           ? <TextField key="recovery" label="Recovery code" value={code} onChange={setCode} mono autoFocus required />
           : <TextField key="code" label="6-digit code" value={code} onChange={setCode} inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" mono autoFocus required />}
+        <CheckboxField label="Trust this device for 30 days" hint="Next time, only your password is needed here. Leave this off on a shared computer." checked={trust} onChange={setTrust} />
         <Failure error={verify.error} />
         <Button submit kind="primary" busy={verify.isPending}>Sign in</Button>
         <Button kind="quiet" onClick={() => { setRecovery(!recovery); setCode(""); }}>{recovery ? "Use your authenticator app" : "Use a recovery code"}</Button>

@@ -3,7 +3,7 @@ import { jobNames } from "../words";
 /** What the audit log calls each API operation. */
 export const actions: Record<string, string> = {
   createFirstAdmin: "Create first admin", login: "Sign in", logout: "Sign out", changeOwnPassword: "Change own password",
-  confirmMfaEnrollment: "Set up sign-in codes", createUser: "Create user", updateUser: "Change user", deleteUser: "Delete user", resetUserCredentials: "Reset sign-in",
+  confirmMfaEnrollment: "Set up sign-in codes", forgetTrustedDevices: "Forget trusted devices", createUser: "Create user", updateUser: "Change user", deleteUser: "Delete user", resetUserCredentials: "Reset sign-in",
   createHost: "Add host", updateHost: "Change host", deleteHost: "Remove host", renewEnrollmentToken: "Create host token", enrollHost: "Connect host", updateAgent: "Update agent", updateWireguardSettings: "Change private network",
   approveImage: "Approve image", deleteImage: "Remove image", createTemplate: "Create template", replaceTemplate: "Change template", archiveTemplate: "Remove template",
   deployInstance: "Deploy server", removeInstance: "Remove server", startInstance: "Start server", stopInstance: "Stop server", restartInstance: "Restart server", killInstance: "Force kill server",

@@ -10,7 +10,7 @@ Each feature from phases 1 and 2 of the design, with the API operation, agent ca
 | Agent installer, updates and host checks | `getInstallCommand`, `downloadInstallFile`, `updateAgent`, `getHost` | `updateAgent`, `getStatus` | `hosts` |
 | Inventory | `listHosts`, `getHost`, `listInstances`, `getInstance`, `listVolumes` | `getStatus` | `hosts`, `instances`, `instance_ports`, `volumes` |
 | Status and live updates | `streamEvents`, `getInstance`, `getHost` | `getStatus` | `instances`, `hosts` |
-| First sign-in and local accounts | `getSetupStatus`, `createFirstAdmin`, `login`, `logout`, `getSession`, `changeOwnPassword`, `listUsers`, `createUser`, `updateUser`, `deleteUser`, `resetUserCredentials` | None needed | `users`, `sessions`, `login_throttles` |
+| First sign-in and local accounts | `getSetupStatus`, `createFirstAdmin`, `login`, `logout`, `getSession`, `changeOwnPassword`, `forgetTrustedDevices`, `listUsers`, `createUser`, `updateUser`, `deleteUser`, `resetUserCredentials` | None needed | `users`, `sessions`, `trusted_devices`, `login_throttles` |
 | Multi-factor authentication | `verifyMfa`, `startMfaEnrollment`, `confirmMfaEnrollment` | None needed | `users`, `user_recovery_codes`, `sessions` |
 | Approved images and templates | `listImages`, `approveImage`, `deleteImage`, `listTemplates`, `createTemplate`, `replaceTemplate`, `archiveTemplate` | None needed | `approved_images`, `templates` |
 | Template deployment | `checkPlacement`, `deployInstance` | `deploy` | `instances`, `settings_revisions`, `instance_ports`, `volumes`, `jobs`, `job_steps` |

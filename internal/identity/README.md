@@ -1,10 +1,10 @@
 # Identity and audit (M1)
 
-Local accounts, multi-factor authentication, roles, sessions and the audit log. Owns `users`, `user_recovery_codes`, `sessions`, `login_throttles` and `audit_events`.
+Local accounts, multi-factor authentication, roles, sessions and the audit log. Owns `users`, `user_recovery_codes`, `sessions`, `trusted_devices`, `login_throttles` and `audit_events`.
 
 ## Interface
 
-- `identity.Service` implements `httpapi.Auth`, `Handlers()` and `Run(ctx)`, which removes expired sessions.
+- `identity.Service` implements `httpapi.Auth`, `Handlers()` and `Run(ctx)`, which removes expired sessions and trusted devices.
 - `audit.Event` is how every module writes to the audit log. Nothing else inserts into `audit_events`.
 
 ## Rules
@@ -17,6 +17,7 @@ Local accounts, multi-factor authentication, roles, sessions and the audit log. 
 | Roles | Read for every request, so a changed role or disabled account counts at once |
 | Passwords | Argon2id with 64 MiB and 3 passes, at most 4 at the same time |
 | Codes | TOTP, one step of tolerance, each code once. 10 recovery codes with 80 random bits |
+| Trusted devices | A browser can skip the code for 30 days from the last code, for one account. The password is always needed. Signing out keeps the trust. A new password forgets the other devices, and a reset or disabled account forgets all. Only hashes are stored |
 | Failed tries | After 5 for an account or 30 for an address in 15 minutes, each further one doubles the wait, from 30 seconds to 15 minutes |
 | Last admin | The last active admin cannot be removed, disabled or demoted |
 
