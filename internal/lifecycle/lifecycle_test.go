@@ -1126,7 +1126,7 @@ func TestSettingsRules(t *testing.T) {
 			t.Errorf("%s: not %v", text, ok)
 		}
 	}
-	if compareVersions("26.3", "1.21.11") <= 0 || compareVersions("1.20", "1.20.0") != 0 {
+	if CompareVersions("26.3", "1.21.11") <= 0 || CompareVersions("1.20", "1.20.0") != 0 {
 		t.Error("wrong order of versions")
 	}
 }

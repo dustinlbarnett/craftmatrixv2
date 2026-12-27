@@ -19,6 +19,7 @@ const (
 	RemoveWithProxy = "remove_with_proxy"
 	GroupBackup     = "group_backup"
 	RestoreBackup   = "restore_backup"
+	ChangeVersion   = "change_version"
 )
 
 // Batch is a list of jobs that run one at a time.
@@ -38,7 +39,8 @@ type NewBatch struct {
 	Kind    string
 	GroupID string // for a group restart or backup
 	Label   string // name of the group, server or proxy
-	// Previous is what a Rollback restores. Required for a proxy_assignment,
+	// Previous is what a Rollback restores. Required for a proxy_assignment or
+	// change_version,
 	// and never holds secrets.
 	Previous any
 	Jobs     []NewJob
@@ -52,8 +54,8 @@ func (r *Runner) StartBatch(ctx context.Context, tx pgx.Tx, n NewBatch, by Reque
 	if len(n.Jobs) == 0 {
 		return Batch{}, errors.New("a batch needs a job")
 	}
-	if n.Kind == ProxyAssignment && r.rollback == nil {
-		return Batch{}, errors.New("no rollback is registered for proxy_assignment")
+	if undoable(n.Kind) && r.rollback == nil {
+		return Batch{}, errors.New("no rollback is registered for " + n.Kind)
 	}
 	var previous []byte
 	if n.Previous != nil {
@@ -86,6 +88,10 @@ func (r *Runner) StartBatch(ctx context.Context, tx pgx.Tx, n NewBatch, by Reque
 	return lockBatch(ctx, tx, id)
 }
 
+// undoable batches are put back as a whole if a job fails, and cannot be
+// stopped halfway.
+func undoable(kind string) bool { return kind == ProxyAssignment || kind == ChangeVersion }
+
 func lockBatch(ctx context.Context, tx pgx.Tx, id string) (Batch, error) {
 	var b Batch
 	var user, schedule *string
@@ -115,6 +121,7 @@ func batchJobs(ctx context.Context, tx pgx.Tx, id string) ([]Job, error) {
 // advance starts the next job of a batch, or ends the batch. The caller holds
 // the lock of the batch, or has just created it.
 func (r *Runner) advance(ctx context.Context, tx pgx.Tx, e *effects, id string) error {
+	nothing := false // to undo
 	for {
 		b, err := lockBatch(ctx, tx, id)
 		if err != nil || b.State != Running {
@@ -160,10 +167,14 @@ func (r *Runner) advance(ctx context.Context, tx pgx.Tx, e *effects, id string) 
 			}
 			continue
 		}
-		if failed && !undoing && b.Kind == ProxyAssignment {
+		if failed && !undoing && !nothing && undoable(b.Kind) {
 			undo, err := r.rollback(ctx, tx, b, list)
 			if err != nil {
 				return err
+			}
+			if len(undo) == 0 && b.Kind == ChangeVersion {
+				nothing = true // it failed before it changed anything
+				continue
 			}
 			if _, err := tx.Exec(ctx, `UPDATE job_batches SET rollback = 'running' WHERE id = $1`, id); err != nil {
 				return err
