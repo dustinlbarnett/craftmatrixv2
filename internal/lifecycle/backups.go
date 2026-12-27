@@ -202,11 +202,6 @@ func (s *Service) dropBackups(ctx context.Context, hostID string) error {
 	return nil
 }
 
-// Streams returns the operations that do not answer with JSON.
-func (s *Service) Streams() map[string]httpapi.Stream {
-	return map[string]httpapi.Stream{"downloadBackup": s.downloadBackup}
-}
-
 func (s *Service) downloadBackup(q *httpapi.Request) error {
 	ctx := q.Context()
 	b, err := one[backup](ctx, s.Pool, "backup", selectBackups+` WHERE b.id = $1`, q.ID())

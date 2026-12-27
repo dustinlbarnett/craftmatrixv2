@@ -25,11 +25,9 @@ const (
 	archiveEnd = ".tar.gz"
 	partialEnd = ".partial"
 	infoEnd    = ".json"
-)
 
-// keepFree is what backups and restores leave free on the disk. Below it, the
-// agent also stops to store logs.
-const keepFree = 2 << 10 // MB
+	keepFreeMB = keepFree >> 20
+)
 
 type backupInfo struct {
 	Instance string      `json:"instance"` // its name, for a person who looks at the folder
@@ -85,10 +83,11 @@ func size(bytes int64) string {
 }
 
 func (o *Ops) backup(ctx context.Context, p *core.Progress, r Record, id string) (map[string]any, error) {
-	if _, taken := o.volumes.LoadOrStore(r.Spec.VolumeName, true); taken {
+	unlock, ok := o.lock(ctx, r.Spec.VolumeName, lockWait) // somebody may be changing files
+	if !ok {
 		return nil, core.Failf("volume_in_use", "Another operation uses the volume of this instance")
 	}
-	defer o.volumes.Delete(r.Spec.VolumeName)
+	defer unlock()
 	if r.Trial != nil { // a change that could not be undone earlier
 		var err error
 		if r, err = o.undo(ctx, r); err != nil {
@@ -137,9 +136,9 @@ func (o *Ops) copyFiles(ctx context.Context, r Record, id string, note func(stri
 	dir, partial := filepath.Dir(o.backupPath(id, "")), o.backupPath(id, partialEnd)
 	full := func() bool {
 		_, free, err := core.DiskSpace(dir)
-		return err == nil && free < keepFree
+		return err == nil && free < keepFreeMB
 	}
-	tooFull := core.Failf("not_enough_disk", "The backup would leave less than %d GB free on this host. Delete old backups, or free up space", keepFree>>10)
+	tooFull := core.Failf("not_enough_disk", "The backup would leave less than %d GB free on this host. Delete old backups, or free up space", keepFreeMB>>10)
 	if full() {
 		return 0, tooFull
 	}
@@ -286,9 +285,9 @@ func (a *attempt) unpackBackup(ctx context.Context) (string, error) {
 	// Docker's own folder is closed to the agent, but can usually be measured.
 	if _, free, err := core.DiskSpace(e.DataDir, a.StateDir); err != nil {
 		return "", err
-	} else if need := a.backup.Size>>20 + keepFree; free < need {
+	} else if need := a.backup.Size>>20 + keepFreeMB; free < need {
 		return "", core.Failf("not_enough_disk", "The files need %s, and %d GB must stay free on this host. The files from before are only deleted once the server runs with the backup",
-			size(a.backup.Size), keepFree>>10)
+			size(a.backup.Size), keepFreeMB>>10)
 	}
 	a.rec.Trial.Restore = &Restore{}
 	if err := a.save(); err != nil {

@@ -13,3 +13,5 @@ export * from "./Card";
 export * from "./QrCode";
 export * from "./TimeChart";
 export * from "./Editors";
+export * from "./Files";
+export type { IconName } from "./icons";

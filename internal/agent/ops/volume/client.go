@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"craftmatrix/internal/agent/ops/engine"
@@ -124,6 +125,9 @@ func (c *Client) run(ctx context.Context, v Volume, in Request, blobs map[string
 	if err := json.Unmarshal(b, &out); err != nil {
 		return out, err
 	}
+	if out.Code != "" {
+		return out, &Refusal{out.Code, out.Error}
+	}
 	if out.Error != "" {
 		return out, errors.New(out.Error)
 	}
@@ -172,6 +176,70 @@ func (c *Client) PutTar(ctx context.Context, v Volume, r io.Reader) error {
 	}
 	defer c.remove(name)
 	return c.Engine.PutTar(ctx, name, dataDir, r)
+}
+
+// Send streams one file into the volume without keeping a copy on the host. It
+// returns the name for Request.From, with which `place` puts it where it
+// belongs. After an error, nothing is left in the volume.
+func (c *Client) Send(ctx context.Context, v Volume, r io.Reader, size int64) (from string, err error) {
+	from = fmt.Sprintf("%s%d", Incoming, time.Now().UnixNano())
+	pr, pw := io.Pipe()
+	broken := make(chan error, 1)
+	go func() {
+		tw := tar.NewWriter(pw)
+		err := tw.WriteHeader(&tar.Header{Name: from, Typeflag: tar.TypeReg, Mode: 0o600, Uid: serverID, Gid: serverID, Size: size, ModTime: time.Now()})
+		if err == nil {
+			_, err = io.CopyN(tw, r, size)
+		}
+		if err == nil {
+			err = tw.Close()
+		}
+		broken <- err
+		pw.CloseWithError(err)
+	}()
+	err = c.PutTar(ctx, v, pr)
+	pr.Close()
+	if e := <-broken; e != nil && !errors.Is(e, io.ErrClosedPipe) {
+		err = e // the reason, and not what the engine made of it
+	}
+	if err != nil {
+		c.Discard(v, from)
+	}
+	return from, err
+}
+
+// Discard deletes a file that was sent but not placed.
+func (c *Client) Discard(v Volume, from string) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	_, _ = c.Do(ctx, v, Request{Op: "place", From: from}, nil) // `place` also deletes what is left after two days
+}
+
+// Open returns a file or folder as a tar stream, in which the first part of
+// every name is that of the file or folder. The empty path is the whole volume.
+// The caller must have checked that no link is on the way.
+func (c *Client) Open(ctx context.Context, v Volume, path string) (io.ReadCloser, error) {
+	name, err := c.container(ctx, v) // never started
+	if err != nil {
+		return nil, err
+	}
+	body, err := c.Engine.GetTar(ctx, name, strings.TrimSuffix(dataDir+"/"+path, "/"))
+	if err != nil {
+		c.remove(name)
+		return nil, err
+	}
+	return &opened{body, func() { c.remove(name) }}, nil
+}
+
+type opened struct {
+	io.ReadCloser
+	remove func()
+}
+
+func (o *opened) Close() error {
+	err := o.ReadCloser.Close()
+	o.remove()
+	return err
 }
 
 // RemoveLeftovers deletes tool containers that this agent created before the

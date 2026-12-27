@@ -8,8 +8,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -141,6 +143,46 @@ func TestBackup(t *testing.T) {
 	a.ok(obj{"action": "start", "instance_id": other})
 	is(id, "world/region/r.mca", "keep\n")
 
+	// An upload is on its way during a backup and a restore, and ends after them.
+	body, more := io.Pipe()
+	large := bytes.Repeat([]byte("0123456789abcdef"), 3<<16)
+	req, err := http.NewRequest("PUT", "https://"+a.addr()+"/v1/instances/"+id+"/files/content?path=late/upload.bin&size_bytes="+strconv.Itoa(len(large)), body)
+	must(t, err)
+	req.Header.Set("Content-Type", "application/octet-stream")
+	sent := make(chan string, 1)
+	go func() {
+		res, err := a.http.Do(req)
+		if err != nil {
+			sent <- err.Error()
+			return
+		}
+		res.Body.Close()
+		sent <- res.Status
+	}()
+	_, err = more.Write(large[:len(large)/2])
+	must(t, err)
+	eventually(t, 20*time.Second, func() error {
+		if !strings.Contains(a.exec(id, "ls", "-A"), ".craftmatrix-upload-") {
+			return errors.New("the upload has not arrived")
+		}
+		return nil
+	})
+	during := backupID(76)
+	a.ok(backup(id, during))
+	a.ok(restore(id, during, 5))
+	_, err = more.Write(large[len(large)/2:])
+	must(t, err)
+	more.Close()
+	if got := <-sent; got != "204 No Content" {
+		t.Error("the upload ended with", got)
+	}
+	if got := a.exec(id, "sh", "-c", "wc -c < late/upload.bin; ls -A | grep -c craftmatrix-upload || true"); got != strconv.Itoa(len(large))+"\n0" {
+		t.Errorf("after the upload: %q", got)
+	}
+	a.ok(restore(id, during, 5))
+	a.exec(id, "sh", "-c", "test ! -e late && ! ls -A | grep craftmatrix-upload")
+	a.call(204, "DELETE", "/backups/"+during, nil)
+
 	// The agent dies in the middle of a backup.
 	a.exec(id, "sh", "-c", "head -c 700M /dev/urandom > big")
 	at := strings.Count(a.logs(id), "command: save-on")
@@ -151,6 +193,7 @@ func TestBackup(t *testing.T) {
 		}
 		return nil
 	})
+	a.call(409, "POST", "/instances/"+id+"/files", obj{"changes": []obj{{"action": "delete", "path": "world"}}})
 	a.crash()
 	if e, _ := a.wait(job)["error"].(obj); e["code"] != "agent_restarted" {
 		t.Error("the interrupted backup:", e)

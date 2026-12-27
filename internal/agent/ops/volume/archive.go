@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -24,6 +25,14 @@ const (
 	oldDir     = restoreDir + "/old"
 	swapMark   = restoreDir + "/swapped"
 )
+
+// Aside reports whether a path belongs to a restore or an upload in progress
+// and not to the server. Backups leave these out, and a restore neither moves
+// nor deletes an upload, which can then still finish.
+func Aside(p string) bool {
+	top, _, _ := strings.Cut(p, "/")
+	return top == restoreDir || strings.HasPrefix(top, Incoming)
+}
 
 // archive writes the whole volume to file as a compressed tar, and returns the
 // size of the files in it. Files can change and disappear meanwhile.
@@ -64,7 +73,7 @@ func pack(root *os.Root, t *tar.Writer, dir string, size *int64) error {
 	}
 	for _, e := range list {
 		p := path.Join(dir, e.Name())
-		if p == restoreDir {
+		if Aside(p) {
 			continue
 		}
 		info, err := root.Lstat(p)
@@ -216,7 +225,7 @@ func move(root *os.Root, from, to string) error {
 		return err
 	}
 	for _, e := range list {
-		if from == "." && e.Name() == restoreDir {
+		if from == "." && Aside(e.Name()) {
 			continue
 		}
 		if err := root.Rename(path.Join(from, e.Name()), path.Join(to, e.Name())); err != nil {
@@ -253,7 +262,7 @@ func unswap(root *os.Root) error {
 			return err
 		}
 		for _, e := range list {
-			if e.Name() != restoreDir {
+			if !Aside(e.Name()) {
 				if err := root.RemoveAll(e.Name()); err != nil {
 					return err
 				}

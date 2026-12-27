@@ -144,3 +144,37 @@ func TestBackupSkipsWhatIsNotAFile(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// An upload can be on its way while the server is backed up or restored.
+func TestUploadDuringRestore(t *testing.T) {
+	dir, file := t.TempDir(), filepath.Join(t.TempDir(), "backup")
+	do := func(in Request) Response {
+		t.Helper()
+		in.File = file
+		out, err := Perform(dir, "", in)
+		if err != nil {
+			t.Fatal(in.Op, err)
+		}
+		return out
+	}
+	upload := Incoming + "1"
+	for p, text := range map[string]string{dir + "/a.txt": "a", dir + "/" + upload: "half", file: ""} {
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out := do(Request{Op: "archive"}); out.Bytes != 1 {
+		t.Errorf("the backup has %d bytes, and not only a.txt", out.Bytes)
+	}
+	for _, last := range []string{"unswap", "clean"} {
+		do(Request{Op: "unpack"})
+		do(Request{Op: "swap"})
+		if out := do(Request{Op: "list"}); len(out.Files) != 1 || out.Files[0].Path != "a.txt" {
+			t.Error("the file manager shows", out.Files)
+		}
+		do(Request{Op: last})
+		if b, err := os.ReadFile(dir + "/" + upload); err != nil || string(b) != "half" {
+			t.Errorf("the upload after %s: %q %v", last, b, err)
+		}
+	}
+}

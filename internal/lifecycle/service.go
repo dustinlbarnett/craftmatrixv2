@@ -128,6 +128,8 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"readConfigFile":          s.readConfigFile,
 		"saveConfigFile":          s.saveConfigFile,
 		"discardConfigFile":       s.discardConfigFile,
+		"listFiles":               s.listFiles,
+		"changeFiles":             s.changeFiles,
 
 		"listVolumes":   s.listVolumes,
 		"deleteVolume":  s.deleteVolume,
@@ -154,6 +156,11 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"deleteSchedule":   s.deleteSchedule,
 		"listScheduleRuns": s.listScheduleRuns,
 	}
+}
+
+// Streams returns the operations that do not answer with JSON.
+func (s *Service) Streams() map[string]httpapi.Stream {
+	return map[string]httpapi.Stream{"downloadFile": s.downloadFile, "uploadFile": s.uploadFile, "downloadBackup": s.downloadBackup}
 }
 
 // Run starts what is scheduled, and deletes volumes and backups that are due,

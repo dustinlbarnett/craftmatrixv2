@@ -2,7 +2,10 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -11,6 +14,7 @@ import (
 	"time"
 
 	"craftmatrix/internal/hosts"
+	"craftmatrix/internal/hosts/agentapi"
 	"craftmatrix/internal/hosts/hoststest"
 	"craftmatrix/internal/jobs"
 	"craftmatrix/internal/platform/apitest"
@@ -435,7 +439,8 @@ func TestPlayersAndFiles(t *testing.T) {
 	old := f.Must(t, "GET", file, nil)
 	f.Fails(t, "stale_revision", "PUT", file, obj{"based_on": "x", "content": "a: 1"})
 	f.Fails(t, "file_not_allowed", "GET", path+"/config-files/content?path=..%2Fsecret.yml", nil)
-	f.Fails(t, "file_not_allowed", "GET", path+"/config-files/content?path=server.properties", nil)
+	f.Fails(t, "file_not_allowed", "GET", path+"/config-files/content?path=forwarding.secret", nil)
+	f.Fails(t, "file_not_allowed", "PUT", path+"/config-files/content?path=server.properties", obj{"based_on": "x", "content": "a: 1"})
 	f.Must(t, "PUT", file, obj{"based_on": old["sha256"], "content": "a: 1"})
 	f.Must(t, "DELETE", file, nil)
 	f.Fails(t, "not_found", "GET", file+"&version=waiting", nil)
@@ -444,6 +449,101 @@ func TestPlayersAndFiles(t *testing.T) {
 	f.do(t, "succeeded", "POST", path+"/restart", obj{})
 	equal(t, "file", f.Must(t, "GET", file, nil)["content"], any("a: 2"))
 	equal(t, "audit", f.sql(t, `SELECT string_agg(action, ' ' ORDER BY id) FROM audit_events WHERE details ? 'path'`), "saveConfigFile discardConfigFile saveConfigFile")
+}
+
+// raw sends a request whose body or answer is not JSON.
+func (f *fixture) raw(t *testing.T, method, path, body string) (*http.Response, string) {
+	t.Helper()
+	req, err := http.NewRequest(method, f.API.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("X-CSRF-Token", f.CSRF)
+	res, err := f.HTTP.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res, string(b)
+}
+
+func TestFileManager(t *testing.T) {
+	f := setup(t)
+	host, agent := f.host(t, "one", "10.0.0.1")
+	id := f.deploy(t, "lobby", f.paper, host, nil)
+	files := "/instances/" + id + "/files"
+	names := func(dir string) string {
+		t.Helper()
+		var out []string
+		for _, x := range f.list(t, files+"?path="+dir) {
+			out = append(out, fmt.Sprint(x["name"], ":", x["type"], ":", x["access"]))
+		}
+		return strings.Join(out, " ")
+	}
+	equal(t, "folder", names("plugins"), "Demo:folder:full Demo.jar:file:full")
+	if top := f.list(t, files); len(top) < 5 {
+		t.Error("top folder:", top)
+	}
+	for _, p := range []string{"..", "a//b", "/etc", "a/../b"} {
+		f.Fails(t, "file_not_allowed", "GET", files+"?path="+p, nil)
+	}
+	f.Fails(t, "not_found", "GET", files+"?path=none", nil)
+
+	send := func(want int, p, body string) {
+		t.Helper()
+		if res, _ := f.raw(t, "PUT", files+"/content?"+p, body); res.StatusCode != want {
+			t.Errorf("upload %s: %s", p, res.Status)
+		}
+	}
+	send(204, "path=plugins/new/a%20b.txt", "one")
+	send(409, "path=plugins/new/a%20b.txt", "two")
+	send(204, "path=plugins/new/a%20b.txt&replace=true", "three")
+	send(204, "path=plugins/new/empty.txt", "")
+	send(403, "path=eula.txt&replace=true", "eula=false")
+	send(403, "path=../x", "x")
+	send(400, "replace=true", "x")
+
+	res, body := f.raw(t, "GET", files+"/content?path=plugins/new/a%20b.txt", "")
+	equal(t, "download", body+" "+res.Header.Get("Content-Disposition"), `three attachment; filename="a b.txt"`)
+	res, body = f.raw(t, "GET", files+"/content", "")
+	equal(t, "everything", body[:2]+" "+res.Header.Get("Content-Disposition"), "PK attachment; filename=lobby.zip")
+	f.Fails(t, "file_not_allowed", "GET", files+"/content?path=forwarding.secret", nil)
+
+	change := func(c ...obj) obj { return obj{"changes": c} }
+	f.Must(t, "POST", files, change(obj{"action": "create_folder", "path": "x"}, obj{"action": "move", "path": "plugins/new", "to": "x/old"}))
+	equal(t, "moved", names("x/old"), "a b.txt:file:full empty.txt:file:full")
+	f.Fails(t, "name_taken", "POST", files, change(obj{"action": "create_folder", "path": "x"}))
+	f.Fails(t, "invalid_request", "POST", files, change(obj{"action": "move", "path": "x"}))
+	f.Fails(t, "invalid_request", "POST", files, change(obj{"action": "delete", "path": "x", "to": "y"}))
+	f.Fails(t, "file_not_allowed", "POST", files, change(obj{"action": "move", "path": "x", "to": "../y"}))
+	f.Fails(t, "invalid_request", "POST", files, change())
+	f.Must(t, "POST", files, change(obj{"action": "delete", "path": "x"}))
+	f.Fails(t, "not_found", "GET", files+"?path=x", nil)
+
+	text := "/instances/" + id + "/config-files/content?path=plugins/Demo/scripts/hello.sk"
+	old := f.Must(t, "GET", text, nil)
+	now := f.Must(t, "PUT", text, obj{"based_on": old["sha256"], "content": "changed", "when": "now"})
+	equal(t, "saved at once", fmt.Sprint(now["version"], f.Must(t, "GET", text, nil)["content"]), "currentchanged")
+
+	equal(t, "audit", f.sql(t, `SELECT string_agg(action || ' ' || outcome, ', ' ORDER BY id) FROM audit_events WHERE action IN ('uploadFile', 'changeFiles')`),
+		"uploadFile succeeded, uploadFile succeeded, uploadFile succeeded, changeFiles succeeded, changeFiles failed, changeFiles succeeded")
+	equal(t, "audit details", f.sql(t, `SELECT details #>> '{changes,1,to}' FROM audit_events WHERE action = 'changeFiles' ORDER BY id LIMIT 1`), "x/old")
+	agent.Stop()
+	f.waitHost(t, host, "offline")
+	f.Fails(t, "host_offline", "GET", files, nil)
+	send(409, "path=late.txt", "x")
+}
+
+func TestOldAgentError(t *testing.T) {
+	var e *httpapi.Error
+	if err := agentError(&agentapi.Error{Status: 404, Code: "not_found", Message: "The agent has no such function"}); !errors.As(err, &e) || e.Code != "agent_outdated" {
+		t.Error(err)
+	}
 }
 
 func TestExposure(t *testing.T) {

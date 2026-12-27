@@ -46,10 +46,11 @@ func (a *attempt) save() error { return a.store.put(a.rec) }
 // change runs the steps. If a step fails after something was altered, it puts
 // everything back and starts the instance as it was.
 func (o *Ops) change(ctx context.Context, p *core.Progress, r Record, steps []string, c change) (map[string]any, error) {
-	if _, taken := o.volumes.LoadOrStore(r.Spec.VolumeName, true); taken {
+	unlock, ok := o.lock(ctx, r.Spec.VolumeName, lockWait) // somebody may be changing files
+	if !ok {
 		return nil, core.Failf("volume_in_use", "Another operation uses the volume of this instance")
 	}
-	defer o.volumes.Delete(r.Spec.VolumeName)
+	defer unlock()
 
 	// A change that could not be undone earlier must be undone first.
 	if r.Trial != nil {

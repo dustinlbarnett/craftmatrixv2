@@ -222,7 +222,7 @@ func (m *mock) handler() (http.Handler, error) {
 	c.Authorize = m.authorize
 	mux := http.NewServeMux()
 	handlers := m.handlers()
-	streams := map[string]http.HandlerFunc{"streamEvents": m.events, "streamLogs": m.followLogs, "downloadLogs": m.downloadLogs, "downloadBackup": m.downloadBackup, "downloadInstallFile": m.installFile}
+	streams := map[string]http.HandlerFunc{"streamEvents": m.events, "streamLogs": m.followLogs, "downloadLogs": m.downloadLogs, "downloadFile": m.downloadFile, "downloadBackup": m.downloadBackup, "downloadInstallFile": m.installFile}
 	for path, item := range c.Doc.Paths.Map() {
 		for method, op := range item.Operations() {
 			h := handlers[op.OperationID]

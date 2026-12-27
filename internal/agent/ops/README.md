@@ -23,6 +23,7 @@ Containers are called `cm-<instance id>` and have the label `craftmatrix.instanc
 - **Health.** A server is healthy when it answers a status ping, asked from inside its container, because the port of a proxied server may not be open.
 - **After a reboot**, every server that should run is started. After a restart of only the agent, servers that are down stay down, because someone may have typed `stop` in the game.
 - **When the host shuts down**, the agent stops all servers first and has 5 minutes for that.
+- **Files** (`files.go`, `volume/manage.go`). The rules in `files.go` say who may do what with a file: everything the platform writes itself is read-only or hidden. All work inside a volume runs in the volume tool's container, never through a path on the host. Changes take the same lock as operations, which wait for it for up to 30 seconds. An upload is written beside its target and renamed at the end, so a broken one leaves nothing behind.
 - **Secrets.** The forwarding secret is in the server's own files and in the agent's state, which only its user can read. Settings files sent to the control plane have `<managed by CraftMatrix>` in its place. The image makes the RCON password, and the agent does not know it.
 
 ## State

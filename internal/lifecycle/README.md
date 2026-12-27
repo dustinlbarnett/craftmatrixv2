@@ -1,6 +1,6 @@
 # Lifecycle orchestration (M3)
 
-Decides what servers and proxies should look like, and starts the jobs that make it so: templates, placement checks, deploy, start, stop, restart, remove, data volumes, settings, players, config files, groups, schedules, backups, and which servers are behind which proxy.
+Decides what servers and proxies should look like, and starts the jobs that make it so: templates, placement checks, deploy, start, stop, restart, remove, data volumes, settings, players, files, groups, schedules, backups, and which servers are behind which proxy.
 
 Owns `approved_images`, `templates`, `instances`, `instance_ports`, `volumes`, `settings_revisions`, `proxy_configs`, `proxy_backends`, `groups`, `group_members`, `schedules`, `schedule_runs` and `backups`. M2 writes the observed state and the players of an instance.
 
@@ -8,7 +8,7 @@ Owns `approved_images`, `templates`, `instances`, `instance_ports`, `volumes`, `
 
 ```go
 servers := lifecycle.New(lifecycle.Config{Pool: ..., Runner: ..., Agents: ..., Mods: ..., Plugins: ..., ImportDone: ..., Started: ...})
-api.Handle(servers.Handlers())
+api.Handle(servers.Handlers()) // servers.Streams() has those that send files
 inventory.OnRemove(servers.HostRemoved)
 inventory.Observe(servers.Observe)
 go servers.Run(ctx) // schedules, volumes and backups that are due, first templates
@@ -39,6 +39,8 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, first templa
 | Restore fails | The files and plugins from before are back, and nothing changes in the database |
 | Server removed, or schedule deleted | The backups stay until someone deletes them |
 | Schedule is more than 10 minutes late | That run is skipped as `missed` |
+
+**Files** (`manager.go`) are streamed between the browser and the agent, and nothing is stored here. The agent decides what may be changed. `Streams()` returns the handlers for uploads and downloads. Changes and uploads are in the audit log with their paths, and reads and downloads are not.
 
 **Proxy assignment** changes the database at once and sends one batch: old proxies first, then servers that join, then the proxy, then servers that leave. The setup from before is stored in the batch. If a job fails, that setup returns to the database and is sent again to everything the batch touched, in reverse order and with unreachable hosts last. The revision still goes up, so that an old browser tab cannot save over it.
 

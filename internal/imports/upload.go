@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
-	"sync/atomic"
 	"time"
 
 	"craftmatrix/internal/identity/audit"
@@ -222,7 +220,7 @@ func (s *Service) chunk(q *httpapi.Request) error {
 	if err != nil {
 		return err
 	}
-	body := &patient{body: q.Body, c: http.NewResponseController(q.W), quiet: s.Quiet}
+	body := httpapi.NewPatient(q, s.Quiet)
 	go s.keep(ctx, r.ID, body)
 	res, err := c.Send(ctx, "PATCH", "/uploads/"+r.ID, body, http.Header{
 		"Content-Type": {"application/offset+octet-stream"}, "Upload-Offset": {strconv.FormatInt(at, 10)}})
@@ -247,7 +245,7 @@ func (s *Service) chunk(q *httpapi.Request) error {
 }
 
 // keep moves the expiry while one long request brings new bytes.
-func (s *Service) keep(ctx context.Context, id string, p *patient) {
+func (s *Service) keep(ctx context.Context, id string, p *httpapi.Patient) {
 	t := time.NewTicker(10 * time.Minute)
 	defer t.Stop()
 	for last := int64(0); ; {
@@ -255,29 +253,10 @@ func (s *Service) keep(ctx context.Context, id string, p *patient) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if n := p.read.Load(); n > last {
+			if n := p.Received(); n > last {
 				last = n
 				s.Pool.Exec(ctx, `UPDATE imports SET expires_at = $2 WHERE id = $1 AND state = 'uploading'`, id, time.Now().Add(lifetime))
 			}
 		}
 	}
-}
-
-// patient ends a request when the browser has been silent for too long. A lost
-// connection would otherwise keep the upload busy.
-type patient struct {
-	body  io.Reader
-	c     *http.ResponseController
-	quiet time.Duration
-	read  atomic.Int64
-}
-
-func (p *patient) Read(b []byte) (int, error) {
-	p.c.SetReadDeadline(time.Now().Add(p.quiet))
-	n, err := p.body.Read(b)
-	p.read.Add(int64(n))
-	if err == io.EOF {
-		p.c.SetReadDeadline(time.Time{})
-	}
-	return n, err
 }

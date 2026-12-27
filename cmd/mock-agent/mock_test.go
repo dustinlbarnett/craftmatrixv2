@@ -133,9 +133,10 @@ func TestOperations(t *testing.T) {
 	}
 	files := s.URL + "/v1/instances/" + inst + "/config-files"
 	call(t, c, "GET", files, nil, 200)
-	for _, p := range []string{"server.properties", "../x.yml", "/etc/x.yml", "plugins/x.jar", "a/../../x.yml"} {
+	for _, p := range []string{"forwarding.secret", "../x.yml", "/etc/x.yml", "plugins/Demo.jar", "a/../../x.yml"} {
 		call(t, c, "GET", files+"/content?path="+p, nil, 403)
 	}
+	call(t, c, "PUT", files+"/content?path=server.properties", obj{"based_on": "x", "content": "x"}, 403)
 	one := files + "/content?path=bukkit.yml"
 	old := call(t, c, "GET", one, nil, 200)["sha256"]
 	call(t, c, "PUT", one, obj{"based_on": "wrong", "content": "a: 1"}, 409)

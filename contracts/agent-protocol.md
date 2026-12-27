@@ -103,8 +103,31 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 - **`server.properties`:** the agent sets the fields and `properties` from the spec at each start, and leaves other entries as they are. It refuses locked entries itself, too. The list is in `InstanceSettings`.
 - **Players:** the server's own files are the source of truth, so changes made in the game are kept. `initial_whitelist` and `initial_operators` are used only for the first start on a new volume.
 - **Configuration files:** the agent keeps a waiting text on the host and applies it at the next start from any cause, in a `write_files` step before `start`. It keeps the previous copy, and restores it if the health check fails.
-- **File limits:** the agent resolves the real path and refuses links and anything outside the data volume. It also refuses `server.properties`, `velocity.toml`, `forwarding.secret`, `eula.txt`, the player lists and the RCON files, because they are managed in other ways.
-- **Secrets in files:** Paper and the forwarding mods keep the forwarding secret in a settings file. When such a file is read, the agent replaces the managed values with a marker. When it is written, the agent puts its own values back.
+- **Saved at once:** with `when: now`, the agent writes the text immediately and keeps the text before it as `previous`. Nothing checks whether the server still starts with it.
+- **Secrets in files:** see Files.
+
+### Files
+
+`listFiles`, `changeFiles`, `downloadFile` and `uploadFile` work on everything in the data volume, for servers and proxies, running or not. They are plain requests and no operations, because none of them restarts anything.
+
+- **Paths:** the agent resolves the real path and never follows a link. A link itself can be moved or deleted.
+- **Access:** the agent decides for each path, and checks it again for each request. A folder cannot be moved or deleted while it holds a file with less than `full` access from this table.
+
+| Files | Access | Changed through |
+| --- | --- | --- |
+| `server.properties` | `read` | Settings |
+| `velocity.toml` | `read` | Servers behind it, and settings |
+| `whitelist.json`, `ops.json`, the ban lists | `read` | Players |
+| Plugin and mod files that the platform installed | `read` | Plugins |
+| `eula.txt`, and names in the top folder that start with a dot | `read` | Nothing |
+| `forwarding.secret`, the RCON files, and what an upload or a restore in progress keeps in the volume | `none` | Nothing |
+| The file with the forwarding settings, while the server is behind a proxy | `edit` | Its text, at the next restart, so that the agent can put its own values back |
+
+- **Secrets:** Paper and the forwarding mods keep the forwarding secret in a settings file. When a file of up to 1 MB leaves the host, the agent replaces that secret and the RCON password in `server.properties` with a marker. When such a text comes back, the agent puts the secret back.
+- **Uploads:** the agent streams the file into the volume under a hidden name, checks its length, and then renames it. A broken upload leaves nothing behind. At least 2 GB of the disk stay free.
+- **Ownership:** new files and folders belong to the server's user.
+- **Waiting texts:** they follow a file that is moved, and are dropped when it is deleted or replaced.
+- **Busy:** the agent refuses a change with `instance_busy` while an operation changes the instance. An operation that starts during a change waits for it for up to 30 seconds. Changes are also refused while the files from before a restore are not back yet, because they would be lost.
 
 ### Backups
 
@@ -112,6 +135,7 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 - **While the server runs.** `save-off` and `save-all flush` come first, so that the world on the disk is complete and does not change while it is copied. `save-on` always follows, also after a failure or a restart of the agent. A running server that takes no commands is not backed up, and the operation fails with `command_failed`.
 - **Restore.** The backup is unpacked beside the files in use while the server still runs, so a damaged one changes nothing (`archive_invalid`). Then the server stops, and the two sets of files change places by renaming. The files from before are deleted only after the health check.
 - **What a restore leaves alone.** Ports, memory and other settings, the forwarding secret and the servers of a proxy stay as the platform knows them, because `write_config` puts them into the restored files. Plugins become those of the backup, under the `revision` of the request. Plugins and files that wait for a start are dropped.
+- **File manager.** Files cannot be changed during a backup or a restore. An upload that is still being sent is in no backup, survives a restore, and is put in place after it.
 - **Disk space.** Both actions leave 2 GB free, or fail with `not_enough_disk`. A restore needs room for a second copy of the files.
 - **Deleting.** The agent never deletes a backup by itself. The control plane decides, and `deleteBackup` can be repeated.
 

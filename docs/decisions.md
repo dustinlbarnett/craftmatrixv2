@@ -26,6 +26,7 @@
 - Only Admins can edit groups, but Operators can restart them.
 - Every account must use multi-factor authentication.
 - A world upload can be up to 4 GB, and a whole server archive up to 20 GB.
+- Admins can browse, edit, upload and download the files of servers and proxies. Files that the platform manages can be read there but only changed on their own page.
 - Hosts run Ubuntu LTS, Debian or Rocky Linux.
 
 ## Assumptions to check
@@ -46,6 +47,8 @@ The contracts work with these guesses, and each can change without a redesign.
 | A15 | Hosts in a WireGuard network get addresses from 10.213.0.0/24 and use UDP port 51820. The range can be changed until the first such host is enrolled. A small root helper on each host applies the list of hosts | `configureNetwork` |
 | A16 | Large worlds can be copied from a fixed import folder on the host instead of uploaded | `listImportFolder` |
 | A17 | A failed change to a proxy's servers puts the servers and proxies back as they were | `Batch.rollback` |
+| A18 | An upload in the file manager can be up to 4 GB, and has to start again if the connection breaks | `uploadFile` |
+| A19 | A file deleted in the file manager is gone at once, unlike a whole server, which can be restored for 7 days | `changeFiles` |
 
 **CurseForge needs an API key** that you apply for. When an Admin first uses CurseForge, the console asks for it, tries it against CurseForge and saves it only if it works. CurseForge's terms restrict saving data from its API, so the platform keeps only the ids and file details of an installed CurseForge file. Whether that is allowed is a question for CurseForge.
 

@@ -1,0 +1,14 @@
+.area { position: relative; }
+.over { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; gap: var(--space-3); padding: var(--space-4); border: 2px dashed var(--color-accent); border-radius: var(--radius-panel); background: var(--color-accent-soft); color: var(--color-text); font-weight: var(--weight-medium); text-align: center; pointer-events: none; }
+
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.crumbs li { display: inline-flex; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+.crumbs li + li::before { content: "/"; margin-right: var(--space-1); color: var(--color-text-muted); }
+.crumb, .open { padding: 0; border: 0; background: transparent; color: var(--color-accent); font-weight: var(--weight-medium); text-align: left; text-decoration: none; overflow-wrap: anywhere; cursor: pointer; }
+.crumb { padding: var(--space-1); border-radius: var(--radius-small); }
+.crumb:hover, .open:hover { text-decoration: underline; }
+.here { padding: var(--space-1); font-weight: var(--weight-medium); }
+
+.name { display: inline-flex; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
+.icon { flex: none; color: var(--color-text-muted); translate: 0 3px; }
+.note { display: block; color: var(--color-text-muted); font-size: var(--text-small); }
