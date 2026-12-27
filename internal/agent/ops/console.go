@@ -20,7 +20,11 @@ const serverUser = "1000"
 // rcon runs one server command through rcon-cli inside the container. The
 // image keeps the password, so the agent never sees it.
 func (o *Ops) rcon(ctx context.Context, name, command string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	return o.rconFor(ctx, 15*time.Second, name, command)
+}
+
+func (o *Ops) rconFor(ctx context.Context, limit time.Duration, name, command string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	out, err := o.engine.Exec(ctx, name, "", "rcon-cli", command)
 	return colors.ReplaceAllString(out, ""), err

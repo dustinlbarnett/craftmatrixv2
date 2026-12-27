@@ -123,6 +123,9 @@ func setup(t *testing.T) *fixture {
 	srv.Handle(f.inventory.Handlers())
 	srv.Handle(runner.Handlers())
 	srv.Handle(f.Handlers())
+	for op, h := range f.Streams() {
+		srv.HandleStream(op, h)
+	}
 	h, err := srv.Build()
 	must(err)
 	f.Client = apitest.Serve(t, h).Client()

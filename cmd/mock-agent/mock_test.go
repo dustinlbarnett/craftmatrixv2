@@ -192,6 +192,18 @@ func TestOperations(t *testing.T) {
 	if f := call(t, c, "GET", s.URL+"/v1/instances/"+inst+"/plugin-files", nil, 200); len(f["items"].([]any)) != 1 {
 		t.Fatal(f)
 	}
+	saved := obj{"action": "backup", "instance_id": inst, "backup_id": opID(700)}
+	back := obj{"action": "restore_backup", "instance_id": inst, "backup_id": opID(700), "revision": 5, "warning_seconds": 0}
+	run(back, "failed")
+	if r := run(saved, "succeeded"); r["result"].(obj)["size_bytes"] == nil {
+		t.Fatal(r)
+	}
+	if r := run(back, "succeeded"); r["result"].(obj)["plugins_revision"] != 5.0 || m.instances[inst].State != "running" {
+		t.Fatal(r)
+	}
+	call(t, c, "GET", s.URL+"/v1/backups/"+opID(700)+"/content", nil, 200)
+	call(t, c, "DELETE", s.URL+"/v1/backups/"+opID(700), nil, 204)
+	call(t, c, "GET", s.URL+"/v1/backups/"+opID(700)+"/content", nil, 404)
 	run(obj{"action": "delete_volume", "volume_name": "v1"}, "failed")
 	run(stop("remove"), "succeeded")
 	if l := call(t, c, "GET", s.URL+"/v1/log-sets/"+inst+"/lines?limit=5", nil, 200); len(l["items"].([]any)) != 5 {

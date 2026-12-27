@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -18,6 +19,8 @@ var jobSteps = map[string][]string{
 	"sync_plugins":       {"check_files"},
 	"manage_players":     {"run_commands"},
 	"delete_volume":      {"delete_volume"},
+	"backup":             {"pause_saving", "copy_files", "resume_saving"},
+	"restore_backup":     {"unpack_backup", "warn_players", "save_world", "stop", "restore_files", "write_config", "start", "health_check"},
 }
 
 var failAt = map[string]string{
@@ -102,8 +105,10 @@ func (m *mock) runJob(j obj) bool {
 	code := m.failNext[kind]
 	delete(m.failNext, kind)
 	j["state"], j["started_at"] = "running", now()
-	m.addPluginStep(j, inst)
-	m.addSettingsSteps(j, inst)
+	if kind != "restore_backup" { // it drops what waits
+		m.addPluginStep(j, inst)
+		m.addSettingsSteps(j, inst)
+	}
 	steps := j["steps"].([]obj)
 	target, found := failAt[code], false
 	for _, s := range steps {
@@ -112,6 +117,10 @@ func (m *mock) runJob(j obj) bool {
 	m.publish("job", j)
 	for i, s := range steps {
 		skip := inst != nil && inst["kind"] == "proxy" && (s["name"] == "warn_players" || s["name"] == "save_world")
+		if kind == "backup" || kind == "restore_backup" {
+			running := []string{"warn_players", "save_world", "stop", "start", "health_check", "pause_saving", "resume_saving"}
+			skip = skip || before == "stopped" && slices.Contains(running, s["name"].(string)) || inst["kind"] == "proxy" && strings.HasSuffix(s["name"].(string), "_saving")
+		}
 		if skip {
 			s["state"] = "skipped"
 			continue
@@ -132,7 +141,7 @@ func (m *mock) runJob(j obj) bool {
 			j["error"] = obj{"code": code, "message": "Simulated failure: " + code,
 				"log_tail": []string{"[Server thread/INFO]: Starting minecraft server", "[Server thread/ERROR]: Simulated failure"}}
 			if inst != nil {
-				if code == "config_rolled_back" {
+				if code == "config_rolled_back" && kind != "restore_backup" {
 					m.pluginsFailed(inst)
 					m.settingsDone(inst, steps, false)
 				}
@@ -140,6 +149,8 @@ func (m *mock) runJob(j obj) bool {
 				switch {
 				case kind == "deploy" || kind == "import":
 					m.discard(inst)
+				case kind == "backup":
+					m.publish("instance", inst)
 				case code == "stop_timeout" || code == "config_rolled_back":
 					m.setState(inst, "running")
 				case s["name"] == "health_check":
@@ -161,8 +172,12 @@ func (m *mock) runJob(j obj) bool {
 		case "stop", "kill":
 			m.setState(inst, "stopped")
 		case "remove":
+		case "backup": // nobody notices
+			m.publish("instance", inst)
 		case "sync_plugins", "manage_players":
 			m.setState(inst, before) // a stopped instance stays stopped
+		case "restore_backup":
+			m.setState(inst, map[bool]string{true: "stopped", false: "running"}[before == "stopped"])
 		default:
 			m.setState(inst, "running")
 		}
@@ -173,7 +188,7 @@ func (m *mock) runJob(j obj) bool {
 	if inst != nil && slices.ContainsFunc(steps, func(s obj) bool { return s["name"] == "write_plugins" }) {
 		m.pluginsApplied(inst)
 	}
-	if inst != nil {
+	if inst != nil && kind != "restore_backup" {
 		m.settingsDone(inst, steps, true)
 	}
 	m.finished(j, "succeeded")
@@ -183,6 +198,9 @@ func (m *mock) runJob(j obj) bool {
 
 func (m *mock) finished(j obj, outcome string) {
 	delete(m.onDone, j["id"].(string))
+	if outcome == "failed" {
+		m.dropBackup(j)
+	}
 	m.publish("job", j)
 	var target obj
 	kind := "instance"
@@ -245,7 +263,7 @@ func without(backends []obj, id any) []obj {
 	return kept
 }
 
-// batch runs jobs in order and stops at the first failure.
+// batch runs jobs in order. All but a group backup stop at the first failure.
 func (m *mock) batch(kind, label, by string, jobs []obj) obj {
 	b := obj{"id": newID(), "kind": kind, "label": label, "state": "running", "jobs": jobs,
 		"requested_by": by, "created_at": now(), "finished_at": nil, "rollback": nil}
@@ -258,9 +276,12 @@ func (m *mock) batch(kind, label, by string, jobs []obj) obj {
 		for _, j := range jobs {
 			m.mu.Lock()
 			skip := j["state"] == "canceled"
-			if !ok && !skip {
+			if !ok && !skip && kind != "group_backup" {
 				j["state"], j["finished_at"] = "skipped", now()
 				skip = true
+			}
+			if skip {
+				m.dropBackup(j)
 			}
 			if !skip {
 				inst := m.find("instances", j["instance_id"].(string))
@@ -336,14 +357,24 @@ func (m *mock) runSchedule(s obj) {
 	}()
 	t := s["target"].(obj)
 	by := s["name"].(string)
-	m.audit("schedule", nil, "restart", "schedule", s, "accepted")
+	backup := s["action"] == "backup"
+	m.audit("schedule", nil, s["action"].(string), "schedule", s, "accepted")
+	if t["type"] == "group" && backup {
+		run["batch_id"] = m.groupBackup(m.find("groups", t["id"].(string)), by, s["id"])["id"]
+		return
+	}
 	if t["type"] == "group" {
 		run["batch_id"] = m.groupRestart(m.find("groups", t["id"].(string)), by)["id"]
 		return
 	}
 	inst := m.find("instances", t["id"].(string))
 	m.available(inst)
-	j := m.newJob("restart", inst, nil, by, "queued", nil)
+	var j obj
+	if backup {
+		j = m.newBackup(inst, by, "queued", "scheduled", nil, s["id"])
+	} else {
+		j = m.newJob("restart", inst, nil, by, "queued", nil)
+	}
 	inst["active_job_id"] = j["id"]
 	run["job_id"] = j["id"]
 	go m.runJob(j)

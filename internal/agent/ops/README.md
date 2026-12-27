@@ -1,6 +1,6 @@
 # Agent server operations (M5)
 
-Everything the agent does to servers and proxies: deploy, import, start, stop, restart, kill, remove, settings, proxy settings, plugin files, player lists, settings files and volume deletion. The actions, steps and error codes are in [agent-protocol.md](../../../contracts/agent-protocol.md).
+Everything the agent does to servers and proxies: deploy, import, start, stop, restart, kill, remove, settings, proxy settings, plugin files, player lists, settings files, backups and volume deletion. The actions, steps and error codes are in [agent-protocol.md](../../../contracts/agent-protocol.md).
 
 ## Interface for other modules
 
@@ -19,6 +19,7 @@ Containers are called `cm-<instance id>` and have the label `craftmatrix.instanc
 - **Files in volumes** (`volume`). The agent cannot read volumes directly, so it starts a container for a moment: its own program, the volume, no network, few rights. It refuses links and paths that lead out of the volume.
 - **Stopping.** `stop` through RCON, then through the console pipe, then a termination signal. Only an explicit `kill` kills. If the server does not end in time, the operation fails with `stop_timeout`, and the server is left alone.
 - **Changes that can fail** (`change.go`). Before each effect, the agent writes down how to undo it. If the server does not come back with the change, the old container, files, plugins and settings return, and the operation fails with `config_rolled_back`. An agent that was killed midway does the same when it starts.
+- **Backups** (`backup.go`, `volume/archive.go`). The short-lived container of `volume` also gets the backup file, and packs or unpacks it at the lowest priority. A restore unpacks into `.craftmatrix-restore` in the volume and swaps by renaming, so undoing it is as quick. The record says that saving is paused before it is, and every status round turns it on again if a backup could not.
 - **Health.** A server is healthy when it answers a status ping, asked from inside its container, because the port of a proxied server may not be open.
 - **After a reboot**, every server that should run is started. After a restart of only the agent, servers that are down stay down, because someone may have typed `stop` in the game.
 - **When the host shuts down**, the agent stops all servers first and has 5 minutes for that.
@@ -26,6 +27,6 @@ Containers are called `cm-<instance id>` and have the label `craftmatrix.instanc
 
 ## State
 
-`ops/instances/<id>.json` holds what each instance should be, `ops/volumes` the plugin list of each volume, `ops/texts` previous and refused settings files, and `ops/plugins` plugin files by SHA-256. Unused plugin files are deleted after a day.
+`ops/instances/<id>.json` holds what each instance should be, `ops/volumes` the plugin list of each volume, `ops/texts` previous and refused settings files, and `ops/plugins` plugin files by SHA-256. Unused plugin files are deleted after a day, except those of a backup. `backups/<id>.tar.gz` is a backup, and the `.json` next to it holds the plugin list that belongs to it. The folder can be another disk, if the agent's user owns it.
 
 Tests are described in [cmd/agent](../../../cmd/agent/README.md).

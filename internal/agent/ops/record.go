@@ -24,6 +24,11 @@ type Record struct {
 	Deploying     bool   `json:"deploying,omitempty"`
 	VolumeCreated bool   `json:"volume_created,omitempty"` // by this deployment
 	Trial         *Trial `json:"trial,omitempty"`
+	// SavesPaused is set while a backup copies a running server.
+	SavesPaused bool `json:"saves_paused,omitempty"`
+	// Replaced is set while the volume still has the files from before a
+	// restore that worked.
+	Replaced bool `json:"replaced,omitempty"`
 }
 
 // Trial describes a change that has not passed its health check yet, with
@@ -36,6 +41,7 @@ type Trial struct {
 	Files    []Undo       `json:"files,omitempty"`
 	Plugins  *PluginState `json:"plugins,omitempty"` // the list before the change
 	Texts    []string     `json:"texts,omitempty"`   // waiting files that were written
+	Restore  *Restore     `json:"restore,omitempty"` // a backup was at least partly unpacked
 }
 
 // Undo is the content of a file before a change, or nil if it did not exist.
@@ -44,7 +50,9 @@ type Undo struct {
 	Text *string `json:"text"`
 }
 
-func (t *Trial) changed() bool { return t.Replaced || len(t.Files) > 0 || t.Plugins != nil }
+func (t *Trial) changed() bool {
+	return t.Replaced || len(t.Files) > 0 || t.Plugins != nil || t.Restore != nil
+}
 
 // PluginState is kept by volume, because it stays true when the instance is
 // removed and its volume is used again.
@@ -132,6 +140,22 @@ func (s *store) put(r Record) error {
 		return err
 	}
 	s.records[r.ID] = r
+	return nil
+}
+
+// setPaused changes only this field, because it also runs next to operations.
+func (s *store) setPaused(id string, paused bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.records[id]
+	if !ok || r.SavesPaused == paused {
+		return nil
+	}
+	r.SavesPaused = paused
+	if err := core.WriteJSONFile(filepath.Join(s.dir, "instances", id+".json"), r); err != nil {
+		return err
+	}
+	s.records[id] = r
 	return nil
 }
 

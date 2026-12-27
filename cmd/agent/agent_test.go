@@ -895,4 +895,17 @@ func TestImport(t *testing.T) {
 	a.call(404, "GET", "/uploads/"+upload, nil)
 	a.ok(obj{"action": "restart", "instance_id": id, "warning_seconds": 0})
 	want(t, "server.properties", file(t, id, "/data/server.properties"), "level-name=survival")
+
+	// A downloaded backup can be imported, on this host or another.
+	a.ok(obj{"action": "backup", "instance_id": id, "backup_id": newID(83)})
+	r, err := a.try("GET", "/backups/"+newID(83)+"/content", nil)
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(a.dir, "import", "backup.tar.gz"), r.body, 0o644))
+	a.call(201, "PUT", "/uploads/"+upload, obj{"content": "server", "folder_item": "backup.tar.gz"})
+	eventually(t, 20*time.Second, func() error {
+		if u := a.call(200, "GET", "/uploads/"+upload, nil); u["state"] != "ready" {
+			return fmt.Errorf("%v", u)
+		}
+		return nil
+	})
 }

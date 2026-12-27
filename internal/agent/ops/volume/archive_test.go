@@ -1,0 +1,142 @@
+package volume
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// tree describes all files of a folder.
+func tree(t *testing.T, dir string) string {
+	t.Helper()
+	var out []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || p == dir {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		text := ""
+		switch {
+		case d.Type()&fs.ModeSymlink != 0:
+			text, _ = os.Readlink(p)
+		case d.Type().IsRegular():
+			b, _ := os.ReadFile(p)
+			text = string(b)
+		}
+		out = append(out, info.Mode().String()+" "+strings.TrimPrefix(p, dir)+" "+text)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestBackup(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	file := filepath.Join(outside, "backup")
+	do := func(op string) error { _, err := Perform(dir, "", Request{Op: op, File: file}); return err }
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	same := func(want string) {
+		t.Helper()
+		if got := tree(t, dir); got != want {
+			t.Fatalf("got\n%s\nwant\n%s", got, want)
+		}
+	}
+	long := strings.Repeat("very-long-name-", 15)
+	must(os.MkdirAll(dir+"/world/region", 0o750))
+	must(os.MkdirAll(dir+"/closed/empty", 0o500))
+	must(os.WriteFile(dir+"/world/region/r.0.0.mca", []byte(strings.Repeat("chunk", 100000)), 0o640))
+	must(os.WriteFile(dir+"/world/"+long, []byte("x"), 0o600))
+	must(os.WriteFile(dir+"/Ünïcode \n name", []byte("y"), 0o755))
+	must(os.WriteFile(dir+"/not-\xff-text", []byte("z"), 0o644))
+	must(os.Symlink("/etc/passwd", dir+"/link"))
+	old := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	must(os.Chtimes(dir+"/world/"+long, old, old))
+	first := tree(t, dir)
+
+	must(os.WriteFile(file, nil, 0o600))
+	out, err := Perform(dir, "", Request{Op: "archive", File: file})
+	must(err)
+	if out.Bytes != 500003 {
+		t.Errorf("size %d", out.Bytes)
+	}
+
+	must(os.Remove(dir + "/link"))
+	must(os.RemoveAll(dir + "/closed"))
+	must(os.WriteFile(dir+"/world/region/r.0.0.mca", []byte("changed"), 0o640))
+	must(os.WriteFile(dir+"/new.txt", []byte("new"), 0o640))
+	second := tree(t, dir)
+
+	// Undone at every point.
+	must(do("unpack"))
+	if !strings.HasPrefix(second[strings.Index(second, "new.txt"):], "new.txt new") {
+		t.Fatal(second)
+	}
+	must(do("unswap"))
+	same(second)
+	must(do("unpack"))
+	must(do("swap"))
+	must(os.WriteFile(dir+"/written-by-the-server", nil, 0o640))
+	must(do("unswap"))
+	same(second)
+	must(do("unswap")) // nothing left to do
+	same(second)
+
+	// Interrupted while the old files move away, and while they move back.
+	must(do("unpack"))
+	must(os.Mkdir(dir+"/"+oldDir, 0o700))
+	must(os.Rename(dir+"/world", dir+"/"+oldDir+"/world"))
+	must(do("unswap"))
+	same(second)
+
+	must(do("unpack"))
+	must(do("swap"))
+	must(do("clean"))
+	same(first)
+	if info, err := os.Stat(dir + "/world/" + long); err != nil || !info.ModTime().Equal(old) {
+		t.Error("time:", info.ModTime(), err)
+	}
+
+	// A damaged file changes nothing.
+	b, _ := os.ReadFile(file)
+	for _, damaged := range [][]byte{b[:len(b)-5], append([]byte(nil), append(b[:len(b)-6], 0, 0, 0, 0, 0, 0)...), {}} {
+		must(os.WriteFile(file, damaged, 0o600))
+		if do("unpack") == nil {
+			t.Error("a damaged backup was accepted")
+		}
+		must(do("unswap"))
+		same(first)
+	}
+}
+
+func TestBackupSkipsWhatIsNotAFile(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(t.TempDir(), "backup")
+	if err := syscall.Mkfifo(dir+"/pipe", 0o600); err != nil {
+		t.Skip(err)
+	}
+	os.Mkdir(dir+"/"+restoreDir, 0o700)
+	os.WriteFile(file, nil, 0o600)
+	if _, err := Perform(dir, "", Request{Op: "archive", File: file}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Perform(dir, "", Request{Op: "unpack", File: file}); err != nil {
+		t.Fatal(err)
+	}
+	if got := tree(t, dir+"/"+newDir); got != "" {
+		t.Error(got)
+	}
+}

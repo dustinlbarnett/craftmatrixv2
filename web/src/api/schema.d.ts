@@ -224,7 +224,7 @@ export interface paths {
         post?: never;
         /**
          * Forget an empty host and revoke its certificate
-         * @description Fails with `host_not_empty` while it has instances. Volumes also block it unless `abandon_volumes` is true, which leaves their data on the host.
+         * @description Fails with `host_not_empty` while it has instances. Volumes and backups also block it unless `abandon_volumes` is true, which leaves their data on the host.
          */
         delete: operations["deleteHost"];
         options?: never;
@@ -754,6 +754,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Backups of servers and proxies, newest first, including those of removed ones */
+        get: operations["listBackups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Back up all files of a server or proxy, without stopping it
+         * @description The file stays on the host. It is listed as `creating` at once, and as
+         *     `ready` when the job succeeds. If the job fails, it disappears again.
+         *     Saving is paused while a running server is copied.
+         */
+        post: operations["createBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a backup for good
+         * @description If the host is offline, the file is deleted when it is back.
+         */
+        delete: operations["deleteBackup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backups/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The whole backup as one .tar.gz file, which the import also accepts
+         * @description Contains secrets, such as the forwarding secret between a proxy and its servers.
+         */
+        get: operations["downloadBackup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backups/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace all files of a server or proxy with those of a backup
+         * @description The target is the instance the backup is from, or another one on the
+         *     same host with the same software. What the platform manages stays as it
+         *     is now: memory and other settings, ports, and the servers of a proxy.
+         *     Plugins go back to those of the backup, and plugin and file changes that
+         *     wait for a restart are dropped.
+         *
+         *     If a server that was running does not start with the backup, its files
+         *     from before return. A stopped one stays stopped. Fails with
+         *     `world_downgrade` if the backup is from a newer Minecraft version than
+         *     the target, and with `world_upgrade_not_confirmed` if it is from an older
+         *     one and `accept_world_upgrade` is false.
+         */
+        post: operations["restoreBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instances/{id}/proxy": {
         parameters: {
             query?: never;
@@ -893,10 +1010,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Scheduled restarts */
+        /** Scheduled restarts and backups */
         get: operations["listSchedules"];
         put?: never;
-        /** Schedule restarts of one instance or one group */
+        /** Schedule restarts or backups of one instance or one group */
         post: operations["createSchedule"];
         delete?: never;
         options?: never;
@@ -2154,6 +2271,65 @@ export interface components {
         VolumeList: {
             items: components["schemas"]["Volume"][];
         };
+        Backup: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            host_id: string;
+            /**
+             * Format: uuid
+             * @description The one it was made of. It can be removed since
+             */
+            instance_id: string;
+            /** Format: uuid */
+            volume_id: string;
+            /** @description Name of the instance at that time */
+            name: string;
+            kind: components["schemas"]["InstanceKind"];
+            software: components["schemas"]["Software"];
+            minecraft_version: string | null;
+            /** @enum {string} */
+            origin: "manual" | "scheduled" | "before_restore";
+            note: string | null;
+            /**
+             * @description `deleting` waits for the host
+             * @enum {string}
+             */
+            state: "creating" | "ready" | "deleting";
+            /** Format: int64 */
+            size_bytes: number | null;
+            /**
+             * Format: date-time
+             * @description Set for the one that a restore makes first. It is kept for 7 days
+             */
+            delete_after: string | null;
+            /** @description User or schedule */
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        BackupList: {
+            items: components["schemas"]["Backup"][];
+        };
+        BackupCreate: {
+            note?: string;
+        };
+        BackupRestore: {
+            /** Format: uuid */
+            instance_id: string;
+            /** @description Must equal the name of the instance whose files are replaced */
+            confirm_name: string;
+            /**
+             * @description Backs up the current files before they are replaced. The restore does not start if that fails
+             * @default true
+             */
+            backup_first?: boolean;
+            /** @default false */
+            accept_world_upgrade?: boolean;
+            /** @default 30 */
+            warning_seconds?: number;
+            message?: string;
+        };
         ProxyConfig: {
             /** Format: uuid */
             proxy_id: string;
@@ -2310,15 +2486,21 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        /** @enum {string} */
+        ScheduleAction: "restart" | "backup";
         ScheduleWrite: {
             name: string;
+            /** @default restart */
+            action?: components["schemas"]["ScheduleAction"];
+            /** @description Needed for a backup. How many of its newest backups are kept of each instance */
+            keep?: number | null;
             target: components["schemas"]["ScheduleTarget"];
             /** @description Five fields, e.g. "0 4 * * *" */
             cron: string;
             /** @description IANA name */
             timezone: string;
             /**
-             * @description The countdown starts at the scheduled time
+             * @description The countdown starts at the scheduled time. A backup needs none
              * @default 300
              */
             warning_seconds?: number;
@@ -2329,6 +2511,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            action: components["schemas"]["ScheduleAction"];
+            keep: number | null;
             target: components["schemas"]["ScheduleTarget"];
             cron: string;
             timezone: string;
@@ -2356,7 +2540,7 @@ export interface components {
             }[];
         };
         /** @enum {string} */
-        JobType: "deploy" | "import" | "start" | "stop" | "restart" | "kill" | "remove" | "configure_instance" | "configure_proxy" | "sync_plugins" | "manage_players" | "delete_volume";
+        JobType: "deploy" | "import" | "start" | "stop" | "restart" | "kill" | "remove" | "configure_instance" | "configure_proxy" | "sync_plugins" | "manage_players" | "delete_volume" | "backup" | "restore_backup";
         /** @enum {string} */
         JobState: "waiting" | "queued" | "running" | "disconnected" | "succeeded" | "failed" | "canceled" | "skipped";
         JobStep: {
@@ -2408,7 +2592,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "group_restart" | "proxy_assignment" | "deploy_with_proxy" | "remove_with_proxy";
+            kind: "group_restart" | "proxy_assignment" | "deploy_with_proxy" | "remove_with_proxy" | "group_backup" | "restore_backup";
             label: string;
             /** @enum {string} */
             state: "running" | "succeeded" | "failed" | "canceled";
@@ -3960,6 +4144,109 @@ export interface operations {
                     "application/json": components["schemas"]["Volume"];
                 };
             };
+            default: components["responses"]["Error"];
+        };
+    };
+    listBackups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Backups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupCreate"];
+            };
+        };
+        responses: {
+            202: components["responses"]["JobAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    downloadBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gzip of a tar archive */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/gzip": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    restoreBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupRestore"];
+            };
+        };
+        responses: {
+            202: components["responses"]["BatchAccepted"];
             default: components["responses"]["Error"];
         };
     };

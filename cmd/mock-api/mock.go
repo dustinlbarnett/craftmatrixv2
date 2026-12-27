@@ -51,6 +51,9 @@ type mock struct {
 	plugins   map[string][]obj  // volume id to the plugins in use
 	staged    map[string]obj    // volume id to a change that is not in use
 	uploads   map[string]bool   // file name and SHA-256 of uploaded plugins
+	backedUp  map[string][]obj  // backup id to its plugins
+	backupOf  map[string]string // job id to the backup it makes
+	madeBy    map[string]any    // backup id to its schedule
 	onDone    map[string]func() // job id to its effect on success
 }
 
@@ -219,7 +222,7 @@ func (m *mock) handler() (http.Handler, error) {
 	c.Authorize = m.authorize
 	mux := http.NewServeMux()
 	handlers := m.handlers()
-	streams := map[string]http.HandlerFunc{"streamEvents": m.events, "streamLogs": m.followLogs, "downloadLogs": m.downloadLogs, "downloadInstallFile": m.installFile}
+	streams := map[string]http.HandlerFunc{"streamEvents": m.events, "streamLogs": m.followLogs, "downloadLogs": m.downloadLogs, "downloadBackup": m.downloadBackup, "downloadInstallFile": m.installFile}
 	for path, item := range c.Doc.Paths.Map() {
 		for method, op := range item.Operations() {
 			h := handlers[op.OperationID]

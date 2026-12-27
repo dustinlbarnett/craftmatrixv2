@@ -66,7 +66,7 @@ func setup(t *testing.T) *fixture {
 	f.Service, err = New(Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, Dir: t.TempDir(), UserAgent: "CraftMatrix/test"})
 	must(err)
 	f.sites.use(f.Service)
-	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, Mods: f.Service, Started: f.Started, CheckEvery: time.Hour})
+	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, Mods: f.Service, Plugins: f.Service, Started: f.Started, CheckEvery: time.Hour})
 	inventory.OnRemove(runner.HostRemoved)
 	inventory.OnRemove(servers.HostRemoved)
 	inventory.Observe(servers.Observe)
@@ -701,4 +701,51 @@ func TestFailedDeploymentKeepsRecord(t *testing.T) {
 	check(t, "record", f.sql(t, `SELECT s.state || ' ' || string_agg(p.version_id, ',') FROM plugin_syncs s JOIN volume_plugins p USING (volume_id) WHERE volume_id = $1 GROUP BY s.state`, volume), "applied luck0001")
 	again := f.deploy(t, "again", "fabric", obj{"volume_id": volume})
 	check(t, "reused data", f.plugins(t, again), "LuckPerms luck0001>luck0002")
+}
+
+func TestBackupsKeepTheList(t *testing.T) {
+	f := setup(t)
+	id := f.deploy(t, "lobby", "fabric", obj{"exposure": "direct", "host_port": 25580})
+	path := "/instances/" + id
+	backup := func() string {
+		t.Helper()
+		f.state(t, id, "running")
+		f.do(t, "succeeded", "POST", path+"/backups", obj{})
+		return "/backups/" + f.list(t, "/backups")[0]["id"].(string) + "/restore"
+	}
+	body := obj{"instance_id": id, "confirm_name": "lobby", "backup_first": false}
+	f.do(t, "succeeded", "POST", path+"/plugin-changes", now(changes(change1("install", "modrinth", "LuckPerm", "luck0002"))))
+	direct := backup()
+	f.do(t, "succeeded", "POST", path+"/plugin-changes", now(changes(change1("remove", "modrinth", "LuckPerm", ""))))
+	check(t, "removed", f.plugins(t, id), "")
+	none := backup()
+	f.do(t, "succeeded", "POST", path+"/plugin-changes", changes(change1("install", "modrinth", "P7dR8mSH", "fabapi01")))
+
+	// What waits for a restart stays after a failure, and goes with a success.
+	f.state(t, id, "running")
+	f.agent.Control(t, "fail-next", obj{"action": "restore_backup", "code": "archive_invalid"})
+	check(t, "failed restore", f.batch(t, f.Must(t, "POST", direct, body)), "failed")
+	check(t, "after a failure", f.plugins(t, id), " | staged: Fabric API fabapi01")
+	f.state(t, id, "running")
+	check(t, "restore", f.batch(t, f.Must(t, "POST", direct, body)), "succeeded")
+	check(t, "after the restore", f.plugins(t, id), "LuckPerms luck0002")
+	f.state(t, id, "running")
+	f.do(t, "succeeded", "POST", path+"/plugin-changes", now(changes(change1("disable", "modrinth", "LuckPerm", ""))))
+	check(t, "a change after it", f.plugins(t, id), "-LuckPerms luck0002")
+	f.state(t, id, "running")
+	check(t, "restore", f.batch(t, f.Must(t, "POST", none, body)), "succeeded")
+	check(t, "without plugins", f.plugins(t, id), "")
+
+	// Behind a proxy, nobody could join without the mod, and the other way round.
+	main := f.deploy(t, "main", "velocity", obj{"exposure": "direct", "host_port": 25565})
+	sky := f.deploy(t, "sky", "fabric", obj{"proxy": obj{"proxy_id": main, "alias": "sky", "landing": true, "confirm_restarts": true}})
+	f.do(t, "succeeded", "POST", "/instances/"+sky+"/backups", obj{})
+	behind := "/backups/" + f.list(t, "/backups")[0]["id"].(string) + "/restore"
+	f.state(t, id, "running")
+	f.Fails(t, "wrong_state", "POST", behind, body)
+	body["instance_id"], body["confirm_name"] = sky, "sky"
+	f.state(t, sky, "running")
+	f.Fails(t, "missing_dependency", "POST", direct, body)
+	check(t, "restore", f.batch(t, f.Must(t, "POST", behind, body)), "succeeded")
+	check(t, "behind the proxy", f.plugins(t, sky), "Fabric API fabapi01, FabricProxy-Lite fabprox1!")
 }

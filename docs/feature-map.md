@@ -27,6 +27,8 @@ Each feature from phases 1 and 2 of the design, with the API operation, agent ca
 | Remove a server | `removeInstance` | `remove`, `configure_proxy` | `instances`, `volumes`, `jobs`, `job_batches` |
 | Delete data, with undo | `listVolumes`, `deleteVolume`, `restoreVolume` | `delete_volume` | `volumes`, `jobs` |
 | Reuse retained data | `deployInstance` | `deploy` | `volumes`, `instances` |
+| Back up servers and proxies, now or on a schedule, and download the file | `listBackups`, `createBackup`, `deleteBackup`, `downloadBackup`, `createSchedule` | `backup`, `readBackup`, `deleteBackup` | `backups`, `schedules`, `jobs`, `job_batches`. The files stay on the host |
+| Restore a backup | `restoreBackup` | `backup`, `restore_backup` | `backups`, `jobs`, `job_batches`, `volume_plugins` |
 | Assign, move, rename, reorder and remove servers on a proxy | `getProxyConfig`, `previewProxyServers`, `assignProxyServers` | `configure_proxy`, `configure_instance` | `proxy_configs`, `proxy_backends`, `job_batches`, `jobs` |
 | Bring in a Velocity proxy with every server behind it | `createImport`, `listImportFolder`, `deployImport`, `getProxyConfig`, `setProxyAddressHost` | `readImportFolder`, `createUpload`, `readForwardingSecret`, `import`, `configure_proxy`, `getStatus` | `imports`, `proxy_configs`, `proxy_backends`, `instances` |
 | Direct or proxy-only access | `setInstanceExposure` | `configure_instance` | `instances`, `instance_ports` |

@@ -49,6 +49,8 @@ export const jobNames: Record<S["JobType"], string> = {
   sync_plugins: "Update plugins",
   manage_players: "Change player lists",
   delete_volume: "Delete data",
+  backup: "Back up",
+  restore_backup: "Restore a backup",
 };
 
 /** The same, while it is happening. */
@@ -65,6 +67,8 @@ export const jobDoing: Record<S["JobType"], string> = {
   sync_plugins: "Updating plugins",
   manage_players: "Changing player lists",
   delete_volume: "Deleting data",
+  backup: "Backing up",
+  restore_backup: "Restoring a backup",
 };
 
 const steps: Record<string, string> = {
@@ -85,6 +89,11 @@ const steps: Record<string, string> = {
   health_check: "Check that it answers",
   run_commands: "Run commands",
   delete_volume: "Delete the data",
+  pause_saving: "Pause saving",
+  copy_files: "Copy the files",
+  resume_saving: "Resume saving",
+  unpack_backup: "Unpack the backup",
+  restore_files: "Replace the files",
 };
 
 const sentence = (name: string) => {

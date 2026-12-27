@@ -7,7 +7,7 @@ import {
   Button, CheckboxField, ConfirmDialog, CopyText, Dialog, EmptyState, EntryList, Facts, FieldRow, Form, FormActions, LinkButton, Loading, Menu, Notice,
   NumberField, Page, Section, Split, Stack, Status, Text, TextField, Time,
 } from "@/components";
-import { bytes } from "@/lib/format";
+import { bytes, count } from "@/lib/format";
 import { QueryView } from "../QueryView";
 import { ServerTable } from "../servers/ServerTable";
 import { checkNames } from "../words";
@@ -190,19 +190,24 @@ function RemoveHost({ host, onClose }: { host: Schema["Host"]; onClose: () => vo
   const instances = useQuery(queries.instances());
   const volumes = useQuery(queries.volumes());
   const kept = volumes.data?.filter((v) => v.host_id === host.id && (v.state === "retained" || v.state === "pending_deletion")) ?? [];
+  const backups = useQuery(queries.backups()).data?.filter((b) => b.host_id === host.id && b.state !== "deleting");
+  const left = kept.length > 0 || (backups?.length ?? 0) > 0;
   const busy = instances.data?.some((i) => i.host_id === host.id);
   const remove = useAction(() => call(api.DELETE("/hosts/{id}", { params: { path: { id: host.id }, query: { abandon_volumes: abandon } } })), {
-    quiet: true, done: `${host.name} was removed`, changes: [["hosts"], ["volumes"]], onSuccess: () => void navigate("/hosts"),
+    quiet: true, done: `${host.name} was removed`, changes: [["hosts"], ["volumes"], ["backups"]], onSuccess: () => void navigate("/hosts"),
   });
   return (
-    <ConfirmDialog title={`Remove ${host.name}?`} danger action="Remove host" busy={remove.isPending} disabled={busy || !volumes.data || (kept.length > 0 && !abandon)}
+    <ConfirmDialog title={`Remove ${host.name}?`} danger action="Remove host" busy={remove.isPending} disabled={busy || !volumes.data || !backups || (left && !abandon)}
       error={codeOf(remove.error) ? messageOf(remove.error) : null} onConfirm={() => remove.mutate()} onClose={onClose}
       description="The platform forgets the host and stops trusting its agent. Nothing on the host is deleted, but its logs can no longer be read here.">
       {busy && <Notice tone="warn">This host still has servers. Remove them first.</Notice>}
-      {!busy && kept.length > 0 && (
+      {!busy && backups && left && (
         <Stack>
-          <Notice tone="warn" title="Data from removed servers is still on this host">You will no longer be able to restore it from the console.</Notice>
-          <EntryList label="Data on this host" entries={kept.map((v) => ({ key: v.id, title: v.label, end: v.size_mb !== null && <Text tone="muted">{bytes(v.size_mb * 1024 * 1024)}</Text> }))} />
+          <Notice tone="warn" title="This host still holds data">You will no longer be able to restore it from the console.</Notice>
+          <EntryList label="Data on this host" entries={[
+            ...kept.map((v) => ({ key: v.id, title: v.label, end: v.size_mb !== null && <Text tone="muted">{bytes(v.size_mb * 1024 * 1024)}</Text> })),
+            ...(backups.length > 0 ? [{ key: "backups", title: count(backups.length, "backup"), end: <Text tone="muted">{bytes(backups.reduce((sum, b) => sum + (b.size_bytes ?? 0), 0))}</Text> }] : []),
+          ]} />
           <CheckboxField label="Leave this data on the host" checked={abandon} onChange={setAbandon} />
         </Stack>
       )}

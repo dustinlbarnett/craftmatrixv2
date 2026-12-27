@@ -31,6 +31,8 @@ func (o *Ops) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /v1/instances/{id}/config-files/content", o.forInstance(o.stageText))
 	mux.HandleFunc("DELETE /v1/instances/{id}/config-files/content", o.forInstance(o.discardText))
 	mux.HandleFunc("PUT /v1/plugin-files/{sha256}", o.storePlugin)
+	mux.HandleFunc("DELETE /v1/backups/{id}", o.deleteBackup)
+	mux.HandleFunc("GET /v1/backups/{id}/content", o.readBackup)
 }
 
 // forInstance answers 200 with what f returns, or 204 for nil.

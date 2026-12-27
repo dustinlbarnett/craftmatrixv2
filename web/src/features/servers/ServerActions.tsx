@@ -124,7 +124,7 @@ function RemoveDialog({ instance: i, onClose }: { instance: Instance; onClose: (
   return (
     <ConfirmDialog title={`Remove ${i.name}?`} danger action={`Remove ${i.kind}`} typeName={i.name} busy={run.isPending} disabled={i.proxy_id !== null && !sure} error={messageOf(run.error)}
       onConfirm={() => run.mutate()} onClose={onClose}
-      description="It stops and leaves its proxy, groups and schedules. Its world and files are kept, so you can deploy it again.">
+      description="It stops and leaves its proxy, groups and schedules. Its world, files and backups are kept, so you can deploy it again.">
       {proxy.data && <CheckboxField label={`Also restart ${proxy.data.name}`} hint={whoIsOn(proxy.data, "restarts")} checked={sure} onChange={setSure} />}
     </ConfirmDialog>
   );

@@ -556,12 +556,48 @@ func TestEveryOperation(t *testing.T) {
 	}
 	c.call("POST", "/batches/"+s(b, "id")+"/cancel", nil, 200)
 
+	// Backups
+	c.wait("jobs", s(c.call("POST", "/instances/"+instLobby+"/backups", obj{"note": "Before the event"}, 202), "id"), "succeeded")
+	bk := c.call("GET", "/backups", nil, 200)["items"].([]any)[0].(obj)
+	if bk["state"] != "ready" || bk["note"] != "Before the event" {
+		t.Fatal(bk)
+	}
+	bkp := "/backups/" + s(bk, "id")
+	c.call("GET", bkp+"/download", nil, 200)
+	c.call("POST", bkp+"/restore", obj{"instance_id": instLobby, "confirm_name": "x"}, 409)
+	c.call("POST", bkp+"/restore", obj{"instance_id": instSurv, "confirm_name": "survival"}, 409)
+	c.wait("batches", s(c.call("POST", bkp+"/restore", obj{"instance_id": instLobby, "confirm_name": "lobby"}, 202), "id"), "succeeded")
+	if x := c.call("GET", "/backups", nil, 200)["items"].([]any)[0].(obj); x["origin"] != "before_restore" || x["delete_after"] == nil {
+		t.Fatal(x)
+	}
+	c.call("DELETE", bkp, nil, 204)
+	c.call("DELETE", bkp, nil, 404)
+
 	// Schedules
 	sc := obj{"name": "Two nightly", "target": obj{"type": "group", "id": g}, "cron": "0 4 * * *", "timezone": "America/Chicago"}
 	sid := s(c.call("POST", "/schedules", sc, 201), "id")
 	mock("schedules/"+sid+"/run", nil)
 	run := c.call("GET", "/schedules/"+sid+"/runs", nil, 200)["items"].([]any)[0]
 	c.wait("batches", s(run, "batch_id"), "succeeded")
+	sc["action"] = "backup"
+	c.call("PUT", "/schedules/"+sid, sc, 400)
+	sc["keep"] = 1
+	c.call("PUT", "/schedules/"+sid, sc, 200)
+	kept := len(c.call("GET", "/backups", nil, 200)["items"].([]any))
+	for range 2 {
+		mock("schedules/"+sid+"/run", nil)
+		runs := c.call("GET", "/schedules/"+sid+"/runs", nil, 200)["items"].([]any)
+		c.wait("batches", s(runs[len(runs)-1], "batch_id"), "succeeded")
+	}
+	if n := len(c.call("GET", "/backups", nil, 200)["items"].([]any)); n != kept+2 {
+		t.Fatal("backups kept", n-kept)
+	}
+	mock("fail-next", obj{"type": "backup", "code": "command_failed"})
+	mock("schedules/"+sid+"/run", nil)
+	runs := c.call("GET", "/schedules/"+sid+"/runs", nil, 200)["items"].([]any)
+	if x := c.wait("batches", s(runs[len(runs)-1], "batch_id"), "failed")["jobs"].([]any); x[0].(obj)["state"] != "failed" || x[1].(obj)["state"] != "succeeded" {
+		t.Fatal(x)
+	}
 	sc["enabled"] = false
 	if c.call("PUT", "/schedules/"+sid, sc, 200)["next_run_at"] != nil {
 		t.Fatal("a paused schedule has a next run")

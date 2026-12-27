@@ -4,7 +4,7 @@ import { useNavigate } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import {
-  Button, CheckboxField, ConfirmDialog, DataTable, Dialog, EmptyState, FieldRow, Form, FormActions, IconButton, List, Loading, Notice, OrderedEditor, Page, Row, Section, SelectField, Stack, Status, SwitchField, Text, TextField, Time,
+  Button, CheckboxField, ChoiceField, ConfirmDialog, DataTable, Dialog, EmptyState, FieldRow, Form, FormActions, IconButton, List, Loading, Notice, NumberField, OrderedEditor, Page, Row, Section, SelectField, Stack, Status, SwitchField, Text, TextField, Time,
 } from "@/components";
 import { dayNames, fromCron, sayRhythm, toCron, type Rhythm } from "@/lib/cron";
 import { count, duration } from "@/lib/format";
@@ -15,7 +15,7 @@ type Group = Schema["Group"];
 type Schedule = Schema["Schedule"];
 
 export function GroupsPage() {
-  return <Page title="Groups and schedules" description="Restart several servers in order, by hand or at set times."><Groups /><Schedules /></Page>;
+  return <Page title="Groups and schedules" description="Restart several servers in order, and restart or back up at set times."><Groups /><Schedules /></Page>;
 }
 
 function Groups() {
@@ -98,7 +98,7 @@ function RestartGroup({ group, onClose }: { group: Group; onClose: () => void })
   );
 }
 
-const toWrite = (s: Schedule): Schema["ScheduleWrite"] => ({ name: s.name, target: s.target, cron: s.cron, timezone: s.timezone, warning_seconds: s.warning_seconds, enabled: s.enabled });
+const toWrite = (s: Schedule): Schema["ScheduleWrite"] => ({ name: s.name, action: s.action, keep: s.keep, target: s.target, cron: s.cron, timezone: s.timezone, warning_seconds: s.warning_seconds, enabled: s.enabled });
 
 function Schedules() {
   const schedules = useQuery(queries.schedules());
@@ -115,13 +115,17 @@ function Schedules() {
   const target = (s: Schedule) => (s.target.type === "group" ? groups.data : instances.data)?.find((x) => x.id === s.target.id)?.name ?? "";
   const add = operator && <Button icon="add" onClick={() => setEditing("new")}>New schedule</Button>;
   return (
-    <Section title="Scheduled restarts" flush actions={schedules.data?.length ? add : undefined}>
+    <Section title="Schedules" flush actions={schedules.data?.length ? add : undefined}>
       <QueryView query={schedules}>
         {(list) => (
-          <DataTable label="Scheduled restarts" rows={list} rowKey={(s) => s.id} empty={<EmptyState title="No schedules yet" actions={add}>Restart a server or group at a quiet time. Waiting changes apply then too.</EmptyState>} columns={[
+          <DataTable label="Schedules" rows={list} rowKey={(s) => s.id} empty={<EmptyState title="No schedules yet" actions={add}>Restart a server or group at a quiet time, or back it up every night. Waiting changes apply at a restart too.</EmptyState>} columns={[
             { header: "Name", cell: (s) => <Stack gap="none"><Text strong>{s.name}</Text><Text tone="muted" size="small">{s.target.type === "group" ? `Group ${target(s)}` : target(s)}</Text></Stack> },
             { header: "When", cell: (s) => <Stack gap="none"><Text>{sayRhythm(s.cron)}</Text><Text tone="muted" size="small">{s.timezone}</Text></Stack> },
-            { header: "Warning", cell: (s) => duration(s.warning_seconds) },
+            {
+              header: "What", cell: (s) => s.action === "backup"
+                ? <Stack gap="none"><Text>Back up</Text><Text tone="muted" size="small">{`Keeps ${s.keep}`}</Text></Stack>
+                : <Stack gap="none"><Text>Restart</Text><Text tone="muted" size="small">{s.warning_seconds ? `Warns ${duration(s.warning_seconds)} before` : "No warning"}</Text></Stack>,
+            },
             { header: "Next run", cell: (s) => s.enabled ? <Time value={s.next_run_at} /> : <Text tone="muted">Paused</Text> },
             { header: "On", cell: (s) => operator ? <SwitchField hideLabel label={`${s.name} is on`} checked={s.enabled} disabled={toggle.isPending} onChange={() => toggle.mutate(s)} /> : <Status tone={s.enabled ? "good" : "idle"}>{s.enabled ? "On" : "Off"}</Status> },
             {
@@ -139,7 +143,7 @@ function Schedules() {
       </QueryView>
       {editing && <EditSchedule schedule={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       {runs && <Runs schedule={runs} onClose={() => setRuns(null)} />}
-      {deleting && <ConfirmDialog title={`Delete ${deleting.name}?`} danger action="Delete schedule" busy={remove.isPending} error={messageOf(remove.error)} onConfirm={() => remove.mutate(deleting)} onClose={() => setDeleting(null)} />}
+      {deleting && <ConfirmDialog title={`Delete ${deleting.name}?`} danger action="Delete schedule" busy={remove.isPending} error={messageOf(remove.error)} onConfirm={() => remove.mutate(deleting)} onClose={() => setDeleting(null)} description={deleting.action === "backup" ? "The backups that it made stay until you delete them." : undefined} />}
     </Section>
   );
 }
@@ -151,13 +155,15 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
   const groups = useQuery(queries.groups());
   const instances = useQuery(queries.instances());
   const [name, setName] = useState(schedule?.name ?? "");
+  const [action, setAction] = useState<Schema["ScheduleAction"]>(schedule?.action ?? "restart");
+  const [keep, setKeep] = useState<number | null>(schedule?.keep ?? 7);
   const [target, setTarget] = useState(schedule ? `${schedule.target.type} ${schedule.target.id}` : "");
   const [rhythm, setRhythm] = useState<Rhythm>(schedule ? fromCron(schedule.cron) : { kind: "daily", time: "04:00" });
   const [zone, setZone] = useState(schedule?.timezone ?? here);
   const [minutes, setMinutes] = useState(String(schedule?.warning_seconds ?? 300));
   const save = useAction(() => {
     const [type, id] = target.split(" ") as ["group" | "instance", string];
-    const body = { name: name.trim(), target: { type, id }, cron: toCron(rhythm), timezone: zone, warning_seconds: Number(minutes), enabled: schedule?.enabled ?? true };
+    const body = { name: name.trim(), action, keep: action === "backup" ? keep : null, target: { type, id }, cron: toCron(rhythm), timezone: zone, warning_seconds: Number(minutes), enabled: schedule?.enabled ?? true };
     return schedule ? call(api.PUT("/schedules/{id}", { params: { path: { id: schedule.id } }, body })) : call(api.POST("/schedules", { body }));
   }, { quiet: true, changes: [["schedules"]], done: "Schedule saved", onSuccess: onClose });
   const time = rhythm.kind === "custom" ? "04:00" : rhythm.time;
@@ -169,7 +175,8 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
     <Dialog title={schedule ? `Edit ${schedule.name}` : "New schedule"} onClose={onClose}>
       <Form onSubmit={() => save.mutate()}>
         <TextField label="Name" value={name} onChange={setName} maxLength={64} required />
-        <SelectField label="Restart" value={target} onChange={setTarget} placeholder="Choose a server or group" required options={[
+        <ChoiceField inline label="What to do" value={action} onChange={setAction} options={[{ value: "restart", label: "Restart" }, { value: "backup", label: "Back up" }]} />
+        <SelectField label="Server or group" value={target} onChange={setTarget} placeholder="Choose a server or group" required options={[
           ...(groups.data ?? []).map((g) => ({ value: `group ${g.id}`, label: `Group: ${g.name}` })),
           ...(instances.data ?? []).map((i) => ({ value: `instance ${i.id}`, label: i.name })),
         ]} />
@@ -182,16 +189,16 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
         {rhythm.kind === "weekly" && <Row>{dayNames.map((d, i) => <CheckboxField key={d} label={d} checked={rhythm.days.includes(i)} onChange={(on) => setRhythm({ ...rhythm, days: on ? [...rhythm.days, i] : rhythm.days.filter((x) => x !== i) })} />)}</Row>}
         <FieldRow>
           <SelectField label="Time zone" value={zone} onChange={setZone} options={zones.map((z) => ({ value: z, label: z.replaceAll("_", " ") }))} />
-          <SelectField label="Warn players for" value={minutes} onChange={setMinutes} options={warnings.map((s) => ({ value: String(s), label: s === 0 ? "No warning" : duration(s) }))} hint="The countdown starts at the set time" />
+          {action === "backup" ? <NumberField label="Backups to keep" value={keep} onChange={setKeep} min={1} max={100} hint="Of each server. The oldest goes once a new one is made" required /> : <SelectField label="Warn players for" value={minutes} onChange={setMinutes} options={warnings.map((s) => ({ value: String(s), label: s === 0 ? "No warning" : duration(s) }))} hint="The countdown starts at the set time" />}
         </FieldRow>
         {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
-        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending} disabled={!name.trim() || !target || (rhythm.kind === "weekly" && rhythm.days.length === 0)}>Save</Button></FormActions>
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending} disabled={!name.trim() || !target || (action === "backup" && keep === null) || (rhythm.kind === "weekly" && rhythm.days.length === 0)}>Save</Button></FormActions>
       </Form>
     </Dialog>
   );
 }
 
-const reasons: Record<string, string> = { instance_busy: "Something else was running", host_offline: "The host was offline", wrong_state: "Nothing to restart", too_late: "The control plane was down at that time" };
+const reasons: Record<string, string> = { instance_busy: "Something else was running", host_offline: "The host was offline", wrong_state: "Nothing to do", too_late: "The control plane was down at that time" };
 
 function Runs({ schedule, onClose }: { schedule: Schedule; onClose: () => void }) {
   const navigate = useNavigate();

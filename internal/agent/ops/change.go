@@ -38,6 +38,7 @@ type attempt struct {
 	change change
 	result map[string]any
 	old    map[string]string // texts before the change, by path
+	backup backupInfo        // restore_backup
 }
 
 func (a *attempt) save() error { return a.store.put(a.rec) }
@@ -106,7 +107,14 @@ func (a *attempt) step(ctx context.Context, p *core.Progress, name string) (stri
 			err = a.save()
 		}
 		return msg, err
+	case "unpack_backup":
+		return a.unpackBackup(ctx)
+	case "restore_files":
+		return "", a.restoreFiles(ctx)
 	case "write_config":
+		if t.Restore != nil {
+			return "", a.writeRestoredConfig(ctx)
+		}
 		return "", a.writeConfig(ctx)
 	case "check_files":
 		return a.checkPlugins(ctx)
@@ -149,9 +157,27 @@ func (a *attempt) commit(ctx context.Context) error {
 	}
 	old := a.rec
 	a.next.Desired, a.next.Staged, a.next.Trial = a.rec.Desired, a.rec.Staged, nil
+	if t.Restore != nil {
+		// What waited for a restart was made for the files from before.
+		plugins := PluginState{Revision: a.change.in.Revision, Files: a.backup.Plugins.Files}
+		if err := a.store.setPlugins(a.rec.Spec.VolumeName, plugins); err != nil {
+			return err
+		}
+		a.result["plugins_revision"] = plugins.Revision
+		a.next.Staged, a.next.Replaced = nil, true
+	}
 	a.rec = a.next
 	if err := a.save(); err != nil {
 		return err
+	}
+	if t.Restore != nil {
+		if err := a.store.setTexts(a.rec.ID, map[string]texts{}); err != nil {
+			return err
+		}
+		var err error
+		if a.rec, err = a.dropReplaced(ctx, a.rec); err != nil {
+			return err
+		}
 	}
 	if t.Replaced {
 		if err := a.discard(ctx, a.rec.ID, oldName(a.rec.ID)); err != nil {
@@ -166,7 +192,10 @@ func (a *attempt) commit(ctx context.Context) error {
 }
 
 func (a *attempt) rollBack(ctx context.Context, cause error) error {
-	t := *a.rec.Trial
+	t, before := *a.rec.Trial, "previous settings"
+	if t.Restore != nil {
+		before = "files from before"
+	}
 	why := (*core.OpError)(nil)
 	if !errors.As(cause, &why) {
 		why = core.Failf("internal", "%v", cause)
@@ -174,7 +203,7 @@ func (a *attempt) rollBack(ctx context.Context, cause error) error {
 	r, err := a.undo(ctx, a.rec)
 	if err != nil {
 		return &core.OpError{Code: why.Code, LogTail: why.LogTail,
-			Message: fmt.Sprintf("%s. The previous settings could not be restored: %v", why.Message, err)}
+			Message: fmt.Sprintf("%s. The %s could not be put back: %v", why.Message, before, err)}
 	}
 	if !t.Start || !t.Stopping {
 		return why // nothing was interrupted, so the reason itself is the answer
@@ -186,13 +215,13 @@ func (a *attempt) rollBack(ctx context.Context, cause error) error {
 	if err := a.store.put(r); err != nil {
 		return err
 	}
-	msg := "The change was undone, and the server runs with its previous settings again. Reason: " + why.Message
+	msg := "The change was undone, and the server runs with its " + before + " again. Reason: " + why.Message
 	err = a.startContainer(ctx, r.ID)
 	if err == nil {
 		err = a.waitHealthy(ctx, r, func(string) {})
 	}
 	if err != nil {
-		msg = fmt.Sprintf("The change was undone, but the server does not start with its previous settings either (%v). Reason for undoing: %s", err, why.Message)
+		msg = fmt.Sprintf("The change was undone, but the server does not start with its %s either (%v). Reason for undoing: %s", before, err, why.Message)
 	}
 	return &core.OpError{Code: "config_rolled_back", Message: msg, LogTail: why.LogTail}
 }
@@ -217,6 +246,11 @@ func (o *Ops) undo(ctx context.Context, r Record) (Record, error) {
 			err = nil // not renamed yet, or already renamed back
 		}
 		if err != nil {
+			return r, err
+		}
+	}
+	if t.Restore != nil {
+		if err := o.undoRestore(ctx, r); err != nil {
 			return r, err
 		}
 	}
@@ -597,7 +631,11 @@ func (o *Ops) dropPlugins() error {
 	if err != nil {
 		return err
 	}
-	for _, s := range states {
+	kept, err := o.backupPlugins()
+	if err != nil {
+		return err
+	}
+	for _, s := range append(states, kept...) {
 		mark(s.Files)
 	}
 	for _, r := range o.store.all() {

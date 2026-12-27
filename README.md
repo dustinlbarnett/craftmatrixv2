@@ -118,6 +118,7 @@ The rest of this page is for people who work on the code. This repository holds 
 | [contracts/agent-protocol.md](contracts/agent-protocol.md) | Rules between the control plane and a host: enrollment, operations, clean stop, networking |
 | [contracts/agent.openapi.yaml](contracts/agent.openapi.yaml) | The exact agent requests and responses |
 | [contracts/db/0001_init.sql](contracts/db/0001_init.sql) | The PostgreSQL tables, with the owning module on each |
+| [contracts/db/0002_backups.sql](contracts/db/0002_backups.sql) | What backups add to them |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](docs/decisions.md).
 

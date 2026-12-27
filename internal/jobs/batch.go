@@ -17,6 +17,8 @@ const (
 	ProxyAssignment = "proxy_assignment"
 	DeployWithProxy = "deploy_with_proxy"
 	RemoveWithProxy = "remove_with_proxy"
+	GroupBackup     = "group_backup"
+	RestoreBackup   = "restore_backup"
 )
 
 // Batch is a list of jobs that run one at a time.
@@ -34,8 +36,8 @@ type Batch struct {
 // NewBatch describes a batch to start.
 type NewBatch struct {
 	Kind    string
-	GroupID string // for a group restart
-	Label   string // name of the group or proxy
+	GroupID string // for a group restart or backup
+	Label   string // name of the group, server or proxy
 	// Previous is what a Rollback restores. Required for a proxy_assignment,
 	// and never holds secrets.
 	Previous any
@@ -43,8 +45,9 @@ type NewBatch struct {
 }
 
 // StartBatch adds a batch inside the caller's transaction. The first job that
-// fails ends it, and the rest is skipped. It returns instance_busy if the
-// group is already restarting, and the caller must then roll back.
+// fails ends it, and the rest is skipped, except in a group backup. It returns
+// instance_busy if the group still has a batch, and the caller must then roll
+// back.
 func (r *Runner) StartBatch(ctx context.Context, tx pgx.Tx, n NewBatch, by Requester) (Batch, error) {
 	if len(n.Jobs) == 0 {
 		return Batch{}, errors.New("a batch needs a job")
@@ -64,7 +67,7 @@ func (r *Runner) StartBatch(ctx context.Context, tx pgx.Tx, n NewBatch, by Reque
 		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
 		n.Kind, null(n.GroupID), n.Label, null(by.UserID), by.Name, null(by.ScheduleID), json.RawMessage(previous)).Scan(&id)
 	if db.IsUnique(err, "job_batches_one_per_group_idx") {
-		return Batch{}, httpapi.Conflict(CodeInstanceBusy, "This group is already restarting")
+		return Batch{}, httpapi.Conflict(CodeInstanceBusy, "This group is still being restarted or backed up")
 	}
 	if err != nil {
 		return Batch{}, err
@@ -141,7 +144,7 @@ func (r *Runner) advance(ctx context.Context, tx pgx.Tx, e *effects, id string) 
 		}
 		undoing := b.Rollback != nil
 
-		if next != nil && failed && !undoing {
+		if next != nil && failed && !undoing && b.Kind != GroupBackup {
 			for _, j := range list {
 				if j.State == Waiting {
 					if err := r.settle(ctx, tx, e, j, Outcome{State: Skipped}); err != nil {

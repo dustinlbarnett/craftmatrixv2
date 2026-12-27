@@ -6,7 +6,9 @@
 - Paper is the recommended server. Fabric and Forge 1.14 or newer are also supported, because they work with a Velocity proxy. Vanilla is not supported.
 - Velocity is the only proxy type.
 - Hosts connect through WireGuard unless they already share a private network.
-- Deleted data can be restored for 7 days. Backups come in phase 3.
+- Deleted data can be restored for 7 days.
+- Servers and proxies are backed up on demand and on a schedule, while they run. Backups stay on the host of the server, and an Admin can download them. Copies to another machine or a cloud service are not made yet.
+- Operators can make backups. Only Admins can restore, download and delete them, because a backup contains secrets.
 - Operators and Admins can read logs. Viewers cannot.
 - Plugin management is in the first release, with Hangar, Modrinth and CurseForge. It covers Fabric and Forge mods and Velocity plugins too, and only Admins can change them.
 - An Admin can upload a plugin by hand when a source does not allow the download. The 100 MB limit on that is a guess.
@@ -17,7 +19,7 @@
 - Logs of all servers and proxies are kept for at least 30 days, also after a server is removed.
 - CPU, RAM and disk use are monitored, with history.
 - The console asks an Admin for the CurseForge API key when they first use CurseForge.
-- Changing a server's Minecraft version or type waits until backups exist, in phase 3.
+- Changing a server's Minecraft version or type was waiting for backups, and can be built now.
 - The 30-day logs cover console output and crash reports, but not separate log files that plugins write.
 - Logging pauses when a host has under 2 GB of free disk, which can leave a gap in the 30 days.
 - Operators can force kill a server, after a warning about data loss.

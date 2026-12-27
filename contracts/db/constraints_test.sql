@@ -1,5 +1,5 @@
 -- Checks the rules the schema enforces. Run on an empty database after
--- 0001_init.sql, with psql -v ON_ERROR_STOP=1. Leaves nothing behind.
+-- all migrations, with psql -v ON_ERROR_STOP=1. Leaves nothing behind.
 BEGIN;
 CREATE FUNCTION pg_temp.must_fail(what text, stmt text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
@@ -68,5 +68,7 @@ DO $$ BEGIN
 END $$;
 -- Removing a server frees its name and volume.
 UPDATE instances SET removed_at = now(), observed_state = 'removed', volume_id = NULL WHERE name = 'p2';
+SELECT pg_temp.must_fail('backup schedule that keeps everything', $$INSERT INTO schedules (name, action, instance_id, cron, timezone, next_run_at) VALUES ('b', 'backup', '00000000-0000-4000-8000-000000000041', '0 4 * * *', 'UTC', now())$$);
+SELECT pg_temp.must_fail('finished backup without a size', $$INSERT INTO backups (host_id, instance_id, volume_id, name, kind, software, origin, requester_name, state) VALUES ('00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041', '00000000-0000-4000-8000-000000000031', 's1', 'server', 'fabric', 'manual', 'x', 'ready')$$);
 ROLLBACK;
 \echo constraints ok

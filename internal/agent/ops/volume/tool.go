@@ -34,13 +34,14 @@ const (
 
 // Request is one job for the tool. Paths are relative to the volume.
 type Request struct {
-	Op     string   `json:"op"` // read, texts, jars, apply or size
+	Op     string   `json:"op"` // read, texts, jars, apply, size, archive, unpack, swap, unswap or clean
 	Paths  []string `json:"paths,omitempty"`
 	Dir    string   `json:"dir,omitempty"`
 	Skip   []string `json:"skip,omitempty"`
 	Ext    []string `json:"ext,omitempty"`
 	Writes []Write  `json:"writes,omitempty"`
 	Delete []string `json:"delete,omitempty"`
+	File   string   `json:"file,omitempty"` // the backup that archive writes and unpack reads
 }
 
 // Write is one new file: a text, or a file that was sent along under Blob.
@@ -81,6 +82,10 @@ func Tool() error {
 	var in Request
 	if err := json.Unmarshal(b, &in); err != nil {
 		return err
+	}
+	if in.File != "" {
+		// Leave the processor to the servers. This covers all threads.
+		_ = syscall.Setpriority(syscall.PRIO_PGRP, 0, 10)
 	}
 	out, err := Perform(dataDir, jobDir, in)
 	if err != nil {
@@ -132,6 +137,16 @@ func Perform(dir, job string, in Request) (out Response, err error) {
 			}
 			return nil
 		})
+	case "archive":
+		out.Bytes, err = archive(root, in.File)
+	case "unpack":
+		err = unpack(root, in.File)
+	case "swap":
+		err = swap(root)
+	case "unswap":
+		err = unswap(root)
+	case "clean":
+		err = root.RemoveAll(restoreDir)
 	default:
 		err = fmt.Errorf("unknown request %q", in.Op)
 	}

@@ -1,0 +1,404 @@
+package lifecycle
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"strings"
+	"time"
+
+	"craftmatrix/internal/hosts/agentapi"
+	"craftmatrix/internal/identity/audit"
+	"craftmatrix/internal/jobs"
+	"craftmatrix/internal/platform/db"
+	"craftmatrix/internal/platform/httpapi"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// PluginLists keeps the plugin list of a volume in step with its files when a
+// backup replaces them. M9 implements it.
+type PluginLists interface {
+	// Snapshot returns the list in use, which is stored with a backup.
+	Snapshot(ctx context.Context, q db.Querier, volumeID string) (json.RawMessage, error)
+	// Fits refuses a list with which a server would turn its players away: one
+	// without the forwarding mod behind a proxy, or one with it elsewhere.
+	Fits(software string, snapshot json.RawMessage, behindProxy bool) error
+	// NextRevision is the number that the list gets when it is restored.
+	NextRevision(ctx context.Context, q db.Querier, volumeID string) (int, error)
+	// Restored makes the snapshot the list in use, and drops a waiting one.
+	Restored(ctx context.Context, tx pgx.Tx, volumeID, software string, snapshot json.RawMessage, behindProxy bool, revision int) error
+}
+
+type backup struct {
+	ID          string     `json:"id"`
+	HostID      string     `json:"host_id"`
+	InstanceID  string     `json:"instance_id"`
+	VolumeID    string     `json:"volume_id"`
+	Name        string     `json:"name"`
+	Kind        string     `json:"kind"`
+	Software    string     `json:"software"`
+	Version     *string    `json:"minecraft_version"`
+	Origin      string     `json:"origin"`
+	Note        *string    `json:"note"`
+	State       string     `json:"state"`
+	Size        *int64     `json:"size_bytes"`
+	DeleteAfter *time.Time `json:"delete_after"`
+	CreatedBy   string     `json:"created_by"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+const selectBackups = `SELECT b.id, b.host_id, b.instance_id, b.volume_id, b.name, b.kind, b.software, b.minecraft_version, b.origin, b.note, b.state,
+	b.size_bytes, b.delete_after, b.requester_name, b.created_at FROM backups b`
+
+// inUse is true for a backup that an open job still needs.
+const inUse = `EXISTS (SELECT FROM jobs j WHERE j.finished_at IS NULL AND j.type IN ('backup', 'restore_backup') AND j.params ->> 'backup_id' = b.id::text)`
+
+func (s *Service) listBackups(q *httpapi.Request) (any, error) {
+	return items(collect[backup](q.Context(), s.Pool, selectBackups+` ORDER BY b.created_at DESC, b.id`))
+}
+
+// newBackup lists a backup and returns the job that makes it.
+func newBackup(ctx context.Context, tx pgx.Tx, instanceID, origin string, note *string, by jobs.Requester) (n jobs.NewJob, err error) {
+	var id string
+	err = tx.QueryRow(ctx, `INSERT INTO backups (host_id, instance_id, volume_id, name, kind, software, minecraft_version, origin, note, requester_name, schedule_id)
+		SELECT host_id, id, volume_id, name, kind, software, minecraft_version, $2, $3, $4, $5 FROM instances WHERE id = $1 RETURNING id, host_id, volume_id`,
+		instanceID, origin, note, by.Name, nullID(by.ScheduleID)).Scan(&id, &n.HostID, &n.VolumeID)
+	n.Type, n.InstanceID, n.Params = "backup", instanceID, params{BackupID: id}
+	return n, err
+}
+
+func (s *Service) createBackup(q *httpapi.Request) (any, error) {
+	var in struct {
+		Note *string `json:"note"`
+	}
+	if err := q.Bind(&in); err != nil {
+		return nil, err
+	}
+	if in.Note != nil {
+		if *in.Note = strings.TrimSpace(*in.Note); *in.Note == "" {
+			in.Note = nil
+		}
+	}
+	return s.startJob(q, func(tx pgx.Tx, i instance) (n jobs.NewJob, err error) {
+		if err := i.fits("backup"); err != nil {
+			return n, err
+		}
+		return newBackup(q.Context(), tx, i.ID, "manual", in.Note, jobs.ByUser(q))
+	})
+}
+
+func requestBackup(_ context.Context, _ db.Querier, j jobs.Job, p params) (any, error) {
+	return obj{"action": j.Type, "instance_id": j.InstanceID, "backup_id": p.BackupID}, nil
+}
+
+// doneBackup keeps what worked. Of anything else the host may still have a
+// file, so the entry stays until the host has confirmed that it is gone.
+func (s *Service) doneBackup(ctx context.Context, tx pgx.Tx, j jobs.Job, p params, o jobs.Outcome) error {
+	if o.State != jobs.Succeeded {
+		_, err := tx.Exec(ctx, `UPDATE backups SET state = 'deleting' WHERE id = $1`, p.BackupID)
+		return err
+	}
+	var result struct {
+		Size int64 `json:"size_bytes"`
+	}
+	if err := json.Unmarshal(o.Result, &result); err != nil {
+		return err
+	}
+	var plugins json.RawMessage
+	if s.Plugins != nil {
+		var err error
+		if plugins, err = s.Plugins.Snapshot(ctx, tx, *j.VolumeID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE backups SET state = 'ready', size_bytes = $2, plugins = $3,
+		delete_after = CASE WHEN origin = 'before_restore' THEN now() + $4::interval END WHERE id = $1`, p.BackupID, result.Size, plugins, s.UndoFor); err != nil {
+		return err
+	}
+	// Only a backup that worked takes the place of an older one.
+	_, err := tx.Exec(ctx, `UPDATE backups b SET state = 'deleting' FROM (
+			SELECT o.id, s.keep, row_number() OVER (ORDER BY o.created_at DESC, o.id) AS nth
+			FROM backups x JOIN schedules s ON s.id = x.schedule_id JOIN backups o ON o.schedule_id = x.schedule_id AND o.volume_id = x.volume_id AND o.state = 'ready'
+			WHERE x.id = $1) old
+		WHERE b.id = old.id AND old.nth > old.keep AND NOT `+inUse, p.BackupID)
+	return err
+}
+
+// lockBackup returns a backup that can be used.
+func lockBackup(ctx context.Context, tx pgx.Tx, id string) (backup, error) {
+	b, err := one[backup](ctx, tx, "backup", selectBackups+` WHERE b.id = $1 FOR UPDATE`, id)
+	if err == nil && b.State != "ready" {
+		err = httpapi.Conflict("wrong_state", "This backup is "+map[string]string{"creating": "not finished", "deleting": "being deleted"}[b.State])
+	}
+	return b, err
+}
+
+func (s *Service) deleteBackup(q *httpapi.Request) (any, error) {
+	ctx := q.Context()
+	var b backup
+	err := s.write(ctx, func(tx pgx.Tx) (err error) {
+		if b, err = lockBackup(ctx, tx, q.ID()); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE backups b SET state = 'deleting' WHERE id = $1 AND NOT `+inUse, b.ID)
+		if err == nil && tag.RowsAffected() == 0 {
+			err = httpapi.Conflict("in_use", "This backup is being restored right now")
+		}
+		if err != nil {
+			return err
+		}
+		return audit.By(q, audit.Succeeded).On("backup", b.ID, b.Name).With("created_at", b.CreatedAt.UTC()).Write(ctx, tx)
+	})
+	if err != nil {
+		return nil, err
+	}
+	// The file goes at once if the host is there, or else as soon as it is.
+	if err := s.dropBackups(ctx, b.HostID); err != nil {
+		slog.Info("a backup is deleted later", "backup", b.ID, "error", err)
+	}
+	return nil, nil
+}
+
+// deleteDueBackups deletes what nobody needs any more on hosts that are there.
+func (s *Service) deleteDueBackups(ctx context.Context) error {
+	if _, err := s.Pool.Exec(ctx, `UPDATE backups b SET state = 'deleting' WHERE state = 'ready' AND delete_after <= now() AND NOT `+inUse); err != nil {
+		return err
+	}
+	list, err := column[string](ctx, s.Pool, `SELECT DISTINCT b.host_id::text FROM backups b JOIN hosts h ON h.id = b.host_id WHERE b.state = 'deleting' AND h.status = 'online'`)
+	for _, host := range list {
+		if e := s.dropBackups(ctx, host); e != nil && ctx.Err() == nil {
+			slog.Warn("a host could not delete old backups. The next try follows", "host", host, "error", e)
+		}
+	}
+	return err
+}
+
+// dropBackups deletes the files of a host that are marked, and then forgets
+// them.
+func (s *Service) dropBackups(ctx context.Context, hostID string) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	c, err := s.client(ctx, hostID)
+	if err != nil {
+		return err
+	}
+	list, err := column[string](ctx, s.Pool, `SELECT id::text FROM backups WHERE host_id = $1 AND state = 'deleting'`, hostID)
+	if err != nil {
+		return err
+	}
+	for _, id := range list {
+		if err := c.Call(ctx, "DELETE", "/backups/"+id, nil, nil); err != nil {
+			return err
+		}
+		if _, err := s.Pool.Exec(ctx, `DELETE FROM backups WHERE id = $1`, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Streams returns the operations that do not answer with JSON.
+func (s *Service) Streams() map[string]httpapi.Stream {
+	return map[string]httpapi.Stream{"downloadBackup": s.downloadBackup}
+}
+
+func (s *Service) downloadBackup(q *httpapi.Request) error {
+	ctx := q.Context()
+	b, err := one[backup](ctx, s.Pool, "backup", selectBackups+` WHERE b.id = $1`, q.ID())
+	if err != nil {
+		return err
+	}
+	if b.State != "ready" {
+		return httpapi.Conflict("wrong_state", "This backup is not ready")
+	}
+	c, err := s.client(ctx, b.HostID)
+	if err != nil {
+		return err
+	}
+	res, err := c.Send(ctx, "GET", "/backups/"+b.ID+"/content", nil, nil)
+	if agentapi.HasCode(err, "not_found") {
+		return httpapi.NotFound("file of this backup on the host any more")
+	}
+	var refused *agentapi.Error
+	if err != nil && !errors.As(err, &refused) {
+		slog.Warn("downloading a backup", "error", err)
+		return errOffline
+	}
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	// It holds secrets, so the log says who has a copy.
+	if err := s.write(ctx, func(tx pgx.Tx) error {
+		return audit.By(q, audit.Succeeded).On("backup", b.ID, b.Name).With("created_at", b.CreatedAt.UTC()).Write(ctx, tx)
+	}); err != nil {
+		return err
+	}
+	file := b.Name + "-" + b.CreatedAt.UTC().Format("2006-01-02-1504") + ".tar.gz"
+	q.W.Header().Set("Content-Type", "application/gzip")
+	q.W.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": file}))
+	if size := res.Header.Get("Content-Length"); size != "" {
+		q.W.Header().Set("Content-Length", size)
+	}
+	if _, err := io.Copy(q.W, res.Body); err != nil {
+		// Without its end, the browser sees that the file is not complete.
+		panic(http.ErrAbortHandler)
+	}
+	return nil
+}
+
+func (s *Service) restoreBackup(q *httpapi.Request) (any, error) {
+	in := struct {
+		InstanceID     string  `json:"instance_id"`
+		ConfirmName    string  `json:"confirm_name"`
+		BackupFirst    bool    `json:"backup_first"`
+		AcceptUpgrade  bool    `json:"accept_world_upgrade"`
+		WarningSeconds int     `json:"warning_seconds"`
+		Message        *string `json:"message"`
+	}{BackupFirst: true, WarningSeconds: defaultWarning}
+	if err := q.Bind(&in); err != nil {
+		return nil, err
+	}
+	ctx := q.Context()
+	var out jobs.BatchView
+	err := s.write(ctx, func(tx pgx.Tx) error {
+		i, err := lockInstance(ctx, tx, in.InstanceID)
+		if err != nil {
+			return err
+		}
+		b, err := lockBackup(ctx, tx, q.ID())
+		if err != nil {
+			return err
+		}
+		if in.ConfirmName != i.Name {
+			return httpapi.Conflict("confirmation_mismatch", "The name does not match")
+		}
+		if i.HostID != b.HostID {
+			return httpapi.Conflict("wrong_state", "The backup is on another host than "+i.Name)
+		}
+		if i.Software != b.Software {
+			return httpapi.Conflict("unsupported_software", "The backup is of a "+b.Software+" server, and "+i.Name+" runs "+i.Software)
+		}
+		if b.Version != nil && i.Version != nil {
+			switch c := compareVersions(*b.Version, *i.Version); {
+			case c > 0:
+				return httpapi.Conflict("world_downgrade", "The backup was made with Minecraft "+*b.Version+", which is newer than "+i.Name)
+			case c < 0 && !in.AcceptUpgrade:
+				return httpapi.Conflict("world_upgrade_not_confirmed", "The backup is from Minecraft "+*b.Version+". Loading its world on a newer version cannot be undone")
+			}
+		}
+		if err := i.available(); err != nil {
+			return err
+		}
+		if err := i.fits("restore_backup"); err != nil {
+			return err
+		}
+		if s.Plugins != nil {
+			var plugins json.RawMessage
+			if err := tx.QueryRow(ctx, `SELECT plugins FROM backups WHERE id = $1`, b.ID).Scan(&plugins); err != nil {
+				return err
+			}
+			if err := s.Plugins.Fits(i.Software, plugins, i.ProxyID != nil); err != nil {
+				return err
+			}
+		}
+		by, list := jobs.ByUser(q), []jobs.NewJob{}
+		if in.BackupFirst {
+			first, err := newBackup(ctx, tx, i.ID, "before_restore", nil, by)
+			if err != nil {
+				return err
+			}
+			list = append(list, first)
+		}
+		list = append(list, jobs.NewJob{Type: "restore_backup", HostID: i.HostID, InstanceID: i.ID, VolumeID: *i.VolumeID,
+			Params: params{BackupID: b.ID, WarningSeconds: in.WarningSeconds, Message: in.Message}})
+		batch, err := s.Runner.StartBatch(ctx, tx, jobs.NewBatch{Kind: jobs.RestoreBackup, Label: i.Name, Jobs: list}, by)
+		if err != nil {
+			return err
+		}
+		if err := audit.By(q, audit.Accepted).On("instance", i.ID, i.Name).With("backup_id", b.ID).With("backup_of", b.Name).
+			With("backup_created_at", b.CreatedAt.UTC()).With("batch_id", batch.ID).Write(ctx, tx); err != nil {
+			return err
+		}
+		out, err = s.Runner.BatchView(ctx, tx, batch.ID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.changed(in.InstanceID)
+	return out, nil
+}
+
+func (s *Service) requestRestore(ctx context.Context, q db.Querier, j jobs.Job, p params) (any, error) {
+	body, revision := obj{"action": j.Type, "instance_id": j.InstanceID, "backup_id": p.BackupID, "warning_seconds": p.WarningSeconds}, 1
+	if p.Message != nil {
+		body["message"] = p.Message
+	}
+	if s.Plugins != nil {
+		var err error
+		if revision, err = s.Plugins.NextRevision(ctx, q, *j.VolumeID); err != nil {
+			return nil, err
+		}
+	}
+	body["revision"] = revision
+	return body, nil
+}
+
+// doneRestore follows what the host did with the plugins. After a failure the
+// files from before are back, and so nothing has changed here.
+func (s *Service) doneRestore(ctx context.Context, tx pgx.Tx, j jobs.Job, p params, o jobs.Outcome) error {
+	if o.State != jobs.Succeeded || s.Plugins == nil {
+		return nil
+	}
+	var result struct {
+		Revision int `json:"plugins_revision"`
+	}
+	if err := json.Unmarshal(o.Result, &result); err != nil {
+		return err
+	}
+	var plugins json.RawMessage
+	var software string
+	var behindProxy bool
+	err := tx.QueryRow(ctx, `SELECT b.plugins, b.software, EXISTS (SELECT FROM proxy_backends WHERE server_id = $2) FROM backups b WHERE b.id = $1`, p.BackupID, j.InstanceID).
+		Scan(&plugins, &software, &behindProxy)
+	if err != nil {
+		return err
+	}
+	return s.Plugins.Restored(ctx, tx, *j.VolumeID, software, plugins, behindProxy, result.Revision)
+}
+
+// startGroupBackup backs up the members one after another, also those that are
+// stopped. One that fails does not keep the others from it.
+func (s *Service) startGroupBackup(ctx context.Context, tx pgx.Tx, id string, by jobs.Requester) (jobs.Batch, error) {
+	var none jobs.Batch
+	g, err := one[group](ctx, tx, "group", selectGroups+` WHERE g.id = $1 FOR SHARE`, id)
+	if err != nil {
+		return none, err
+	}
+	if err := lockInstances(ctx, tx, g.InstanceIDs...); err != nil {
+		return none, err
+	}
+	members, err := column[string](ctx, tx, `SELECT i.id::text FROM group_members m JOIN instances i ON i.id = m.instance_id
+		WHERE m.group_id = $1 AND i.observed_state NOT IN ('creating', 'missing', 'removed') ORDER BY m.position`, id)
+	if err != nil {
+		return none, err
+	}
+	if len(members) == 0 {
+		return none, httpapi.Conflict("wrong_state", "The group "+g.Name+" has nothing to back up")
+	}
+	list := []jobs.NewJob{}
+	for _, m := range members {
+		n, err := newBackup(ctx, tx, m, "scheduled", nil, by)
+		if err != nil {
+			return none, err
+		}
+		list = append(list, n)
+	}
+	return s.Runner.StartBatch(ctx, tx, jobs.NewBatch{Kind: jobs.GroupBackup, GroupID: g.ID, Label: g.Name, Jobs: list}, by)
+}

@@ -1,0 +1,275 @@
+package volume
+
+import (
+	"archive/tar"
+	"bufio"
+	"compress/gzip"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"syscall"
+	"time"
+)
+
+// A restore first unpacks next to the files in use, in newDir. The swap then
+// only renames, so the server is down for a moment, and the files from before
+// wait in oldDir until the server has started with the new ones. If swapMark
+// exists, everything outside restoreDir is from the backup.
+const (
+	restoreDir = ".craftmatrix-restore"
+	newDir     = restoreDir + "/new"
+	oldDir     = restoreDir + "/old"
+	swapMark   = restoreDir + "/swapped"
+)
+
+// archive writes the whole volume to file as a compressed tar, and returns the
+// size of the files in it. Files can change and disappear meanwhile.
+func archive(root *os.Root, file string) (size int64, err error) {
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	b := bufio.NewWriterSize(f, 1<<20)
+	z, _ := gzip.NewWriterLevel(b, gzip.BestSpeed) // worlds are already compressed
+	t := tar.NewWriter(z)
+	if err := pack(root, t, ".", &size); err != nil {
+		return 0, err
+	}
+	return size, errors.Join(t.Close(), z.Close(), b.Flush(), f.Sync())
+}
+
+func gone(err error) bool { return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) }
+
+// entries lists a folder without following a link.
+func entries(root *os.Root, dir string) ([]fs.DirEntry, error) {
+	d, err := root.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	return d.ReadDir(-1)
+}
+
+func pack(root *os.Root, t *tar.Writer, dir string, size *int64) error {
+	list, err := entries(root, dir)
+	if dir != "." && gone(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range list {
+		p := path.Join(dir, e.Name())
+		if p == restoreDir {
+			continue
+		}
+		info, err := root.Lstat(p)
+		if gone(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		switch {
+		case info.IsDir():
+			if err := header(t, p+"/", info, ""); err != nil {
+				return err
+			}
+			err = pack(root, t, p, size)
+		case info.Mode()&fs.ModeSymlink != 0:
+			var link string
+			if link, err = root.Readlink(p); err == nil {
+				err = header(t, p, info, link)
+			}
+		case info.Mode().IsRegular():
+			err = packFile(root, t, p, size)
+		}
+		if err != nil && !gone(err) {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+	}
+	return nil
+}
+
+func header(t *tar.Writer, name string, info fs.FileInfo, link string) error {
+	h, err := tar.FileInfoHeader(info, link)
+	if err != nil {
+		return err
+	}
+	// The names belong to the image that the tool runs in, so only the numbers count.
+	h.Name, h.Uname, h.Gname = name, "", ""
+	return t.WriteHeader(h)
+}
+
+func packFile(root *os.Root, t *tar.Writer, p string, size *int64) error {
+	f, err := root.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if errors.Is(err, syscall.ELOOP) {
+		return nil // became a link just now
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return err
+	}
+	if err := header(t, p, info, ""); err != nil {
+		return err
+	}
+	*size += info.Size()
+	// A log can grow while it is read, and a file can get shorter. The archive
+	// needs exactly the size that it was told.
+	n, err := io.Copy(t, io.LimitReader(f, info.Size()))
+	if err == nil && n < info.Size() {
+		_, err = io.CopyN(t, zeros{}, info.Size()-n)
+	}
+	return err
+}
+
+type zeros struct{}
+
+func (zeros) Read(b []byte) (int, error) { clear(b); return len(b), nil }
+
+// unpack writes the archive to newDir. A damaged archive fails here, before
+// anything in use has changed.
+func unpack(root *os.Root, file string) error {
+	if err := root.RemoveAll(restoreDir); err != nil {
+		return err
+	}
+	if err := errors.Join(root.Mkdir(restoreDir, 0o700), root.Mkdir(newDir, 0o700)); err != nil {
+		return err
+	}
+	to, err := root.OpenRoot(newDir)
+	if err != nil {
+		return err
+	}
+	defer to.Close()
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	z, err := gzip.NewReader(bufio.NewReaderSize(f, 1<<20))
+	if err != nil {
+		return err
+	}
+	t := tar.NewReader(z)
+	for {
+		h, err := t.Next()
+		if err == io.EOF {
+			break
+		}
+		if err == nil {
+			err = unpackOne(to, t, h)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	// The end of the compressed stream holds its checksum.
+	if _, err := io.Copy(io.Discard, z); err != nil {
+		return err
+	}
+	syscall.Sync()
+	return nil
+}
+
+func unpackOne(to *os.Root, t *tar.Reader, h *tar.Header) (err error) {
+	name, mode := path.Clean(h.Name), h.FileInfo().Mode()
+	switch h.Typeflag {
+	case tar.TypeDir:
+		err = to.MkdirAll(name, 0o700)
+	case tar.TypeSymlink:
+		if err = to.Symlink(h.Linkname, name); err == nil {
+			err = to.Lchown(name, h.Uid, h.Gid)
+		}
+		return err
+	case tar.TypeReg:
+		var f *os.File
+		if f, err = to.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
+			return err
+		}
+		_, err = io.Copy(f, t)
+		err = errors.Join(err, f.Close())
+	default:
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// The owner first, because changing it can drop bits of the mode.
+	if err := errors.Join(to.Lchown(name, h.Uid, h.Gid), to.Chmod(name, mode.Perm()|mode&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky))); err != nil {
+		return err
+	}
+	return to.Chtimes(name, time.Now(), h.ModTime)
+}
+
+// move renames everything in one folder into another.
+func move(root *os.Root, from, to string) error {
+	list, err := entries(root, from)
+	if err != nil {
+		return err
+	}
+	for _, e := range list {
+		if from == "." && e.Name() == restoreDir {
+			continue
+		}
+		if err := root.Rename(path.Join(from, e.Name()), path.Join(to, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// swap puts the unpacked files in place of those in use.
+func swap(root *os.Root) error {
+	if _, err := root.Stat(newDir); err != nil {
+		return err
+	}
+	if err := errors.Join(root.Mkdir(oldDir, 0o700), move(root, ".", oldDir)); err != nil {
+		return err
+	}
+	syscall.Sync()
+	if err := root.WriteFile(swapMark, nil, 0o600); err != nil {
+		return err
+	}
+	syscall.Sync()
+	err := move(root, newDir, ".")
+	syscall.Sync()
+	return err
+}
+
+// unswap brings the files from before back, from any point that unpack or swap
+// got to, and also after it was interrupted itself.
+func unswap(root *os.Root) error {
+	if _, err := root.Lstat(swapMark); err == nil {
+		list, err := entries(root, ".")
+		if err != nil {
+			return err
+		}
+		for _, e := range list {
+			if e.Name() != restoreDir {
+				if err := root.RemoveAll(e.Name()); err != nil {
+					return err
+				}
+			}
+		}
+		syscall.Sync()
+		if err := root.Remove(swapMark); err != nil {
+			return err
+		}
+		syscall.Sync()
+	} else if !gone(err) {
+		return err
+	}
+	if err := move(root, oldDir, "."); err != nil && !gone(err) {
+		return err
+	}
+	syscall.Sync()
+	return root.RemoveAll(restoreDir)
+}

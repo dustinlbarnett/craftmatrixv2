@@ -29,7 +29,7 @@ Options of `sudo sh install.sh`:
 | `--enroll-again` | Drop the certificate and ask for a new token |
 | `--yes` | Do not ask. The token is then the first line of standard input |
 
-To remove the agent, run `sudo craftmatrix-agent uninstall`. Worlds and stored logs stay unless `--delete-data` is added.
+To remove the agent, run `sudo craftmatrix-agent uninstall`. Worlds, backups and stored logs stay unless `--delete-data` is added.
 
 ### What it changes
 

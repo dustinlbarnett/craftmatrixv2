@@ -150,6 +150,28 @@ test("restarts, stops and starts a server", async () => {
   await expect(ui.button("Restart")).toBeEnabled({ timeout: 4 * 60_000 });
 });
 
+test("backs a running server up, and restores it", async () => {
+  const server = page.url();
+  await openTab("Backups");
+  await ui.button("Back up now").click();
+  await ui.field(/^Note/).fill("From the test");
+  await ui.button("Back up").click();
+  const made = ui.row(/From the test/);
+  await expect(made.getByRole("button", { name: /^Restore/ })).toBeVisible({ timeout: 4 * 60_000 });
+  await made.getByRole("button", { name: /^Restore/ }).click();
+  await ui.field("Type survival to confirm").fill("survival");
+  await ui.button("Replace the files").click();
+  await expect(ui.text("Everything is done.")).toBeVisible({ timeout: 6 * 60_000 });
+  await page.goto(server);
+  await expect(ui.button("Restart")).toBeEnabled();
+  await openTab("Backups");
+  for (const row of [made, ui.row(/Before a restore/)]) {
+    await row.getByRole("button", { name: /^Delete/ }).click();
+    await ui.button("Delete for good").click();
+    await expect(row).toBeHidden();
+  }
+});
+
 test("changes settings, and shows files, logs and performance", async () => {
   await openTab("Settings");
   await ui.field("Welcome message (optional)").fill("Hello from the test");

@@ -172,6 +172,14 @@ func (o *Ops) pingAll(ctx context.Context) {
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
+			if _, busy := o.volumes.Load(r.Spec.VolumeName); r.SavesPaused && !busy {
+				// The agent or the server went away during a backup.
+				c, cancel := context.WithTimeout(ctx, 5*time.Second)
+				if o.resumeSaving(c, r.ID) == nil {
+					slog.Info("the server saves its world again after an interrupted backup", "name", r.Spec.Name)
+				}
+				cancel()
+			}
 			name := containerName(r.ID)
 			c, err := o.engine.Inspect(ctx, name)
 			if err != nil || !c.State.Running {

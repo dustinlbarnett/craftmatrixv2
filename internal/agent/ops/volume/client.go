@@ -35,14 +35,14 @@ type Volume struct {
 	Image string
 }
 
-func (c *Client) container(ctx context.Context, v Volume, command string) (string, error) {
+func (c *Client) container(ctx context.Context, v Volume, binds ...string) (string, error) {
 	name := fmt.Sprintf("cm-tool-%d", time.Now().UnixNano())
 	return name, c.Engine.Create(ctx, name, map[string]any{
-		"Image": v.Image, "Entrypoint": []string{"/craftmatrix-agent"}, "Cmd": []string{command},
+		"Image": v.Image, "Entrypoint": []string{"/craftmatrix-agent"}, "Cmd": []string{ToolCommand},
 		"User": "0:0", "WorkingDir": "/", "Labels": map[string]string{ToolLabel: c.Owner},
 		"Healthcheck": map[string]any{"Test": []string{"NONE"}},
 		"HostConfig": map[string]any{
-			"Binds":       []string{c.Binary + ":/craftmatrix-agent:ro", v.Name + ":" + dataDir},
+			"Binds":       append([]string{c.Binary + ":/craftmatrix-agent:ro", v.Name + ":" + dataDir}, binds...),
 			"NetworkMode": "none",
 			"CapDrop":     []string{"ALL"},
 			"CapAdd":      []string{"CHOWN", "DAC_OVERRIDE", "FOWNER"},
@@ -59,10 +59,38 @@ func (c *Client) remove(name string) {
 }
 
 // Do performs one request. blobs maps names used in Write.Blob to host files.
-func (c *Client) Do(ctx context.Context, v Volume, in Request, blobs map[string]string) (out Response, err error) {
+func (c *Client) Do(ctx context.Context, v Volume, in Request, blobs map[string]string) (Response, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	name, err := c.container(ctx, v, ToolCommand)
+	return c.run(ctx, v, in, blobs)
+}
+
+// backupFile is where the tool finds the archive that it writes or reads.
+const (
+	backupFile = "/craftmatrix-backup"
+	backupTime = 6 * time.Hour
+)
+
+// Archive writes the whole volume to a file on the host, which must exist, and
+// returns the size of the files in it.
+func (c *Client) Archive(ctx context.Context, v Volume, file string) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, backupTime)
+	defer cancel()
+	out, err := c.run(ctx, v, Request{Op: "archive", File: backupFile}, nil, file+":"+backupFile)
+	return out.Bytes, err
+}
+
+// Unpack writes such a file into the volume, next to the files in use. The
+// requests swap, unswap and clean go on from there.
+func (c *Client) Unpack(ctx context.Context, v Volume, file string) error {
+	ctx, cancel := context.WithTimeout(ctx, backupTime)
+	defer cancel()
+	_, err := c.run(ctx, v, Request{Op: "unpack", File: backupFile}, nil, file+":"+backupFile+":ro")
+	return err
+}
+
+func (c *Client) run(ctx context.Context, v Volume, in Request, blobs map[string]string, binds ...string) (out Response, err error) {
+	name, err := c.container(ctx, v, binds...)
 	if err != nil {
 		return out, err
 	}
@@ -138,7 +166,7 @@ func jobTar(w io.Writer, request []byte, blobs map[string]string) error {
 // host. The caller must have checked every path, link and size in it. Owner
 // and mode come from the stream.
 func (c *Client) PutTar(ctx context.Context, v Volume, r io.Reader) error {
-	name, err := c.container(ctx, v, ToolCommand) // never started
+	name, err := c.container(ctx, v) // never started
 	if err != nil {
 		return err
 	}
