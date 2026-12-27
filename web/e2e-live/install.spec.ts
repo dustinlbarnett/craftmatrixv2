@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { Console } from "../e2e/console";
 import { addressOf, codeFor, onHost, ping, run } from "./lab";
@@ -158,11 +159,37 @@ test("changes settings, and shows files, logs and performance", async () => {
   await expect(ui.button("Restart")).toBeDisabled();
   await expect(ui.button("Restart")).toBeEnabled({ timeout: 4 * 60_000 });
   await openTab("Files");
-  await expect(ui.link("config/paper-global.yml")).toBeVisible();
+  await ui.link("config").click();
+  await expect(ui.link("paper-global.yml")).toBeVisible();
   await openTab("Logs");
   await expect(page.getByRole("log", { name: "Log of survival" })).toContainText("[init]");
   await openTab("Performance");
   await expect(page.getByRole("img", { name: /^Memory over time/ })).toBeVisible({ timeout: 3 * 60_000 });
+});
+
+test("uploads, edits, downloads and deletes files", async () => {
+  await openTab("Files");
+  await ui.menu("New", "New folder");
+  await ui.field("Name").fill("kits");
+  await ui.button("Create folder").click();
+  await expect(ui.text("This folder is empty")).toBeVisible();
+  const large = Buffer.alloc(20 * 1024 * 1024, "0123456789abcdef-");
+  const chooser = page.waitForEvent("filechooser");
+  await ui.menu("Upload", "Upload files");
+  await (await chooser).setFiles([{ name: "large.bin", mimeType: "application/octet-stream", buffer: large }, { name: "start.yml", mimeType: "text/plain", buffer: Buffer.from("kit: 1\n") }]);
+  await expect(ui.text("Uploaded 2 files")).toBeVisible();
+  const download = page.waitForEvent("download");
+  await ui.menu("Actions for large.bin", "Download");
+  expect(readFileSync(await (await download).path()).equals(large)).toBe(true);
+  await ui.link("start.yml").click();
+  await ui.field("Text of kits/start.yml").fill("kit: 2");
+  await ui.button("Save now").click();
+  await expect(ui.button("Previous")).toBeVisible();
+  await ui.link("All files").click();
+  await ui.menu("Actions for kits", "Delete");
+  await ui.field("Type kits to confirm").fill("kits");
+  await ui.button("Delete").click();
+  await expect(ui.link("kits")).toBeHidden();
 });
 
 test("servers come back after their host restarts", async () => {
