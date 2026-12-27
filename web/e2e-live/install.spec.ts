@@ -138,6 +138,27 @@ test("deploys a proxy, a server beside it and one on the other host", async () =
   await expect(ping(await addressOf("two"), 25600)).rejects.toThrow();
 });
 
+test("updates an outdated agent, and leaves its servers alone", async () => {
+  const started = () => onHost("one", "docker inspect -f '{{.State.StartedAt}}' $(docker ps -q)");
+  const before = await started();
+  // The same program under an older version of the same length, as if it was installed a while ago.
+  const version = (await onHost("one", "craftmatrix-agent version")).trim();
+  const older = version.replace(/\d/, "0").replace(/\.\d/, ".0");
+  expect(older).not.toBe(version);
+  await onHost("one", `sed -i 's/${version.replaceAll(".", "\\.")}/${older}/g' /usr/local/bin/craftmatrix-agent && systemctl restart craftmatrix-net craftmatrix-agent`);
+  expect((await onHost("one", "craftmatrix-agent version")).trim()).toBe(older);
+  await page.goto("/hosts");
+  await ui.link("one").click();
+  await ui.button("Update agent").click({ timeout: 60_000 });
+  await ui.dialog(/Update the agent/).getByRole("button", { name: "Update agent" }).click();
+  await expect(ui.text(`Updating the agent to ${version}`)).toBeVisible();
+  await expect(page.getByRole("definition").filter({ hasText: version })).toBeVisible({ timeout: 3 * 60_000 });
+  await expect(ui.text("Updating the agent")).toBeHidden({ timeout: 60_000 });
+  await expect(ui.text("The agent was not updated")).toBeHidden();
+  expect((await onHost("one", "craftmatrix-agent version")).trim()).toBe(version);
+  expect(await started()).toBe(before);
+});
+
 test("restarts, stops and starts a server", async () => {
   await page.goto("/servers");
   await ui.link("survival").click();

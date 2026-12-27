@@ -24,6 +24,8 @@ type row struct {
 	PortMin, PortMax                     int
 	Status                               string
 	AgentVersion                         *string
+	AgentArch                            *string
+	AgentUpdate                          *agentUpdate
 	Checks                               json.RawMessage
 	Engine, EngineVersion                *string
 	Rootless                             *bool
@@ -41,7 +43,7 @@ type row struct {
 
 const selectHosts = `SELECT h.id, h.name, h.agent_address, h.agent_port, h.network_mode, h.private_address,
 	h.wireguard_public_key, h.wireguard_endpoint, h.network_revision, h.backend_port_min, h.backend_port_max,
-	h.status, h.agent_version, h.checks, h.engine, h.engine_version, h.rootless,
+	h.status, h.agent_version, h.agent_arch, h.agent_update, h.checks, h.engine, h.engine_version, h.rootless,
 	h.cpu_count, h.memory_total_mb, h.memory_free_mb, h.disk_total_mb, h.disk_free_mb, h.used_ports, h.last_seen_at,
 	t.expires_at, t.last_tried_at, t.last_error,
 	(SELECT coalesce(sum(r.memory_mb), 0)::integer FROM instances i CROSS JOIN LATERAL (
@@ -76,6 +78,7 @@ func (s *Service) viewOf(r *row, networks map[string]networkConfig) obj {
 	v := obj{"id": r.ID, "name": r.Name, "agent_address": r.Address, "agent_port": r.Port, "private_address": r.Private,
 		"backend_port_min": r.PortMin, "backend_port_max": r.PortMax, "status": r.Status, "last_seen_at": utc(r.LastSeen),
 		"agent_version": r.AgentVersion, "agent_outdated": outdated(r.AgentVersion, s.Version), "checks": r.Checks,
+		"agent_updatable": r.AgentArch != nil, "agent_update": nil,
 		"enrollment": r.enrollment(time.Now()), "engine": nil, "capacity": nil, "usage": nil}
 	network := obj{"mode": r.Mode, "public_key": r.PublicKey, "endpoint": nil, "up_to_date": true}
 	if r.Mode == "wireguard" {
@@ -86,6 +89,9 @@ func (s *Service) viewOf(r *row, networks map[string]networkConfig) obj {
 	v["network"] = network
 	if r.Engine != nil {
 		v["engine"] = obj{"name": r.Engine, "version": r.EngineVersion, "rootless": r.Rootless}
+	}
+	if u := r.AgentUpdate; u != nil {
+		v["agent_update"] = obj{"state": u.State, "version": u.Version, "message": u.Message, "started_at": u.StartedAt.UTC()}
 	}
 	if r.CPU != nil {
 		v["capacity"] = obj{"cpu_count": r.CPU, "memory_total_mb": r.MemoryTotal, "memory_free_mb": r.MemoryFree, "memory_allocated_mb": r.Allocated,

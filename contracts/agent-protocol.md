@@ -32,11 +32,21 @@ Certificates last 90 days, and the control plane renews them through `/certifica
 - **Command.** It downloads `install.sh` to a file, compares it with the SHA-256 in the command, and only then runs it. Example:
 
   ```
-  curl -fsSLO https://panel.example/api/v1/install/install.sh && echo "<sha256>  install.sh" | sha256sum -c && sudo sh install.sh --from https://panel.example --network wireguard --subnet 10.213.0.0/24
+  curl -fsSLO https://panel.example/api/v1/install/install.sh && echo "<sha256>  install.sh" | sha256sum -c && sudo sh install.sh --from https://panel.example --control-plane-ca <sha256> --network wireguard --subnet 10.213.0.0/24
   ```
 - **Agent file.** `install.sh` contains the SHA-256 of each agent file and refuses any other.
 - **Repeating.** Running it again repairs or updates an enrolled agent, keeps its certificate and WireGuard key, and does not ask for a token.
 - **Checks.** Problems found before the agent runs appear in the terminal only. The agent repeats the checks at each start and once a day, and returns them as `checks` in its status. `memory_limits` is `warn` when the engine cannot enforce them, which happens on rootless Podman without cgroups v2 delegation.
+
+### Updates
+
+An Admin starts an update in the console with `updateAgent`. The control plane sends the program that it also offers for downloads.
+
+- **Trust.** The key of the CA signs the update's id, version, processor type, SHA-256 and time. The root helper checks the signature by itself, because the agent has no right to replace itself. It knows the CA from the option `--control-plane-ca` of the install command, which the installer stores where only root can change it. A signature is good for one hour, and an id for one update, so an old version cannot be brought back with an old request.
+- **Hosts from before.** Without that option, the status has no `update`, and the install command has to run once more.
+- **Order.** The agent stores the program first. It then refuses new operations, or refuses the update with `operation_running` if one runs. The helper checks the program and starts `craftmatrix-update`, a systemd unit of its own, because both services restart.
+- **Installation.** The old agent program runs the installer of the new one, with the settings that the host has. If that fails or the new agent does not listen, it puts back the old program, settings and services, and starts them.
+- **Result.** `update.last` in the status is `running`, `succeeded` or `failed` with a reason. The control plane gives up after 15 minutes without one.
 
 ### WireGuard between hosts
 

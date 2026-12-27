@@ -4,7 +4,7 @@ import { jobNames } from "../words";
 export const actions: Record<string, string> = {
   createFirstAdmin: "Create first admin", login: "Sign in", logout: "Sign out", changeOwnPassword: "Change own password",
   confirmMfaEnrollment: "Set up sign-in codes", createUser: "Create user", updateUser: "Change user", deleteUser: "Delete user", resetUserCredentials: "Reset sign-in",
-  createHost: "Add host", updateHost: "Change host", deleteHost: "Remove host", renewEnrollmentToken: "Create host token", enrollHost: "Connect host", updateWireguardSettings: "Change private network",
+  createHost: "Add host", updateHost: "Change host", deleteHost: "Remove host", renewEnrollmentToken: "Create host token", enrollHost: "Connect host", updateAgent: "Update agent", updateWireguardSettings: "Change private network",
   approveImage: "Approve image", deleteImage: "Remove image", createTemplate: "Create template", replaceTemplate: "Change template", archiveTemplate: "Remove template",
   deployInstance: "Deploy server", removeInstance: "Remove server", startInstance: "Start server", stopInstance: "Stop server", restartInstance: "Restart server", killInstance: "Force kill server",
   setInstanceExposure: "Change how players join", saveInstanceSettings: "Save settings", discardInstanceSettings: "Drop waiting settings", changePlayers: "Change player lists", changeSharedPlayers: "Change bans or whitelist for all servers",

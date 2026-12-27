@@ -7,7 +7,7 @@ Each feature from phases 1 and 2 of the design, with the API operation, agent ca
 | Feature | API operations | Agent | Stored data |
 | --- | --- | --- | --- |
 | Host enrollment and private network | `createHost`, `renewEnrollmentToken`, `enrollHost`, `updateHost`, `deleteHost`, `getWireguardSettings`, `updateWireguardSettings` | `beginEnrollment`, `completeEnrollment`, `requestCertificateRenewal`, `installCertificate`, `configureNetwork` | `hosts`, `wireguard_settings`, `host_enrollment_tokens`, `agent_certificates` |
-| Agent installer, updates and host checks | `getInstallCommand`, `downloadInstallFile`, `getHost` | `getStatus` | `hosts` |
+| Agent installer, updates and host checks | `getInstallCommand`, `downloadInstallFile`, `updateAgent`, `getHost` | `updateAgent`, `getStatus` | `hosts` |
 | Inventory | `listHosts`, `getHost`, `listInstances`, `getInstance`, `listVolumes` | `getStatus` | `hosts`, `instances`, `instance_ports`, `volumes` |
 | Status and live updates | `streamEvents`, `getInstance`, `getHost` | `getStatus` | `instances`, `hosts` |
 | First sign-in and local accounts | `getSetupStatus`, `createFirstAdmin`, `login`, `logout`, `getSession`, `changeOwnPassword`, `listUsers`, `createUser`, `updateUser`, `deleteUser`, `resetUserCredentials` | None needed | `users`, `sessions`, `login_throttles` |

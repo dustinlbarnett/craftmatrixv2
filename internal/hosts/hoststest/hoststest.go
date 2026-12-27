@@ -40,15 +40,24 @@ type Agent struct {
 
 // FreePort returns a port on 127.0.0.1 that nothing uses. Linux gives outgoing
 // connections ports from 32768 on, so one from there could be taken again
-// before the agent listens on it.
+// before the agent listens on it. Until the test ends, the UDP port with the
+// same number is held, so that no other test gets this port, also not in
+// another process.
 func FreePort(t testing.TB) int {
 	t.Helper()
 	for range 100 {
 		port := 20000 + rand.IntN(12000)
-		if l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port)); err == nil {
+		addr := "127.0.0.1:" + strconv.Itoa(port)
+		claim, err := net.ListenPacket("udp", addr)
+		if err != nil {
+			continue
+		}
+		if l, err := net.Listen("tcp", addr); err == nil {
 			l.Close()
+			t.Cleanup(func() { claim.Close() })
 			return port
 		}
+		claim.Close()
 	}
 	t.Fatal("no free port")
 	return 0
@@ -58,12 +67,19 @@ func FreePort(t testing.TB) int {
 // the test.
 func Start(t testing.TB, port int, token string) *Agent {
 	t.Helper()
+	return StartWith(t, port, token, 20*time.Millisecond)
+}
+
+// StartWith is Start with another time for each step of a job. A test that must
+// see a job while it runs needs a slow agent, or it can look too late.
+func StartWith(t testing.TB, port int, token string, step time.Duration) *Agent {
+	t.Helper()
 	bin, err := build()
 	if err != nil {
 		t.Fatal(err)
 	}
 	a := &Agent{Port: port, control: "127.0.0.1:" + strconv.Itoa(FreePort(t))}
-	a.cmd = exec.Command(bin, "-listen", "127.0.0.1:"+strconv.Itoa(port), "-control", a.control, "-token", token, "-step", "20ms")
+	a.cmd = exec.Command(bin, "-listen", "127.0.0.1:"+strconv.Itoa(port), "-control", a.control, "-token", token, "-step", step.String())
 	a.cmd.Stderr = os.Stderr // says why it ended, if it does
 	if err := a.cmd.Start(); err != nil {
 		t.Fatal(err)

@@ -5,7 +5,7 @@ import {
   Button, ChoiceField, CopyText, FieldRow, Form, FormActions, LinkButton, List, Notice, NumberField, Page, Section, Stack, Status, Text, TextField, TextLink, Time, WizardSteps,
 } from "@/components";
 import { HostWarnings } from "./HostsPage";
-import { InstallCommand } from "./HostPage";
+import { InstallCommand } from "./AgentUpdate";
 
 type Enrollment = Schema["HostEnrollment"];
 const parent = { to: "/hosts", label: "Hosts" };

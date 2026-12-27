@@ -437,6 +437,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 	h["renewEnrollmentToken"] = func(q *req) any { return m.openEnrollment(q, m.find("hosts", q.id())) }
 	m.wireguardHandlers(h)
 	h["getInstallCommand"] = func(q *req) any { return m.installCommand(q.Request, m.find("hosts", q.id())) }
+	h["updateAgent"] = m.updateAgent
 	h["downloadInstallFile"] = func(*req) any { return nil } // served by m.installFile
 	h["enrollHost"] = func(q *req) any {
 		host := m.find("hosts", q.id())

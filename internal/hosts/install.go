@@ -11,12 +11,15 @@ import (
 
 	"craftmatrix/internal/platform/db"
 	"craftmatrix/internal/platform/httpapi"
+	"craftmatrix/pkg/enroll"
 )
 
 const installScript = "install.sh"
 
 // installFiles are the names that downloadInstallFile accepts.
-var installFiles = []string{installScript, "craftmatrix-agent-linux-amd64", "craftmatrix-agent-linux-arm64", bundle("amd64"), bundle("arm64")}
+var installFiles = []string{installScript, program("amd64"), program("arm64"), bundle("amd64"), bundle("arm64")}
+
+func program(arch string) string { return "craftmatrix-agent-linux-" + arch }
 
 func bundle(arch string) string { return "craftmatrix-install-" + arch + ".tar.gz" }
 
@@ -55,7 +58,7 @@ func (s *Service) commandFor(q *httpapi.Request, tx db.Querier, hostID string) (
 	if err != nil {
 		return nil, err
 	}
-	options := "--network " + mode
+	options := "--control-plane-ca " + enroll.Fingerprint(s.CA.Cert) + " --network " + mode
 	if mode == "wireguard" {
 		options += " --subnet " + subnet.String()
 	} else if private != nil {

@@ -19,6 +19,7 @@ Host enrollment, certificates, inventory, the WireGuard host list and status col
 - **Enrollment** is tried every 5 seconds while a token is open. The signed certificate and the WireGuard key are stored before the agent gets the certificate. If the control plane stops right after, the agent proves with that certificate that it is enrolled.
 - **Certificates** are checked against `agent_certificates` at each connection, so a revoked or unknown one is refused. They are renewed 30 days before they end, and the old one is revoked once the agent uses the new one.
 - **Status** is read every 10 seconds. After 30 seconds without an answer the host is `offline` and its instances are `unknown`. A report from before the end of a job never overwrites the state after it.
+- **Agent updates** (`updateAgent`): the request only stores `hosts.agent_update`. The program is then sent in the background, signed with the key of the CA, and the next status reports tell how it went. The column is null again after a success. An update whose end nobody reports fails after 15 minutes.
 - **WireGuard**: the revision of the host list is a hash of its content. A host with another revision gets the new list after its next status.
 
 `ca.pem` in the data directory holds the certificate authority and its key. Without it, every host must be enrolled again.

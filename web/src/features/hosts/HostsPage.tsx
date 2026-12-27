@@ -4,6 +4,7 @@ import { useMay } from "@/app/session";
 import { Card, Columns, EmptyState, LinkButton, Notice, Page, Section, Stack, Text } from "@/components";
 import { count } from "@/lib/format";
 import { QueryView } from "../QueryView";
+import { AgentNotice } from "./AgentUpdate";
 import { engineText, HostMeters, HostStatus, lowDisk, MemoryUse } from "./HostParts";
 
 export function HostsPage() {
@@ -45,7 +46,7 @@ export function HostWarnings({ host }: { host: Schema["Host"] }) {
   return (
     <>
       {lowDisk(host) && <Notice tone="bad" title="Under 2 GB of disk left">New log lines are not kept until there is more space.</Notice>}
-      {host.agent_outdated && <Notice tone="warn">The agent is older than the control plane. Update it with the install command.</Notice>}
+      <AgentNotice host={host} />
       {problems.map((c) => <Notice key={c.name} tone={c.result === "fail" ? "bad" : "warn"}>{c.message}</Notice>)}
     </>
   );
