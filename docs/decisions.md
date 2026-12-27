@@ -5,6 +5,7 @@
 - Go for the API and the host agent, React for the web UI, PostgreSQL for data.
 - Paper is the recommended server. Fabric and Forge 1.14 or newer are also supported, because they work with a Velocity proxy. Vanilla is not supported.
 - Velocity is the only proxy type.
+- Every account needs an authenticator app. A person can trust a browser for 30 days, which then asks only for the password. Signing in again does not extend that.
 - Hosts connect through WireGuard unless they already share a private network.
 - Deleted data can be restored for 7 days.
 - Servers and proxies are backed up on demand and on a schedule, while they run. They are kept on the host of the server, and an Admin can download them.

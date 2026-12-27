@@ -14,6 +14,7 @@ export function AccountPage() {
   const change = useAction(() => call(api.PUT("/auth/password", { body: { current_password: current, new_password: next } })), {
     quiet: true, done: "Password changed. Your other devices are signed out", onSuccess: () => { setCurrent(""); setNext(""); },
   });
+  const forget = useAction(() => call(api.DELETE("/auth/trusted-devices")), { done: "All your devices ask for a code at the next sign-in" });
   return (
     <Page title="Your account">
       <Section title={user.username}>
@@ -22,7 +23,10 @@ export function AccountPage() {
       <Section title="Color theme" description="The colors of Minecraft biomes. Each works in light and dark mode, and your choice is saved in this browser.">
         <ChoiceField label="Theme" value={theme} onChange={setTheme} inline options={themes.map((t) => ({ value: t.name, label: t.label, preview: <ThemePreview theme={t.name} /> }))} />
       </Section>
-      <Section title="Change password" description="This signs you out on your other devices. If you get a new phone, ask an admin to reset your sign-in codes.">
+      <Section title="Trusted devices" description="Devices you chose to trust ask only for your password for 30 days. If you lost one or trusted it by mistake, forget them all and change your password.">
+        <FormActions><Button busy={forget.isPending} onClick={() => forget.mutate()}>Forget trusted devices</Button></FormActions>
+      </Section>
+      <Section title="Change password" description="This signs you out on your other devices, and they ask for a code again. If you get a new phone, ask an admin to reset your sign-in codes.">
         <Form onSubmit={() => change.mutate()}>
           <TextField label="Current password" type="password" value={current} onChange={setCurrent} autoComplete="current-password" required />
           <NewPassword value={next} onChange={setNext} />

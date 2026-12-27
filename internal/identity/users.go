@@ -156,6 +156,9 @@ func (s *Service) updateUser(q *httpapi.Request) (any, error) {
 			if err := endSessions(ctx, tx, a.id, nil); err != nil {
 				return err
 			}
+			if err := forgetDevices(ctx, tx, a.id, nil); err != nil {
+				return err
+			}
 		}
 		return e.Write(ctx, tx)
 	})
@@ -209,6 +212,9 @@ func (s *Service) resetUserCredentials(q *httpapi.Request) (any, error) {
 			}
 		}
 		if err := endSessions(ctx, tx, a.id, nil); err != nil {
+			return err
+		}
+		if err := forgetDevices(ctx, tx, a.id, nil); err != nil {
 			return err
 		}
 		// The person was locked out and now has a new password.

@@ -69,7 +69,7 @@ paths:
       x-min-role: public
       security: []
       summary: Check the password and set the session cookie
-      description: The session can only reach `/auth/*` until `next_step` is `none`. Repeated failures return 429 with `Retry-After`.
+      description: The session can only reach `/auth/*` until `next_step` is `none`. A trusted device skips `enter_mfa`. Repeated failures return 429 with `Retry-After`.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LoginRequest'}}}}
       responses:
         '200': {description: Password accepted, content: {application/json: {schema: {$ref: '#/components/schemas/Session'}}}}
@@ -81,7 +81,8 @@ paths:
       x-module: M1
       x-min-role: session
       summary: Finish sign-in with a TOTP or recovery code
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MfaCode'}}}}
+      description: With `trust_device`, the `cm_trusted_device` cookie lets this browser sign in with only the password for 30 days.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MfaVerification'}}}}
       responses:
         '200': {description: Signed in, content: {application/json: {schema: {$ref: '#/components/schemas/Session'}}}}
         default: {$ref: '#/components/responses/Error'}
@@ -104,6 +105,16 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MfaCode'}}}}
       responses:
         '200': {description: MFA is on, content: {application/json: {schema: {$ref: '#/components/schemas/RecoveryCodes'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/trusted-devices:
+    delete:
+      operationId: forgetTrustedDevices
+      tags: [identity]
+      x-module: M1
+      x-min-role: viewer
+      summary: Ask for a code again on all of your devices
+      responses:
+        '204': {description: No device is trusted}
         default: {$ref: '#/components/responses/Error'}
   /auth/session:
     get:
@@ -130,7 +141,7 @@ paths:
       tags: [identity]
       x-module: M1
       x-min-role: session
-      summary: Change your own password and end your other sessions
+      summary: Change your own password, end your other sessions and forget your other trusted devices
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordChange'}}}}
       responses:
         '204': {description: Changed}
@@ -183,7 +194,7 @@ paths:
       tags: [identity]
       x-module: M1
       x-min-role: admin
-      summary: Set a temporary password, optionally clear MFA, and end the user's sessions
+      summary: Set a temporary password, optionally clear MFA, end the user's sessions and forget their trusted devices
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialReset'}}}}
       responses:
         '204': {description: Reset}
@@ -1844,6 +1855,13 @@ components:
       additionalProperties: false
       required: [code]
       properties: {code: {type: string, description: Six digits or a recovery code}}
+    MfaVerification:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: {type: string, description: Six digits or a recovery code}
+        trust_device: {type: boolean, default: false, description: Do not ask this browser for a code for 30 days}
     MfaEnrollment:
       type: object
       required: [secret, otpauth_uri]

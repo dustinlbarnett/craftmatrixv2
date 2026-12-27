@@ -64,6 +64,7 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"verifyMfa":            s.verifyMfa,
 		"startMfaEnrollment":   s.startMfaEnrollment,
 		"confirmMfaEnrollment": s.confirmMfaEnrollment,
+		"forgetTrustedDevices": s.forgetTrustedDevices,
 		"getSession":           s.getSession,
 		"logout":               s.logout,
 		"changeOwnPassword":    s.changeOwnPassword,
@@ -76,7 +77,7 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 	}
 }
 
-// Run removes expired sessions and old throttle rows until ctx ends.
+// Run removes expired sessions, trusted devices and old throttle rows until ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
@@ -95,6 +96,9 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) cleanup(ctx context.Context) error {
 	now := s.Now()
 	if _, err := s.Pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at < $1 OR last_used_at < $2`, now, now.Add(-idleLife)); err != nil {
+		return err
+	}
+	if _, err := s.Pool.Exec(ctx, `DELETE FROM trusted_devices WHERE expires_at < $1`, now); err != nil {
 		return err
 	}
 	_, err := s.Pool.Exec(ctx, `DELETE FROM login_throttles

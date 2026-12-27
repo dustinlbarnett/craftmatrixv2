@@ -150,6 +150,7 @@ func TestEveryOperation(t *testing.T) {
 	if x := n.call("GET", "/auth/session", nil, 200); x["next_step"] != "none" {
 		t.Fatal(x)
 	}
+	n.call("DELETE", "/auth/trusted-devices", nil, 204)
 	n.call("DELETE", "/auth/session", nil, 204)
 	n.call("GET", "/auth/session", nil, 401)
 	c.call("PATCH", "/users/"+s(u, "id"), obj{"role": "operator"}, 200)

@@ -37,6 +37,7 @@ type mock struct {
 	step     time.Duration
 	t        map[string][]obj // table name to rows, oldest first
 	sessions map[string]*session
+	trusted  map[string]any    // value of a trusted device's cookie to the user id
 	failNext map[string]string // job type to error code
 	subs     map[chan string]bool
 	auditSeq int
@@ -298,6 +299,10 @@ func (m *mock) startSession(q *req, user obj) obj {
 	rand.Read(b)
 	tok := base64.RawURLEncoding.EncodeToString(b)
 	s := &session{user: user, csrf: newID()}
+	if c, err := q.Cookie("cm_trusted_device"); err == nil && m.trusted[c.Value] == user["id"] {
+		s.mfa = true
+		m.audit("user", user, "login", "user", user, "succeeded")
+	}
 	m.sessions[tok] = s
 	http.SetCookie(q.w, &http.Cookie{Name: "cm_session", Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	return m.view(s)
