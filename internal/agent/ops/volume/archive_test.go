@@ -57,7 +57,11 @@ func TestBackup(t *testing.T) {
 	}
 	long := strings.Repeat("very-long-name-", 15)
 	must(os.MkdirAll(dir+"/world/region", 0o750))
-	must(os.MkdirAll(dir+"/closed/empty", 0o500))
+	must(os.Mkdir(dir+"/closed", 0o700))
+	must(os.Mkdir(dir+"/closed/empty", 0o500))
+	if os.Getuid() == 0 { // like the tool, which can also write to a read-only folder
+		must(os.Chmod(dir+"/closed", 0o500))
+	}
 	must(os.WriteFile(dir+"/world/region/r.0.0.mca", []byte(strings.Repeat("chunk", 100000)), 0o640))
 	must(os.WriteFile(dir+"/world/"+long, []byte("x"), 0o600))
 	must(os.WriteFile(dir+"/Ünïcode \n name", []byte("y"), 0o755))
