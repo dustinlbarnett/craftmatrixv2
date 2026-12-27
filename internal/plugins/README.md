@@ -1,20 +1,21 @@
 # Plugin management (M9)
 
-Finds plugins and mods on Hangar, Modrinth and CurseForge, checks them, downloads them and sends the list of a server or proxy to its host.
+Finds plugins and mods on Hangar, Modrinth and CurseForge, checks them, downloads them and sends the list of a server or proxy to its host. Also manages the data packs and the resource pack of a server.
 
-Owns `plugin_sources`, `plugin_syncs` and `volume_plugins`.
+Owns `plugin_sources`, `plugin_syncs`, `volume_plugins`, `data_packs` and `resource_packs`.
 
 ## Interface
 
 ```go
-addons, err := plugins.New(plugins.Config{Pool: ..., Box: ..., Hub: ..., Runner: ..., Agents: ..., Dir: ..., UserAgent: ...})
+addons, err := plugins.New(plugins.Config{Pool: ..., Box: ..., Hub: ..., Runner: ..., Agents: ..., Dir: ..., UserAgent: ..., PlayerURL: ...})
+addons.Settings = servers // the lifecycle module, for the resource pack
 api.Handle(addons.Handlers()) // and Streams
 lifecycle.Config{Mods: addons, Plugins: addons, Started: addons.Started}
 inventory.Observe(addons.Observe)
 go addons.Run(ctx) // deletes old files and pictures
 ```
 
-`Dir` holds uploads and the mods for proxies for up to 24 hours, and pictures. Losing it only means an upload has to be repeated.
+`Dir` holds uploads and the mods for proxies for up to 24 hours, and pictures. Losing them only means an upload has to be repeated. `Dir/packs` holds the resource packs that players download, so back it up. `PlayerURL` is the address at which they do.
 
 ## Rules
 
@@ -39,6 +40,27 @@ go addons.Run(ctx) // deletes old files and pictures
 
 **Behind a proxy**, Fabric and Forge servers need a mod: FabricProxy-Lite or Proxy Compatible Forge, both from Modrinth with whatever they need. It is installed when the server joins and locked while it stays. When the server leaves, the mod is turned off. If no version fits, the server cannot join. A backup from before the server joined cannot be restored while it is behind the proxy, nor the other way round, because nobody could connect.
 
+## Packs
+
+Modrinth and CurseForge have both kinds. Hangar has none.
+
+**Data packs** (`packs.go`) are files in the `datapacks` folder of the main world. They go through the same operations of the agent as the file manager, so an older agent can do it too.
+
+- The folder is the truth. A pack that came with a world, a modpack or the file manager is listed as well. `data_packs` only holds where a pack came from, and counts as long as name and size of the file match.
+- A pack that is off has `.disabled` at the end of its name. A folder cannot be turned off.
+- The game turns on new packs by itself at the next start. A running server keeps what it has loaded.
+- Another version of a pack takes the place of the old one, and stays off if that was off.
+- Every pack is opened before it is sent, and needs a `pack.mcmeta`. What a pack needs is shown but not enforced.
+
+**The resource pack** (`resourcepacks.go`) is four entries of `server.properties`, kept in the settings of the server. So it waits, is applied and rolled back like any other setting.
+
+- Players get a pack from Modrinth straight from there. Uploads and packs from CurseForge are kept in `Dir/packs` under their SHA-1, and `downloadResourcePack` serves them without a sign-in.
+- Files that no server has used for 30 days are deleted.
+- The game refuses packs over 50 MB before 1.15, over 100 MB before 1.18 and over 250 MB since.
+- A server behind Velocity offers its own pack through the proxy.
+
+The check before a change of the Minecraft version covers plugins and mods, not packs.
+
 ## The three sites
 
 | | Hangar | Modrinth | CurseForge |
@@ -55,4 +77,4 @@ go addons.Run(ctx) // deletes old files and pictures
 
 `go test ./internal/plugins/` runs against real mock agents, the real lifecycle module and stand-ins for the three sites. It needs PostgreSQL 16 in `CRAFTMATRIX_TEST_DATABASE_URL`, and skips almost everything without it.
 
-`CRAFTMATRIX_LIVE_SITES=1 go test -v -run TestLiveSites ./internal/plugins/` asks the real Hangar and Modrinth and downloads a few files. CurseForge needs a key and has not been tried for real.
+`CRAFTMATRIX_LIVE_SITES=1 go test -v -run TestLiveSites ./internal/plugins/` asks the real Hangar and Modrinth and downloads a few files. CurseForge needs a key and has not been tried for real, neither for plugins nor for packs.

@@ -6,8 +6,8 @@ The API service. It wires together the control plane modules in `internal/`. Thi
 | --- | --- |
 | `CRAFTMATRIX_DATABASE_URL` | PostgreSQL 16. The schema is created and updated at the start |
 | `CRAFTMATRIX_PUBLIC_URL` | Address of the console, such as `https://panel.example`. Hosts download the installer from it, and alerts in Discord link to it |
-| `CRAFTMATRIX_INSTALL_URL` | Where hosts download the installer, if not at the public address. Plain HTTP is fine, because the install command has the checksum |
-| `CRAFTMATRIX_DATA_DIR` | Holds `secret.key` and `ca.pem`, created at the first start. Back both up with the database. Also holds the API's own log in `logs`, and in `plugins` uploads for a day and up to 200 MB of plugin pictures. Default `/var/lib/craftmatrix` |
+| `CRAFTMATRIX_INSTALL_URL` | Where hosts download the installer, if not at the public address. Plain HTTP is fine, because the install command has the checksum. Players also download resource packs from it, and the game server tells them the hash |
+| `CRAFTMATRIX_DATA_DIR` | Holds `secret.key` and `ca.pem`, created at the first start. Back both up with the database. Also holds the API's own log in `logs`, and in `plugins` uploads for a day, up to 200 MB of plugin pictures and the resource packs that players download. Back up `plugins/packs` too. Default `/var/lib/craftmatrix` |
 | `CRAFTMATRIX_INSTALL_DIR` | The files of `downloadInstallFile`. Default `/usr/share/craftmatrix/install` |
 | `CRAFTMATRIX_LISTEN` | Default `:8080` |
 | `CRAFTMATRIX_TRUSTED_PROXIES` | Networks of the reverse proxy, such as `172.16.0.0/12`. Without it, every sign-in seems to come from the proxy |

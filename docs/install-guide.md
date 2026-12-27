@@ -110,7 +110,7 @@ The console works behind Cloudflare's proxy, the orange cloud, and needs no sett
 
 - **Ports:** keep 80 and 443 open. Cloudflare and the renewal of the certificate need them.
 - **Players:** the address that players join with must stay **DNS only**, because this proxy does not carry Minecraft. Also give each game host its IP address in the console, and not a proxied name.
-- **Large files:** Cloudflare refuses [uploads over 100 MB](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/) with the Free and Pro plans. This affects single files in the file manager. Worlds and servers that you import are sent in smaller pieces, so they can be larger.
+- **Large files:** Cloudflare refuses [uploads over 100 MB](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/) with the Free and Pro plans. This affects single files in the file manager and uploaded packs. Worlds and servers that you import are sent in smaller pieces, so they can be larger.
 
 ### Install the console as an app
 
@@ -210,6 +210,15 @@ Open **Bans and whitelist** to ban a player everywhere, or to let someone join e
 - **Remove a name in the console, not in the game.** An unban in the game only lasts until that server starts again. Removing a name from the list for all servers removes it from every server.
 - **A ban in the game only counts on that server**, until you use it on all servers.
 
+## Add data packs and a resource pack
+
+Open a server and choose **Packs**. Browse Modrinth and CurseForge there, or upload a `.zip` file. Changes count from the next restart on.
+
+- **Data packs** change the game, and players need nothing for them. Turn one off to try the server without it. Some packs change the world for good, so back up first.
+- **The resource pack** changes how the game looks. Players are asked to download it when they join. A server offers one at a time, and you can require it.
+
+**Players need a way to the pack.** They get packs from Modrinth directly from there. Uploaded packs and those from CurseForge come from your control plane, so players must reach its address on port 80 or 443. The page shows which address that is. If only your own network reaches it, players elsewhere can only get packs from Modrinth. With a private certificate, players use plain HTTP on port 80, because the game refuses such a certificate. The game checks that the file is the right one.
+
 ## Back up your servers
 
 Open a server or proxy in the console and choose **Backups**, then **Back up now**. The backup holds the world, plugins and all other files. Players can go on playing while it is made.
@@ -283,7 +292,7 @@ If the control plane itself is down, or has no internet, it cannot tell you. For
 sudo ./craftmatrix backup
 ```
 
-This saves accounts, hosts, settings, history and all keys in one file in `backups/`. **Keep a copy on another machine, and keep it private.** Without the keys, you would have to connect every host again.
+This saves accounts, hosts, settings, history, the resource packs that players download and all keys in one file in `backups/`. **Keep a copy on another machine, and keep it private.** Without the keys, you would have to connect every host again.
 
 This backup does **not** contain worlds. [Back up your servers](#back-up-your-servers) as well.
 

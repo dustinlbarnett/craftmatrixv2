@@ -77,7 +77,7 @@ func (s *Service) forwarding(ctx context.Context, q db.Querier, t target) ([]ite
 		}
 		p := known[ids[n]]
 		p.ID = ids[n]
-		i := s.item("modrinth", p, pick, modPrefix)
+		i := s.item(target{}, "modrinth", p, pick, modPrefix)
 		if err := s.keepMod(ctx, &i, pick); err != nil {
 			return nil, err
 		}
@@ -104,7 +104,7 @@ func clone(list []item) []item {
 
 // keepMod downloads a file into the store and fills in its hash.
 func (s *Service) keepMod(ctx context.Context, i *item, r release) error {
-	got, err := s.files.download(ctx, s.modrinth.site(), "", r)
+	got, err := s.files.download(ctx, s.modrinth.site(), "", r, maxFile)
 	if err != nil {
 		return err
 	}

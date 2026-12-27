@@ -47,16 +47,18 @@ type mock struct {
 	subnet    string // WireGuard range
 	files     map[string]mocklog.Files
 	players   map[string]*mocklog.Players
-	archived  map[string]bool   // template ids
-	temporary map[string]bool   // ids of users who must choose a new password
-	plugins   map[string][]obj  // volume id to the plugins in use
-	staged    map[string]obj    // volume id to a change that is not in use
-	uploads   map[string]bool   // file name and SHA-256 of uploaded plugins
-	backedUp  map[string][]obj  // backup id to its plugins
-	backupOf  map[string]string // job id to the backup it makes
-	madeBy    map[string]any    // backup id to its schedule
-	copyOf    map[string]obj    // job id to the copy it makes
-	onDone    map[string]func() // job id to its effect on success
+	packs     map[string]map[string]obj // known data packs by file name
+	offered   map[string]obj            // resource packs by address, not by instance
+	archived  map[string]bool           // template ids
+	temporary map[string]bool           // ids of users who must choose a new password
+	plugins   map[string][]obj          // volume id to the plugins in use
+	staged    map[string]obj            // volume id to a change that is not in use
+	uploads   map[string]bool           // file name and SHA-256 of uploaded plugins
+	backedUp  map[string][]obj          // backup id to its plugins
+	backupOf  map[string]string         // job id to the backup it makes
+	madeBy    map[string]any            // backup id to its schedule
+	copyOf    map[string]obj            // job id to the copy it makes
+	onDone    map[string]func()         // job id to its effect on success
 
 	oldBuild    map[string]bool   // instance ids with a newer build of their software
 	image       map[string]string // instance id to an image that differs from the first one
@@ -232,7 +234,7 @@ func (m *mock) handler() (http.Handler, error) {
 	c.Authorize = m.authorize
 	mux := http.NewServeMux()
 	handlers := m.handlers()
-	streams := map[string]http.HandlerFunc{"streamEvents": m.events, "streamLogs": m.followLogs, "downloadLogs": m.downloadLogs, "downloadFile": m.downloadFile, "downloadBackup": m.downloadBackup, "downloadInstallFile": m.installFile, "getPluginPicture": m.pluginPicture}
+	streams := map[string]http.HandlerFunc{"streamEvents": m.events, "streamLogs": m.followLogs, "downloadLogs": m.downloadLogs, "downloadFile": m.downloadFile, "downloadBackup": m.downloadBackup, "downloadInstallFile": m.installFile, "getPluginPicture": m.pluginPicture, "downloadResourcePack": m.resourcePackFile}
 	for path, item := range c.Doc.Paths.Map() {
 		for method, op := range item.Operations() {
 			h := handlers[op.OperationID]

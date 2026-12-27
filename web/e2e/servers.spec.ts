@@ -38,8 +38,10 @@ test("explains a stop that failed", async ({ ui, page }) => {
   await expect(page.getByRole("log", { name: "Last log lines" })).toContainText("Simulated failure");
 });
 
-test("says so when a host is offline", async ({ ui }) => {
+test("says so when a host is offline", async ({ ui, page }) => {
+  const live = page.waitForResponse("**/api/v1/events"); // a change before that would go unseen
   await ui.enter(lobby);
+  await live;
   await expect(ui.button("Restart")).toBeEnabled();
   await ui.hostStatus(ids.hostA, "offline");
   await expect(ui.text(/host-a.*offline|does not answer/i).first()).toBeVisible();

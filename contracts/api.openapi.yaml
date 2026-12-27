@@ -29,6 +29,7 @@ tags:
   - {name: schedules, description: Schedules operations}
   - {name: jobs, description: Jobs operations}
   - {name: plugins, description: Plugins operations}
+  - {name: packs, description: Packs operations}
   - {name: logs, description: Logs operations}
   - {name: metrics, description: Metrics operations}
   - {name: imports, description: Imports operations}
@@ -1463,6 +1464,7 @@ paths:
       parameters:
         - {name: q, in: query, schema: {type: string, minLength: 1, maxLength: 100}}
         - {name: source, in: query, schema: {$ref: '#/components/schemas/PluginSourceName'}}
+        - {name: content, in: query, description: 'Data packs or resource packs instead of plugins or mods', schema: {$ref: '#/components/schemas/PackKind'}}
         - {name: category, in: query, schema: {$ref: '#/components/schemas/PluginCategory'}}
         - {name: sort, in: query, description: 'By default `relevance` with `q`, and `downloads` without', schema: {$ref: '#/components/schemas/PluginSort'}}
         - {$ref: '#/components/parameters/Cursor'}
@@ -1481,6 +1483,7 @@ paths:
       parameters:
         - {name: source, in: query, required: true, schema: {$ref: '#/components/schemas/PluginSourceName'}}
         - {name: project_id, in: query, required: true, schema: {type: string}}
+        - {name: content, in: query, description: 'Data packs or resource packs instead of plugins or mods', schema: {$ref: '#/components/schemas/PackKind'}}
       responses:
         '200': {description: Versions, content: {application/json: {schema: {$ref: '#/components/schemas/PluginVersionList'}}}}
         default: {$ref: '#/components/responses/Error'}
@@ -1549,6 +1552,137 @@ paths:
       requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
       responses:
         '201': {description: Stored, content: {application/json: {schema: {$ref: '#/components/schemas/PluginUpload'}}}}
+        default: {$ref: '#/components/responses/Error'}
+
+  /instances/{id}/data-packs:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listDataPacks
+      tags: [packs]
+      x-module: M9
+      x-min-role: viewer
+      summary: What is in the datapacks folder of the server's world
+      description: |
+        Read from the host, so packs that came with an import, a modpack or the
+        file manager are listed too. Fails with `host_offline` if it does not answer.
+      responses:
+        '200': {description: Data packs, content: {application/json: {schema: {$ref: '#/components/schemas/DataPackList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: installDataPack
+      tags: [packs]
+      x-module: M9
+      x-min-role: admin
+      summary: Add a data pack from Modrinth or CurseForge, or change its version
+      description: |
+        The file is in the world at once, and the server loads it at its next
+        start. Another version of the same project replaces the installed one, and
+        a pack that is turned off stays off. Refused with `plugin_incompatible`,
+        `plugin_manual_download`, `source_unavailable`, `source_key_missing`,
+        `source_key_rejected`, `download_mismatch` or `name_taken`.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PackVersion'}}}}
+      responses:
+        '200': {description: The list after the change, content: {application/json: {schema: {$ref: '#/components/schemas/DataPackList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: uploadDataPack
+      tags: [packs]
+      x-module: M9
+      x-min-role: admin
+      summary: Add a data pack from a .zip file of up to 250 MB. It replaces one with the same file name
+      parameters:
+        - {name: file_name, in: query, required: true, schema: {$ref: '#/components/schemas/PackFileName'}}
+      requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+      responses:
+        '200': {description: The list after the change, content: {application/json: {schema: {$ref: '#/components/schemas/DataPackList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: updateDataPack
+      tags: [packs]
+      x-module: M9
+      x-min-role: admin
+      summary: Turn a data pack on or off, from the next start on
+      description: A folder cannot be turned off, which fails with `wrong_state`.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DataPackUpdate'}}}}
+      responses:
+        '200': {description: The list after the change, content: {application/json: {schema: {$ref: '#/components/schemas/DataPackList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: removeDataPack
+      tags: [packs]
+      x-module: M9
+      x-min-role: admin
+      summary: Delete a data pack. The server runs without it from its next start on
+      parameters:
+        - {name: file_name, in: query, required: true, schema: {$ref: '#/components/schemas/DataPackName'}}
+      responses:
+        '200': {description: The list after the change, content: {application/json: {schema: {$ref: '#/components/schemas/DataPackList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/resource-pack:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getResourcePack
+      tags: [packs]
+      x-module: M9
+      x-min-role: viewer
+      summary: The resource pack that the server offers to players
+      responses:
+        '200': {description: Resource pack, content: {application/json: {schema: {$ref: '#/components/schemas/ResourcePackView'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: saveResourcePack
+      tags: [packs]
+      x-module: M9
+      x-min-role: admin
+      summary: Choose the resource pack, or change how it is offered
+      description: |
+        A server offers one pack. This is a change of its settings, which waits for
+        the next restart like any other, or is applied now with `restart`. It
+        builds on settings that wait already. Fails like `installDataPack`, and
+        with `too_large` if the game would refuse the size.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ResourcePackSave'}}}}
+      responses:
+        '202': {description: Saved. `job` is set when it is applied now, content: {application/json: {schema: {$ref: '#/components/schemas/ResourcePackSaved'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: removeResourcePack
+      tags: [packs]
+      x-module: M9
+      x-min-role: admin
+      summary: Offer no resource pack any more, from the next restart on
+      responses:
+        '200': {description: Saved, content: {application/json: {schema: {$ref: '#/components/schemas/ResourcePackView'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /resource-pack-uploads:
+    post:
+      operationId: uploadResourcePack
+      tags: [packs]
+      x-module: M9
+      x-min-role: admin
+      summary: Upload a resource pack as a .zip file of up to 250 MB
+      description: Kept for 24 hours. Choose it with `saveResourcePack`, source `manual` and the returned ids.
+      parameters:
+        - {name: file_name, in: query, required: true, schema: {$ref: '#/components/schemas/PackFileName'}}
+      requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+      responses:
+        '201': {description: Stored, content: {application/json: {schema: {$ref: '#/components/schemas/ResourcePackUpload'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /resource-packs/{file}:
+    get:
+      operationId: downloadResourcePack
+      tags: [packs]
+      x-module: M9
+      x-min-role: public
+      security: []
+      summary: A resource pack that a server offers, for the games of its players
+      description: |
+        Works without signing in, because a game has no account here. The name is
+        the SHA-1 of the content, so only someone who was offered the pack knows it.
+        Packs from Modrinth do not come from here but from Modrinth itself.
+      parameters:
+        - {name: file, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{40}\.zip$'}}
+      responses:
+        '200': {description: File, content: {application/zip: {schema: {type: string, format: binary}}}}
         default: {$ref: '#/components/responses/Error'}
 
   # ------------------------------------------------------ M10 logs and metrics
@@ -3161,6 +3295,128 @@ components:
           nullable: true
           description: Files that came with an import. The platform shows but never changes them. Null while the host is offline
           items: {type: string}
+    PackKind: {type: string, enum: [data_pack, resource_pack]}
+    PackFileName: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._+-]{0,120}\.zip$'}
+    DataPackName: {type: string, minLength: 1, maxLength: 255, description: A name from `listDataPacks`}
+    PackVersion:
+      type: object
+      additionalProperties: false
+      required: [source, project_id, version_id]
+      properties:
+        source: {type: string, enum: [modrinth, curseforge]}
+        project_id: {type: string, minLength: 1}
+        version_id: {type: string, minLength: 1}
+    PackUpdate:
+      type: object
+      nullable: true
+      description: The newest compatible release if it is newer
+      required: [version_id, version_name]
+      properties: {version_id: {type: string}, version_name: {type: string}}
+    DataPack:
+      type: object
+      required: [file_name, type, size_bytes, enabled, source, project_id, name, url, version_id, version_name, update, added_at]
+      properties:
+        file_name: {type: string, description: Without the ending that a pack has while it is off}
+        type: {type: string, enum: [file, folder]}
+        size_bytes: {type: integer, format: int64, nullable: true, description: Null for a folder}
+        enabled: {type: boolean}
+        source:
+          type: string
+          nullable: true
+          enum: [modrinth, curseforge, manual, null]
+          description: Null for a pack that was not added here
+        project_id: {type: string, nullable: true}
+        name: {type: string, description: The file name if nothing better is known}
+        url: {type: string, nullable: true}
+        version_id: {type: string, nullable: true}
+        version_name: {type: string, nullable: true}
+        update: {$ref: '#/components/schemas/PackUpdate'}
+        added_at: {type: string, format: date-time}
+    DataPackList:
+      type: object
+      required: [folder, items]
+      properties:
+        folder: {type: string, description: 'Path of the folder in the data volume, such as world/datapacks'}
+        items: {type: array, items: {$ref: '#/components/schemas/DataPack'}}
+    DataPackUpdate:
+      type: object
+      additionalProperties: false
+      required: [file_name, enabled]
+      properties:
+        file_name: {$ref: '#/components/schemas/DataPackName'}
+        enabled: {type: boolean}
+    ResourcePack:
+      type: object
+      required: [address, hosted, required, prompt, source, project_id, name, url, version_id, version_name, size_bytes, update]
+      properties:
+        address: {type: string, description: Where the games of players download it}
+        hosted: {type: boolean, description: The control plane serves it. Players then have to reach `address`}
+        required: {type: boolean, description: Players who refuse the pack cannot stay. Minecraft 1.17 or newer}
+        prompt: {type: string, nullable: true, description: What players read when they are asked. Minecraft 1.17 or newer}
+        source:
+          type: string
+          nullable: true
+          enum: [modrinth, curseforge, manual, null]
+          description: Null for an address that was set by hand
+        project_id: {type: string, nullable: true}
+        name: {type: string}
+        url: {type: string, nullable: true, description: Page of the project}
+        version_id: {type: string, nullable: true}
+        version_name: {type: string, nullable: true}
+        size_bytes: {type: integer, format: int64, nullable: true}
+        update: {$ref: '#/components/schemas/PackUpdate'}
+    ResourcePackView:
+      type: object
+      required: [active, waiting, upload_address]
+      properties:
+        active:
+          type: object
+          nullable: true
+          allOf: [{$ref: '#/components/schemas/ResourcePack'}]
+          description: What the server offers now, or null without a pack
+        waiting:
+          type: object
+          nullable: true
+          description: A change that is not active. failed means the server did not start with it
+          required: [state, error, pack]
+          properties:
+            state: {type: string, enum: [pending, failed]}
+            error: {type: string, nullable: true}
+            pack:
+              type: object
+              nullable: true
+              allOf: [{$ref: '#/components/schemas/ResourcePack'}]
+        upload_address: {type: string, description: Where players would download an uploaded pack from}
+    ResourcePackSave:
+      type: object
+      additionalProperties: false
+      required: [required, prompt]
+      properties:
+        pack:
+          type: object
+          additionalProperties: false
+          description: Leave out to keep the pack
+          required: [source, project_id, version_id]
+          properties:
+            source: {type: string, enum: [modrinth, curseforge, manual]}
+            project_id: {type: string, minLength: 1}
+            version_id: {type: string, minLength: 1}
+        required: {type: boolean}
+        prompt: {type: string, nullable: true, maxLength: 300}
+        restart: {type: boolean, default: false, description: Apply now. This also starts a stopped server}
+    ResourcePackSaved:
+      type: object
+      required: [resource_pack, job]
+      properties:
+        resource_pack: {$ref: '#/components/schemas/ResourcePackView'}
+        job: {type: object, nullable: true, allOf: [{$ref: '#/components/schemas/Job'}]}
+    ResourcePackUpload:
+      type: object
+      required: [project_id, version_id, size_bytes]
+      properties:
+        project_id: {type: string, description: The file name}
+        version_id: {type: string, description: The SHA-1}
+        size_bytes: {type: integer, format: int64}
     PluginChange:
       type: object
       additionalProperties: false

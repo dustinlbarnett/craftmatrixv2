@@ -38,6 +38,7 @@ const (
 func (m *mock) seed() {
 	m.t = map[string][]obj{}
 	m.sessions, m.failNext, m.subs = map[string]*session{}, map[string]string{}, map[chan string]bool{}
+	m.packs, m.offered = map[string]map[string]obj{}, map[string]obj{}
 	m.plugins, m.staged, m.uploads = map[string][]obj{}, map[string]obj{}, map[string]bool{}
 	m.revisions, m.files, m.players = map[string][]obj{}, map[string]mocklog.Files{}, map[string]*mocklog.Players{}
 	m.backedUp, m.backupOf, m.madeBy = map[string][]obj{}, map[string]string{}, map[string]any{}

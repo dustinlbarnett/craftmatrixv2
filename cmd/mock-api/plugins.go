@@ -35,6 +35,12 @@ var catalog = []project{
 	{"modrinth", "mock-lithium", "Lithium", "Server performance", []string{"fabric"}, "", false, "performance", 15000},
 	{"curseforge", "100001", "WorldEdit", "Edits many blocks at once", []string{"paper", "fabric", "forge"}, "", false, "world", 30000},
 	{"curseforge", "100002", "NoThirdParty", "The author does not allow other tools to distribute it", []string{"paper"}, "", true, "economy", 500},
+	{"modrinth", "mock-veinminer", "VeinMiner", "Mines a whole vein of ore at once", []string{dataPack}, "", false, "gameplay", 9000},
+	{"modrinth", "mock-terralith", "Terralith", "New landscapes made of vanilla blocks", []string{dataPack}, "", false, "world", 8000},
+	{"modrinth", "mock-villages", "Better Villages", "Larger villages", []string{dataPack}, "mock-terralith", false, "world", 700},
+	{"modrinth", "mock-fresh", "Fresh Animations", "Livelier creatures", []string{resourcePack}, "", false, "", 9500},
+	{"modrinth", "mock-leaves", "Better Leaves", "Bushier leaves", []string{resourcePack}, "", false, "", 4000},
+	{"curseforge", "100003", "Faithful 32x", "Vanilla with twice the detail", []string{resourcePack}, "", false, "", 20000},
 }
 
 func (m *mock) seedPlugins() {
@@ -62,7 +68,12 @@ func (m *mock) pluginPicture(w http.ResponseWriter, r *http.Request) {
 	png.Encode(w, img)
 }
 
-func (p project) file(version string) string { return p.name + "-" + version + ".jar" }
+func (p project) file(version string) string {
+	if slices.Contains(p.software, dataPack) || slices.Contains(p.software, resourcePack) {
+		return strings.ReplaceAll(p.name, " ", "-") + "-" + version + ".zip"
+	}
+	return p.name + "-" + version + ".jar"
+}
 
 func sourceView(o obj) obj {
 	return obj{"source": o["source"], "enabled": o["enabled"], "needs_key": o["needs_key"], "key_set": o["key_set"]}
@@ -147,6 +158,10 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 	}
 	h["searchPlugins"] = func(q *req) any {
 		inst, items := m.find("instances", q.id()), []obj{}
+		software, have := inst["software"].(string), installed(inst)
+		if kind := q.URL.Query().Get("content"); kind != "" {
+			software, have = kind, m.packsOf(inst, kind)
+		}
 		query, only := strings.ToLower(q.URL.Query().Get("q")), q.URL.Query().Get("source")
 		category, sort := q.URL.Query().Get("category"), q.URL.Query().Get("sort")
 		if only != "" {
@@ -164,11 +179,11 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 				continue
 			}
 			if only != "" && only != p.source || src["enabled"] != true || keyMissing(src) ||
-				!slices.Contains(p.software, inst["software"].(string)) || !strings.Contains(strings.ToLower(p.name+" "+p.summary), query) {
+				!slices.Contains(p.software, software) || !strings.Contains(strings.ToLower(p.name+" "+p.summary), query) {
 				continue
 			}
 			items = append(items, obj{"source": p.source, "project_id": p.id, "name": p.name, "summary": p.summary, "url": p.url(), "picture_url": p.picture(),
-				"downloads": p.downloads, "updated_at": time.Now().UTC().AddDate(0, 0, -i), "installed": has(installed(inst), p.source, p.id)})
+				"downloads": p.downloads, "updated_at": time.Now().UTC().AddDate(0, 0, -i), "installed": has(have, p.source, p.id)})
 		}
 		// The catalog already has the last updated first.
 		if sort == "downloads" || query == "" && sort != "updated" {
@@ -178,13 +193,16 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 	}
 	h["listPluginVersions"] = func(q *req) any {
 		inst, p := m.find("instances", q.id()), m.lookup(q.URL.Query().Get("source"), q.URL.Query().Get("project_id"))
-		items := []obj{}
-		if slices.Contains(p.software, inst["software"].(string)) {
+		items, software, have := []obj{}, inst["software"].(string), installed(inst)
+		if kind := q.URL.Query().Get("content"); kind != "" {
+			software, have = kind, m.packsOf(inst, kind)
+		}
+		if slices.Contains(p.software, software) {
 			for _, v := range []string{"1.1.0", "1.0.0"} {
 				deps := []obj{}
 				if p.needs != "" {
 					d := m.lookup(p.source, p.needs)
-					deps = append(deps, obj{"source": d.source, "project_id": d.id, "name": d.name, "required": true, "installed": has(installed(inst), d.source, d.id)})
+					deps = append(deps, obj{"source": d.source, "project_id": d.id, "name": d.name, "required": true, "installed": has(have, d.source, d.id)})
 				}
 				var manual any
 				if p.manual {

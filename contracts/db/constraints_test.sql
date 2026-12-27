@@ -78,5 +78,9 @@ INSERT INTO alerts (kind, subject_id, title, detail, link) VALUES ('server_down'
 SELECT pg_temp.must_fail('the same open alert twice', $$INSERT INTO alerts (kind, subject_id, title, detail, link) VALUES ('server_down', '00000000-0000-4000-8000-000000000041', 't', 'd', '/')$$);
 SELECT pg_temp.must_fail('phone without a user', $$INSERT INTO alert_channels (type, name, address_enc, address_hash, categories) VALUES ('push', 'x', 'x', 'x', '{offline}')$$);
 SELECT pg_temp.must_fail('unknown alert category', $$INSERT INTO alert_channels (type, name, address_enc, address_hash, categories) VALUES ('discord', 'x', 'x', 'x', '{weather}')$$);
+INSERT INTO data_packs (volume_id, file_name, source, project_id, version_id, size_bytes) VALUES ('00000000-0000-4000-8000-000000000031', 'x.zip', 'manual', 'x.zip', '1', 1);
+SELECT pg_temp.must_fail('data pack outside its folder', $$INSERT INTO data_packs (volume_id, file_name, source, project_id, version_id, size_bytes) VALUES ('00000000-0000-4000-8000-000000000031', '../x.zip', 'manual', 'y', '1', 1)$$);
+SELECT pg_temp.must_fail('the same data pack twice', $$INSERT INTO data_packs (volume_id, file_name, source, project_id, version_id, size_bytes) VALUES ('00000000-0000-4000-8000-000000000031', 'y.zip', 'manual', 'x.zip', '2', 1)$$);
+SELECT pg_temp.must_fail('served resource pack under another name than its SHA-1', $$INSERT INTO resource_packs (place, hosted, sha1, file_name, source, project_id, version_id, size_bytes) VALUES ('x', true, repeat('a', 40), 'x.zip', 'manual', 'x.zip', '1', 1)$$);
 ROLLBACK;
 \echo constraints ok

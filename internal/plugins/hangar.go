@@ -25,7 +25,7 @@ func newHangar(agent string) *hangar {
 }
 
 func (h *hangar) site() *web             { return h.web }
-func (h *hangar) supports(t target) bool { return !t.mods() }
+func (h *hangar) supports(t target) bool { return !t.mods() && !t.pack() }
 
 func (h *hangar) platform(t target) string { return strings.ToUpper(t.Software) }
 

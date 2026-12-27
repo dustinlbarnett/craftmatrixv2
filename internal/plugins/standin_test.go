@@ -54,7 +54,11 @@ var standInNames = map[string]string{
 	"modrinth LuckPerm": "LuckPerms", "modrinth ClientOn": "Shaders", "modrinth Rivalxxx": "Rival",
 	"modrinth 8dI2tmqs": "FabricProxy-Lite", "modrinth P7dR8mSH": "Fabric API", "modrinth vDyrHl8l": "Proxy Compatible Forge",
 	"curseforge 21": "WorldEdit", "curseforge 22": "NoTools", "curseforge 23": "WorldGuard",
+	"modrinth Terralit": "Terralith", "modrinth FreshAni": "Fresh Animations", "curseforge 31": "Tree Feller", "curseforge 32": "Faithful",
 }
+
+// packsBy lists the packs that a source has of each kind.
+var packsBy = map[string][]string{"modrinth datapack": {"Terralit"}, "modrinth minecraft": {"FreshAni"}, "curseforge datapack": {"31"}, "curseforge minecraft": {"32"}}
 
 // What the sites sort by, and their own names for a category. The rest has
 // 100, 200 or 300 downloads by site, changed on the first day and no category.
@@ -65,6 +69,7 @@ var standInFacts = map[string]struct {
 	"hangar 11": {9000, 3, "gameplay"}, "hangar 12": {500, 9, "gameplay"}, "hangar 13": {100, 5, "admin_tools"},
 	"modrinth LuckPerm": {7000, 4, "management"}, "modrinth Rivalxxx": {50, 8, "management"},
 	"curseforge 21": {8000, 2, "world-generators"}, "curseforge 22": {300, 7, "admin-tools"}, "curseforge 23": {200, 6, "anti-griefing-tools"},
+	"modrinth Terralit": {400, 1, "worldgen"}, "modrinth FreshAni": {400, 1, ""}, "curseforge 31": {900, 1, ""}, "curseforge 32": {900, 1, ""},
 }
 
 var curseTestCategories = []string{"admin-tools", "anti-griefing-tools", "world-editing-and-management", "world-generators"}
@@ -111,6 +116,13 @@ var standInVersions = []standInVersion{
 	{source: "curseforge", project: "21", id: "2101", version: "WorldEdit 7.3", software: []string{"paper"}},
 	{source: "curseforge", project: "21", id: "2102", version: "WorldEdit 7.4", software: []string{"paper"}},
 	{source: "curseforge", project: "22", id: "2201", version: "NoTools 1", software: []string{"paper"}, manual: "x"},
+	{source: "modrinth", project: "Terralit", id: "terra001", version: "2.5", software: []string{"datapack"}},
+	{source: "modrinth", project: "Terralit", id: "terra002", version: "2.6", software: []string{"datapack"}},
+	{source: "modrinth", project: "Terralit", id: "terra003", version: "2.7", software: []string{"datapack"}, minecraft: []string{"26.3"}},
+	{source: "modrinth", project: "Terralit", id: "terramod", version: "2.6", software: []string{"fabric"}},
+	{source: "modrinth", project: "FreshAni", id: "fresh001", version: "1.9", software: []string{"minecraft"}},
+	{source: "curseforge", project: "31", id: "3101", version: "Tree Feller 1", software: []string{"datapack"}},
+	{source: "curseforge", project: "32", id: "3201", version: "Faithful 32x", software: []string{"minecraft"}},
 	{source: "curseforge", project: "23", id: "2301", version: "WorldGuard 7", software: []string{"paper"}, needs: []string{"21"}},
 }
 
@@ -170,9 +182,33 @@ func jar(content string) []byte {
 }
 
 func (v standInVersion) file() string {
-	return strings.ReplaceAll(standInNames[v.source+" "+v.project], " ", "-") + " (" + v.id + ").jar"
+	ending := ".jar"
+	if v.pack() != "" {
+		ending = ".zip"
+	}
+	return strings.ReplaceAll(standInNames[v.source+" "+v.project], " ", "-") + " (" + v.id + ")" + ending
 }
-func (v standInVersion) content() []byte { return jar(v.source + v.id) }
+func (v standInVersion) pack() string {
+	return map[string]string{"datapack": "data/", "minecraft": "assets/"}[v.software[0]]
+}
+func (v standInVersion) content() []byte {
+	if p := v.pack(); p != "" {
+		return zipped("pack.mcmeta", v.id, p+"x.json", "{}")
+	}
+	return jar(v.source + v.id)
+}
+
+// zipped makes a .zip file from names and contents.
+func zipped(files ...string) []byte {
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for n := 0; n < len(files); n += 2 {
+		f, _ := z.Create(files[n])
+		f.Write([]byte(files[n+1]))
+	}
+	z.Close()
+	return b.Bytes()
+}
 func (v standInVersion) games() []string {
 	if v.minecraft != nil {
 		return v.minecraft
@@ -339,7 +375,13 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					categories = append(categories, c)
 				}
 			}
-			ids := browse(source, q.Get("query"), q.Get("index"), categories, "LuckPerm", "Rivalxxx")
+			ids := []string{"LuckPerm", "Rivalxxx"}
+			if facets[0][0] == "categories:datapack" {
+				ids = packsBy["modrinth datapack"]
+			} else if facets[0][0] == "project_type:resourcepack" {
+				ids = packsBy["modrinth minecraft"]
+			}
+			ids = browse(source, q.Get("query"), q.Get("index"), categories, slices.Clone(ids)...)
 			from, _ := strconv.Atoi(q.Get("offset"))
 			for _, id := range ids[min(from, len(ids)):min(from+x.pages(), len(ids))] {
 				list = append(list, project(id))
@@ -370,12 +412,13 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "curseforge":
 		mod := func(id string) obj {
 			n, _ := strconv.Atoi(id)
-			latest := []obj{}
+			latest, class := []obj{}, 5
 			for _, v := range versions(func(v standInVersion) bool { return v.project == id }) {
 				file, _ := strconv.Atoi(v.id)
+				class = map[string]int{"data/": 6945, "assets/": 12, "": 5}[v.pack()]
 				latest = append(latest, obj{"gameVersion": mc, "fileId": file, "filename": v.file(), "releaseType": 1, "modLoader": nil})
 			}
-			return obj{"id": n, "name": standInNames["curseforge "+id], "summary": "About it", "classId": 5, "downloadCount": standInFacts["curseforge "+id].downloads, "dateModified": day("curseforge " + id), "logo": obj{"thumbnailUrl": strings.Replace(x.URL, "127.0.0.1", "localhost", 1) + "/pictures/ok.png"},
+			return obj{"id": n, "name": standInNames["curseforge "+id], "summary": "About it", "classId": class, "downloadCount": standInFacts["curseforge "+id].downloads, "dateModified": day("curseforge " + id), "logo": obj{"thumbnailUrl": strings.Replace(x.URL, "127.0.0.1", "localhost", 1) + "/pictures/ok.png"},
 				"links": obj{"websiteUrl": "https://www.curseforge.com/minecraft/bukkit-plugins/" + id}, "latestFilesIndexes": latest}
 		}
 		file := func(v standInVersion) obj {
@@ -414,7 +457,14 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			for _, n := range numbers {
 				categories = append(categories, curseTestCategories[n-100])
 			}
-			ids := browse(source, q.Get("searchFilter"), map[string]string{"3": "updated", "6": "downloads"}[q.Get("sortField")], categories, "21", "22", "23")
+			ids := []string{"21", "22", "23"}
+			switch q.Get("classId") {
+			case "6945":
+				ids = packsBy["curseforge datapack"]
+			case "12":
+				ids = packsBy["curseforge minecraft"]
+			}
+			ids = browse(source, q.Get("searchFilter"), map[string]string{"3": "updated", "6": "downloads"}[q.Get("sortField")], categories, slices.Clone(ids)...)
 			from, _ := strconv.Atoi(q.Get("index"))
 			for _, id := range ids[min(from, len(ids)):min(from+x.pages(), len(ids))] {
 				list = append(list, mod(id))

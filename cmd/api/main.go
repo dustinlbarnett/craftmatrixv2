@@ -111,7 +111,7 @@ func run(ctx context.Context) error {
 	inventory.OnRemove(uploads.HostRemoved)
 	inventory.OnOnline(runner.HostOnline)
 	addons, err := plugins.New(plugins.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory,
-		Dir: filepath.Join(dataDir, "plugins"), UserAgent: "CraftMatrix/" + version})
+		Dir: filepath.Join(dataDir, "plugins"), UserAgent: "CraftMatrix/" + version, PlayerURL: setting("INSTALL_URL", setting("PUBLIC_URL", ""))})
 	if err != nil {
 		return err
 	}
@@ -119,6 +119,7 @@ func run(ctx context.Context) error {
 	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory,
 		ImportDone: uploads.ImportDone, Mods: addons, Plugins: addons, Started: addons.Started, Versions: news})
 	uploads.Deployer = importDeployer{servers}
+	addons.Settings = servers
 	inventory.OnRemove(servers.HostRemoved)
 	inventory.Observe(servers.Observe)
 	inventory.Observe(addons.Observe)

@@ -57,7 +57,7 @@ func (s *Service) searchPlugins(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err := load(ctx, s.Pool, *x.VolumeID)
+	t, have, err := s.wanted(q, x)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +71,7 @@ func (s *Service) searchPlugins(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	only, t, what := q.Query("source"), x.target(), query{}
+	only, what := q.Query("source"), query{}
 	for name, to := range map[string]*string{"q": &what.Text, "sort": &what.Sort, "category": &what.Category} {
 		if v := q.Query(name); v != nil {
 			*to = strings.TrimSpace(*v)
@@ -109,7 +109,7 @@ func (s *Service) searchPlugins(q *httpapi.Request) (any, error) {
 	wg.Wait()
 
 	items, unavailable, next := []obj{}, []obj{}, map[string]int{}
-	installed := newKnown(slices.Concat(r.Active, r.base()), nil)
+	installed := newKnown(have, nil)
 	for _, name := range sourceNames {
 		a := answers[name]
 		if a == nil {
@@ -150,6 +150,21 @@ func (s *Service) searchPlugins(q *httpapi.Request) (any, error) {
 		out["next_cursor"] = base64.RawURLEncoding.EncodeToString(b)
 	}
 	return out, nil
+}
+
+// wanted returns what a search looks for, and the items of that kind that the
+// server has or will have.
+func (s *Service) wanted(q *httpapi.Request, x server) (target, []item, error) {
+	if kind := q.Query("content"); kind != nil {
+		t, err := x.packTarget(*kind)
+		if err != nil {
+			return t, nil, err
+		}
+		have, err := s.packItems(q.Context(), x, *kind)
+		return t, have, err
+	}
+	r, err := load(q.Context(), s.Pool, *x.VolumeID)
+	return x.target(), slices.Concat(r.Active, r.base()), err
 }
 
 // answer is one page of a source.
@@ -225,23 +240,23 @@ func (s *Service) listPluginVersions(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	items, src := []obj{}, s.source(name)
-	if !src.supports(x.target()) {
-		return httpapi.List[obj]{Items: items}, nil
-	}
-	r, err := load(ctx, s.Pool, *x.VolumeID)
+	t, installed, err := s.wanted(q, x)
 	if err != nil {
 		return nil, err
 	}
-	releases, err := src.releases(ctx, x.target(), key, *q.Query("project_id"))
+	items, src := []obj{}, s.source(name)
+	if !src.supports(t) {
+		return httpapi.List[obj]{Items: items}, nil
+	}
+	releases, err := src.releases(ctx, t, key, *q.Query("project_id"))
 	if err != nil {
 		return nil, err
 	}
 	var others []string
-	if x.Online {
+	if x.Online && !t.pack() {
 		others, _ = s.otherFiles(ctx, x) // only makes the answer more exact
 	}
-	have := newKnown(r.base(), others)
+	have := newKnown(installed, others)
 	for _, v := range releases {
 		needs := []obj{}
 		for _, n := range v.Needs {

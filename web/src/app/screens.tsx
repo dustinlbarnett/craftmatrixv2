@@ -54,6 +54,7 @@ export const screens: Screen[] = [
         <Route path="performance" element={later(() => import("@/features/servers/PerformanceTab"), "PerformanceTab")} />
         <Route path="logs" element={later(() => import("@/features/servers/LogsTab"), "LogsTab")} />
         <Route path="plugins" element={later(() => import("@/features/plugins/PluginsTab"), "PluginsTab")} />
+        <Route path="packs" element={later(() => import("@/features/packs/PacksTab"), "PacksTab")} />
         <Route path="players" element={later(() => import("@/features/servers/PlayersTab"), "PlayersTab")} />
         <Route path="settings" element={later(() => import("@/features/servers/SettingsTab"), "SettingsTab")} />
         <Route path="backups" element={later(() => import("@/features/backups/BackupsTab"), "BackupsTab")} />

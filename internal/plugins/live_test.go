@@ -88,7 +88,7 @@ func TestLiveSites(t *testing.T) {
 			if err != nil || !fits || p.Name != c.project || p.ID != c.id {
 				t.Fatalf("release: %+v fits %v, %v", p, fits, err)
 			}
-			got, err := files.download(ctx, c.from.site(), "", r)
+			got, err := files.download(ctx, c.from.site(), "", r, maxFile)
 			if err != nil {
 				t.Fatal(err)
 			}

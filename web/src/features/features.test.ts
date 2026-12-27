@@ -4,6 +4,7 @@ import { fromAddress, toAddress } from "./backups/providers";
 import { restoreTargets } from "./backups/targets";
 import { badNames, emptyPlan, nameProblem, playerNames, toRequest, withTemplate } from "./deploy/plan";
 import { consoleLines } from "./logs/lines";
+import { hostOf, isPrivateAddress, largestPack, packName } from "./packs/files";
 import { adding, together } from "./players/lists";
 import { planInstall } from "./plugins/resolve";
 import { differs, freeAlias, leaving, toAssignment, toDraft } from "./proxies/draft";
@@ -167,5 +168,20 @@ describe("plugins in a version change", () => {
   test("updates what has an update, and turns off only mods that would stop the server", () => {
     expect(ids(false)).toEqual(["update newer 2"]);
     expect(ids(true)).toEqual(["update newer 2", "disable silent"]);
+  });
+});
+
+describe("packs", () => {
+  test("a file gets a name that the server takes", () => {
+    expect(["Faithful 32x (1.21).zip", "ok_1.0+a.ZIP", "§lBig.zip"].map(packName)).toEqual(["Faithful-32x-1.21-.zip", "ok_1.0+a.zip", "lBig.zip"]);
+    expect(packName(`${"a".repeat(200)}.zip`)).toHaveLength(121);
+  });
+  test("older games take smaller resource packs", () => {
+    expect(["1.8.9", "1.14.4", "1.15", "1.17.1", "1.18", "1.21.4", "26.1", null].map(largestPack)).toEqual([50, 50, 100, 100, 250, 250, 250, 250]);
+  });
+  test("tells addresses that only work at home", () => {
+    for (const a of ["http://192.168.1.5:8080", "http://10.0.0.2", "http://172.20.1.1", "http://localhost", "http://panel", "http://panel.local", "http://[fd00::1]"]) expect(isPrivateAddress(a), a).toBe(true);
+    for (const a of ["https://panel.example.com", "http://203.0.113.9:8080", "http://172.32.1.1", "http://[2001:db8::1]", "not an address"]) expect(isPrivateAddress(a), a).toBe(false);
+    expect([hostOf("https://a.example/x.zip"), hostOf("odd")]).toEqual(["a.example", "odd"]);
   });
 });

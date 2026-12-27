@@ -34,6 +34,7 @@
 - Alerts go to phones and browsers as push messages, and to Discord through webhooks. Everyone turns them on for their own devices, and only Admins add Discord channels. The control plane cannot report its own outage.
 - Hosts run Ubuntu LTS, Debian or Rocky Linux.
 - One list of bans and one whitelist cover all servers, and each server can have more entries of its own. The list for all servers wins over an unban in the game, from the next start on. Operators stay per server.
+- Data packs and the resource pack of a server are managed on its **Packs** page. A server offers one resource pack. Players download it from Modrinth, or from the control plane if it was uploaded or comes from CurseForge.
 - CraftMatrix is open source under AGPL-3.0. Everything it passes on is listed with its license in the console.
 
 ## Assumptions to check
@@ -57,6 +58,7 @@ The contracts work with these guesses, and each can change without a redesign.
 | A18 | An upload in the file manager can be up to 4 GB, and has to start again if the connection breaks | `uploadFile` |
 | A19 | A file deleted in the file manager is gone at once, unlike a whole server, which can be restored for 7 days | `changeFiles` |
 | A20 | High use means 90% of CPU or memory for 5 minutes, or a disk that is 90% full | `updateAlertSettings` |
+| A21 | Anyone who knows the address of a resource pack on the control plane can download it, because the games of players have no account. The address contains the hash of the file | `downloadResourcePack` |
 
 **CurseForge needs an API key** that you apply for. When an Admin first uses CurseForge, the console asks for it, tries it against CurseForge and saves it only if it works. CurseForge's terms restrict saving data from its API, so the platform keeps only the ids and file details of an installed CurseForge file. Whether that is allowed is a question for CurseForge.
 

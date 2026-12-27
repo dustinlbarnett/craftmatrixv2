@@ -17,6 +17,8 @@ export const actions: Record<string, string> = {
   changeInstanceVersion: "Change Minecraft version",
   createImport: "Start import", cancelImport: "Cancel import", deployImport: "Import server",
   updatePluginSource: "Change plugin source", changePlugins: "Change plugins", discardPluginChanges: "Drop plugin changes", uploadPluginFile: "Upload plugin",
+  installDataPack: "Add data pack", uploadDataPack: "Upload data pack", updateDataPack: "Turn data pack on or off", removeDataPack: "Remove data pack",
+  saveResourcePack: "Change resource pack", removeResourcePack: "Remove resource pack", uploadResourcePack: "Upload resource pack",
   downloadLogs: "Download logs", updateRetention: "Change how long data is kept",
   updateAlertSettings: "Change alert limits", savePushDevice: "Turn on alerts on a device", addDiscordChannel: "Add Discord channel", updateAlertChannel: "Change alert channel", deleteAlertChannel: "Remove alert channel",
 };

@@ -18,6 +18,8 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 
 **For M9 (plugins).** `Config.Mods` manages the mod that Fabric and Forge servers need behind a proxy. Without it, these servers cannot join a proxy, and the API says `no_forwarding_mod` or `missing_dependency`. Paper needs no mod. `Join` and `Leave` can return a `sync_plugins` job, which runs directly before the restart of that server, also when an assignment is undone. `Config.Started` runs after every job that can have started an instance. `Config.Plugins` stores the plugin list with a backup, and puts it back with a restore. It is called instead of `Started` then.
 
+**For the resource pack (M9).** `Properties` returns entries of `server.properties` in the active and the waiting settings. `SetProperties` changes some of them on top of what waits, and leaves the others alone.
+
 **For M11 (updates).** `Config.Versions` knows which releases there are and which Java each needs. `CompareVersions` orders versions of Minecraft.
 
 ## Rules

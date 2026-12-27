@@ -33,7 +33,7 @@ func openStore(dir string) (*store, error) {
 		return nil, errors.New("the plugin module needs a directory")
 	}
 	s := &store{dir}
-	return s, os.MkdirAll(s.pictures(), 0o700)
+	return s, errors.Join(os.MkdirAll(s.pictures(), 0o700), os.MkdirAll(s.packs(), 0o700))
 }
 
 func (s *store) upload(sha, name string) string { return filepath.Join(s.dir, "upload-"+sha+"-"+name) }
@@ -59,9 +59,11 @@ type received struct {
 
 func (r received) drop() { os.Remove(r.path) }
 
-var errTooLarge = httpapi.Fail(http.StatusRequestEntityTooLarge, "too_large", "The file is over 100 MB")
+func tooLarge(limit int64) error {
+	return httpapi.Fail(http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("The file is over %d MB", limit>>20))
+}
 
-func (s *store) receive(from io.Reader, extra hash.Hash) (r received, err error) {
+func (s *store) receive(from io.Reader, extra hash.Hash, limit int64) (r received, err error) {
 	f, err := os.CreateTemp(s.dir, "new-*")
 	if err != nil {
 		return r, err
@@ -78,11 +80,11 @@ func (s *store) receive(from io.Reader, extra hash.Hash) (r received, err error)
 	if extra != nil {
 		to = io.MultiWriter(f, sum, extra)
 	}
-	if r.size, err = io.Copy(to, io.LimitReader(from, maxFile+1)); err != nil {
+	if r.size, err = io.Copy(to, io.LimitReader(from, limit+1)); err != nil {
 		return r, err
 	}
-	if r.size > maxFile {
-		return r, errTooLarge
+	if r.size > limit {
+		return r, tooLarge(limit)
 	}
 	r.sha256 = hex.EncodeToString(sum.Sum(nil))
 	if extra != nil {
@@ -98,13 +100,13 @@ func mismatch(name, why string) error {
 }
 
 // download fetches a file and compares it with what the source published.
-func (s *store) download(ctx context.Context, w *web, key string, r release) (received, error) {
+func (s *store) download(ctx context.Context, w *web, key string, r release, limit int64) (received, error) {
 	var none received
 	if r.Hash == "" || hashes[r.HashKind] == nil {
 		return none, mismatch(r.FileName, w.name+" publishes no checksum for it")
 	}
-	if r.Size > maxFile {
-		return none, errTooLarge
+	if r.Size > limit {
+		return none, tooLarge(limit)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
@@ -116,7 +118,7 @@ func (s *store) download(ctx context.Context, w *web, key string, r release) (re
 		return none, err
 	}
 	defer res.Body.Close()
-	got, err := s.receive(res.Body, hashes[r.HashKind]())
+	got, err := s.receive(res.Body, hashes[r.HashKind](), limit)
 	var known *httpapi.Error
 	var disk *os.PathError
 	switch {
@@ -136,15 +138,21 @@ func (s *store) download(ctx context.Context, w *web, key string, r release) (re
 	return got, nil
 }
 
+// uploaded is receive for the body of a request.
+func (s *store) uploaded(body io.Reader, extra hash.Hash, limit int64) (received, error) {
+	r, err := s.receive(body, extra, limit)
+	var known *httpapi.Error
+	var disk *os.PathError
+	if err != nil && !errors.As(err, &known) && !errors.As(err, &disk) {
+		err = httpapi.Invalid("The upload was interrupted")
+	}
+	return r, err
+}
+
 func (s *Service) uploadPluginFile(q *httpapi.Request) (any, error) {
 	name := *q.Query("file_name") // matches the pattern in the contract
-	r, err := s.files.receive(q.Body, nil)
+	r, err := s.files.uploaded(q.Body, nil, maxFile)
 	if err != nil {
-		var known *httpapi.Error
-		var disk *os.PathError
-		if !errors.As(err, &known) && !errors.As(err, &disk) {
-			err = httpapi.Invalid("The upload was interrupted")
-		}
 		return nil, err
 	}
 	defer r.drop()
