@@ -16,7 +16,9 @@ export function PlayersTab() {
   const query = useQuery(queries.players(server.id));
   const shared = useQuery(queries.sharedPlayers());
   const change = useAction((c: Change) => call(api.POST("/instances/{id}/players", { params: { path: { id: server.id } }, body: { changes: [c] } })), { changes: [["instance", server.id]] });
-  const off = server.state !== "running" || server.active_job_id !== null || change.isPending;
+  // The lists for all servers are on their way here with a job of their own.
+  const updating = shared.data?.servers.some((s) => s.instance_id === server.id && s.state === "waiting");
+  const off = server.state !== "running" || server.active_job_id !== null || updating || change.isPending;
   const list = { off, onChange: (c: Change) => change.mutateAsync(c) };
   return (
     <>

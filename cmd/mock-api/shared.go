@@ -55,6 +55,7 @@ func (m *mock) share() {
 			x.missing = x.missing[len(changes):]
 		})
 		inst["active_job_id"] = j["id"]
+		m.publish("instance", inst)
 		m.sharing[j["id"].(string)] = x
 		go m.runJob(j)
 	}
