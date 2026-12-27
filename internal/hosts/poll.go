@@ -57,6 +57,9 @@ func (s *Service) Kick(hostID string) {
 // pollAll asks every enrolled host, and marks those offline that have not
 // answered for a while.
 func (s *Service) pollAll(ctx context.Context) {
+	if err := s.endLostUpdates(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("looking for updates that never ended", "error", err)
+	}
 	if err := s.markOffline(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("marking hosts as offline", "error", err)
 	}
@@ -150,6 +153,9 @@ func (s *Service) pollNow(ctx context.Context, hostID string, by *audit.Event) e
 			rootless = $6, cpu_count = $7, memory_total_mb = $8, memory_free_mb = $9, disk_total_mb = $10, disk_free_mb = $11, used_ports = $12, network_revision = $13
 			WHERE id = $1`, hostID, st.AgentVersion, st.Checks, st.Engine.Name, st.Engine.Version, st.Engine.Rootless,
 			st.CPUCount, st.MemoryTotalMB, st.MemoryFreeMB, st.DiskTotalMB, st.DiskFreeMB, st.UsedPorts, st.NetworkRevision); err != nil {
+			return err
+		}
+		if err := s.storeUpdate(ctx, tx, hostID, name, &st, asked); err != nil {
 			return err
 		}
 		if changed, err = storeInstances(ctx, tx, hostID, st.Instances, asked); err != nil {

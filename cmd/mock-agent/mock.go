@@ -66,10 +66,12 @@ type mock struct {
 	files     map[string]bool   // SHA-256 of stored plugin files
 	failNext  map[string]string // action to error code
 	offline   time.Time
+	version   string
+	update    any // the last update of the agent
 }
 
 func newMock(hostID string, step time.Duration) *mock {
-	return &mock{hostID: hostID, step: step, instances: map[string]*instance{}, volumes: map[string]bool{},
+	return &mock{hostID: hostID, step: step, version: "0.1.0-mock", instances: map[string]*instance{}, volumes: map[string]bool{},
 		ops: map[string]*operation{}, uploads: map[string]*upload{}, files: map[string]bool{}, backups: map[string]obj{}, logged: map[string]bool{hostID: true}, failNext: map[string]string{}}
 }
 
@@ -118,6 +120,7 @@ func (m *mock) handler() (http.Handler, error) {
 	mux.HandleFunc("POST /v1/certificate", lock(m.renew))
 	mux.HandleFunc("PUT /v1/certificate", lock(m.install))
 	mux.HandleFunc("GET /v1/status", lock(m.status))
+	mux.HandleFunc("PUT /v1/agent", lock(m.updateAgent))
 	mux.HandleFunc("GET /v1/operations", lock(m.listOps))
 	mux.HandleFunc("PUT /v1/operations/{id}", lock(m.startOp))
 	mux.HandleFunc("GET /v1/operations/{id}", m.getOp)
@@ -267,12 +270,49 @@ func (m *mock) status(w http.ResponseWriter, r *http.Request) {
 		}
 		list = append(list, s)
 	}
-	speccheck.WriteJSON(w, 200, obj{"host_id": m.hostID, "agent_version": "0.1.0-mock", "network_revision": m.network,
+	speccheck.WriteJSON(w, 200, obj{"host_id": m.hostID, "agent_version": m.version, "update": obj{"arch": "amd64", "last": m.update}, "network_revision": m.network,
 		"checks":    []obj{{"name": "engine", "result": "pass", "message": nil}, {"name": "memory_limits", "result": "pass", "message": nil}},
 		"engine":    obj{"name": "podman", "version": "4.9.3", "rootless": true},
 		"cpu_count": 8, "memory_total_mb": 32768, "memory_free_mb": 30000 - used,
 		"disk_total_mb": 512000, "disk_free_mb": 400000 - 850*len(m.volumes), "used_ports": m.usedPorts(),
 		"certificate_expires_at": nil, "instances": list})
+}
+
+// updateAgent checks what the root helper of a real agent checks.
+func (m *mock) updateAgent(w http.ResponseWriter, r *http.Request) {
+	sum := sha256.New()
+	io.Copy(sum, r.Body)
+	if m.agent != nil {
+		ca := m.agent.CA()
+		if _, err := enroll.CheckRelease(r.URL.Query(), ca.Raw, enroll.Fingerprint(ca), time.Now()); err != nil {
+			fail(w, 409, "update_refused", err.Error())
+			return
+		}
+	}
+	if hex.EncodeToString(sum.Sum(nil)) != r.URL.Query().Get("sha256") {
+		fail(w, 400, "hash_mismatch", "The program was damaged on its way to the host")
+		return
+	}
+	code := m.failNext["update"]
+	delete(m.failNext, "update")
+	if code == "update_refused" {
+		fail(w, 409, code, "Simulated failure: "+code)
+		return
+	}
+	version := r.URL.Query().Get("version")
+	last := obj{"id": r.URL.Query().Get("id"), "version": version, "state": "running", "message": nil}
+	m.update = last
+	go func() {
+		time.Sleep(5 * m.step)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if code != "" {
+			last["state"], last["message"] = "failed", "Simulated failure: "+code
+			return
+		}
+		last["state"], m.version = "succeeded", version
+	}()
+	w.WriteHeader(202)
 }
 
 func (m *mock) listOps(w http.ResponseWriter, r *http.Request) {

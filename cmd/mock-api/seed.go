@@ -11,7 +11,7 @@ func user(name, role string, mfa bool) obj {
 }
 
 func online() obj {
-	return obj{"status": "online", "enrollment": nil, "agent_outdated": false, "checks": []obj{{"name": "engine", "result": "pass", "message": nil},
+	return obj{"status": "online", "enrollment": nil, "agent_outdated": false, "agent_updatable": true, "agent_update": nil, "checks": []obj{{"name": "engine", "result": "pass", "message": nil},
 		{"name": "memory_limits", "result": "warn", "message": "Memory limits cannot be enforced. Turn on cgroups v2 delegation for the agent's user."}}, "usage": obj{"cpu_cores": 2.1, "memory_mb": 12288, "disk_used_mb": 112000}, "last_seen_at": now(), "agent_version": "0.1.0-mock",
 		"engine": obj{"name": "podman", "version": "4.9.3", "rootless": true},
 		"capacity": obj{"cpu_count": 8, "memory_total_mb": 32768, "memory_free_mb": 20480, "memory_allocated_mb": 0,

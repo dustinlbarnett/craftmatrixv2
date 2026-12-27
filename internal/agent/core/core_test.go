@@ -49,6 +49,7 @@ func TestOperations(t *testing.T) {
 	code(t, err, "operation_mismatch")
 	_, _, err = s.Start(ctx, opTwo, []byte(`{"instance_id":"i"}`), slow)
 	code(t, err, "instance_busy")
+	code(t, s.Hold(), "operation_running")
 	if err := s.Acknowledge(opOne); err == nil {
 		t.Error("a running operation was deleted")
 	}
@@ -69,6 +70,12 @@ func TestOperations(t *testing.T) {
 		t.Error("waiting for news:", o, err)
 	}
 	s.Wait()
+	if err := s.Hold(); err != nil {
+		t.Error(err)
+	}
+	_, _, err = s.Start(ctx, opTwo, []byte(`{"instance_id":"x"}`), slow)
+	code(t, err, "instance_busy")
+	s.Release()
 	o, _ = s.Get(ctx, opOne, 0, 0)
 	if o.State != "failed" || o.Error.Code != "stop_timeout" || o.Steps[0].State != "failed" || o.Steps[1].State != "skipped" {
 		t.Error("the end:", o)

@@ -9,6 +9,7 @@ import (
 type Status struct {
 	HostID          string           `json:"host_id"`
 	AgentVersion    string           `json:"agent_version"`
+	Update          *Updates         `json:"update"` // nil if the agent takes no updates
 	Checks          json.RawMessage  `json:"checks"`
 	NetworkRevision *string          `json:"network_revision"`
 	Engine          Engine           `json:"engine"`
@@ -19,6 +20,19 @@ type Status struct {
 	DiskFreeMB      int64            `json:"disk_free_mb"`
 	UsedPorts       []int            `json:"used_ports"`
 	Instances       []InstanceStatus `json:"instances"`
+}
+
+// Updates is what an agent says about updateAgent.
+type Updates struct {
+	Arch string  `json:"arch"`
+	Last *Update `json:"last"`
+}
+
+type Update struct {
+	ID      string  `json:"id"`
+	Version string  `json:"version"`
+	State   string  `json:"state"` // running, succeeded or failed
+	Message *string `json:"message"`
 }
 
 type Engine struct {

@@ -301,6 +301,26 @@ paths:
       responses:
         '200': {description: Command, content: {application/json: {schema: {$ref: '#/components/schemas/InstallCommand'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /hosts/{id}/agent-update:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: updateAgent
+      tags: [hosts]
+      x-module: M2
+      x-min-role: admin
+      summary: Update the agent to the version of the control plane
+      description: |
+        The control plane sends the program to the host, which installs it and
+        restarts the agent. Servers keep running. If the new version does not
+        start, the old one comes back. `agent_update` of the host tells how it
+        goes.
+
+        Fails with `agent_outdated` if `agent_updatable` is false, with
+        `wrong_state` if the agent is not outdated or already being updated, and
+        with `instance_busy` while a job runs on the host.
+      responses:
+        '202': {description: Started, content: {application/json: {schema: {$ref: '#/components/schemas/Host'}}}}
+        default: {$ref: '#/components/responses/Error'}
   /wireguard-settings:
     get:
       operationId: getWireguardSettings
@@ -1830,7 +1850,7 @@ components:
               sha256: {type: string}
     Host:
       type: object
-      required: [network, enrollment, checks, agent_outdated, id, name, agent_address, agent_port, private_address, backend_port_min, backend_port_max, status, last_seen_at, engine, capacity, usage]
+      required: [network, enrollment, checks, agent_outdated, agent_updatable, agent_update, id, name, agent_address, agent_port, private_address, backend_port_min, backend_port_max, status, last_seen_at, engine, capacity, usage]
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
@@ -1842,7 +1862,18 @@ components:
         status: {type: string, enum: [pending, online, offline]}
         last_seen_at: {type: string, format: date-time, nullable: true}
         agent_version: {type: string, nullable: true}
-        agent_outdated: {type: boolean, description: The agent is older than the control plane. Run the install command again to update it}
+        agent_outdated: {type: boolean, description: The agent is older than the control plane}
+        agent_updatable: {type: boolean, description: 'updateAgent works on this host. False for agents from before it existed, until the install command has run once more'}
+        agent_update:
+          type: object
+          nullable: true
+          description: An update that runs, or the last one if it failed. Null otherwise
+          required: [state, version, message, started_at]
+          properties:
+            state: {type: string, enum: [running, failed]}
+            version: {type: string, description: The new version}
+            message: {type: string, nullable: true, description: Why it failed}
+            started_at: {type: string, format: date-time}
         checks: {type: array, items: {$ref: '#/components/schemas/HostCheck'}, description: Latest results from the host. Empty until it is enrolled}
         enrollment:
           type: object

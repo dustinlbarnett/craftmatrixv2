@@ -5,6 +5,8 @@ package install
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -44,8 +46,8 @@ const (
 )
 
 type options struct {
-	from, network, subnet, engine, address, port, backend, controlPlane string
-	yes, again                                                          bool
+	from, network, subnet, engine, address, port, backend, controlPlane, ca string
+	yes, again                                                              bool
 }
 
 // record remembers what uninstall has to undo.
@@ -77,6 +79,7 @@ func Install(args []string) error {
 	f.StringVar(&i.port, "port", "", "port of the agent (default "+guidePort+")")
 	f.StringVar(&i.backend, "backend-ports", "", "ports for servers behind a proxy on another host (default 25600-25699)")
 	f.StringVar(&i.controlPlane, "control-plane", "", "only accept the agent port from these addresses, separated by commas, or any")
+	f.StringVar(&i.ca, "control-plane-ca", "", "SHA-256 of the control plane's own certificate authority. Updates from the console need it")
 	f.BoolVar(&i.yes, "yes", false, "do not ask for confirmation")
 	f.BoolVar(&i.again, "enroll-again", false, "drop the certificate and ask for a new token")
 	if err := f.Parse(args); errors.Is(err, flag.ErrHelp) {
@@ -169,6 +172,12 @@ func (i *installer) decideNetwork() error {
 		c.ControlPlane = nil
 	} else if i.controlPlane != "" {
 		c.ControlPlane = strings.Split(i.controlPlane, ",")
+	}
+	if i.ca != "" {
+		if b, err := hex.DecodeString(i.ca); err != nil || len(b) != sha256.Size {
+			return fmt.Errorf("%q is not a SHA-256. Copy the whole command from the console again", i.ca)
+		}
+		c.ControlPlaneCA = strings.ToLower(i.ca)
 	}
 	if i.network != "" && i.network != c.Network {
 		if c.Network != "" {
@@ -377,6 +386,9 @@ func (i *installer) plan() (out []string) {
 		from = "only from " + strings.Join(i.c.ControlPlane, ", ")
 	}
 	add("Accept the agent port %s %s", port, from)
+	if i.c.ControlPlaneCA != "" {
+		add("Let the control plane update the agent, which runs an installer like this one as root")
+	}
 	if i.c.Network == core.NetworkWireGuard {
 		add("Create a WireGuard key and the connection %s on UDP port %d, in the range %s", netd.Interface, netd.ListenPort, i.c.Subnet)
 		add("Block the ports %d-%d for everything outside that connection", i.c.BackendPortMin, i.c.BackendPortMax)
@@ -583,7 +595,11 @@ func (i *installer) token() error {
 		if err != nil {
 			return err
 		}
-		if _, err = enroll.ParseToken(text); err == nil {
+		var t enroll.Token
+		if t, err = enroll.ParseToken(text); err == nil {
+			if ca := i.c.ControlPlaneCA; ca != "" && ca != hex.EncodeToString(t.CASHA256) {
+				return errors.New("the token is from another control plane than this host was installed for. Copy the whole command from the console that shows the token, and run it again")
+			}
 			// The agent's own user writes the file, so root never follows a
 			// link in a folder that belongs to someone else.
 			_, err = i.shIn(text, "runuser", "-u", User, "--", binary, "enroll")

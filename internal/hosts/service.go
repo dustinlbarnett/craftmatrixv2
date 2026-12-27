@@ -140,6 +140,7 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"renewEnrollmentToken":    s.renewEnrollmentToken,
 		"enrollHost":              s.enrollHost,
 		"getInstallCommand":       s.getInstallCommand,
+		"updateAgent":             s.updateAgent,
 		"getWireguardSettings":    s.getWireguardSettings,
 		"updateWireguardSettings": s.updateWireguardSettings,
 	}

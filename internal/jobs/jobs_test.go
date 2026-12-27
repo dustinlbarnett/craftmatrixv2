@@ -139,9 +139,14 @@ func setup(t *testing.T) *fixture {
 
 func (f *fixture) host(t *testing.T, name string) (string, *hoststest.Agent) {
 	t.Helper()
+	return f.hostWith(t, name, 20*time.Millisecond)
+}
+
+func (f *fixture) hostWith(t *testing.T, name string, step time.Duration) (string, *hoststest.Agent) {
+	t.Helper()
 	port := hoststest.FreePort(t)
 	out := f.Must(t, "POST", "/hosts", obj{"name": name, "agent_address": "127.0.0.1", "agent_port": port, "network_mode": "shared"})
-	a := hoststest.Start(t, port, out["token"].(string))
+	a := hoststest.StartWith(t, port, out["token"].(string), step)
 	id := out["host"].(obj)["id"].(string)
 	f.waitHost(t, id, "online")
 	return id, a
@@ -324,7 +329,7 @@ func (f *fixture) agentJobs(t *testing.T, host string) int {
 
 func TestLostConnection(t *testing.T) {
 	f := setup(t)
-	host, a := f.host(t, "alpha")
+	host, a := f.hostWith(t, "alpha", 200*time.Millisecond)
 	inst := f.instance(t, host, "lobby")
 	id := f.job(t, "deploy", host, inst)
 	f.wait(t, id, Running)
@@ -372,7 +377,7 @@ func TestRefusedRequests(t *testing.T) {
 // The control plane stops during a job, and another process continues it.
 func TestControlPlaneRestart(t *testing.T) {
 	f := setup(t)
-	host, _ := f.host(t, "alpha")
+	host, _ := f.hostWith(t, "alpha", 200*time.Millisecond)
 	inst := f.instance(t, host, "lobby")
 	id := f.job(t, "deploy", host, inst)
 	f.wait(t, id, Running)
