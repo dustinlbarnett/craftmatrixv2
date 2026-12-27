@@ -137,7 +137,7 @@ func (s *Service) searchPlugins(q *httpapi.Request) (any, error) {
 	list, used := mix(answers, what.Sort)
 	for _, h := range list {
 		items = append(items, obj{"source": h.source, "project_id": h.ID, "name": h.Name, "summary": h.Summary, "url": h.URL,
-			"downloads": h.Downloads, "updated_at": h.Updated.UTC(), "installed": installed.refs[ref(h.source, h.ID)]})
+			"downloads": h.Downloads, "updated_at": h.Updated.UTC(), "picture_url": null(h.Picture), "installed": installed.refs[ref(h.source, h.ID)]})
 	}
 	for name, a := range answers {
 		if a.err == nil && (a.more || used[name] < len(a.list)) {

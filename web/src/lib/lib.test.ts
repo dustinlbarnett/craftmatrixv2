@@ -12,6 +12,9 @@ describe("format", () => {
     expect(ago("2026-01-10T11:55:00Z", now)).toBe("5 minutes ago");
     expect(ago("2026-01-10T14:30:00Z", now)).toBe("in 2 hours");
     expect(ago("2026-01-09T12:00:00Z", now)).toBe("yesterday");
+    expect(ago("2025-02-10T12:00:00Z", now)).toBe("334 days ago");
+    expect(ago("2024-12-01T12:00:00Z", now)).toBe("1 year ago");
+    expect(ago("2022-03-19T12:00:00Z", now)).toBe("3 years ago");
   });
   test("writes sizes in the unit people use", () => {
     expect(megabytes(850)).toBe("850 MB");

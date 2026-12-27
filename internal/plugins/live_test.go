@@ -3,6 +3,7 @@ package plugins
 import (
 	"cmp"
 	"context"
+	"net/url"
 	"os"
 	"slices"
 	"testing"
@@ -16,7 +17,10 @@ func TestLiveSites(t *testing.T) {
 		t.Skip("CRAFTMATRIX_LIVE_SITES is not set")
 	}
 	const agent = "plugin-client-test/1.0"
-	files := &store{t.TempDir()}
+	files, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		name    string
 		from    source
@@ -63,6 +67,17 @@ func TestLiveSites(t *testing.T) {
 				}) {
 					t.Errorf("not sorted by %s: %+v", sort, found)
 				}
+			}
+			withPicture, err := c.from.projects(ctx, "", []string{c.id})
+			if err != nil {
+				t.Fatal(err)
+			}
+			q, err := url.Parse(withPicture[c.id].Picture)
+			if err != nil || q.Path == "" {
+				t.Fatalf("no picture: %+v, %v", withPicture, err)
+			}
+			if _, err := files.picture(ctx, c.from.site().pictures, q.Query().Get("address")); err != nil {
+				t.Error("picture:", err)
 			}
 			list, err := c.from.releases(ctx, c.on, "", c.id)
 			if err != nil || len(list) == 0 {

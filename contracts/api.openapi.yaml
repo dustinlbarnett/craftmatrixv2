@@ -1377,6 +1377,28 @@ paths:
       responses:
         '202': {$ref: '#/components/responses/JobAccepted'}
         default: {$ref: '#/components/responses/Error'}
+  /plugin-pictures:
+    get:
+      operationId: getPluginPicture
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Picture of a project from `searchPlugins`
+      description: |
+        Fetched from the picture host of the source and kept on the control plane
+        for 30 days, so the browser never contacts the sources. Pictures from
+        CurseForge are not kept, because its terms restrict saving API data.
+      parameters:
+        - {name: address, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 500}}
+      responses:
+        '200':
+          description: Picture
+          content:
+            image/png: {schema: {type: string, format: binary}}
+            image/jpeg: {schema: {type: string, format: binary}}
+            image/gif: {schema: {type: string, format: binary}}
+            image/webp: {schema: {type: string, format: binary}}
+        default: {$ref: '#/components/responses/Error'}
   /plugin-uploads:
     post:
       operationId: uploadPluginFile
@@ -2654,13 +2676,14 @@ components:
         api_key: {type: string, format: password, minLength: 1, description: Leave out to keep the current key}
     PluginProject:
       type: object
-      required: [source, project_id, name, summary, url, downloads, updated_at, installed]
+      required: [source, project_id, name, summary, url, picture_url, downloads, updated_at, installed]
       properties:
         source: {$ref: '#/components/schemas/PluginSourceName'}
         project_id: {type: string}
         name: {type: string}
         summary: {type: string}
         url: {type: string}
+        picture_url: {type: string, nullable: true, description: 'Path of `getPluginPicture`, or null without a picture'}
         downloads: {type: integer, format: int64}
         updated_at: {type: string, format: date-time}
         installed: {type: boolean}

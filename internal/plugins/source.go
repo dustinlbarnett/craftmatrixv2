@@ -23,6 +23,7 @@ type project struct {
 	ID, Name, Summary, URL string
 	Downloads              int64
 	Updated                time.Time
+	Picture                string // where the console finds it, or empty
 }
 
 // query is what to look for. Without a text it browses everything that fits.

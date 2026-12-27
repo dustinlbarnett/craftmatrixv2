@@ -8,13 +8,13 @@ Owns `plugin_sources`, `plugin_syncs` and `volume_plugins`.
 
 ```go
 addons, err := plugins.New(plugins.Config{Pool: ..., Box: ..., Hub: ..., Runner: ..., Agents: ..., Dir: ..., UserAgent: ...})
-api.Handle(addons.Handlers())
+api.Handle(addons.Handlers()) // and Streams
 lifecycle.Config{Mods: addons, Plugins: addons, Started: addons.Started}
 inventory.Observe(addons.Observe)
-go addons.Run(ctx) // deletes old files
+go addons.Run(ctx) // deletes old files and pictures
 ```
 
-`Dir` holds uploads and the mods for proxies for up to 24 hours. Losing it only means an upload has to be repeated.
+`Dir` holds uploads and the mods for proxies for up to 24 hours, and pictures. Losing it only means an upload has to be repeated.
 
 ## Rules
 
@@ -33,6 +33,8 @@ go addons.Run(ctx) // deletes old files
 | CurseForge is used without a key | `source_key_missing`. The console asks an Admin for the key |
 
 **Browsing** is a search without a text. "Most downloaded" and "last updated" hold across the three sites and all pages. Each site has its own categories, so ours stand for the closest one of each. A site without any is reported as `no_category`. CurseForge only takes numbers for them, which are asked for each time.
+
+**Pictures** go through the control plane, so the browser never contacts the three sites. `getPluginPicture` only fetches PNG, JPEG, GIF and WebP up to 2 MB from the picture hosts of the sites. It keeps them in `Dir/pictures` for 30 days and up to 200 MB, but not those of CurseForge.
 
 **Behind a proxy**, Fabric and Forge servers need a mod: FabricProxy-Lite or Proxy Compatible Forge, both from Modrinth with whatever they need. It is installed when the server joins and locked while it stays. When the server leaves, the mod is turned off. If no version fits, the server cannot join. A backup from before the server joined cannot be restored while it is behind the proxy, nor the other way round, because nobody could connect.
 

@@ -43,6 +43,8 @@ type web struct {
 	plain bool // allows http, for tests
 	cache bool // CurseForge's terms forbid saving answers
 	http  *http.Client
+	// pictures calls the host of the pictures.
+	pictures *web
 
 	mu     sync.Mutex
 	paused time.Time // no requests before this time

@@ -21,7 +21,7 @@ type hangar struct {
 
 // Hangar limits requests without saying how many are allowed.
 func newHangar(agent string) *hangar {
-	return &hangar{newWeb("Hangar", agent, 2, 10, true, "hangar.papermc.io", "hangarcdn.papermc.io"), "https://hangar.papermc.io/api/v1"}
+	return &hangar{newWeb("Hangar", agent, 2, 10, true, "hangar.papermc.io", "hangarcdn.papermc.io").withPictures("hangarcdn.papermc.io"), "https://hangar.papermc.io/api/v1"}
 }
 
 func (h *hangar) site() *web             { return h.web }
@@ -38,14 +38,15 @@ type hangarProject struct {
 	} `json:"namespace"`
 	Description string    `json:"description"`
 	Updated     time.Time `json:"lastUpdated"`
+	Avatar      string    `json:"avatarUrl"`
 	Stats       struct {
 		Downloads int64 `json:"downloads"`
 	} `json:"stats"`
 }
 
-func (p hangarProject) convert() project {
+func (h *hangar) convertProject(p hangarProject) project {
 	return project{strconv.FormatInt(p.ID, 10), p.Name, p.Description,
-		"https://hangar.papermc.io/" + url.PathEscape(p.Namespace.Owner) + "/" + url.PathEscape(p.Namespace.Slug), p.Stats.Downloads, p.Updated}
+		"https://hangar.papermc.io/" + url.PathEscape(p.Namespace.Owner) + "/" + url.PathEscape(p.Namespace.Slug), p.Stats.Downloads, p.Updated, h.picture(p.Avatar)}
 }
 
 // Performance has no counterpart on Hangar.
@@ -81,7 +82,7 @@ func (h *hangar) search(ctx context.Context, t target, _ string, f query, offset
 	}
 	var out []project
 	for _, p := range in.Result {
-		out = append(out, p.convert())
+		out = append(out, h.convertProject(p))
 	}
 	return out, len(out) > 0 && offset+len(out) < in.Pagination.Count, nil
 }
@@ -166,7 +167,7 @@ func (h *hangar) project(ctx context.Context, id string) (project, error) {
 	if err := h.call(ctx, h.base+"/projects/"+id, "", nil, &p); err != nil {
 		return project{}, err
 	}
-	return p.convert(), nil
+	return h.convertProject(p), nil
 }
 
 func (h *hangar) releases(ctx context.Context, t target, _, projectID string) ([]release, error) {

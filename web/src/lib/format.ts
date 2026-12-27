@@ -1,9 +1,13 @@
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const units: [Intl.RelativeTimeFormatUnit, number][] = [["day", 86_400], ["hour", 3_600], ["minute", 60]];
 
-/** "5 minutes ago" or "in 2 hours". */
+const long = new Intl.RelativeTimeFormat("en", { numeric: "always" });
+
+/** "3 years ago", "5 minutes ago" or "in 2 hours". */
 export function ago(value: string, now = Date.now()): string {
   const seconds = (new Date(value).getTime() - now) / 1000;
+  const years = Math.trunc(seconds / 31_557_600);
+  if (years !== 0) return long.format(years, "year");
   for (const [unit, size] of units) {
     if (Math.abs(seconds) >= size) return relative.format(Math.trunc(seconds / size), unit);
   }
@@ -15,6 +19,10 @@ export const when = (value: string) => dateTime.format(new Date(value));
 
 const number = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 export const num = (value: number) => number.format(value);
+
+const short = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 });
+/** Large counts, such as "118M" or "3.88M". */
+export const compact = (value: number) => short.format(value);
 
 /** Megabytes as people say them: "850 MB", "4 GB", "1.2 TB". */
 export function megabytes(mb: number): string {

@@ -396,6 +396,10 @@ func TestEveryOperation(t *testing.T) {
 	if l := c.call("GET", at+"/plugins/search", nil, 200)["items"].([]any); len(l) < 4 || l[0].(obj)["name"] != "WorldEdit" {
 		t.Fatal(l)
 	}
+	if res, err := c.http.Get(c.base + "/plugin-pictures?address=x"); err != nil || res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/png" {
+		t.Fatal(res, err)
+	}
+	seen["GET /plugin-pictures"] = true
 	if l := c.call("GET", at+"/plugins/search?category=admin&sort=updated", nil, 200)["items"].([]any); len(l) != 1 {
 		t.Fatal(l)
 	}

@@ -34,8 +34,12 @@ test("finds a plugin, adds what it needs and restarts", async ({ ui, page }) => 
 
 test("browses without a search, by category and order", async ({ ui, page }) => {
   await ui.enter(plugins);
-  const table = page.getByRole("table", { name: "Available plugins" });
-  const names = table.getByRole("row").getByRole("link");
+  const tiles = page.getByRole("list", { name: "Available plugins" });
+  const names = tiles.getByRole("link");
+  // ExternalOnly has no picture, and shows its first letter instead.
+  await expect(tiles.locator("img")).toHaveCount(3);
+  await expect.poll(() => tiles.locator("img").evaluateAll((all) => all.every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
+  await expect(tiles.getByRole("listitem").filter({ hasText: "ExternalOnly" }).getByText("E", { exact: true })).toBeVisible();
   await expect(names).toHaveText(["LuckPerms", "ViaVersion", "ViaBackwards", "ExternalOnly"]);
   await expect(ui.text("CurseForge is not included yet")).toBeVisible();
   await ui.field("Sort by").selectOption("Last updated");
@@ -47,14 +51,14 @@ test("browses without a search, by category and order", async ({ ui, page }) => 
   await ui.field("Source").selectOption("All sources");
   await ui.button("Choose version of ViaVersion").click();
   await ui.button("Add at next restart").click();
-  await expect(table.getByRole("row", { name: /^ViaVersion/ })).toContainText("Installed");
+  await expect(tiles.getByRole("listitem").filter({ hasText: "ViaVersion" })).toContainText("Installed");
 
   // A search starts with the best match, and clearing it goes back to browsing.
   await ui.field("Category").selectOption("All categories");
   await ui.field("Search plugins").fill("perm");
   await ui.button("Search").click();
   await expect(ui.field("Sort by")).toHaveValue("relevance");
-  await expect(page.getByRole("table", { name: "Search results" }).getByRole("row").getByRole("link")).toHaveText(["LuckPerms"]);
+  await expect(page.getByRole("list", { name: "Search results" }).getByRole("link")).toHaveText(["LuckPerms"]);
   await ui.field("Search plugins").fill("");
   await expect(names).toHaveCount(4);
 });
@@ -70,14 +74,14 @@ test("asks for the CurseForge key and goes on where it was", async ({ ui }) => {
   await expect(ui.dialog(/CurseForge needs/).getByRole("alert")).toBeVisible();
   await ui.field("API key").fill("good-key");
   await ui.button("Check and save").click();
-  await expect(ui.row(/^WorldEdit/)).toBeVisible();
+  await expect(ui.link("WorldEdit")).toBeVisible();
 });
 
 test("names a source without a key when searching everywhere", async ({ ui }) => {
   await ui.enter(plugins);
   await ui.field("Search plugins").fill("perm");
   await ui.button("Search").click();
-  await expect(ui.row(/^LuckPerms/)).toBeVisible();
+  await expect(ui.link("LuckPerms")).toBeVisible();
   await expect(ui.text("CurseForge is not included")).toBeVisible();
 });
 

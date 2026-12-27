@@ -32,7 +32,8 @@ func openStore(dir string) (*store, error) {
 	if dir == "" {
 		return nil, errors.New("the plugin module needs a directory")
 	}
-	return &store{dir}, os.MkdirAll(dir, 0o700)
+	s := &store{dir}
+	return s, os.MkdirAll(s.pictures(), 0o700)
 }
 
 func (s *store) upload(sha, name string) string { return filepath.Join(s.dir, "upload-"+sha+"-"+name) }

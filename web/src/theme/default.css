@@ -48,6 +48,9 @@
   --color-data-track: light-dark(#e4e9f0, #262d37);
   --color-data-grid: light-dark(#e6eaf0, #242b34);
 
+  /* Behind pictures from elsewhere, which can be black or white */
+  --color-picture: light-dark(#e4e9f0, #4b5666);
+
   /* Console output keeps a dark ground in both modes */
   --color-scan-ground: #ffffff;
   --color-scan-mark: #000000;

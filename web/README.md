@@ -35,7 +35,7 @@ Set `CRAFTMATRIX_API` to use a real control plane instead, such as `CRAFTMATRIX_
 - `sw.js` and `manifest.webmanifest` from `public/` at `/`, also not cached, and HTTPS with a certificate that the browser trusts.
   Without that the console works, but cannot be installed as an app.
 
-It loads nothing from other sites, so a content security policy of `default-src 'self'` works if styles also allow
+It loads nothing from other sites, not even pictures of plugins, so a content security policy of `default-src 'self'` works if styles also allow
 `'unsafe-inline'`, which the scroll lock behind open dialogs needs.
 
 ## Layout

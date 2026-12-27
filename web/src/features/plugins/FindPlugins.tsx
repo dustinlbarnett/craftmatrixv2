@@ -2,9 +2,9 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useState } from "react";
 import { api, call, codeOf, messageOf, useAction, type Schema } from "@/api";
 import {
-  Button, ChoiceField, DataTable, Dialog, EmptyState, EntryList, FieldRow, Form, FormActions, LinkButton, Loading, Notice, Section, SelectField, Stack, Tag, Text, TextField, TextLink, Time,
+  Button, ChoiceField, Dialog, EmptyState, EntryList, FieldRow, Form, FormActions, LinkButton, Loading, Notice, Section, SelectField, Stack, Tag, Text, TextField, TextLink, Tile, TileGrid, Time,
 } from "@/components";
-import { bytes, num } from "@/lib/format";
+import { bytes, compact } from "@/lib/format";
 import { QueryView } from "../QueryView";
 import { useServer } from "../servers/ServerPage";
 import { software } from "../words";
@@ -79,14 +79,15 @@ export function FindPlugins({ kind, installed }: { kind: "plugin" | "mod"; insta
           ? <EmptyState title="CurseForge needs an API key" actions={<Button kind="primary" icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>You need it once, for all servers.</EmptyState>
           : <Notice tone="bad">{messageOf(results.error)}</Notice>)}
         {results.isPending && <Loading label="Searching" />}
-        {results.data && (
-          <DataTable label={search.q ? "Search results" : `Available ${kind}s`} rows={found} rowKey={(p) => `${p.source} ${p.project_id}`} empty={<EmptyState title={`No ${kind} matches`}>{search.q ? "Try a shorter name, or another source or category." : "Try another source or category."}</EmptyState>} columns={[
-            { header: "Name", cell: (p) => <Stack gap="none"><TextLink to={p.url}>{p.name}</TextLink><Text tone="muted" size="small">{p.summary}</Text></Stack> },
-            { header: "Source", cell: (p) => sourceNames[p.source] },
-            { header: "Downloads", numeric: true, cell: (p) => num(p.downloads) },
-            { header: "Updated", cell: (p) => <Time value={p.updated_at} /> },
-            { header: "Actions", actions: true, cell: (p) => isInstalled(p) ? <Tag>Installed</Tag> : <Button small label={`Choose version of ${p.name}`} onClick={() => setPicked(p)}>Choose version</Button> },
-          ]} />
+        {results.data && found.length === 0 && <EmptyState title={`No ${kind} matches`}>{search.q ? "Try a shorter name, or another source or category." : "Try another source or category."}</EmptyState>}
+        {found.length > 0 && (
+          <TileGrid label={search.q ? "Search results" : `Available ${kind}s`}>
+            {found.map((p) => (
+              <Tile key={`${p.source} ${p.project_id}`} title={p.name} to={p.url} picture={p.picture_url} subtitle={sourceNames[p.source]} text={p.summary}
+                facts={[`${compact(p.downloads)} downloads`, <>Updated <Time value={p.updated_at} /></>]}
+                action={isInstalled(p) ? <Tag>Installed</Tag> : <Button small label={`Choose version of ${p.name}`} onClick={() => setPicked(p)}>Choose version</Button>} />
+            ))}
+          </TileGrid>
         )}
         {results.hasNextPage && <Button onClick={() => void results.fetchNextPage()} busy={results.isFetchingNextPage}>More results</Button>}
       </Stack>

@@ -1542,6 +1542,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/plugin-pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Picture of a project from `searchPlugins`
+         * @description Fetched from the picture host of the source and kept on the control plane
+         *     for 30 days, so the browser never contacts the sources. Pictures from
+         *     CurseForge are not kept, because its terms restrict saving API data.
+         */
+        get: operations["getPluginPicture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/plugin-uploads": {
         parameters: {
             query?: never;
@@ -2924,6 +2946,8 @@ export interface components {
             name: string;
             summary: string;
             url: string;
+            /** @description Path of `getPluginPicture`, or null without a picture */
+            picture_url: string | null;
             /** Format: int64 */
             downloads: number;
             /** Format: date-time */
@@ -5570,6 +5594,32 @@ export interface operations {
         requestBody?: never;
         responses: {
             202: components["responses"]["JobAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getPluginPicture: {
+        parameters: {
+            query: {
+                address: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/gif": string;
+                    "image/webp": string;
+                };
+            };
             default: components["responses"]["Error"];
         };
     };
