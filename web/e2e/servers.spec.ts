@@ -4,14 +4,14 @@ const lobby = `/servers/${ids.lobby}`;
 
 test("stops, starts and kills a server with live progress", async ({ ui, page }) => {
   await ui.enter("/servers");
-  await expect(ui.row(/lobby Paper 1.21.4 Running/)).toBeVisible();
+  await expect(ui.row(/lobby Paper 1.21.4 .*Running/)).toBeVisible();
   await ui.button("Stop lobby").click();
   await expect(ui.text(/3 players are online and will be disconnected/)).toBeVisible();
   await ui.field("Message (optional)").fill("Back in five minutes");
   await ui.button("Stop").click();
-  await expect(ui.row(/lobby Paper 1.21.4 Stopped/)).toBeVisible();
+  await expect(ui.row(/lobby Paper 1.21.4 .*Stopped/)).toBeVisible();
   await ui.button("Start lobby").click();
-  await expect(ui.row(/lobby Paper 1.21.4 Running/)).toBeVisible();
+  await expect(ui.row(/lobby Paper 1.21.4 .*Running/)).toBeVisible();
 
   await ui.link("lobby").click();
   await ui.button("Restart").click();

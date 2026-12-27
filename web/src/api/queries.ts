@@ -27,6 +27,14 @@ export const queries = {
     }),
   plugins: (id: string) => queryOptions({ queryKey: ["instance", id, "plugins"], queryFn: () => call(api.GET("/instances/{id}/plugins", at(id))) }),
   pluginSources: () => queryOptions({ queryKey: ["plugin-sources"], queryFn: () => items(call(api.GET("/plugin-sources"))) }),
+  /** Changed by live events. */
+  updates: () => queryOptions({ queryKey: ["updates"], queryFn: () => call(api.GET("/updates")) }),
+  versions: (id: string) => queryOptions({ queryKey: ["instance", id, "versions"], queryFn: () => items(call(api.GET("/instances/{id}/versions", at(id)))) }),
+  versionCheck: (id: string, version: string) =>
+    queryOptions({
+      queryKey: ["instance", id, "version-check", version],
+      queryFn: () => call(api.GET("/instances/{id}/version-check", { params: { path: { id }, query: { minecraft_version: version } } })),
+    }),
   /** History that ends now. */
   metrics: (of: "hosts" | "instances", id: string, seconds: number) =>
     queryOptions({

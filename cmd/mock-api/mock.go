@@ -46,18 +46,24 @@ type mock struct {
 	subnet    string // WireGuard range
 	files     map[string]mocklog.Files
 	players   map[string]*mocklog.Players
-	archived  map[string]bool    // template ids
-	temporary map[string]bool    // ids of users who must choose a new password
-	plugins   map[string][]obj   // volume id to the plugins in use
-	staged    map[string]obj     // volume id to a change that is not in use
-	uploads   map[string]bool    // file name and SHA-256 of uploaded plugins
-	backedUp  map[string][]obj   // backup id to its plugins
-	backupOf  map[string]string  // job id to the backup it makes
-	madeBy    map[string]any     // backup id to its schedule
-	copyOf    map[string]obj     // job id to the copy it makes
-	shared    map[string]*shared // instance id to what the lists for all servers mean for it
-	sharing   map[string]*shared // job id to the same
-	onDone    map[string]func()  // job id to its effect on success
+	archived  map[string]bool   // template ids
+	temporary map[string]bool   // ids of users who must choose a new password
+	plugins   map[string][]obj  // volume id to the plugins in use
+	staged    map[string]obj    // volume id to a change that is not in use
+	uploads   map[string]bool   // file name and SHA-256 of uploaded plugins
+	backedUp  map[string][]obj  // backup id to its plugins
+	backupOf  map[string]string // job id to the backup it makes
+	madeBy    map[string]any    // backup id to its schedule
+	copyOf    map[string]obj    // job id to the copy it makes
+	onDone    map[string]func() // job id to its effect on success
+
+	oldBuild    map[string]bool   // instance ids with a newer build of their software
+	image       map[string]string // instance id to an image that differs from the first one
+	updatesAt   string
+	updatesBusy bool
+	undoVersion map[string]func() []obj // batch id to the jobs that undo it
+	shared      map[string]*shared      // instance id to what the lists for all servers mean for it
+	sharing     map[string]*shared      // job id to the same
 }
 
 func newMock(step time.Duration) *mock {

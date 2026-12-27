@@ -3,6 +3,7 @@ import { queries, type Schema } from "@/api";
 import { Columns, EmptyState, EntryList, Facts, Meter, Section, Split, Stack, Text, TextLink, Time } from "@/components";
 import { megabytes, num, ofMegabytes } from "@/lib/format";
 import { ActiveJob, LastFailure, RecentJobs } from "../jobs/JobProgress";
+import { UpdateNotice } from "../updates/UpdateNotice";
 import { useServer } from "./ServerPage";
 import { ServerStatus } from "./ServerTable";
 
@@ -20,6 +21,7 @@ export function ServerOverview() {
       }
     >
       {i.active_job_id ? <ActiveJob id={i.active_job_id} /> : <LastFailure instanceId={i.id} />}
+      <UpdateNotice instance={i} />
       <Section title="Right now"><Usage instance={i} /></Section>
       {i.kind === "proxy" ? <Behind proxy={i} /> : <HowToJoin instance={i} />}
     </Split>

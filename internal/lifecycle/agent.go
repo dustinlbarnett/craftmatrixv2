@@ -40,6 +40,12 @@ type params struct {
 
 	BackupID string `json:"backup_id,omitempty"` // backup, restore_backup and upload_backup
 
+	// A change_version batch
+	Version      string `json:"version,omitempty"` // configure_instance
+	Image        string `json:"image,omitempty"`
+	WorldVersion string `json:"world_version,omitempty"` // of the restored files
+	AfterRestore bool   `json:"after_restore,omitempty"` // a start that undoes the batch
+
 	// These are set when the request is built, so that Done knows what was
 	// sent even if somebody saved a newer change since.
 	Revision      int `json:"revision,omitempty"`       // of the waiting settings
@@ -113,7 +119,15 @@ func requestDeleteVolume(ctx context.Context, q db.Querier, j jobs.Job, _ params
 // One job is one action. If a proxy has both waiting settings and a waiting
 // server list, the settings go first and the list waits for the next restart.
 func (s *Service) requestStart(ctx context.Context, q db.Querier, j jobs.Job, p params) (any, error) {
-	if p.Revision == 0 && p.ProxyRevision == 0 && (p.UseWaiting || j.Type != "configure_instance") {
+	if p.AfterRestore {
+		// Older software must not open a world that is still upgraded.
+		if failed, err := restoreFailed(ctx, q, j.BatchID); err != nil {
+			return nil, err
+		} else if failed {
+			return nil, httpapi.Conflict("wrong_state", "The backup could not be put back, so the server stays stopped. Restore it on the Backups tab")
+		}
+	}
+	if p.Revision == 0 && p.ProxyRevision == 0 && !p.AfterRestore && (p.UseWaiting || j.Type != "configure_instance") {
 		// Each number is stored before it is used.
 		err := q.QueryRow(ctx, `UPDATE jobs SET params = params || jsonb_strip_nulls(jsonb_build_object('revision',
 				(SELECT number FROM settings_revisions WHERE instance_id = $2 AND state = 'pending'), 'proxy_revision',
@@ -128,6 +142,9 @@ func (s *Service) requestStart(ctx context.Context, q db.Querier, j jobs.Job, p 
 	switch {
 	case p.Revision > 0 || j.Type == "configure_instance":
 		spec, err := s.spec(ctx, q, *j.InstanceID, p.Revision, nil)
+		if p.Version != "" && err == nil {
+			spec.Version, spec.Image = &p.Version, p.Image
+		}
 		return obj{"action": "configure_instance", "instance_id": j.InstanceID, "spec": spec,
 			"start": p.Start || j.Type != "configure_instance", "warning_seconds": p.WarningSeconds}, err
 	case p.ProxyRevision > 0:
@@ -370,6 +387,9 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 		if p.Revision > 0 {
 			err = doneSettings(ctx, tx, *j.InstanceID, p.Revision, o)
 		}
+		if p.Version != "" && err == nil {
+			err = doneVersion(ctx, tx, j, p, worked)
+		}
 		if worked && (p.Start || j.Type != "configure_instance") {
 			exec(`UPDATE instances SET desired_state = 'running', updated_at = now() WHERE id = $1`, j.InstanceID)
 		}
@@ -409,6 +429,9 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 		err = s.doneRestore(ctx, tx, j, p, o)
 		if worked {
 			exec(playersRestored, j.VolumeID, p.BackupID)
+		}
+		if worked && p.WorldVersion != "" {
+			exec(`UPDATE volumes SET minecraft_version = $2 WHERE id = $1`, j.VolumeID, p.WorldVersion)
 		}
 	case "upload_backup":
 		err = s.doneUpload(ctx, tx, p, o)

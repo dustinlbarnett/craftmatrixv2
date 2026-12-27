@@ -667,6 +667,46 @@ func TestEveryOperation(t *testing.T) {
 		t.Fatal(x)
 	}
 
+	// Updates
+	news := c.call("GET", "/updates", nil, 200)
+	if x := news["instances"].([]any); len(x) == 0 || news["control_plane"].(obj)["latest"] == nil {
+		t.Fatal(news)
+	}
+	if x := c.call("POST", "/updates/check", nil, 202); x["checking"] != true {
+		t.Fatal(x)
+	}
+	at = "/instances/" + instSurv
+	if x := c.call("GET", at+"/versions", nil, 200)["items"].([]any); x[0].(obj)["stable"] != false || s(x[1], "version") != "26.3" {
+		t.Fatal(x)
+	}
+	if x := c.call("GET", at+"/version-check?minecraft_version=26.3", nil, 200); x["new_image"] != true {
+		t.Fatal(x)
+	}
+	to263 := obj{"minecraft_version": "26.3", "warning_seconds": 0}
+	c.call("PUT", at+"/version", to263, 409)
+	to263["accept_world_upgrade"] = true
+	mock("fail-next", obj{"type": "configure_instance", "code": "health_check_failed"})
+	if x := c.wait("batches", s(c.call("PUT", at+"/version", to263, 202), "id"), "failed"); x["rollback"] != "succeeded" {
+		t.Fatal(x)
+	}
+	if x := c.call("GET", at, nil, 200); x["minecraft_version"] != "1.21.4" || x["state"] != "running" {
+		t.Fatal(x)
+	}
+	c.wait("batches", s(c.call("PUT", at+"/version", to263, 202), "id"), "succeeded")
+	if x := c.call("GET", at, nil, 200); x["minecraft_version"] != "26.3" {
+		t.Fatal(x)
+	}
+	c.call("PUT", at+"/version", to263, 409)
+	for _, x := range c.call("GET", "/backups", nil, 200)["items"].([]any) {
+		if b := x.(obj); b["origin"] == "before_version_change" {
+			c.wait("batches", s(c.call("POST", "/backups/"+s(b, "id")+"/restore", obj{"instance_id": instSurv, "confirm_name": "survival", "use_backup_version": true}, 202), "id"), "succeeded")
+			break
+		}
+	}
+	if x := c.call("GET", at, nil, 200); x["minecraft_version"] != "1.21.4" {
+		t.Fatal(x)
+	}
+
 	// Schedules
 	sc := obj{"name": "Two nightly", "target": obj{"type": "group", "id": g}, "cron": "0 4 * * *", "timezone": "America/Chicago"}
 	sid := s(c.call("POST", "/schedules", sc, 201), "id")
@@ -709,10 +749,10 @@ func TestEveryOperation(t *testing.T) {
 
 	// Import, with a resumed upload
 	imp := c.call("POST", "/imports", obj{"host_id": hostA, "content": "world", "filename": "old.zip", "size_bytes": 6}, 201)
-	up := "/uploads/" + s(imp, "id")
+	upload := "/uploads/" + s(imp, "id")
 	tus := func(method, off, data string, want int) string {
 		t.Helper()
-		req, _ := http.NewRequest(method, c.base+up, strings.NewReader(data))
+		req, _ := http.NewRequest(method, c.base+upload, strings.NewReader(data))
 		req.Header.Set("Tus-Resumable", "1.0.0")
 		req.Header.Set("X-CSRF-Token", c.csrf)
 		if off != "" {
@@ -728,7 +768,7 @@ func TestEveryOperation(t *testing.T) {
 			b, _ := io.ReadAll(res.Body)
 			t.Fatalf("%s upload: %d %s", method, res.StatusCode, b)
 		}
-		seen[method+" "+up] = true
+		seen[method+" "+upload] = true
 		return res.Header.Get("Upload-Offset")
 	}
 	tus("PATCH", "0", "abc", 204)

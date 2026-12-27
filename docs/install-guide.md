@@ -99,6 +99,18 @@ sudo ./craftmatrix install --certificate files
 
 After you replace the files, run `sudo docker restart craftmatrix-caddy-1`.
 
+### Use Cloudflare's proxy
+
+The console works behind Cloudflare's proxy, the orange cloud, and needs no setting for it. The audit log and the limits for sign-in still use the real address of each visitor. Someone who goes around Cloudflare cannot make up an address.
+
+1. Install with a domain and a public certificate while its DNS record is still **DNS only**. Open the console once to see that the certificate works.
+2. In Cloudflare, open **SSL/TLS** and set the encryption mode to **Full (strict)**. With **Flexible**, the browser reports too many redirects.
+3. Set the console's DNS record to **Proxied**.
+
+- **Ports:** keep 80 and 443 open. Cloudflare and the renewal of the certificate need them.
+- **Players:** the address that players join with must stay **DNS only**, because this proxy does not carry Minecraft. Also give each game host its IP address in the console, and not a proxied name.
+- **Large files:** Cloudflare refuses [uploads over 100 MB](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/) with the Free and Pro plans. This affects single files in the file manager. Worlds and servers that you import are sent in smaller pieces, so they can be larger.
+
 ### Install the console as an app
 
 The console can have its own icon and window on a computer or phone. The browser must trust the certificate, so [do that first](#trust-a-private-certificate) if the machine made its own. Open the console, then:
@@ -282,6 +294,8 @@ sudo ./craftmatrix update
 
 It makes a backup, downloads the newest version and restarts the control plane. Game servers keep running. Finished images appear up to half an hour after a change. Until then, the update builds them on your machine.
 
+The **Updates** page of the console says when a newer version of CraftMatrix is ready, and which servers, plugins and agents are out of date. It checks every 6 hours. The control plane must reach `ghcr.io` and `pkg-containers.githubusercontent.com` for its own version, and `fill.papermc.io`, `meta.fabricmc.net`, `files.minecraftforge.net` and `piston-meta.mojang.com` for the servers.
+
 Afterwards, the console marks the hosts whose agent is older. Choose **Update agent** there. The control plane sends the new version to the host and restarts the agent, which takes about a minute. Game servers keep running. If the new version does not start, the old one comes back, and the console says why.
 
 A host that was added before the console had this button needs the command one last time: choose **Show the command** and run it on the host. The command also repairs an agent that no longer answers. You find it on the host's page under **Update or repair the agent**.
@@ -317,6 +331,7 @@ A host that was added before the console had this button needs the command one l
 | `a database of an earlier installation is still here` | The settings in `deploy/.env` are gone. Restore a backup, or delete the old data as the message says |
 | The browser does not reach the console | Check the address, and that no firewall blocks port 443. `sudo ./craftmatrix status` shows whether everything runs |
 | The browser says that the domain's certificate is wrong | The domain must point to this machine, and ports 80 and 443 must be open to the internet. `sudo ./craftmatrix logs caddy` names the reason |
+| The browser reports too many redirects behind Cloudflare | Set Cloudflare's encryption mode to [Full (strict)](#use-cloudflares-proxy) |
 | "Too many attempts" when signing in | Wait up to 15 minutes |
 | Codes from the app are refused | The clock of the control plane or of your phone is wrong. Codes depend on the time |
 

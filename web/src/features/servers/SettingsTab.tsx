@@ -6,6 +6,8 @@ import {
 } from "@/components";
 import { changesBetween, tidy, type Change } from "@/lib/settings";
 import { QueryView } from "../QueryView";
+import { VersionDialog } from "../updates/VersionDialog";
+import { software, softwareNames } from "../words";
 import { GameFields } from "./GameFields";
 import { whoIsOn } from "./ServerActions";
 import { useServer } from "./ServerPage";
@@ -21,6 +23,7 @@ export function SettingsTab() {
   return (
     <Stack gap="loose">
       <QueryView query={query}>{(view) => <Editor key={`${view.latest} ${view.waiting?.state === "failed"}`} view={view} />}</QueryView>
+      {server.kind === "server" && <Version />}
       {server.kind === "server" && <Access />}
     </Stack>
   );
@@ -63,7 +66,7 @@ function Editor({ view }: { view: Schema["SettingsView"] }) {
           <NumberField label="Time to stop" unit="seconds" value={draft.stop_timeout_seconds} onChange={(n) => setDraft({ ...draft, stop_timeout_seconds: n ?? 0 })} min={10} max={1800} hint="A stop that takes longer counts as failed" required />
         </FieldRow>
         <GameFields value={draft.settings} onChange={(settings) => setDraft({ ...draft, settings })} kind={server.kind} deployed />
-        {server.kind === "server" && <Text tone="muted" size="small">Account checks, ports and the console connection are set by the platform. The Minecraft version and server type cannot change yet.</Text>}
+        {server.kind === "server" && <Text tone="muted" size="small">Account checks, ports and the console connection are set by the platform. The server type stays as it was deployed.</Text>}
         {edits.length > 0 && <Notice title="Not saved yet"><ChangeList changes={edits} /></Notice>}
         {save.error && (
           <Notice tone="bad" title={stale ? "Someone else saved in the meantime" : undefined}>
@@ -118,6 +121,21 @@ function History({ onUse, onClose }: { onUse: (config: Config) => void; onClose:
         )}
       </QueryView>
     </Dialog>
+  );
+}
+
+function Version() {
+  const server = useServer();
+  const [ask, setAsk] = useState(false);
+  return (
+    <Section title="Minecraft version" description="A newer version upgrades the world, after a backup.">
+      <Stack>
+        <Text strong>{software(server)}</Text>
+        <Text tone="muted" size="small">{`Each restart installs the newest build of ${softwareNames[server.software]} for this version.`}</Text>
+        <FormActions><Button onClick={() => setAsk(true)} disabled={server.active_job_id !== null}>Change version</Button></FormActions>
+      </Stack>
+      {ask && <VersionDialog instance={server} onClose={() => setAsk(false)} />}
+    </Section>
   );
 }
 

@@ -599,6 +599,9 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 		did := func(name string) bool {
 			return slices.ContainsFunc(list, func(s any) bool { return s.(obj)["name"] == name && s.(obj)["state"] == "succeeded" })
 		}
+		if inst != nil && did("start") {
+			installSoftware(inst, action == "deploy" || action == "import")
+		}
 		if did("write_files") {
 			inst.Files.Started(true)
 		}
@@ -608,6 +611,30 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 		}
 		o.view["state"], o.view["progress"], o.view["finished_at"], o.view["result"] = "succeeded", 100, now(), result
 	})
+}
+
+// installSoftware leaves the file from which the control plane reads the build.
+// A new server gets an old one, so that its next start finds an update.
+func installSoftware(inst *instance, old bool) {
+	pick := func(before, after string) string {
+		if old {
+			return before
+		}
+		return after
+	}
+	version, _ := inst.Spec["minecraft_version"].(string)
+	name, text := ".papermc-manifest.json", ""
+	switch inst.Spec["software"] {
+	case "velocity":
+		text = pick(`{"minecraftVersion":"4.4.0","project":"velocity","build":9}`, `{"minecraftVersion":"4.4.1","project":"velocity","build":1}`)
+	case "fabric":
+		name, text = ".fabric-manifest.json", `{"origin":{"game":"`+version+`","loader":"`+pick("0.19.5", "0.20.1")+`"}}`
+	case "forge":
+		name, text = ".forge-manifest.json", `{"minecraftVersion":"`+version+`","forgeVersion":"`+pick("54.1.0", "54.1.3")+`"}`
+	default:
+		text = `{"minecraftVersion":"` + version + `","project":"paper","build":` + pick("270", "278") + `}`
+	}
+	inst.Files[name] = map[string]string{"current": text}
 }
 
 func (m *mock) getOp(w http.ResponseWriter, r *http.Request) {

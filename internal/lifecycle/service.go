@@ -61,6 +61,8 @@ type Config struct {
 	Mods ForwardingMods
 	// Plugins may be nil. Backups then know nothing about plugins.
 	Plugins PluginLists
+	// Versions may be nil. The version of a server then cannot be changed.
+	Versions Versions
 	// ImportDone may be nil. It runs with the outcome of every import job.
 	ImportDone func(ctx context.Context, tx pgx.Tx, uploadID string, succeeded bool) error
 	// Started may be nil. It runs after every job that can have started an
@@ -122,6 +124,9 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"restartInstance":     s.restartInstance,
 		"killInstance":        s.killInstance,
 		"setInstanceExposure": s.setInstanceExposure,
+
+		"checkInstanceVersion":  s.checkInstanceVersion,
+		"changeInstanceVersion": s.changeInstanceVersion,
 
 		"getInstanceSettings":     s.getInstanceSettings,
 		"saveInstanceSettings":    s.saveInstanceSettings,

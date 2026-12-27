@@ -123,6 +123,9 @@ func (m *mock) runJob(j obj) bool {
 			running := []string{"warn_players", "save_world", "stop", "start", "health_check", "pause_saving", "resume_saving"}
 			skip = skip || before == "stopped" && slices.Contains(running, s["name"].(string)) || inst["kind"] == "proxy" && strings.HasSuffix(s["name"].(string), "_saving")
 		}
+		if kind == "configure_instance" && before == "stopped" && slices.Contains([]string{"warn_players", "save_world", "stop"}, s["name"].(string)) {
+			skip = true
+		}
 		if skip {
 			s["state"] = "skipped"
 			continue
@@ -155,6 +158,8 @@ func (m *mock) runJob(j obj) bool {
 					m.publish("instance", inst)
 				case code == "stop_timeout" || code == "config_rolled_back":
 					m.setState(inst, "running")
+				case kind == "configure_instance" && before == "stopped":
+					m.setState(inst, "stopped")
 				case s["name"] == "health_check":
 					m.setState(inst, "unhealthy")
 				default:
@@ -193,7 +198,11 @@ func (m *mock) runJob(j obj) bool {
 	if inst != nil && kind != "restore_backup" {
 		m.settingsDone(inst, steps, true)
 	}
+	if inst != nil && slices.ContainsFunc(steps, func(s obj) bool { return s["name"] == "start" && s["state"] == "succeeded" }) {
+		delete(m.oldBuild, inst["id"].(string))
+	}
 	m.finished(j, "succeeded")
+	m.publish("updates", m.updates())
 	m.mu.Unlock()
 	return true
 }
@@ -324,7 +333,7 @@ func (m *mock) batch(kind, label, by string, jobs []obj) obj {
 				ok = m.runJob(j)
 			}
 		}
-		if !ok && kind == "proxy_assignment" {
+		if !ok && (kind == "proxy_assignment" || kind == "change_version") {
 			m.undo(b, jobs)
 		}
 		m.mu.Lock()
@@ -399,18 +408,26 @@ func (m *mock) runSchedule(s obj) {
 	go m.runJob(j)
 }
 
-// undo puts everything back that a failed proxy assignment already changed.
+// undo puts everything back that a failed batch already changed.
 func (m *mock) undo(b obj, jobs []obj) {
 	m.mu.Lock()
-	b["rollback"] = "running"
 	back := []obj{}
+	if f := m.undoVersion[b["id"].(string)]; f != nil {
+		if back = f(); len(back) == 0 {
+			m.mu.Unlock()
+			return
+		}
+	}
+	b["rollback"] = "running"
 	for _, j := range slices.Backward(jobs) {
-		if j["state"] != "succeeded" || j["type"] == "sync_plugins" {
+		if b["kind"] == "change_version" || j["state"] != "succeeded" || j["type"] == "sync_plugins" {
 			continue
 		}
 		again := m.newJob(j["type"].(string), m.find("instances", j["instance_id"].(string)), nil, "system", "waiting", nil)
-		again["batch_id"] = b["id"]
 		back = append(back, again)
+	}
+	for _, j := range back {
+		j["batch_id"] = b["id"]
 	}
 	b["jobs"] = append(slices.Clone(jobs), back...)
 	m.publish("batch", b)

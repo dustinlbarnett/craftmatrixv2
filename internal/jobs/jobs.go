@@ -89,7 +89,7 @@ type Action struct {
 }
 
 // Rollback returns the jobs that put everything back after a proxy_assignment
-// failed. done holds the batch's jobs in their final states.
+// or change_version failed. done holds the batch's jobs in their final states.
 type Rollback func(ctx context.Context, tx pgx.Tx, b Batch, done []Job) ([]NewJob, error)
 
 type Config struct {
@@ -162,7 +162,7 @@ func (r *Runner) Register(jobType string, a Action) {
 	r.actions[jobType] = a
 }
 
-// RegisterRollback is needed before a proxy_assignment can start.
+// RegisterRollback is needed before a proxy_assignment or change_version can start.
 func (r *Runner) RegisterRollback(f Rollback) { r.rollback = f }
 
 // Run works on jobs until ctx ends. It continues those that were open when the

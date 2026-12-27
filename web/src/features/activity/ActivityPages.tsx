@@ -67,7 +67,7 @@ export function JobPage() {
   );
 }
 
-const batchNames: Record<Schema["Batch"]["kind"], string> = { group_restart: "Restart group", proxy_assignment: "Change servers behind", deploy_with_proxy: "Deploy", remove_with_proxy: "Remove", group_backup: "Back up group", restore_backup: "Restore a backup to" };
+const batchNames: Record<Schema["Batch"]["kind"], string> = { group_restart: "Restart group", proxy_assignment: "Change servers behind", deploy_with_proxy: "Deploy", remove_with_proxy: "Remove", group_backup: "Back up group", restore_backup: "Restore a backup to", change_version: "Change the version of" };
 const batchStates: Record<Schema["Batch"]["state"], [Tone, string]> = { running: ["busy", "Running"], succeeded: ["good", "Done"], failed: ["bad", "Failed"], canceled: ["idle", "Canceled"] };
 
 export function BatchPage() {
@@ -81,6 +81,8 @@ function BatchDetail({ batch }: { batch: Schema["Batch"] }) {
   const cancel = useAction(() => call(api.POST("/batches/{id}/cancel", { params: { path: { id: batch.id } } })), { changes: [["batch", batch.id]], done: "The rest was canceled" });
   const current = batch.jobs.find((j) => !isDone(j) && j.state !== "waiting") ?? batch.jobs.find((j) => j.state === "failed");
   const [tone, word] = batchStates[batch.state];
+  const version = batch.kind === "change_version";
+  const jobName = (j: Job) => (version && j.type === "configure_instance" ? "Switch the version of" : jobNames[j.type]);
   // Stopping a proxy change halfway would leave it unfinished, so only group restarts offer it.
   const canCancel = operator && ["group_restart", "group_backup", "restore_backup"].includes(batch.kind) && batch.state === "running" && batch.jobs.some((j) => j.state === "waiting");
   return (
@@ -88,12 +90,12 @@ function BatchDetail({ batch }: { batch: Schema["Batch"] }) {
       actions={canCancel && <Button onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel the rest</Button>}>
       {cancel.error && <Notice tone="bad">{messageOf(cancel.error)}</Notice>}
       {batch.rollback === "running" && <Notice tone="warn" title="A step failed">Everything that already changed is going back to how it was.</Notice>}
-      {batch.rollback === "succeeded" && <Notice tone="warn" title="A step failed, so nothing has changed">The servers and proxies have their earlier settings again.</Notice>}
-      {batch.rollback === "failed" && <Notice tone="bad" title="A step failed, and not everything could be put back">Check the servers below. A host that is offline catches up when it returns.</Notice>}
+      {batch.rollback === "succeeded" && <Notice tone="warn" title="A step failed, so nothing has changed">{version ? `${batch.label} has its files and its version from before.` : "The servers and proxies have their earlier settings again."}</Notice>}
+      {batch.rollback === "failed" && <Notice tone="bad" title="A step failed, and not everything could be put back">{version ? `The backup from before is on the Backups tab of ${batch.label}. Restore it before you start the server.` : "Check the servers below. A host that is offline catches up when it returns."}</Notice>}
       <Section title="In this order">
-        <EntryList ordered label="Jobs" entries={batch.jobs.map((j) => ({ key: j.id, title: <TextLink to={`/activity/jobs/${j.id}`}>{`${jobNames[j.type]} ${subject(j)}`}</TextLink>, note: j.requested_by === "system" ? "Puts it back" : undefined, end: <JobStatus job={j} /> }))} />
+        <EntryList ordered label="Jobs" entries={batch.jobs.map((j) => ({ key: j.id, title: <TextLink to={`/activity/jobs/${j.id}`}>{`${jobName(j)} ${subject(j)}`}</TextLink>, note: j.requested_by === "system" ? "Puts it back" : undefined, end: <JobStatus job={j} /> }))} />
       </Section>
-      {current && <Section title={`${jobNames[current.type]} ${subject(current)}`}><Stack><JobSteps job={current} /></Stack></Section>}
+      {current && <Section title={`${jobName(current)} ${subject(current)}`}><Stack><JobSteps job={current} /></Stack></Section>}
       {batch.state === "succeeded" && <Text tone="muted">Everything is done.</Text>}
     </Page>
   );

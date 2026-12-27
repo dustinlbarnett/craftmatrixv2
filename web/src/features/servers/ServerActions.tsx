@@ -86,7 +86,7 @@ export function WarningFields({ seconds, onSeconds, message, onMessage }: { seco
   );
 }
 
-function StopDialog({ instance: i, restart, onClose }: { instance: Instance; restart: boolean; onClose: () => void }) {
+export function StopDialog({ instance: i, restart, onClose }: { instance: Instance; restart: boolean; onClose: () => void }) {
   const [seconds, setSeconds] = useState<number | null>(30);
   const [message, setMessage] = useState("");
   const action = restart ? "Restart" : "Stop";

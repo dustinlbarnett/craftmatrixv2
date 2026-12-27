@@ -15,7 +15,7 @@ import { hasCopy, mustFetch, restoreTargets } from "./targets";
 type Backup = Schema["Backup"];
 type Instance = Schema["Instance"];
 
-const reasons: Record<Backup["origin"], string> = { manual: "By hand", scheduled: "On schedule", before_restore: "Before a restore" };
+const reasons: Record<Backup["origin"], string> = { manual: "By hand", scheduled: "On schedule", before_restore: "Before a restore", before_version_change: "Before a version change" };
 
 /** The backups that `show` picks, with everything that can be done with them. */
 export function BackupTable({ show, named, empty }: { show: (b: Backup) => boolean; named?: boolean; empty: ReactNode }) {
@@ -86,18 +86,21 @@ function RestoreDialog({ backup: b, onClose }: { backup: Backup; onClose: () => 
   const [picked, setPicked] = useState<string | null>(null);
   const [first, setFirst] = useState(true);
   const [upgrade, setUpgrade] = useState(false);
+  const [back, setBack] = useState(false);
   const [seconds, setSeconds] = useState<number | null>(30);
   const [message, setMessage] = useState("");
   const target = targets.find((i) => i.id === (picked ?? b.instance_id));
   const fit = worldFit(b.minecraft_version, target?.minecraft_version);
+  const other = fit === "upgrade" || fit === "downgrade";
+  const change = other && back; // of the server's version, to that of the backup
   const run = useAction((into: Instance) => call(api.POST("/backups/{id}/restore", {
     params: { path: { id: b.id } },
-    body: { instance_id: into.id, confirm_name: into.name, backup_first: first, accept_world_upgrade: upgrade, warning_seconds: seconds ?? 0, ...(message ? { message } : {}) },
+    body: { instance_id: into.id, confirm_name: into.name, backup_first: first, accept_world_upgrade: upgrade, use_backup_version: change, warning_seconds: seconds ?? 0, ...(message ? { message } : {}) },
   })), { quiet: true, changes: [["backups"], ["instances"], ["jobs"]], onSuccess: (batch) => void navigate(`/activity/batches/${batch.id}`) });
   const stopped = target?.state === "stopped";
   return (
     <ConfirmDialog title="Restore this backup?" danger action="Replace the files" typeName={target?.name} busy={run.isPending} error={messageOf(run.error)} onClose={onClose}
-      disabled={!target || fit === "downgrade" || (fit === "upgrade" && !upgrade)} onConfirm={() => target && run.mutate(target)}
+      disabled={!target || (fit === "downgrade" && !change) || (fit === "upgrade" && !upgrade && !change)} onConfirm={() => target && run.mutate(target)}
       description={`The backup of ${b.name} from ${when(b.created_at)} replaces all files of the server you choose.`}>
       {instances.data && targets.length === 0
         ? <Notice tone="warn" title="Nowhere to restore it">{hasCopy(b) ? "It fits any server with the same software." : "It fits a server on the same host with the same software. With a copy in cloud storage, another host works too."} Deploy one first, or download the backup and import it.</Notice>
@@ -105,12 +108,13 @@ function RestoreDialog({ backup: b, onClose }: { backup: Backup; onClose: () => 
       {target && (
         <>
           <Notice tone="warn" title="What is there now is replaced">
-            {`Everything since the backup is gone, and so are plugin and file changes that wait for a restart. Settings, ports and the list behind a proxy stay. ${stopped ? "The server stays stopped." : whoIsOn(target, "restarts")}`}
+            {`Everything since the backup is gone, and so are plugin and file changes that wait for a restart. Settings, ports and the list behind a proxy stay. ${stopped ? (change ? "The server runs afterwards." : "The server stays stopped.") : whoIsOn(target, "restarts")}`}
           </Notice>
           {mustFetch(b, target) && b.size_bytes !== null && <Text tone="muted" size="small">{`Its host first downloads ${bytes(b.size_bytes)} from ${b.copy?.storage_name}. ${target.name} stays as it is until that is done.`}</Text>}
-          {fit === "downgrade" && <Notice tone="bad" title={`It was made with Minecraft ${b.minecraft_version}`}>{target.name} runs an older version, which cannot open this world.</Notice>}
-          {fit === "upgrade" && <CheckboxField label={`Upgrade the world to Minecraft ${target.minecraft_version}`} hint={`It was made with ${b.minecraft_version}. The upgrade cannot be undone.`} checked={upgrade} onChange={setUpgrade} />}
-          <CheckboxField label={`Back up ${target.name} first`} hint="Kept for 7 days" checked={first} onChange={setFirst} />
+          {fit === "downgrade" && <Notice tone="warn" title={`It was made with Minecraft ${b.minecraft_version}`}>{`${target.name} runs ${target.minecraft_version}, which is older and cannot open this world.`}</Notice>}
+          {other && <CheckboxField label={`Also change ${target.name} to Minecraft ${b.minecraft_version}`} hint={`It runs ${target.minecraft_version} now. If ${b.minecraft_version} does not start, everything goes back.`} checked={back} onChange={setBack} />}
+          {fit === "upgrade" && !change && <CheckboxField label={`Upgrade the world to Minecraft ${target.minecraft_version}`} hint={`It was made with ${b.minecraft_version}. The upgrade cannot be undone.`} checked={upgrade} onChange={setUpgrade} />}
+          <CheckboxField label={`Back up ${target.name} first`} hint={change ? "Always done with a change of the version. Kept for 7 days" : "Kept for 7 days"} checked={first || change} disabled={change} onChange={setFirst} />
           {target.kind === "server" && !stopped && <WarningFields seconds={seconds} onSeconds={setSeconds} message={message} onMessage={setMessage} />}
         </>
       )}

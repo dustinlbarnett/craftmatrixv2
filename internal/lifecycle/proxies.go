@@ -80,7 +80,7 @@ func canForward(text string) bool {
 	}
 	// Some plugins make a server name a range. The last number is its own.
 	all := versionInText.FindAllString(text, -1)
-	return len(all) == 0 || compareVersions(all[len(all)-1], "1.13") >= 0
+	return len(all) == 0 || CompareVersions(all[len(all)-1], "1.13") >= 0
 }
 
 // assignment is the ProxyAssignment schema.
@@ -601,10 +601,18 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, p *plan, by jobs.Request
 	return s.Runner.StartBatch(ctx, tx, jobs.NewBatch{Kind: jobs.ProxyAssignment, Label: p.proxy.Name, Previous: before, Jobs: list}, by)
 }
 
-// rollback puts the stored setup back after a failed assignment, and returns
+// rollback undoes a batch that failed.
+func (s *Service) rollback(ctx context.Context, tx pgx.Tx, b jobs.Batch, done []jobs.Job) ([]jobs.NewJob, error) {
+	if b.Kind == jobs.ChangeVersion {
+		return rollbackVersion(b, done)
+	}
+	return s.rollbackProxies(ctx, tx, b, done)
+}
+
+// rollbackProxies puts the stored setup back after a failed assignment, and returns
 // the jobs that bring it to the hosts, in reverse order. Those on an offline
 // host come last, so that they do not hold up the others.
-func (s *Service) rollback(ctx context.Context, tx pgx.Tx, b jobs.Batch, done []jobs.Job) ([]jobs.NewJob, error) {
+func (s *Service) rollbackProxies(ctx context.Context, tx pgx.Tx, b jobs.Batch, done []jobs.Job) ([]jobs.NewJob, error) {
 	var before snapshot
 	if err := json.Unmarshal(b.Previous, &before); err != nil {
 		return nil, err
