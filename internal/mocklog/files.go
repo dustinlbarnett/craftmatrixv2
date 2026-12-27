@@ -7,17 +7,33 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
-// Files holds the editable settings files of one mock instance: path, then
-// version, then text.
+// Files holds the files of one mock instance: path, then version, then
+// content. An empty folder is a path that ends with a slash.
 type Files map[string]map[string]string
 
 func NewFiles() Files {
-	return Files{
-		"config/paper-world-defaults.yml": {"current": "entities:\n  spawning:\n    per-player-mob-spawns: true\n"},
-		"bukkit.yml":                      {"current": "settings:\n  allow-end: true\n"},
+	f := Files{}
+	for p, text := range map[string]string{
+		"config/paper-world-defaults.yml": "entities:\n  spawning:\n    per-player-mob-spawns: true\n",
+		"bukkit.yml":                      "settings:\n  allow-end: true\n",
+		"server.properties":               "motd=Welcome\nmax-players=20\nrcon.password=<managed by CraftMatrix>\n",
+		"eula.txt":                        "eula=true\n",
+		"whitelist.json":                  "[]\n",
+		"forwarding.secret":               "secret",
+		"plugins/Demo/config.yml":         "greeting: Hello\nworlds:\n  - world\n",
+		"plugins/Demo/scripts/hello.sk":   "on join:\n    send \"Hello\" to player\n",
+		"plugins/Demo.jar":                "PK\x03\x04\x00\xff demo",
+		"logs/latest.log":                 "[12:00:00] [Server thread/INFO]: Done (4.2s)! For help, type \"help\"\n",
+		"world/level.dat":                 "\x1f\x8b\x08\x00\xff level",
+		"world/region/r.0.0.mca":          strings.Repeat("\x00\xff", 4096),
+		"world/datapacks/":                "",
+	} {
+		f[p] = map[string]string{"current": text}
 	}
+	return f
 }
 
 func Sum(text string) string {
@@ -25,24 +41,36 @@ func Sum(text string) string {
 	return hex.EncodeToString(h[:])
 }
 
-var managed = []string{"server.properties", "velocity.toml", "eula.txt", "whitelist.json", "ops.json", "banned-players.json", "banned-ips.json"}
+var managed = map[string]string{"server.properties": "settings", "velocity.toml": "proxy", "eula.txt": "platform", "whitelist.json": "players",
+	"ops.json": "players", "banned-players.json": "players", "banned-ips.json": "players"}
 
-func Allowed(p string) bool {
-	return path.IsAbs("/"+p) && path.Clean(p) == p && !strings.HasPrefix(p, "..") && !strings.HasPrefix(p, "/") &&
-		slices.Contains([]string{".yml", ".yaml", ".toml", ".json", ".properties", ".conf", ".cfg"}, path.Ext(p)) &&
-		!slices.Contains(managed, p)
+// Access returns what may be done with a path, and what manages it.
+func Access(p string) (string, any) {
+	switch {
+	case p == "" || path.Clean("/"+p) != "/"+p || p == "forwarding.secret":
+		return "none", "platform"
+	case managed[p] != "":
+		return "read", managed[p]
+	}
+	return "full", nil
+}
+
+// Allowed reports whether an Admin may change a file.
+func Allowed(p string) bool { a, _ := Access(p); return a == "full" }
+
+// Readable reports whether an Admin may read a file.
+func Readable(p string) bool { a, _ := Access(p); return a != "none" }
+
+func listed(p string) bool {
+	return Allowed(p) && slices.Contains([]string{".yml", ".yaml", ".toml", ".json", ".properties", ".conf", ".cfg", ".txt"}, path.Ext(p))
 }
 
 func (f Files) List() obj {
 	items := []obj{}
 	for p, v := range f {
-		versions := []string{}
-		for _, n := range []string{"current", "waiting", "previous", "failed"} {
-			if _, ok := v[n]; ok {
-				versions = append(versions, n)
-			}
+		if listed(p) {
+			items = append(items, obj{"path": p, "size_bytes": len(v["current"]), "modified_at": time.Now().UTC().Format(time.RFC3339), "versions": append([]string{"current"}, others(v)...)})
 		}
-		items = append(items, obj{"path": p, "size_bytes": len(v["current"]), "modified_at": time.Now().UTC().Format(time.RFC3339), "versions": versions})
 	}
 	slices.SortFunc(items, func(a, b obj) int { return strings.Compare(a["path"].(string), b["path"].(string)) })
 	return obj{"items": items}
@@ -54,6 +82,31 @@ func (f Files) Read(p, version string) (obj, bool) {
 	}
 	text, ok := f[p][version]
 	return obj{"path": p, "version": version, "content": text, "sha256": Sum(text)}, ok
+}
+
+// others names the versions besides the current one.
+func others(v map[string]string) []string {
+	out := []string{}
+	for _, n := range []string{"failed", "previous", "waiting"} {
+		if _, ok := v[n]; ok {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// Text reports whether a file is one that an editor can open.
+func (f Files) Text(p string) bool {
+	return utf8.ValidString(f[p]["current"]) && !strings.Contains(f[p]["current"], "\x00")
+}
+
+// Save writes a text at once. It fails if the file changed since.
+func (f Files) Save(p, basedOn, text string) bool {
+	if !f.Stage(p, basedOn, text) {
+		return false
+	}
+	f[p] = map[string]string{"previous": f[p]["current"], "current": text}
+	return true
 }
 
 // Stage saves a text for the next start. It fails if the file changed since.

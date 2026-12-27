@@ -92,7 +92,7 @@ func (c *Checker) Wrap(next http.Handler) http.Handler {
 		if rec.status == 0 {
 			rec.status = 200
 		}
-		if t := rec.header.Get("Content-Type"); r.Method != http.MethodHead && t != "application/gzip" && t != "application/octet-stream" {
+		if t := rec.header.Get("Content-Type"); r.Method != http.MethodHead && t != "application/gzip" && t != "application/zip" && t != "application/octet-stream" {
 			out := &openapi3filter.ResponseValidationInput{RequestValidationInput: in, Status: rec.status,
 				Header: rec.header, Options: in.Options, Body: io.NopCloser(bytes.NewReader(rec.body.Bytes()))}
 			if err := openapi3filter.ValidateResponse(r.Context(), out); err != nil {

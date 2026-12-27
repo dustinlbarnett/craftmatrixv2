@@ -326,7 +326,10 @@ func TestEveryOperation(t *testing.T) {
 	}
 	c.call("POST", at+"/players", obj{"changes": []obj{{"action": "ban", "name": "a; stop"}}}, 400)
 	c.call("GET", at+"/config-files", nil, 200)
-	c.call("GET", at+"/config-files/content?path=server.properties", nil, 403)
+	c.call("GET", at+"/config-files/content?path=server.properties", nil, 200)
+	c.call("PUT", at+"/config-files/content?path=server.properties", obj{"based_on": "x", "content": "x"}, 403)
+	c.call("GET", at+"/config-files/content?path=forwarding.secret", nil, 403)
+	c.call("GET", at+"/config-files/content?path=world/level.dat", nil, 403)
 	file := at + "/config-files/content?path=bukkit.yml"
 	base := c.call("GET", file, nil, 200)["sha256"]
 	c.call("PUT", file, obj{"based_on": base, "content": "x: 1"}, 200)
@@ -337,6 +340,38 @@ func TestEveryOperation(t *testing.T) {
 	if f := c.call("GET", file, nil, 200); f["content"] != "x: 3" {
 		t.Fatal(f)
 	}
+
+	// Files
+	send := func(method, path string, want int) string {
+		t.Helper()
+		req, _ := http.NewRequest(method, c.base+at+path, strings.NewReader("text"))
+		req.Header.Set("Content-Type", "application/octet-stream")
+		req.Header.Set("X-CSRF-Token", c.csrf)
+		res, err := c.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		if res.StatusCode != want {
+			t.Fatalf("%s %s: %d %s", method, path, res.StatusCode, b)
+		}
+		seen[method+" "+at+"/files/content"] = true
+		return string(b)
+	}
+	c.call("GET", at+"/files", nil, 200)
+	send("PUT", "/files/content?path=new/a.txt", 204)
+	send("PUT", "/files/content?path=new/a.txt", 409)
+	c.call("POST", at+"/files", obj{"changes": []obj{{"action": "move", "path": "new", "to": "newer"}, {"action": "create_folder", "path": "new"}}}, 204)
+	if got := send("GET", "/files/content?path=newer/a.txt", 200); got != "text" {
+		t.Fatal(got)
+	}
+	if got := send("GET", "/files/content", 200); !strings.HasPrefix(got, "PK") {
+		t.Fatal(got)
+	}
+	send("GET", "/files/content?path=forwarding.secret", 403)
+	c.call("POST", at+"/files", obj{"changes": []obj{{"action": "delete", "path": "newer"}}}, 204)
+	c.call("GET", at+"/files?path=newer", nil, 404)
 
 	// Plugins
 	c.call("GET", "/plugin-sources", nil, 200)
