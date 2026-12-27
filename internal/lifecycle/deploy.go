@@ -147,6 +147,7 @@ func (s *Service) CreateImported(q *httpapi.Request, tx pgx.Tx, in ImportedInsta
 
 type creation struct {
 	CreateBody
+	template *template // instead of TemplateID
 	hostID   string
 	source   string // new or imported
 	volumeID *string
@@ -158,8 +159,10 @@ type creation struct {
 
 func (s *Service) create(q *httpapi.Request, tx pgx.Tx, in creation) (out Accepted, err error) {
 	ctx := q.Context()
-	t, err := getTemplate(ctx, tx, in.TemplateID)
-	if err != nil {
+	var t template
+	if in.template != nil {
+		t = *in.template
+	} else if t, err = getTemplate(ctx, tx, in.TemplateID); err != nil {
 		return out, err
 	}
 	p := in.params
@@ -303,7 +306,7 @@ func (s *Service) create(q *httpapi.Request, tx pgx.Tx, in creation) (out Accept
 			return out, err
 		}
 	}
-	if in.source != "imported" { // M6 writes that event
+	if in.source != "imported" && in.template == nil { // M6 and M9 write that event
 		if err := e.Write(ctx, tx); err != nil {
 			return out, err
 		}

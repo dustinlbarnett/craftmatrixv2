@@ -37,6 +37,7 @@ type mock struct {
 	step     time.Duration
 	t        map[string][]obj // table name to rows, oldest first
 	sessions map[string]*session
+	trusted  map[string]any    // value of a trusted device's cookie to the user id
 	failNext map[string]string // job type to error code
 	subs     map[chan string]bool
 	auditSeq int
@@ -47,11 +48,10 @@ type mock struct {
 	subnet    string // WireGuard range
 	files     map[string]mocklog.Files
 	players   map[string]*mocklog.Players
-	packs     map[string]map[string]obj // known data packs by file name
-	offered   map[string]obj            // resource packs by address, not by instance
 	archived  map[string]bool           // template ids
 	temporary map[string]bool           // ids of users who must choose a new password
 	plugins   map[string][]obj          // volume id to the plugins in use
+	modpacks  map[string]obj            // volume id to the modpack it was made from
 	staged    map[string]obj            // volume id to a change that is not in use
 	uploads   map[string]bool           // file name and SHA-256 of uploaded plugins
 	backedUp  map[string][]obj          // backup id to its plugins
@@ -59,6 +59,8 @@ type mock struct {
 	madeBy    map[string]any            // backup id to its schedule
 	copyOf    map[string]obj            // job id to the copy it makes
 	onDone    map[string]func()         // job id to its effect on success
+	packs     map[string]map[string]obj // known data packs by file name
+	offered   map[string]obj            // resource packs by address, not by instance
 
 	oldBuild    map[string]bool   // instance ids with a newer build of their software
 	image       map[string]string // instance id to an image that differs from the first one
@@ -300,6 +302,10 @@ func (m *mock) startSession(q *req, user obj) obj {
 	rand.Read(b)
 	tok := base64.RawURLEncoding.EncodeToString(b)
 	s := &session{user: user, csrf: newID()}
+	if c, err := q.Cookie("cm_trusted_device"); err == nil && m.trusted[c.Value] == user["id"] {
+		s.mfa = true
+		m.audit("user", user, "login", "user", user, "succeeded")
+	}
 	m.sessions[tok] = s
 	http.SetCookie(q.w, &http.Cookie{Name: "cm_session", Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	return m.view(s)

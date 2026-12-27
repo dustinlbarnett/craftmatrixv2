@@ -19,8 +19,10 @@ import (
 	"craftmatrix/internal/agent/ops/volume"
 )
 
-// maxPlugin leaves room above the 100 MB that the console allows.
-const maxPlugin = 256 << 20
+const (
+	maxPlugin = 256 << 20 // leaves room above the 100 MB that the console allows
+	maxPack   = 2 << 30   // the settings and other files of a modpack
+)
 
 // Routes adds the calls that read or stage files.
 func (o *Ops) Routes(mux *http.ServeMux) {
@@ -34,7 +36,8 @@ func (o *Ops) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/instances/{id}/files", o.forInstance(o.changeFiles))
 	mux.HandleFunc("GET /v1/instances/{id}/files/content", o.downloadFile)
 	mux.HandleFunc("PUT /v1/instances/{id}/files/content", o.forInstance(o.uploadFile))
-	mux.HandleFunc("PUT /v1/plugin-files/{sha256}", o.storePlugin)
+	mux.HandleFunc("PUT /v1/plugin-files/{sha256}", o.storeFile(maxPlugin))
+	mux.HandleFunc("PUT /v1/pack-files/{sha256}", o.storeFile(maxPack))
 	mux.HandleFunc("DELETE /v1/backups/{id}", o.deleteBackup)
 	mux.HandleFunc("GET /v1/backups/{id}/content", o.readBackup)
 }
@@ -270,7 +273,12 @@ func (o *Ops) discardText(r *http.Request, i Record) (any, error) {
 	return nil, o.store.setTexts(i.ID, kept)
 }
 
-func (o *Ops) storePlugin(w http.ResponseWriter, r *http.Request) {
+// storeFile keeps a file under its hash until an operation uses it.
+func (o *Ops) storeFile(most int64) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { o.receive(w, r, most) }
+}
+
+func (o *Ops) receive(w http.ResponseWriter, r *http.Request, most int64) {
 	want := r.PathValue("sha256")
 	path := o.pluginPath(want)
 	if _, err := os.Stat(path); err == nil {
@@ -286,13 +294,13 @@ func (o *Ops) storePlugin(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.Remove(f.Name())
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(r.Body, maxPlugin+1))
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(r.Body, most+1))
 	err = errors.Join(err, f.Sync(), f.Close())
 	switch {
 	case err != nil:
 		core.WriteError(w, err)
-	case n > maxPlugin:
-		core.WriteError(w, core.Refusef(413, "too_large", "The file is larger than %d MB", maxPlugin>>20))
+	case n > most:
+		core.WriteError(w, core.Refusef(413, "too_large", "The file is larger than %d MB", most>>20))
 	case hex.EncodeToString(h.Sum(nil)) != want:
 		core.WriteError(w, core.Refusef(400, "hash_mismatch", "The content does not match the hash"))
 	default:

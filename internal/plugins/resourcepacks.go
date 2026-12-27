@@ -28,16 +28,16 @@ import (
 // so that earlier settings can be saved again.
 const keepUnused = 30 * 24 * time.Hour
 
-const packPath = "/api/v1/resource-packs/"
+const servedAt = "/api/v1/resource-packs/"
 
 var sha1Text = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 func (s *store) packs() string                { return filepath.Join(s.dir, "packs") }
-func (s *store) pack(sha string) string       { return filepath.Join(s.packs(), sha+".zip") }
-func (s *store) packUpload(sha string) string { return filepath.Join(s.dir, "pack-"+sha) }
+func (s *store) served(sha string) string     { return filepath.Join(s.packs(), sha+".zip") }
+func (s *store) packUpload(sha string) string { return filepath.Join(s.dir, "resource-pack-"+sha) }
 
 func (s *Service) packAddress(sha string) string {
-	return strings.TrimRight(s.PlayerURL, "/") + packPath + sha + ".zip"
+	return strings.TrimRight(s.PlayerURL, "/") + servedAt + sha + ".zip"
 }
 
 // placeOf returns the key in resource_packs for an address in the settings.
@@ -45,7 +45,7 @@ func (s *Service) packAddress(sha string) string {
 // installation can change.
 func placeOf(address string) (place string, hosted bool) {
 	if u, err := url.Parse(address); err == nil {
-		if sha, ok := strings.CutSuffix(path.Base(u.Path), ".zip"); ok && sha1Text.MatchString(sha) && u.Path == packPath+sha+".zip" {
+		if sha, ok := strings.CutSuffix(path.Base(u.Path), ".zip"); ok && sha1Text.MatchString(sha) && u.Path == servedAt+sha+".zip" {
 			return sha, true
 		}
 	}
@@ -154,7 +154,7 @@ func largestPack(version string) int64 {
 	case version != "" && lifecycle.CompareVersions(version, "1.18") < 0:
 		return 100 << 20
 	}
-	return maxPack
+	return maxZip
 }
 
 func (s *Service) saveResourcePack(q *httpapi.Request) (any, error) {
@@ -275,7 +275,7 @@ func (s *Service) preparePack(ctx context.Context, x server, v packVersion) (add
 	if sha, err = fileSHA1(got.path); err != nil {
 		return "", "", err
 	}
-	if err := os.Rename(got.path, s.files.pack(sha)); err != nil {
+	if err := os.Rename(got.path, s.files.served(sha)); err != nil {
 		return "", "", err
 	}
 	i.Size = got.size
@@ -300,11 +300,11 @@ func (s *Service) uploadedPack(ctx context.Context, v packVersion) (item, error)
 	if !packFileName.MatchString(v.ProjectID) || !sha1Text.MatchString(v.VersionID) {
 		return i, httpapi.NotFound("uploaded file")
 	}
-	err := os.Rename(s.files.packUpload(v.VersionID), s.files.pack(v.VersionID))
+	err := os.Rename(s.files.packUpload(v.VersionID), s.files.served(v.VersionID))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return i, err
 	}
-	info, err := os.Stat(s.files.pack(v.VersionID))
+	info, err := os.Stat(s.files.served(v.VersionID))
 	if errors.Is(err, fs.ErrNotExist) {
 		return i, httpapi.Fail(404, "not_found", "Upload the file first. Uploads are kept for 24 hours")
 	}
@@ -327,7 +327,7 @@ var packFileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,120}\.zip$`
 
 func (s *Service) uploadResourcePack(q *httpapi.Request) (any, error) {
 	h := sha1.New()
-	r, err := s.files.uploaded(q.Body, h, maxPack)
+	r, err := s.files.uploaded(q.Body, h, maxZip)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +344,7 @@ func (s *Service) uploadResourcePack(q *httpapi.Request) (any, error) {
 // downloadResourcePack answers the games of players, which have no account.
 func (s *Service) downloadResourcePack(q *httpapi.Request) error {
 	sha, _ := strings.CutSuffix(q.PathValue("file"), ".zip") // matches the pattern in the contract
-	f, err := os.Open(s.files.pack(sha))
+	f, err := os.Open(s.files.served(sha))
 	if errors.Is(err, fs.ErrNotExist) {
 		return httpapi.NotFound("resource pack")
 	}
@@ -390,7 +390,7 @@ func (s *Service) cleanResourcePacks(ctx context.Context, before time.Time) erro
 	}
 	for _, place := range gone {
 		if sha1Text.MatchString(place) {
-			if e := os.Remove(s.files.pack(place)); e != nil && !errors.Is(e, fs.ErrNotExist) {
+			if e := os.Remove(s.files.served(place)); e != nil && !errors.Is(e, fs.ErrNotExist) {
 				err = errors.Join(err, e)
 			}
 		}

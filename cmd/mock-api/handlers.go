@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"time"
@@ -278,6 +279,11 @@ func merge(dst, src obj) obj {
 	return dst
 }
 
+// forgetDevices makes the devices of a user ask for a code again, except one.
+func (m *mock) forgetDevices(user obj, except string) {
+	maps.DeleteFunc(m.trusted, func(token string, id any) bool { return id == user["id"] && token != except })
+}
+
 func (m *mock) handlers() map[string]handlerFunc {
 	h := map[string]handlerFunc{}
 
@@ -302,6 +308,11 @@ func (m *mock) handlers() map[string]handlerFunc {
 			stop(409, "wrong_state", "Set up multi-factor authentication first")
 		}
 		s.mfa = true
+		if q.in["trust_device"] == true {
+			token := newID()
+			m.trusted[token] = q.user["id"]
+			http.SetCookie(q.w, &http.Cookie{Name: "cm_trusted_device", Value: token, Path: "/api/v1/auth", MaxAge: 30 * 24 * 60 * 60, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		}
 		m.audit("user", q.user, "login", "user", q.user, "succeeded")
 		return m.view(s)
 	}
@@ -316,6 +327,11 @@ func (m *mock) handlers() map[string]handlerFunc {
 		m.sessionOf(q.Request).mfa = true
 		return obj{"recovery_codes": []string{"mock-aaaa-1111", "mock-bbbb-2222"}}
 	}
+	h["forgetTrustedDevices"] = func(q *req) any {
+		m.forgetDevices(q.user, "")
+		m.audit("user", q.user, q.op, "user", q.user, "succeeded")
+		return nil
+	}
 	h["getSession"] = func(q *req) any { return m.view(m.sessionOf(q.Request)) }
 	h["logout"] = func(q *req) any {
 		c, _ := q.Cookie("cm_session")
@@ -327,6 +343,11 @@ func (m *mock) handlers() map[string]handlerFunc {
 			stop(401, "unauthenticated", "Wrong password")
 		}
 		delete(m.temporary, q.user["id"].(string))
+		this := ""
+		if c, err := q.Cookie("cm_trusted_device"); err == nil {
+			this = c.Value
+		}
+		m.forgetDevices(q.user, this)
 		return nil // the mock keeps its fixed password
 	}
 	h["listUsers"] = func(*req) any { return m.list("users", nil) }
@@ -341,6 +362,9 @@ func (m *mock) handlers() map[string]handlerFunc {
 		u := m.find("users", q.id())
 		if q.in["disabled"] == true || q.in["role"] != nil && q.in["role"] != "admin" {
 			m.lastAdmin(u)
+		}
+		if q.in["disabled"] == true {
+			m.forgetDevices(u, "")
 		}
 		m.audit("user", q.user, q.op, "user", u, "succeeded")
 		return merge(u, q.in)
@@ -358,6 +382,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 			u["mfa_enabled"] = false
 		}
 		m.temporary[q.id()] = true
+		m.forgetDevices(u, "")
 		maps.DeleteFunc(m.sessions, func(_ string, s *session) bool { return s.user["id"] == u["id"] })
 		m.audit("user", q.user, q.op, "user", u, "succeeded")
 		return nil
@@ -676,6 +701,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 	h["streamEvents"] = func(*req) any { return nil } // served by m.events
 
 	m.pluginHandlers(h)
+	m.modpackHandlers(h)
 	m.packHandlers(h)
 	m.updateHandlers(h)
 	m.logHandlers(h)

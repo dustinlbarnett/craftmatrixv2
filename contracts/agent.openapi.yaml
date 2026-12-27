@@ -396,6 +396,20 @@ paths:
       responses:
         '204': {description: Stored}
         default: {$ref: '#/components/responses/Error'}
+  /pack-files/{sha256}:
+    parameters:
+      - {name: sha256, in: path, required: true, schema: {$ref: '#/components/schemas/Sha256'}}
+    put:
+      operationId: storePackFiles
+      x-module: M5
+      summary: Send the settings and other files of a modpack before a `deploy` with `pack_files` uses them
+      description: |
+        A gzipped tar archive with paths relative to the volume, up to 2 GB. Only
+        regular files are accepted in it. Safe to repeat, and kept like a plugin file.
+      requestBody: {required: true, content: {application/gzip: {schema: {type: string, format: binary}}}}
+      responses:
+        '204': {description: Stored}
+        default: {$ref: '#/components/responses/Error'}
 components:
   parameters:
     Id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -572,6 +586,7 @@ components:
             host_port: {type: integer, nullable: true}
             proxy_network: {type: string, nullable: true, description: Container network shared by a proxy and its servers on this host}
         forwarding_secret: {type: string, nullable: true, description: Set for a proxy and for servers behind one. The agent then turns account checks off on the server}
+        loader_version: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$', description: 'Exact version of Fabric or Forge, for a modpack. Without it, every start installs the newest'}
     PlayerName: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}
     PlayerLists:
       type: object
@@ -723,6 +738,7 @@ components:
         initial_whitelist: {type: array, maxItems: 1000, items: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}}
         initial_operators: {type: array, maxItems: 100, items: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}}
         eula_accepted: {type: boolean}
+        pack_files: {$ref: '#/components/schemas/Sha256'}
     ImportRequest:
       type: object
       additionalProperties: false

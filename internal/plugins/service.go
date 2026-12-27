@@ -60,6 +60,12 @@ type Service struct {
 	hangar     *hangar
 	modrinth   *modrinth
 	curseforge *curseforge
+	// packFiles download the many files of a modpack. Unlike the API, the
+	// servers with the files take that many requests.
+	packFiles map[string]*web
+
+	// Servers has to be set before the first request.
+	Servers *lifecycle.Service
 
 	modsMu sync.Mutex
 	mods   map[target]foundMods
@@ -72,7 +78,8 @@ func New(cfg Config) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{Config: cfg, files: files, mods: map[target]foundMods{},
-		hangar: newHangar(cfg.UserAgent), modrinth: newModrinth(cfg.UserAgent), curseforge: newCurseForge(cfg.UserAgent)}
+		hangar: newHangar(cfg.UserAgent), modrinth: newModrinth(cfg.UserAgent), curseforge: newCurseForge(cfg.UserAgent),
+		packFiles: newPackFiles(cfg.UserAgent)}
 	cfg.Runner.Register("sync_plugins", jobs.Action{Request: s.request, Done: s.synced})
 	return s, nil
 }
@@ -110,6 +117,10 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"changePlugins":        s.changePlugins,
 		"discardPluginChanges": s.discardPluginChanges,
 		"uploadPluginFile":     s.uploadPluginFile,
+		"searchModpacks":       s.searchModpacks,
+		"listModpackVersions":  s.listModpackVersions,
+		"getModpackContents":   s.getModpackContents,
+		"deployModpack":        s.deployModpack,
 
 		"listDataPacks":   s.listDataPacks,
 		"installDataPack": s.installDataPack,
@@ -338,6 +349,8 @@ func hostError(err error) error {
 	switch {
 	case errors.As(err, &known), errors.Is(err, context.Canceled):
 		return err
+	case errors.As(err, &refused) && refused.Status == 404 && refused.Message == "The agent has no such function":
+		return httpapi.Conflict("agent_outdated", "The agent on this host is too old for this. Update it on the host's page")
 	case errors.As(err, &refused) && refused.Code == "not_enough_disk":
 		return httpapi.Conflict("insufficient_capacity", refused.Message)
 	case errors.As(err, &refused):

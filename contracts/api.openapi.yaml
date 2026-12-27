@@ -70,7 +70,7 @@ paths:
       x-min-role: public
       security: []
       summary: Check the password and set the session cookie
-      description: The session can only reach `/auth/*` until `next_step` is `none`. Repeated failures return 429 with `Retry-After`.
+      description: The session can only reach `/auth/*` until `next_step` is `none`. A trusted device skips `enter_mfa`. Repeated failures return 429 with `Retry-After`.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LoginRequest'}}}}
       responses:
         '200': {description: Password accepted, content: {application/json: {schema: {$ref: '#/components/schemas/Session'}}}}
@@ -82,7 +82,8 @@ paths:
       x-module: M1
       x-min-role: session
       summary: Finish sign-in with a TOTP or recovery code
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MfaCode'}}}}
+      description: With `trust_device`, the `cm_trusted_device` cookie lets this browser sign in with only the password for 30 days.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MfaVerification'}}}}
       responses:
         '200': {description: Signed in, content: {application/json: {schema: {$ref: '#/components/schemas/Session'}}}}
         default: {$ref: '#/components/responses/Error'}
@@ -105,6 +106,16 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MfaCode'}}}}
       responses:
         '200': {description: MFA is on, content: {application/json: {schema: {$ref: '#/components/schemas/RecoveryCodes'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/trusted-devices:
+    delete:
+      operationId: forgetTrustedDevices
+      tags: [identity]
+      x-module: M1
+      x-min-role: viewer
+      summary: Ask for a code again on all of your devices
+      responses:
+        '204': {description: No device is trusted}
         default: {$ref: '#/components/responses/Error'}
   /auth/session:
     get:
@@ -131,7 +142,7 @@ paths:
       tags: [identity]
       x-module: M1
       x-min-role: session
-      summary: Change your own password and end your other sessions
+      summary: Change your own password, end your other sessions and forget your other trusted devices
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordChange'}}}}
       responses:
         '204': {description: Changed}
@@ -184,7 +195,7 @@ paths:
       tags: [identity]
       x-module: M1
       x-min-role: admin
-      summary: Set a temporary password, optionally clear MFA, and end the user's sessions
+      summary: Set a temporary password, optionally clear MFA, end the user's sessions and forget their trusted devices
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialReset'}}}}
       responses:
         '204': {description: Reset}
@@ -1517,6 +1528,73 @@ paths:
       responses:
         '202': {$ref: '#/components/responses/JobAccepted'}
         default: {$ref: '#/components/responses/Error'}
+  /modpacks:
+    get:
+      operationId: searchModpacks
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Search or browse Modrinth and CurseForge for modpacks for Fabric and Forge
+      description: Works like `searchPlugins`. Packs that only exist for other loaders are left out.
+      parameters:
+        - {name: q, in: query, schema: {type: string, minLength: 1, maxLength: 100}}
+        - {name: source, in: query, schema: {$ref: '#/components/schemas/ModpackSource'}}
+        - {name: minecraft_version, in: query, schema: {type: string, pattern: '^[0-9]+(\.[0-9]+){1,3}$'}}
+        - {name: sort, in: query, description: 'By default `relevance` with `q`, and `downloads` without', schema: {$ref: '#/components/schemas/PluginSort'}}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200': {description: Modpacks, content: {application/json: {schema: {$ref: '#/components/schemas/ModpackSearchResult'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /modpacks/versions:
+    get:
+      operationId: listModpackVersions
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Versions of a modpack, newest first, also those that cannot run here
+      parameters:
+        - {name: source, in: query, required: true, schema: {$ref: '#/components/schemas/ModpackSource'}}
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Versions, content: {application/json: {schema: {$ref: '#/components/schemas/ModpackVersionList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /modpacks/contents:
+    get:
+      operationId: getModpackContents
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: What a server made from this version gets
+      description: |
+        Downloads the pack to read it, so a large one can take a while. Fails with
+        `unsupported_software` if the pack is for another loader or for a version
+        of Minecraft that is too old, and with `archive_invalid` if it is damaged.
+      parameters:
+        - {name: source, in: query, required: true, schema: {$ref: '#/components/schemas/ModpackSource'}}
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+        - {name: version_id, in: query, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Contents, content: {application/json: {schema: {$ref: '#/components/schemas/ModpackContents'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /modpack-servers:
+    post:
+      operationId: deployModpack
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Make a new server from a modpack
+      description: |
+        The pack decides the server type, the versions of Minecraft and the loader,
+        and the image, which is approved with this request if it was not before. The
+        job downloads every mod, checks it and sends it to the host. If the server
+        does not start, nothing of it stays.
+
+        Fails with `plugin_manual_download` while a mod that cannot be downloaded
+        is neither in `uploads` nor in `leave_out`.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModpackDeploy'}}}}
+      responses:
+        '202': {description: Deployment started, content: {application/json: {schema: {$ref: '#/components/schemas/InstanceAccepted'}}}}
+        default: {$ref: '#/components/responses/Error'}
   /plugin-pictures:
     get:
       operationId: getPluginPicture
@@ -1948,7 +2026,7 @@ components:
                  port_unavailable, unsupported_software, already_behind_proxy, eula_not_accepted,
                  world_upgrade_not_confirmed, world_downgrade, forwarding_change_not_confirmed, confirmation_mismatch, last_admin, too_large,
                  offset_mismatch, enrollment_failed, agent_unreachable, agent_outdated, stale_revision, locked_setting, file_not_allowed, plugin_incompatible, missing_dependency, plugin_locked,
-                 plugin_manual_download, download_mismatch, source_unavailable, source_key_missing, source_key_rejected, storage_refused, alert_not_sent, rate_limited, internal]
+                 plugin_manual_download, download_mismatch, archive_invalid, source_unavailable, source_key_missing, source_key_rejected, storage_refused, alert_not_sent, rate_limited, internal]
         message: {type: string, description: Plain text that can be shown to the user}
         details: {type: object, additionalProperties: true}
     Role: {type: string, enum: [viewer, operator, admin]}
@@ -1978,6 +2056,13 @@ components:
       additionalProperties: false
       required: [code]
       properties: {code: {type: string, description: Six digits or a recovery code}}
+    MfaVerification:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: {type: string, description: Six digits or a recovery code}
+        trust_device: {type: boolean, default: false, description: Do not ask this browser for a code for 30 days}
     MfaEnrollment:
       type: object
       required: [secret, otpauth_uri]
@@ -3256,7 +3341,7 @@ components:
         size_bytes: {type: integer, format: int64}
     InstalledPlugin:
       type: object
-      required: [source, project_id, name, url, version_id, version_name, file_name, enabled, locked, required_by, update, installed_at]
+      required: [source, project_id, name, url, version_id, version_name, file_name, enabled, locked, required_by, update, from_modpack, installed_at]
       properties:
         source: {$ref: '#/components/schemas/PluginOrigin'}
         project_id: {type: string}
@@ -3274,11 +3359,25 @@ components:
           description: The newest compatible release if it is newer. Always null for manual files
           required: [version_id, version_name]
           properties: {version_id: {type: string}, version_name: {type: string}}
+        from_modpack: {type: boolean, description: Came with the modpack of the server. No updates are offered}
         installed_at: {type: string, format: date-time}
     InstancePlugins:
       type: object
-      required: [kind, items, staged, other_files]
+      required: [kind, modpack, items, staged, other_files]
       properties:
+        modpack:
+          type: object
+          nullable: true
+          description: The modpack that the server was made from
+          required: [source, project_id, version_id, name, version_name, url, loader_version]
+          properties:
+            source: {$ref: '#/components/schemas/ModpackSource'}
+            project_id: {type: string}
+            version_id: {type: string}
+            name: {type: string, nullable: true, description: Null if the source did not answer}
+            version_name: {type: string, nullable: true}
+            url: {type: string, nullable: true}
+            loader_version: {type: string}
         kind: {type: string, enum: [plugin, mod], description: mod for fabric and forge}
         items: {type: array, items: {$ref: '#/components/schemas/InstalledPlugin'}, description: What runs now}
         staged:
@@ -3439,6 +3538,118 @@ components:
         restart: {type: boolean, default: false, description: Restart now to apply the change}
         warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 30}
 
+    ModpackSource: {type: string, enum: [modrinth, curseforge]}
+    Modpack:
+      type: object
+      required: [source, project_id, name, summary, url, picture_url, downloads, updated_at]
+      properties:
+        source: {$ref: '#/components/schemas/ModpackSource'}
+        project_id: {type: string}
+        name: {type: string}
+        summary: {type: string}
+        url: {type: string}
+        picture_url: {type: string, nullable: true, description: 'Path of `getPluginPicture`, or null without a picture'}
+        downloads: {type: integer, format: int64}
+        updated_at: {type: string, format: date-time}
+    ModpackSearchResult:
+      type: object
+      required: [items, next_cursor, unavailable]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Modpack'}}
+        next_cursor: {type: string, nullable: true}
+        unavailable:
+          type: array
+          description: Sources with no results in this answer, and why
+          items:
+            type: object
+            required: [source, reason]
+            properties:
+              source: {$ref: '#/components/schemas/ModpackSource'}
+              reason: {type: string, enum: [key_missing, key_rejected, no_answer]}
+    ModpackVersion:
+      type: object
+      required: [version_id, name, channel, published_at, size_bytes, minecraft_version, loader, problem]
+      properties:
+        version_id: {type: string}
+        name: {type: string}
+        channel: {type: string, enum: [release, beta, alpha]}
+        published_at: {type: string, format: date-time}
+        size_bytes: {type: integer, format: int64, description: Of the pack file. Most mods are not in it}
+        minecraft_version: {type: string, nullable: true}
+        loader: {type: string, nullable: true, description: 'Such as Fabric or NeoForge. Null if the source does not say'}
+        problem: {type: string, nullable: true, enum: [loader, too_old, null], description: Why it cannot run here}
+    ModpackVersionList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModpackVersion'}}}}
+    ModpackMod:
+      type: object
+      required: [source, project_id, name, url, file_name, size_bytes, install, reason, manual_url]
+      properties:
+        source: {$ref: '#/components/schemas/PluginOrigin'}
+        project_id: {type: string, description: The file name for source `manual`}
+        name: {type: string}
+        url: {type: string, nullable: true}
+        file_name: {type: string}
+        size_bytes: {type: integer, format: int64}
+        install: {type: boolean, description: Whether the server gets it unless the request says otherwise}
+        reason: {type: string, nullable: true, enum: [client_only, null], description: Why it is left out}
+        manual_url: {type: string, nullable: true, description: Set when its author does not let the platform download it}
+    ModpackContents:
+      type: object
+      required: [source, project_id, version_id, name, version_name, url, software, minecraft_version, loader_version, image, new_image, memory_mb, disk_mb, mods]
+      properties:
+        source: {$ref: '#/components/schemas/ModpackSource'}
+        project_id: {type: string}
+        version_id: {type: string}
+        name: {type: string}
+        version_name: {type: string}
+        url: {type: string}
+        software: {type: string, enum: [fabric, forge]}
+        minecraft_version: {type: string}
+        loader_version: {type: string}
+        image: {type: string}
+        new_image: {type: boolean, description: The image is not approved yet}
+        memory_mb: {type: integer, description: 'A good start for this many mods'}
+        disk_mb: {type: integer, description: Needed on the host}
+        mods: {type: array, items: {$ref: '#/components/schemas/ModpackMod'}}
+    ModpackModRef:
+      type: object
+      additionalProperties: false
+      required: [source, project_id]
+      properties:
+        source: {$ref: '#/components/schemas/PluginOrigin'}
+        project_id: {type: string}
+    ModpackDeploy:
+      type: object
+      additionalProperties: false
+      required: [source, project_id, version_id, name, host_id, exposure, eula_accepted]
+      properties:
+        source: {$ref: '#/components/schemas/ModpackSource'}
+        project_id: {type: string}
+        version_id: {type: string}
+        leave_out: {type: array, maxItems: 1000, items: {$ref: '#/components/schemas/ModpackModRef'}, description: Mods that the server does not get}
+        add: {type: array, maxItems: 1000, items: {$ref: '#/components/schemas/ModpackModRef'}, description: Mods to install although they are marked as left out}
+        uploads:
+          type: array
+          maxItems: 200
+          description: Files from `uploadPluginFile` for mods with a `manual_url`. Each has to be exactly the file that the pack names
+          items:
+            type: object
+            additionalProperties: false
+            required: [mod, file_name, sha256]
+            properties:
+              mod: {$ref: '#/components/schemas/ModpackModRef'}
+              file_name: {$ref: '#/components/schemas/PluginFileName'}
+              sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        name: {$ref: '#/components/schemas/InstanceName'}
+        host_id: {type: string, format: uuid}
+        exposure: {$ref: '#/components/schemas/Exposure'}
+        host_port: {type: integer, nullable: true, minimum: 1024, maximum: 65535, description: Required for direct exposure}
+        memory_mb: {type: integer, minimum: 256, description: Defaults to what `getModpackContents` says}
+        cpu_limit: {type: number, nullable: true, minimum: 0.1}
+        settings: {$ref: '#/components/schemas/InstanceSettings'}
+        initial_whitelist: {type: array, maxItems: 1000, items: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}}
+        initial_operators: {type: array, maxItems: 100, items: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}}
+        eula_accepted: {type: boolean}
+        proxy: {$ref: '#/components/schemas/ProxyJoin'}
     ImportCreate:
       type: object
       additionalProperties: false

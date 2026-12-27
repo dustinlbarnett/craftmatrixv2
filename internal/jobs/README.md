@@ -6,6 +6,7 @@ The job runner: sends operations to agents and follows them to a result. Also ru
 
 ```go
 runner.Register("restart", jobs.Action{
+    Prepare: ..., // optional. Long work before the request, shown as the first step
     Request: ..., // builds the agent's request just before it is sent. May read secrets
     Done:    ..., // stores the effects of the outcome, once, in the same transaction
 })

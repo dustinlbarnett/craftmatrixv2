@@ -4,6 +4,7 @@ import { fromAddress, toAddress } from "./backups/providers";
 import { restoreTargets } from "./backups/targets";
 import { badNames, emptyPlan, nameProblem, playerNames, toRequest, withTemplate } from "./deploy/plan";
 import { consoleLines } from "./logs/lines";
+import { firstVersion, isOn, modsRequest, needsFile, noChoices, versionLabel, type Mod } from "./modpacks/choices";
 import { hostOf, isPrivateAddress, largestPack, packName } from "./packs/files";
 import { adding, together } from "./players/lists";
 import { planInstall } from "./plugins/resolve";
@@ -43,6 +44,29 @@ describe("deploy plan", () => {
     expect(nameProblem("survival-2", ["survival"])).toBeNull();
     expect(playerNames("Steve, Alex\nSteve")).toEqual(["Steve", "Alex"]);
     expect(badNames(["Steve", "a;b", "ab"])).toEqual(["a;b", "ab"]);
+  });
+});
+
+describe("modpack", () => {
+  const mod = (id: string, install = true, manual: string | null = null) => ({ source: "modrinth", project_id: id, name: id, file_name: `${id}.jar`, install, manual_url: manual }) as Mod;
+  const version = (id: string, more = {}) => ({ version_id: id, name: id, channel: "release", loader: "Fabric", minecraft_version: "1.21.1", problem: null, ...more }) as Schema["ModpackVersion"];
+
+  test("asks only for what differs from the pack", () => {
+    const mods = [mod("a"), mod("b"), mod("game", false), mod("shader", false), mod("hand", true, "https://x"), mod("other", true, "https://x")];
+    expect(modsRequest(mods, noChoices)).toEqual({ leave_out: [], add: [], uploads: [] });
+    const choices = { on: { "modrinth b": false, "modrinth game": true, "modrinth other": false, "modrinth a": true }, files: { "modrinth hand": "f1", "modrinth other": "f2" } };
+    const ref = (project_id: string) => ({ source: "modrinth", project_id });
+    expect(modsRequest(mods, choices)).toEqual({ leave_out: [ref("b"), ref("other")], add: [ref("game")], uploads: [{ mod: ref("hand"), file_name: "hand.jar", sha256: "f1" }] });
+    expect(mods.filter((m) => needsFile(m, noChoices)).map((m) => m.name)).toEqual(["hand", "other"]);
+    expect(mods.filter((m) => needsFile(m, choices))).toEqual([]);
+    expect(isOn(mods[2]!, noChoices)).toBe(false);
+  });
+  test("starts with the newest finished version that can run here", () => {
+    const list = [version("4", { problem: "loader", loader: "NeoForge" }), version("3", { channel: "beta" }), version("2")];
+    expect(firstVersion(list)?.version_id).toBe("2");
+    expect(firstVersion(list.slice(0, 2))?.version_id).toBe("3");
+    expect(firstVersion(list.slice(0, 1))).toBeUndefined();
+    expect(list.map(versionLabel)).toEqual(["4 for NeoForge 1.21.1 (cannot run here)", "3 for Fabric 1.21.1 (beta)", "2 for Fabric 1.21.1"]);
   });
 });
 

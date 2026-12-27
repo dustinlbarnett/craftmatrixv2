@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
+	"slices"
 	"time"
 
 	"craftmatrix/internal/agent/core"
@@ -30,6 +32,11 @@ func (o *Ops) planDeploy(in request) (*core.Plan, error) {
 		}
 		plan.Steps = []string{"pull_image", "create_volume", "unpack", "write_config", "create_container", "start", "health_check"}
 		in.Volume = &volumeSource{Create: true}
+	} else if in.PackFiles != "" {
+		if !in.Volume.Create {
+			return nil, core.Refusef(400, "invalid_request", "A modpack needs a new volume")
+		}
+		plan.Steps = slices.Insert(plan.Steps, 2, "unpack")
 	}
 	plan.Run = func(ctx context.Context, p *core.Progress) (map[string]any, error) {
 		return o.deploy(ctx, p, in, plan.Steps)
@@ -54,6 +61,11 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 		"pull_image": func() (string, error) {
 			if err := o.havePlugins(in.Plugins); err != nil {
 				return "", err
+			}
+			if in.PackFiles != "" {
+				if _, err := os.Stat(o.pluginPath(in.PackFiles)); err != nil {
+					return "", core.Failf("plugin_file_missing", "The agent does not have the files of the modpack. Send them first")
+				}
 			}
 			if err := o.pull(ctx, r.Spec.Image, func(s string) { p.Note("pull_image", s) }); err != nil {
 				return "", err
@@ -107,7 +119,12 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 			pr, pw := io.Pipe()
 			written := make(chan error, 1)
 			go func() {
-				err := o.Import.WriteTar(ctx, in.UploadID, in.World, r.Spec, pw)
+				var err error
+				if in.PackFiles != "" {
+					err = writePack(o.pluginPath(in.PackFiles), pw)
+				} else {
+					err = o.Import.WriteTar(ctx, in.UploadID, in.World, r.Spec, pw)
+				}
 				pw.CloseWithError(err)
 				written <- err
 			}()

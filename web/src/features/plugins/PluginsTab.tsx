@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
-import { Button, ConfirmDialog, DataTable, EmptyState, EntryList, FileField, Form, FormActions, IconButton, Notice, Section, Stack, Status, SwitchField, Tag, Text, TextLink } from "@/components";
+import { Button, ConfirmDialog, DataTable, EmptyState, EntryList, FileField, Form, FormActions, IconButton, LinkButton, Notice, Section, Stack, Status, SwitchField, Tag, Text, TextLink } from "@/components";
 import { count } from "@/lib/format";
 import { QueryView } from "../QueryView";
 import { whoIsOn } from "../servers/ServerActions";
@@ -30,6 +30,7 @@ export function PluginsTab() {
     <QueryView query={query}>
       {(data) => (
         <Stack gap="loose">
+          {data.modpack && <Pack pack={data.modpack} />}
           {data.staged && <Staged data={data} />}
           <Installed data={data} />
           {admin && <FindPlugins kind={data.kind} add={(project, onClose) => <VersionDialog project={project} onClose={onClose} />} installed={data.staged?.state === "staged" ? [...data.items, ...data.staged.items] : data.items} />}
@@ -40,6 +41,15 @@ export function PluginsTab() {
         </Stack>
       )}
     </QueryView>
+  );
+}
+
+function Pack({ pack }: { pack: NonNullable<Schema["InstancePlugins"]["modpack"]> }) {
+  const name = pack.name ?? "a modpack";
+  return (
+    <Notice title={`Made from ${name}${pack.version_name ? ` ${pack.version_name}` : ""}`} actions={pack.url && <LinkButton small to={pack.url}>Open its page</LinkButton>}>
+      Players need the same version of the pack in their game to join. Its mods were chosen to work together, so no updates are offered for them.
+    </Notice>
   );
 }
 
@@ -101,14 +111,14 @@ function Installed({ data }: { data: Schema["InstancePlugins"] }) {
             cell: (p) => (
               <Stack gap="none">
                 {p.url ? <TextLink to={p.url}>{p.name}</TextLink> : <Text strong>{p.name}</Text>}
-                <Text tone="muted" size="small">{p.locked ? "The proxy needs it, so it stays" : p.required_by.length > 0 ? `Needed by ${p.required_by.join(", ")}` : sourceNames[p.source]}</Text>
+                <Text tone="muted" size="small">{p.locked ? "The proxy needs it, so it stays" : p.required_by.length > 0 ? `Needed by ${p.required_by.join(", ")}` : p.from_modpack ? "Part of the modpack" : sourceNames[p.source]}</Text>
               </Stack>
             ),
           },
           { header: "Version", cell: (p) => p.version_name ?? <Text tone="muted">Not known</Text> },
           {
             header: "Update",
-            cell: (p) => !p.update ? <Text tone="muted">{p.source === "manual" ? "Upload a new file" : "Up to date"}</Text>
+            cell: (p) => !p.update ? <Text tone="muted">{p.from_modpack ? "Fixed by the modpack" : p.source === "manual" ? "Upload a new file" : "Up to date"}</Text>
               : admin && p.source !== "manual"
                 ? <Button small disabled={off} label={`Update ${p.name} to ${p.update.version_name}`} onClick={() => setUpdating({ source: p.source as Project["source"], project_id: p.project_id, name: p.name, wanted: p.update!.version_id, update: true })}>{`Update to ${p.update.version_name}`}</Button>
                 : <Tag>{`${p.update.version_name} available`}</Tag>,

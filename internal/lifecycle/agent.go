@@ -78,7 +78,12 @@ func (s *Service) registerJobs() {
 		"restore_backup":     s.requestRestore,
 		"upload_backup":      s.requestUpload,
 	} {
+		var prepare func(context.Context, jobs.Job, func(string)) error
+		if name == "deploy" && s.Modpacks != nil {
+			prepare = s.Modpacks.Prepare
+		}
 		s.Runner.Register(name, jobs.Action{
+			Prepare: prepare,
 			Request: func(ctx context.Context, q db.Querier, j jobs.Job) (any, error) {
 				p, err := decode[params](j.Params)
 				if err != nil {
@@ -194,6 +199,15 @@ func (s *Service) requestCreate(ctx context.Context, q db.Querier, j jobs.Job, p
 		return body, nil
 	}
 	body["volume"] = obj{"create": p.CreateVolume}
+	if s.Modpacks != nil {
+		files, err := s.Modpacks.Files(ctx, q, *j.VolumeID)
+		if err != nil {
+			return nil, err
+		}
+		if files != "" && p.CreateVolume {
+			body["pack_files"] = files
+		}
+	}
 	if len(p.Whitelist) > 0 {
 		body["initial_whitelist"] = p.Whitelist
 	}
@@ -221,6 +235,7 @@ type instanceSpec struct {
 	VolumeName       string      `json:"volume_name"`
 	Network          networkSpec `json:"network"`
 	ForwardingSecret *string     `json:"forwarding_secret"`
+	LoaderVersion    *string     `json:"loader_version,omitempty"` // older agents do not know it
 }
 
 type networkSpec struct {
@@ -241,7 +256,7 @@ func (s *Service) spec(ctx context.Context, q db.Querier, id string, revision in
 	var hostID string
 	var proxy, proxyHost *string
 	err := q.QueryRow(ctx, `SELECT i.name, i.kind, i.software, i.minecraft_version, i.image_reference, r.memory_mb, r.cpu_limit::float8, r.stop_timeout_seconds,
-			r.settings, v.engine_name, p.bind, p.host_port, i.host_id, x.id, x.host_id
+			r.settings, v.engine_name, p.bind, p.host_port, i.host_id, x.id, x.host_id, (SELECT loader_version FROM volume_modpacks WHERE volume_id = v.id)
 		FROM instances i
 		JOIN volumes v ON v.id = i.volume_id
 		JOIN instance_ports p ON p.instance_id = i.id AND p.purpose = 'game' AND p.protocol = 'tcp'
@@ -249,7 +264,7 @@ func (s *Service) spec(ctx context.Context, q db.Querier, id string, revision in
 		LEFT JOIN instances x ON x.id = CASE WHEN i.kind = 'proxy' THEN i.id ELSE coalesce($3::uuid, (SELECT proxy_id FROM proxy_backends WHERE server_id = i.id)) END
 		WHERE i.id = $1`, id, revision, proxyID).
 		Scan(&x.Name, &x.Kind, &x.Software, &x.Version, &x.Image, &x.MemoryMB, &x.CPULimit, &x.StopTimeout, &x.Settings, &x.VolumeName,
-			&x.Network.Bind, &x.Network.HostPort, &hostID, &proxy, &proxyHost)
+			&x.Network.Bind, &x.Network.HostPort, &hostID, &proxy, &proxyHost, &x.LoaderVersion)
 	if err != nil {
 		return nil, err
 	}

@@ -24,9 +24,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// maxPack is the largest resource pack that the game downloads. Data packs
+// maxZip is the largest resource pack that the game downloads. Data packs
 // have no limit of their own.
-const maxPack = 250 << 20
+const maxZip = 250 << 20
 
 // packTarget is what a pack for this server has to fit.
 func (x server) packTarget(kind string) (target, error) {
@@ -380,8 +380,8 @@ func (s *Service) publishedPack(ctx context.Context, x server, kind string, v pa
 		return item{}, fetch{}, err
 	}
 	i, f, err := s.publishedFor(ctx, x, t, all[v.Source], v.ProjectID, v.VersionID, map[string]string{})
-	if err == nil && f.release.Size > maxPack {
-		err = tooLarge(maxPack)
+	if err == nil && f.release.Size > maxZip {
+		err = tooLarge(maxZip)
 	}
 	return i, f, err
 }
@@ -400,7 +400,7 @@ func (s *Service) installDataPack(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	got, err := s.files.download(ctx, get.source.site(), get.key, get.release, maxPack)
+	got, err := s.files.download(ctx, get.source.site(), get.key, get.release, maxZip)
 	if err != nil {
 		return nil, err
 	}
@@ -414,7 +414,7 @@ func (s *Service) uploadDataPack(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	got, err := s.files.uploaded(q.Body, nil, maxPack)
+	got, err := s.files.uploaded(q.Body, nil, maxZip)
 	if err != nil {
 		return nil, err
 	}

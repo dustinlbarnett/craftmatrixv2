@@ -38,6 +38,9 @@ func openStore(dir string) (*store, error) {
 
 func (s *store) upload(sha, name string) string { return filepath.Join(s.dir, "upload-"+sha+"-"+name) }
 func (s *store) mod(sha string) string          { return filepath.Join(s.dir, "mod-"+sha) }
+func (s *store) pack(source, version string) string {
+	return filepath.Join(s.dir, "pack-"+source+"-"+version)
+}
 
 func (s *store) clean(before time.Time) error {
 	all, err := os.ReadDir(s.dir)
@@ -63,6 +66,7 @@ func tooLarge(limit int64) error {
 	return httpapi.Fail(http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("The file is over %d MB", limit>>20))
 }
 
+// receive stores a file of up to limit bytes.
 func (s *store) receive(from io.Reader, extra hash.Hash, limit int64) (r received, err error) {
 	f, err := os.CreateTemp(s.dir, "new-*")
 	if err != nil {
@@ -99,7 +103,7 @@ func mismatch(name, why string) error {
 	return httpapi.Conflict("download_mismatch", name+" was not installed, because "+why)
 }
 
-// download fetches a file and compares it with what the source published.
+// download fetches a file of up to limit bytes and compares it with what the source published.
 func (s *store) download(ctx context.Context, w *web, key string, r release, limit int64) (received, error) {
 	var none received
 	if r.Hash == "" || hashes[r.HashKind] == nil {
@@ -167,8 +171,12 @@ func (s *Service) uploadPluginFile(q *httpapi.Request) (any, error) {
 	return obj{"project_id": name, "version_id": r.sha256, "size_bytes": r.size}, nil
 }
 
-// send stores a file on a host.
+// send stores a plugin or mod on a host.
 func (s *Service) send(ctx context.Context, hostID, sha, path string) error {
+	return s.sendTo(ctx, hostID, "/plugin-files/"+sha, path)
+}
+
+func (s *Service) sendTo(ctx context.Context, hostID, call, path string) error {
 	c, err := s.Agents.Client(ctx, hostID)
 	if err != nil {
 		return hostError(err)
@@ -180,7 +188,7 @@ func (s *Service) send(ctx context.Context, hostID, sha, path string) error {
 	defer f.Close()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	res, err := c.Send(ctx, "PUT", "/plugin-files/"+sha, f, http.Header{"Content-Type": {"application/octet-stream"}})
+	res, err := c.Send(ctx, "PUT", call, f, http.Header{"Content-Type": {"application/octet-stream"}})
 	if err != nil {
 		return hostError(err)
 	}

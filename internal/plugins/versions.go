@@ -163,8 +163,8 @@ func (s *Service) Updates(ctx context.Context, instanceID string) (count int, si
 	defer cancel()
 	// One whose update only waits for a restart is not listed again.
 	found, failed := s.news(ctx, x.target(), all, [][]item{r.base()})
-	for _, n := range found[0] {
-		if n.Update != nil {
+	for _, i := range r.base() {
+		if !i.FromModpack && found[0][i.ref()].Update != nil {
 			count++
 		}
 	}

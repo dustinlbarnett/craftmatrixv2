@@ -32,7 +32,8 @@ type standIn struct {
 	leaked   bool // the key reached something other than CurseForge
 	extra    []standInVersion
 	pictures map[string][]byte
-	page     int // projects on a page, 20 if it is 0
+	packs    map[string]standInPack // by "source version"
+	page     int                    // projects on a page, 20 if it is 0
 }
 
 func (x *standIn) pages() int { return cmp.Or(x.page, 20) }
@@ -150,6 +151,9 @@ func (x *standIn) use(s *Service) {
 		w.pictures.plain, w.pictures.files = true, []string{"127.0.0.1"}
 	}
 	s.curseforge.pictures.files = []string{"localhost"}
+	for _, w := range s.packFiles {
+		w.plain, w.files = true, []string{"127.0.0.1"}
+	}
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	x.pictures = map[string][]byte{"ok.png": []byte("\x89PNG\r\n\x1a\n picture"), "bad.svg": []byte("<svg onload='x()'/>"), "big.png": append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, maxPicture)...)}
@@ -272,6 +276,9 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(path, "/")
 	q := r.URL.Query()
 
+	if x.pack(w, r, source, parts) {
+		return
+	}
 	if parts[0] == "file" { // file/<project>/<version>
 		v := versions(func(v standInVersion) bool { return v.project == parts[1] && v.id == parts[2] })[0]
 		b := v.content()

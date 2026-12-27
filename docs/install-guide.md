@@ -70,6 +70,8 @@ Setup token for the first admin: KXZINXTZCXLSZV4K2V2YPUH4TC
 
 **Save the recovery codes.** If you lose your phone and there is no second admin, they are the only way in.
 
+At later sign-ins, tick **Trust this device for 30 days** next to the code, and that browser then asks only for your password. **Your account** has a button that makes all your devices ask for a code again.
+
 To see the setup token again, run `sudo ./craftmatrix token`.
 
 ### Trust a private certificate

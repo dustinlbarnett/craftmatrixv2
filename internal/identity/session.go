@@ -115,11 +115,16 @@ func (s *Service) startSession(ctx context.Context, tx db.Querier, q *httpapi.Re
 }
 
 func (s *Service) setCookie(w http.ResponseWriter, token string, expires time.Time) {
-	c := &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, Secure: !s.InsecureCookie, SameSite: http.SameSiteStrictMode, Expires: expires}
-	if token == "" {
+	http.SetCookie(w, s.cookie(cookieName, token, expires))
+}
+
+// cookie makes one that scripts and other sites cannot use. An empty value removes it.
+func (s *Service) cookie(name, value string, expires time.Time) *http.Cookie {
+	c := &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: !s.InsecureCookie, SameSite: http.SameSiteStrictMode, Expires: expires}
+	if value == "" {
 		c.MaxAge = -1
 	}
-	http.SetCookie(w, c)
+	return c
 }
 
 // find returns the session of a request, or nil. The role and the disabled

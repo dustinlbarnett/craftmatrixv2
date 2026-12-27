@@ -45,6 +45,8 @@ INSERT INTO plugin_syncs (volume_id) VALUES ('00000000-0000-4000-8000-0000000000
 INSERT INTO volume_plugins (volume_id, list, source, project_id, version_id, file_name, size_bytes, sha256) VALUES ('00000000-0000-4000-8000-000000000031', 'active', 'curseforge', '1', '1', 'x.jar', 1, repeat('a', 64));
 SELECT pg_temp.must_fail('a key for a source that needs none', $$UPDATE plugin_sources SET api_key_enc = 'x' WHERE source = 'hangar'$$);
 SELECT pg_temp.must_fail('plugin file outside its folder', $$INSERT INTO volume_plugins (volume_id, list, source, project_id, version_id, file_name, size_bytes, sha256) VALUES ('00000000-0000-4000-8000-000000000031', 'active', 'hangar', 'x', '1', '../x.jar', 1, repeat('a', 64))$$);
+INSERT INTO volume_modpacks (volume_id, source, project_id, version_id, loader_version) VALUES ('00000000-0000-4000-8000-000000000031', 'curseforge', '1', '1', '47.4.10');
+SELECT pg_temp.must_fail('stored name of a CurseForge modpack', $$UPDATE volume_modpacks SET project_name = 'x'$$);
 SELECT create_metric_partition('2026-01-01');
 INSERT INTO metric_samples VALUES ('2026-01-01 00:00Z', '00000000-0000-4000-8000-00000000000a', NULL, 1, 2, 10, 20, 5);
 SELECT pg_temp.must_fail('the same host minute twice', $$INSERT INTO metric_samples VALUES ('2026-01-01 00:00Z', '00000000-0000-4000-8000-00000000000a', NULL, 1, 2, 10, 20, 5)$$);
@@ -78,6 +80,9 @@ INSERT INTO alerts (kind, subject_id, title, detail, link) VALUES ('server_down'
 SELECT pg_temp.must_fail('the same open alert twice', $$INSERT INTO alerts (kind, subject_id, title, detail, link) VALUES ('server_down', '00000000-0000-4000-8000-000000000041', 't', 'd', '/')$$);
 SELECT pg_temp.must_fail('phone without a user', $$INSERT INTO alert_channels (type, name, address_enc, address_hash, categories) VALUES ('push', 'x', 'x', 'x', '{offline}')$$);
 SELECT pg_temp.must_fail('unknown alert category', $$INSERT INTO alert_channels (type, name, address_enc, address_hash, categories) VALUES ('discord', 'x', 'x', 'x', '{weather}')$$);
+INSERT INTO users (id, username, password_hash, role) VALUES ('00000000-0000-4000-8000-000000000061', 'robin', 'x', 'viewer');
+INSERT INTO trusted_devices (token_hash, user_id, expires_at) VALUES ('x', '00000000-0000-4000-8000-000000000061', now() + interval '30 days');
+SELECT pg_temp.must_fail('trusting a device for over 30 days', $$UPDATE trusted_devices SET expires_at = now() + interval '31 days'$$);
 INSERT INTO data_packs (volume_id, file_name, source, project_id, version_id, size_bytes) VALUES ('00000000-0000-4000-8000-000000000031', 'x.zip', 'manual', 'x.zip', '1', 1);
 SELECT pg_temp.must_fail('data pack outside its folder', $$INSERT INTO data_packs (volume_id, file_name, source, project_id, version_id, size_bytes) VALUES ('00000000-0000-4000-8000-000000000031', '../x.zip', 'manual', 'y', '1', 1)$$);
 SELECT pg_temp.must_fail('the same data pack twice', $$INSERT INTO data_packs (volume_id, file_name, source, project_id, version_id, size_bytes) VALUES ('00000000-0000-4000-8000-000000000031', 'y.zip', 'manual', 'x.zip', '2', 1)$$);

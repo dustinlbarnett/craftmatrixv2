@@ -150,6 +150,7 @@ func TestEveryOperation(t *testing.T) {
 	if x := n.call("GET", "/auth/session", nil, 200); x["next_step"] != "none" {
 		t.Fatal(x)
 	}
+	n.call("DELETE", "/auth/trusted-devices", nil, 204)
 	n.call("DELETE", "/auth/session", nil, 204)
 	n.call("GET", "/auth/session", nil, 401)
 	c.call("PATCH", "/users/"+s(u, "id"), obj{"role": "operator"}, 200)
@@ -862,6 +863,25 @@ func TestEveryOperation(t *testing.T) {
 	}
 	if l, _ := events.ReadString('\n'); !strings.HasPrefix(l, "event: ") {
 		t.Fatalf("no events arrived: %q", l)
+	}
+
+	// Modpacks
+	if l := c.call("GET", "/modpacks?q=cobble", nil, 200)["items"].([]any); len(l) != 1 {
+		t.Fatal(l)
+	}
+	c.call("GET", "/modpacks/versions?source=modrinth&project_id=mockpack1", nil, 200)
+	c.call("GET", "/modpacks/contents?source=modrinth&project_id=mockpack1&version_id=neo", nil, 409)
+	c.call("GET", "/modpacks/contents?source=modrinth&project_id=mockpack1&version_id=2.0", nil, 200)
+	packed := obj{"source": "modrinth", "project_id": "mockpack1", "version_id": "2.0", "name": "packed", "host_id": c.call("GET", "/hosts", nil, 200)["items"].([]any)[1].(obj)["id"],
+		"exposure": "proxy_only", "eula_accepted": true, "memory_mb": 512}
+	if e := c.call("POST", "/modpack-servers", packed, 409); e["code"] != "plugin_manual_download" {
+		t.Fatal(e)
+	}
+	packed["leave_out"] = []obj{{"source": "manual", "project_id": "Handmade-1.0.0.jar"}}
+	made := c.call("POST", "/modpack-servers", packed, 202)
+	c.wait("jobs", s(made["job"].(obj), "id"), "succeeded")
+	if p := c.call("GET", "/instances/"+s(made["instance"].(obj), "id")+"/plugins", nil, 200); p["modpack"] == nil || len(p["items"].([]any)) != 2 {
+		t.Fatal(p)
 	}
 
 	// Every operation in the contract must have been called.

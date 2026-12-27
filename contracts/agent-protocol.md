@@ -75,7 +75,7 @@ Step names are stable, so the UI can translate them.
 
 | Action | Steps | Notes |
 | --- | --- | --- |
-| `deploy` | `pull_image`, `create_volume`, `write_config`, `create_container`, `start`, `health_check` | On failure, removes the container, and the volume only if this operation created it |
+| `deploy` | `pull_image`, `create_volume`, `write_config`, `create_container`, `start`, `health_check` | On failure, removes the container, and the volume only if this operation created it. With `pack_files`, the step `unpack` comes after `create_volume` |
 | `import` | `pull_image`, `create_volume`, `unpack`, `write_config`, `create_container`, `start`, `health_check` | Replaces imported RCON, port and proxy settings. Deletes the archive on success |
 | `start` | `start`, `health_check` | |
 | `stop` | `warn_players`, `save_world`, `stop` | Never kills. A timeout is `stop_timeout` |

@@ -39,7 +39,7 @@ func (m *mock) seed() {
 	m.t = map[string][]obj{}
 	m.sessions, m.failNext, m.subs = map[string]*session{}, map[string]string{}, map[chan string]bool{}
 	m.packs, m.offered = map[string]map[string]obj{}, map[string]obj{}
-	m.plugins, m.staged, m.uploads = map[string][]obj{}, map[string]obj{}, map[string]bool{}
+	m.plugins, m.modpacks, m.staged, m.uploads = map[string][]obj{}, map[string]obj{}, map[string]obj{}, map[string]bool{}
 	m.revisions, m.files, m.players = map[string][]obj{}, map[string]mocklog.Files{}, map[string]*mocklog.Players{}
 	m.backedUp, m.backupOf, m.madeBy = map[string][]obj{}, map[string]string{}, map[string]any{}
 	m.copyOf, m.undoVersion = map[string]obj{}, map[string]func() []obj{}
@@ -48,6 +48,7 @@ func (m *mock) seed() {
 	m.keep = obj{"log_days": 30, "metric_days": 30}
 	m.limits = obj{"cpu_percent": 90, "memory_percent": 90, "disk_percent": 90, "minutes": 5}
 	m.temporary = map[string]bool{}
+	m.trusted = map[string]any{}
 	m.archived, m.onDone, m.auditSeq = map[string]bool{}, map[string]func(){}, 0
 	for _, r := range []string{"admin", "operator", "viewer"} {
 		m.add("users", user(r, r, true))

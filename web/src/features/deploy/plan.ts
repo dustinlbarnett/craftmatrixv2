@@ -38,17 +38,20 @@ export const nameProblem = (name: string, taken: string[]): string | null =>
 
 /** The parts of a request that deploying and importing share. */
 export function toRequest(plan: Plan, t: Schema["Template"]) {
+  return { ...toServer(plan, t), template_id: t.id, accept_world_upgrade: plan.upgrade };
+}
+
+/** The same without a template, for a modpack. */
+export function toServer(plan: Plan, t: Pick<Schema["Template"], "kind" | "memory_mb">) {
   const joins = t.kind === "server" && plan.exposure === "proxy_only" && plan.proxyId;
   return {
     name: plan.name,
-    template_id: t.id,
     exposure: plan.exposure,
     host_port: plan.exposure === "direct" ? plan.port : null,
     memory_mb: plan.memory ?? t.memory_mb,
     cpu_limit: plan.cpu,
     settings: tidy(plan.settings),
     eula_accepted: t.kind === "server" && plan.eula,
-    accept_world_upgrade: plan.upgrade,
     ...(joins ? { proxy: { proxy_id: plan.proxyId, alias: plan.alias.trim() || plan.name, landing: plan.landing, confirm_restarts: true as const } } : {}),
   };
 }

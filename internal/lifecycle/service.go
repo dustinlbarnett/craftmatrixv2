@@ -43,6 +43,16 @@ type ForwardingMods interface {
 	Leave(ctx context.Context, tx pgx.Tx, instanceID string) (*jobs.NewJob, error)
 }
 
+// Modpacks downloads what a server that is made from a modpack needs. M9
+// implements it.
+type Modpacks interface {
+	// Prepare sends everything to the host before the deploy job. It does
+	// nothing for other servers.
+	Prepare(ctx context.Context, j jobs.Job, note func(message string)) error
+	// Files is the hash of the pack's own files, or empty without a modpack.
+	Files(ctx context.Context, q db.Querier, volumeID string) (string, error)
+}
+
 // PluginFile has the schema of the same name in the agent API.
 type PluginFile struct {
 	FileName string `json:"file_name"`
@@ -59,6 +69,8 @@ type Config struct {
 
 	// Mods may be nil. Fabric and Forge servers then cannot join a proxy.
 	Mods ForwardingMods
+	// Modpacks may be nil. Servers then cannot be made from one.
+	Modpacks Modpacks
 	// Plugins may be nil. Backups then know nothing about plugins.
 	Plugins PluginLists
 	// Versions may be nil. The version of a server then cannot be changed.
