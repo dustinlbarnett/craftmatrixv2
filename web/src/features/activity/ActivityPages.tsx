@@ -15,7 +15,8 @@ const parent = { to: "/activity", label: "Activity" };
 function useSubject() {
   const instances = useQuery(queries.instances());
   const volumes = useQuery(queries.volumes());
-  return (job: Job) => instances.data?.find((i) => i.id === job.instance_id)?.name ?? volumes.data?.find((v) => v.id === job.volume_id)?.label ?? "Removed server";
+  const hosts = useQuery(queries.hosts());
+  return (job: Job) => !job.instance_id && !job.volume_id ? hosts.data?.find((h) => h.id === job.host_id)?.name ?? "Removed host" : instances.data?.find((i) => i.id === job.instance_id)?.name ?? volumes.data?.find((v) => v.id === job.volume_id)?.label ?? "Removed server";
 }
 
 export function ActivityPage() {

@@ -78,6 +78,7 @@ Step names are stable, so the UI can translate them.
 | `sync_plugins` | `check_files`, then with a restart `warn_players`, `save_world`, `stop`, `write_plugins`, `start`, `health_check` | Takes the complete list. See Plugins and mods |
 | `backup` | `pause_saving`, `copy_files`, `resume_saving` | Copies the whole volume while the server runs. See Backups |
 | `restore_backup` | `unpack_backup`, `warn_players`, `save_world`, `stop`, `restore_files`, `write_config`, `start`, `health_check` | Replaces the whole volume. If the server does not come back, puts the files from before back and fails with `config_rolled_back`. See Backups |
+| `upload_backup` | `upload` | Sends a backup to a cloud storage in parts. It has no instance, and other operations can run meanwhile. See Copies of backups |
 | `delete_volume` | `delete_volume` | Refuses a volume that a container uses |
 
 For a stopped instance, `configure_proxy` and `configure_instance` with `start: false` skip the stop, start and health check steps, and the instance stays stopped. So does `restore_backup`. A backup of a stopped instance or a proxy only has the step `copy_files`, and the other two are skipped. Proxies skip `warn_players` and `save_world`, because the console warns the person first.
@@ -138,6 +139,13 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 - **File manager.** Files cannot be changed during a backup or a restore. An upload that is still being sent is in no backup, survives a restore, and is put in place after it.
 - **Disk space.** Both actions leave 2 GB free, or fail with `not_enough_disk`. A restore needs room for a second copy of the files.
 - **Deleting.** The agent never deletes a backup by itself. The control plane decides, and `deleteBackup` can be repeated.
+
+### Copies of backups
+
+- **No keys on the host.** The control plane starts a multipart upload at the storage and sends a signed link for each part. The agent sends the parts with plain `PUT` requests, and returns their `ETag`s, the SHA-256 of the file and what else it knows about the backup (`info`). The control plane finishes the upload. The links are secrets, and appear in no log or error.
+- **Speed.** With `limit_mbit`, the agent sends no faster than that.
+- **Trouble.** A part that fails is sent again a few times. Then the operation fails with `upload_failed`, and the control plane plans the next try with new links.
+- **Restore from a copy.** With `download`, `restore_backup` first has the step `fetch_backup`, while the server still runs. A broken download goes on where it stopped. If it cannot be downloaded, the operation fails with `download_failed`, and with `archive_invalid` if its SHA-256 is wrong. Neither changes anything. The disk needs room for the file and the unpacked files. The file is deleted afterwards.
 
 ### Server commands
 

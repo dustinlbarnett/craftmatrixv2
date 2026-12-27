@@ -265,41 +265,52 @@ type Restore struct {
 
 // unpackBackup puts the files into the volume, next to those in use.
 func (a *attempt) unpackBackup(ctx context.Context) (string, error) {
-	id := a.change.in.BackupID
+	id, file := a.change.in.BackupID, a.fetched()
 	missing := core.Failf("backup_missing", "The file of this backup is not on this host any more")
-	if err := core.ReadJSONFile(a.backupPath(id, infoEnd), &a.backup); errors.Is(err, fs.ErrNotExist) {
-		return "", missing
-	} else if err != nil {
-		return "", err
+	if a.change.in.Download == nil {
+		file = a.backupPath(id, archiveEnd)
+		if err := core.ReadJSONFile(a.backupPath(id, infoEnd), &a.backup); errors.Is(err, fs.ErrNotExist) {
+			return "", missing
+		} else if err != nil {
+			return "", err
+		}
 	}
 	if a.backup.Software != a.rec.Spec.Software {
 		return "", core.Failf("command_failed", "The backup is of a %s server", a.backup.Software)
 	}
-	if _, err := os.Stat(a.backupPath(id, archiveEnd)); err != nil {
+	if _, err := os.Stat(file); err != nil {
 		return "", missing
 	}
-	e, err := a.engineInfo(ctx)
-	if err != nil {
-		return "", engineError(err)
-	}
-	// Docker's own folder is closed to the agent, but can usually be measured.
-	if _, free, err := core.DiskSpace(e.DataDir, a.StateDir); err != nil {
+	if err := a.roomFor(ctx, 0); err != nil {
 		return "", err
-	} else if need := a.backup.Size>>20 + keepFreeMB; free < need {
-		return "", core.Failf("not_enough_disk", "The files need %s, and %d GB must stay free on this host. The files from before are only deleted once the server runs with the backup",
-			size(a.backup.Size), keepFreeMB>>10)
 	}
 	a.rec.Trial.Restore = &Restore{}
 	if err := a.save(); err != nil {
 		return "", err
 	}
-	if err := a.files.Unpack(ctx, a.rec.volume(), a.backupPath(id, archiveEnd)); err != nil {
+	if err := a.files.Unpack(ctx, a.rec.volume(), file); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
 		return "", core.Failf("archive_invalid", "The backup cannot be unpacked: %v", err)
 	}
 	return size(a.backup.Size), nil
+}
+
+// roomFor fails if the unpacked files and as much more do not fit on the disk.
+func (a *attempt) roomFor(ctx context.Context, more int64) error {
+	e, err := a.engineInfo(ctx)
+	if err != nil {
+		return engineError(err)
+	}
+	// Docker's own folder is closed to the agent, but can usually be measured.
+	if _, free, err := core.DiskSpace(e.DataDir, a.StateDir); err != nil {
+		return err
+	} else if need := (a.backup.Size+more)>>20 + keepFreeMB; free < need {
+		return core.Failf("not_enough_disk", "The files need %s, and %d GB must stay free on this host. The files from before are only deleted once the server runs with the backup",
+			size(a.backup.Size+more), keepFreeMB>>10)
+	}
+	return nil
 }
 
 // restoreFiles puts the unpacked files to use. The server is stopped.

@@ -10,10 +10,10 @@ import (
 )
 
 // newBackup lists a backup and returns the job that makes it.
-func (m *mock) newBackup(inst obj, by, state, origin string, note any, scheduleID any) obj {
-	b := m.add("backups", obj{"id": newID(), "host_id": inst["host_id"], "instance_id": inst["id"], "volume_id": inst["volume_id"], "name": inst["name"],
+func (m *mock) newBackup(inst obj, by, state, origin string, note, scheduleID any, to obj) obj {
+	b := m.add("backups", merge(obj{"id": newID(), "host_id": inst["host_id"], "instance_id": inst["id"], "volume_id": inst["volume_id"], "name": inst["name"],
 		"kind": inst["kind"], "software": inst["software"], "minecraft_version": inst["minecraft_version"], "origin": origin, "note": note,
-		"state": "creating", "size_bytes": nil, "delete_after": nil, "created_by": by, "created_at": now()})
+		"state": "creating", "size_bytes": nil, "delete_after": nil, "created_by": by, "created_at": now()}, to))
 	id := b["id"].(string)
 	j := m.newJob("backup", inst, nil, by, state, func() {
 		b["state"], b["size_bytes"] = "ready", 412<<20
@@ -22,6 +22,7 @@ func (m *mock) newBackup(inst obj, by, state, origin string, note any, scheduleI
 		}
 		m.backedUp[id] = slices.Clone(m.plugins[inst["volume_id"].(string)])
 		m.prune(scheduleID, inst["volume_id"])
+		m.startCopy(b)
 	})
 	m.backupOf[j["id"].(string)] = id
 	if scheduleID != nil {
@@ -59,11 +60,11 @@ func canBackUp(inst obj) bool {
 	return slices.Contains([]string{"running", "unhealthy", "stopped", "crashed"}, inst["state"].(string))
 }
 
-func (m *mock) groupBackup(g obj, by string, scheduleID any) obj {
+func (m *mock) groupBackup(g obj, by string, s obj) obj {
 	jobs := []obj{}
 	for _, id := range g["instance_ids"].([]any) {
 		if inst := m.find("instances", id.(string)); inst["state"] != "creating" && inst["state"] != "missing" {
-			jobs = append(jobs, m.newBackup(inst, by, "waiting", "scheduled", nil, scheduleID))
+			jobs = append(jobs, m.newBackup(inst, by, "waiting", "scheduled", nil, s["id"], m.copyTo(s["storage_id"], s["keep_on_host"])))
 		}
 	}
 	if len(jobs) == 0 {
@@ -95,7 +96,7 @@ func (m *mock) backupHandlers(h map[string]handlerFunc) {
 		if s, _ := q.in["note"].(string); strings.TrimSpace(s) != "" {
 			note = strings.TrimSpace(s)
 		}
-		j := m.newBackup(inst, nameOf(q.user), "queued", "manual", note, nil)
+		j := m.newBackup(inst, nameOf(q.user), "queued", "manual", note, nil, m.copyTo(q.in["storage_id"], q.in["keep_on_host"]))
 		inst["active_job_id"] = j["id"]
 		m.audit("user", q.user, q.op, "instance", inst, "accepted")
 		go m.runJob(j)
@@ -104,7 +105,7 @@ func (m *mock) backupHandlers(h map[string]handlerFunc) {
 	h["deleteBackup"] = func(q *req) any {
 		b := ready(q)
 		m.audit("user", q.user, q.op, "backup", b, "succeeded")
-		if m.find("hosts", b["host_id"].(string))["status"] != "online" {
+		if b["on_host"] != false && m.find("hosts", b["host_id"].(string))["status"] != "online" {
 			b["state"] = "deleting"
 			return nil
 		}
@@ -117,8 +118,8 @@ func (m *mock) backupHandlers(h map[string]handlerFunc) {
 		if q.in["confirm_name"] != inst["name"] {
 			stop(409, "confirmation_mismatch", "The name does not match")
 		}
-		if inst["host_id"] != b["host_id"] {
-			stop(409, "wrong_state", "The backup is on another host")
+		if (inst["host_id"] != b["host_id"] || b["on_host"] == false) && !copyReady(b) {
+			stop(409, "wrong_state", "The backup is on another host, and has no copy in a storage")
 		}
 		if inst["software"] != b["software"] {
 			stop(409, "unsupported_software", "The backup is of another kind of server")
@@ -137,7 +138,7 @@ func (m *mock) backupHandlers(h map[string]handlerFunc) {
 		}
 		by, jobs := nameOf(q.user), []obj{}
 		if q.in["backup_first"] != false {
-			jobs = append(jobs, m.newBackup(inst, by, "waiting", "before_restore", nil, nil))
+			jobs = append(jobs, m.newBackup(inst, by, "waiting", "before_restore", nil, nil, m.copyTo(nil, nil)))
 		}
 		vol := inst["volume_id"].(string)
 		jobs = append(jobs, m.newJob("restore_backup", inst, nil, by, "waiting", func() {
@@ -159,15 +160,22 @@ func (m *mock) downloadBackup(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (m *mock) seedBackups() {
-	add := func(instance string, days int, origin, by string, note, version any, mb int) {
+	add := func(instance string, days int, origin, by string, note, version any, mb int, to obj) {
 		i := m.find("instances", instance)
-		b := m.add("backups", obj{"id": newID(), "host_id": i["host_id"], "instance_id": i["id"], "volume_id": i["volume_id"], "name": i["name"],
+		b := m.add("backups", merge(obj{"id": newID(), "host_id": i["host_id"], "instance_id": i["id"], "volume_id": i["volume_id"], "name": i["name"],
 			"kind": i["kind"], "software": i["software"], "minecraft_version": version, "origin": origin, "note": note, "state": "ready", "size_bytes": mb << 20,
-			"delete_after": nil, "created_by": by, "created_at": ts(time.Now().AddDate(0, 0, -days))})
+			"delete_after": nil, "created_by": by, "created_at": ts(time.Now().AddDate(0, 0, -days))}, to))
 		m.backedUp[b["id"].(string)] = slices.Clone(m.plugins[i["volume_id"].(string)])
 	}
-	add(instLobby, 9, "manual", "admin", "Before the new spawn", "1.21.1", 388)
-	add(instProxy, 2, "scheduled", "Nightly backup", nil, nil, 24)
-	add(instSurv, 1, "scheduled", "Nightly backup", nil, "1.21.4", 2914)
-	add(instLobby, 1, "scheduled", "Nightly backup", nil, "1.21.4", 409)
+	m.add("backup_storage", obj{"id": storageB2, "name": "Backblaze", "provider": "backblaze", "endpoint": "https://s3.us-west-004.backblazeb2.com", "region": "us-west-004",
+		"bucket": "example-backups", "prefix": "", "access_key_id": "004a1b2c3d4e5f60000000001", "upload_limit_mbit": 50, "created_at": now()})
+	copied := func(onHost bool) obj {
+		to := m.copyTo(storageB2, onHost)
+		to["copy"].(obj)["state"], to["on_host"] = "ready", onHost
+		return to
+	}
+	add(instLobby, 9, "manual", "admin", "Before the new spawn", "1.21.1", 388, m.copyTo(nil, nil))
+	add(instProxy, 2, "scheduled", "Nightly backup", nil, nil, 24, copied(false))
+	add(instSurv, 1, "scheduled", "Nightly backup", nil, "1.21.4", 2914, m.copyTo(nil, nil))
+	add(instLobby, 1, "scheduled", "Nightly backup", nil, "1.21.4", 409, copied(true))
 }

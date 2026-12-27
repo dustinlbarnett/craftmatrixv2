@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"craftmatrix/internal/hosts/agentapi"
@@ -73,7 +74,10 @@ type Config struct {
 	UndoFor    time.Duration // before deleted data is really deleted, 7 days
 }
 
-type Service struct{ Config }
+type Service struct {
+	Config
+	wake chan struct{} // runCopies has something to do
+}
 
 // New registers the module's job types and events.
 func New(cfg Config) *Service {
@@ -83,7 +87,7 @@ func New(cfg Config) *Service {
 	if cfg.UndoFor == 0 {
 		cfg.UndoFor = 7 * 24 * time.Hour
 	}
-	s := &Service{cfg}
+	s := &Service{Config: cfg, wake: make(chan struct{}, 1)}
 	s.registerJobs()
 	s.Hub.Register("instance", "viewer", func(ctx context.Context, id string) (any, error) {
 		v, err := s.instanceView(ctx, s.Pool, id)
@@ -139,6 +143,12 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"createBackup":  s.createBackup,
 		"deleteBackup":  s.deleteBackup,
 		"restoreBackup": s.restoreBackup,
+		"copyBackup":    s.copyBackup,
+
+		"listBackupStorage":    s.listBackupStorage,
+		"createBackupStorage":  s.createBackupStorage,
+		"replaceBackupStorage": s.replaceBackupStorage,
+		"deleteBackupStorage":  s.deleteBackupStorage,
 
 		"getProxyConfig":      func(q *httpapi.Request) (any, error) { return s.proxyView(q.Context(), s.Pool, q.ID()) },
 		"previewProxyServers": s.previewProxyServers,
@@ -163,12 +173,15 @@ func (s *Service) Streams() map[string]httpapi.Stream {
 	return map[string]httpapi.Stream{"downloadFile": s.downloadFile, "uploadFile": s.uploadFile, "downloadBackup": s.downloadBackup}
 }
 
-// Run starts what is scheduled, and deletes volumes and backups that are due,
-// until ctx ends.
+// Run starts what is scheduled, deletes volumes and backups that are due, and
+// copies backups to their storage, until ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	if err := s.addFirstTemplates(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("adding the first templates", "error", err)
 	}
+	var copies sync.WaitGroup
+	copies.Go(func() { s.runCopies(ctx) })
+	defer copies.Wait()
 	t := time.NewTicker(s.CheckEvery)
 	defer t.Stop()
 	for {

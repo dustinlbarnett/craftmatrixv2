@@ -15,6 +15,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"craftmatrix/internal/platform/s3"
+	"craftmatrix/internal/platform/s3/s3test"
 )
 
 func backupID(n int) string { return strings.Replace(newID(n), "2222-4222", "3333-4222", 1) }
@@ -257,5 +260,60 @@ func TestBackupOfProxy(t *testing.T) {
 	want(t, "velocity.toml", text, `after = "10.255.0.1:25565"`)
 	if strings.Contains(text, "before") || strings.TrimSpace(file(t, id, "/server/forwarding.secret")) != next {
 		t.Error("the backup brought its own servers or secret back:", text)
+	}
+}
+
+// A copy goes to a storage, and comes back on another host.
+func TestBackupStorage(t *testing.T) {
+	a, srv := start(t), s3test.Start(t)
+	id := newID(91)
+	wipe(t, id)
+	a.ok(deploy(id, spec(id, a.port+1)))
+	a.exec(id, "sh", "-c", "mkdir -p world && echo old > world/level.dat && head -c 12M /dev/urandom > world/big")
+	b := backupID(91)
+	total := int64(a.ok(obj{"action": "backup", "instance_id": id, "backup_id": b})["result"].(obj)["size_bytes"].(float64))
+
+	const part = 5 << 20
+	key, ctx := "lobby/"+b+".tar.gz", t.Context()
+	upload, err := srv.Bucket.Begin(ctx, key)
+	must(t, err)
+	links := srv.Bucket.PartLinks(key, upload, int((total+part-1)/part), time.Hour)
+	send := obj{"action": "upload_backup", "backup_id": b, "part_bytes": part, "urls": links, "limit_mbit": nil}
+	a.fails("upload_failed", with(send, func(o obj) { o["urls"] = links[1:] }))
+	busy := 0
+	srv.Fail(func(r *http.Request) int {
+		if busy++; busy == 2 {
+			return 503
+		}
+		return 0
+	})
+	result := a.ok(with(send, func(o obj) { o["urls"] = links }))["result"].(obj)
+	tags := []string{}
+	for _, x := range result["parts"].([]any) {
+		tags = append(tags, x.(string))
+	}
+	o, err := srv.Bucket.Finish(ctx, key, upload, tags, total)
+	must(t, err)
+
+	// What this host knew about the backup is gone.
+	a.call(204, "DELETE", "/backups/"+b, nil)
+	a.fails("backup_missing", with(send, func(o obj) { o["urls"] = links }))
+	a.exec(id, "sh", "-c", "echo new > world/level.dat; rm world/big")
+	from := func(o3 s3.Object, sum any) obj {
+		return obj{"action": "restore_backup", "instance_id": id, "backup_id": b, "revision": 1, "warning_seconds": 0,
+			"download": obj{"url": srv.Bucket.GetLink(o3, time.Hour), "size_bytes": total, "sha256": sum, "info": result["info"]}}
+	}
+	a.fails("archive_invalid", from(o, strings.Repeat("0", 64)))
+	a.fails("download_failed", from(s3.Object{Key: "none"}, result["sha256"]))
+	if got := file(t, id, "/data/world/level.dat"); got != "new\n" {
+		t.Error("a copy that cannot be used changed", got)
+	}
+	a.wantSteps(a.ok(from(o, result["sha256"])), "fetch_backup unpack_backup warn_players save_world stop restore_files write_config start health_check")
+	if got := file(t, id, "/data/world/level.dat"); got != "old\n" {
+		t.Error("restored:", got)
+	}
+	a.exec(id, "sh", "-c", "test $(stat -c %s world/big) = 12582912")
+	if got := a.backups(); got != "" {
+		t.Error("the download was not deleted:", got)
 	}
 }

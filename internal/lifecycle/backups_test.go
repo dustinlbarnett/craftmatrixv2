@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"craftmatrix/internal/hosts/hoststest"
+	"craftmatrix/internal/mocklog"
 )
 
 // backups shows the list, newest first, such as "lobby manual ready".
@@ -34,7 +35,7 @@ func TestBackups(t *testing.T) {
 	f.Fails(t, "wrong_state", "DELETE", one, nil)
 	equal(t, "backup", f.job(t, job), "succeeded")
 	b = f.list(t, "/backups")[0]
-	equal(t, "ready", fmt.Sprint(b["state"], b["size_bytes"], b["delete_after"]), "ready4.32013312e+08 <nil>")
+	equal(t, "ready", fmt.Sprint(b["state"], b["size_bytes"], b["delete_after"]), fmt.Sprintf("ready%d <nil>", len(mocklog.ArchiveFile())))
 
 	// The host may still have a part of one that failed.
 	agent.Control(t, "fail-next", obj{"action": "backup", "code": "not_enough_disk"})

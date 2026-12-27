@@ -608,6 +608,46 @@ func TestEveryOperation(t *testing.T) {
 	c.call("DELETE", bkp, nil, 204)
 	c.call("DELETE", bkp, nil, 404)
 
+	// Storage for backups
+	st := obj{"name": "Backblaze", "provider": "aws", "endpoint": "https://s3.eu-central-1.amazonaws.com", "region": "eu-central-1", "bucket": "copies", "access_key_id": "k"}
+	c.call("POST", "/backup-storage", st, 409)
+	st["name"] = "Amazon"
+	c.call("POST", "/backup-storage", st, 400)
+	st["secret_access_key"] = "wrong"
+	c.call("POST", "/backup-storage", st, 409)
+	st["secret_access_key"] = "secret"
+	stp := "/backup-storage/" + s(c.call("POST", "/backup-storage", st, 201), "id")
+	delete(st, "secret_access_key")
+	to := obj{"storage_id": s(c.call("PUT", stp, st, 200), "id"), "keep_on_host": false}
+	newest := func() obj { return c.call("GET", "/backups", nil, 200)["items"].([]any)[0].(obj) }
+	copied := func(state string) obj {
+		for range 200 {
+			if b := newest(); b["state"] == "ready" && b["copy"].(obj)["state"] == state {
+				return b
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("the copy did not become ", state, newest())
+		return nil
+	}
+	mock("fail-next", obj{"type": "upload_backup", "code": "upload_failed"})
+	c.wait("jobs", s(c.call("POST", "/instances/"+instLobby+"/backups", to, 202), "id"), "succeeded")
+	bkp = "/backups/" + s(copied("waiting"), "id")
+	c.call("POST", bkp+"/copy", to, 200)
+	if x := copied("ready"); x["on_host"] != false {
+		t.Fatal(x)
+	}
+	c.call("POST", bkp+"/copy", to, 409)
+	c.wait("batches", s(c.call("POST", bkp+"/restore", obj{"instance_id": instSurv, "confirm_name": "survival", "backup_first": false}, 202), "id"), "succeeded")
+	st["bucket"] = "other"
+	c.call("PUT", stp, st, 409)
+	c.call("DELETE", stp, nil, 409)
+	c.call("DELETE", stp+"?abandon_copies=true", nil, 204)
+	c.call("DELETE", bkp, nil, 404)
+	if x := c.call("GET", "/backup-storage", nil, 200)["items"].([]any); len(x) != 1 || x[0].(obj)["copies"] != 2.0 {
+		t.Fatal(x)
+	}
+
 	// Schedules
 	sc := obj{"name": "Two nightly", "target": obj{"type": "group", "id": g}, "cron": "0 4 * * *", "timezone": "America/Chicago"}
 	sid := s(c.call("POST", "/schedules", sc, 201), "id")

@@ -8,6 +8,7 @@ import {
 } from "@/components";
 import { dayNames, fromCron, sayRhythm, toCron, type Rhythm } from "@/lib/cron";
 import { count, duration } from "@/lib/format";
+import { CopyFields, useStorages } from "../backups/Copies";
 import { QueryView } from "../QueryView";
 import { WarningFields } from "../servers/ServerActions";
 
@@ -98,14 +99,16 @@ function RestartGroup({ group, onClose }: { group: Group; onClose: () => void })
   );
 }
 
-const toWrite = (s: Schedule): Schema["ScheduleWrite"] => ({ name: s.name, action: s.action, keep: s.keep, target: s.target, cron: s.cron, timezone: s.timezone, warning_seconds: s.warning_seconds, enabled: s.enabled });
+const toWrite = (s: Schedule): Schema["ScheduleWrite"] => ({ name: s.name, action: s.action, keep: s.keep, storage_id: s.storage_id, keep_on_host: s.keep_on_host, target: s.target, cron: s.cron, timezone: s.timezone, warning_seconds: s.warning_seconds, enabled: s.enabled });
 
 function Schedules() {
   const schedules = useQuery(queries.schedules());
   const groups = useQuery(queries.groups());
   const instances = useQuery(queries.instances());
+  const storages = useStorages();
   const operator = useMay("operator");
   const [editing, setEditing] = useState<Schedule | "new" | null>(null);
+  const storage = (s: Schedule) => storages.find((x) => x.id === s.storage_id)?.name ?? "cloud storage";
   const [runs, setRuns] = useState<Schedule | null>(null);
   const [deleting, setDeleting] = useState<Schedule | null>(null);
   const changes = [["schedules"]];
@@ -123,7 +126,7 @@ function Schedules() {
             { header: "When", cell: (s) => <Stack gap="none"><Text>{sayRhythm(s.cron)}</Text><Text tone="muted" size="small">{s.timezone}</Text></Stack> },
             {
               header: "What", cell: (s) => s.action === "backup"
-                ? <Stack gap="none"><Text>Back up</Text><Text tone="muted" size="small">{`Keeps ${s.keep}`}</Text></Stack>
+                ? <Stack gap="none"><Text>Back up</Text><Text tone="muted" size="small">{`Keeps ${s.keep}`}{s.storage_id && (s.keep_on_host ? `, also in ${storage(s)}` : ` in ${storage(s)}`)}</Text></Stack>
                 : <Stack gap="none"><Text>Restart</Text><Text tone="muted" size="small">{s.warning_seconds ? `Warns ${duration(s.warning_seconds)} before` : "No warning"}</Text></Stack>,
             },
             { header: "Next run", cell: (s) => s.enabled ? <Time value={s.next_run_at} /> : <Text tone="muted">Paused</Text> },
@@ -157,13 +160,14 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
   const [name, setName] = useState(schedule?.name ?? "");
   const [action, setAction] = useState<Schema["ScheduleAction"]>(schedule?.action ?? "restart");
   const [keep, setKeep] = useState<number | null>(schedule?.keep ?? 7);
+  const [to, setTo] = useState({ storage_id: schedule?.storage_id ?? null, keep_on_host: schedule?.keep_on_host ?? true });
   const [target, setTarget] = useState(schedule ? `${schedule.target.type} ${schedule.target.id}` : "");
   const [rhythm, setRhythm] = useState<Rhythm>(schedule ? fromCron(schedule.cron) : { kind: "daily", time: "04:00" });
   const [zone, setZone] = useState(schedule?.timezone ?? here);
   const [minutes, setMinutes] = useState(String(schedule?.warning_seconds ?? 300));
   const save = useAction(() => {
     const [type, id] = target.split(" ") as ["group" | "instance", string];
-    const body = { name: name.trim(), action, keep: action === "backup" ? keep : null, target: { type, id }, cron: toCron(rhythm), timezone: zone, warning_seconds: Number(minutes), enabled: schedule?.enabled ?? true };
+    const body = { name: name.trim(), action, keep: action === "backup" ? keep : null, ...(action === "backup" ? to : {}), target: { type, id }, cron: toCron(rhythm), timezone: zone, warning_seconds: Number(minutes), enabled: schedule?.enabled ?? true };
     return schedule ? call(api.PUT("/schedules/{id}", { params: { path: { id: schedule.id } }, body })) : call(api.POST("/schedules", { body }));
   }, { quiet: true, changes: [["schedules"]], done: "Schedule saved", onSuccess: onClose });
   const time = rhythm.kind === "custom" ? "04:00" : rhythm.time;
@@ -191,6 +195,7 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
           <SelectField label="Time zone" value={zone} onChange={setZone} options={zones.map((z) => ({ value: z, label: z.replaceAll("_", " ") }))} />
           {action === "backup" ? <NumberField label="Backups to keep" value={keep} onChange={setKeep} min={1} max={100} hint="Of each server. The oldest goes once a new one is made" required /> : <SelectField label="Warn players for" value={minutes} onChange={setMinutes} options={warnings.map((s) => ({ value: String(s), label: s === 0 ? "No warning" : duration(s) }))} hint="The countdown starts at the set time" />}
         </FieldRow>
+        {action === "backup" && <CopyFields value={to} onChange={setTo} />}
         {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
         <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending} disabled={!name.trim() || !target || (action === "backup" && keep === null) || (rhythm.kind === "weekly" && rhythm.days.length === 0)}>Save</Button></FormActions>
       </Form>

@@ -9,7 +9,8 @@ import { worldFit } from "@/lib/version";
 import { QueryView } from "../QueryView";
 import { WarningFields, whoIsOn } from "../servers/ServerActions";
 import { software } from "../words";
-import { restoreTargets } from "./targets";
+import { canCopy, CopyDialog, CopyFields, nowhere, Place, useStorages } from "./Copies";
+import { hasCopy, mustFetch, restoreTargets } from "./targets";
 
 type Backup = Schema["Backup"];
 type Instance = Schema["Instance"];
@@ -23,18 +24,20 @@ export function BackupTable({ show, named, empty }: { show: (b: Backup) => boole
   const admin = useMay("admin");
   const [restoring, setRestoring] = useState<Backup | null>(null);
   const [deleting, setDeleting] = useState<Backup | null>(null);
-  const online = (b: Backup) => hosts.data?.find((h) => h.id === b.host_id)?.status === "online";
+  const [copying, setCopying] = useState<Backup | null>(null);
+  const storages = useStorages();
+  const host = (b: Backup) => hosts.data?.find((h) => h.id === b.host_id);
+  const reachable = (b: Backup) => hasCopy(b) || host(b)?.status === "online";
   const about = (b: Backup) => `the backup of ${b.name} from ${when(b.created_at)}`;
   return (
     <>
       <QueryView query={backups}>
         {(all) => (
           <DataTable label="Backups" rows={all.filter(show)} rowKey={(b) => b.id} empty={empty} columns={[
-            { header: "Made", cell: (b) => <Stack gap="none"><Time value={b.created_at} exact /><Text tone="muted" size="small">{`${reasons[b.origin]}, ${b.created_by}`}</Text></Stack> },
+            { header: "Made", cell: (b) => <Stack gap="none"><Time value={b.created_at} exact /><Text tone="muted" size="small">{`${reasons[b.origin]}, ${b.created_by}`}</Text>{b.note && <Text>{b.note}</Text>}{b.delete_after && <Text tone="muted" size="small">Deleted <Time value={b.delete_after} /></Text>}</Stack> },
             ...(named ? [{ header: "Server", cell: (b: Backup) => <Text strong>{b.name}</Text> }] : []),
-            { header: "Note", cell: (b) => b.note ?? (b.delete_after ? <Text tone="muted">Deleted <Time value={b.delete_after} /></Text> : "-") },
-            { header: "Version", cell: software },
-            { header: "Size", numeric: true, cell: (b) => (b.size_bytes === null ? "-" : bytes(b.size_bytes)) },
+            { header: "Files", cell: (b) => <Stack gap="none"><Text>{software(b)}</Text>{b.size_bytes !== null && <Text tone="muted" size="small">{bytes(b.size_bytes)}</Text>}</Stack> },
+            { header: "Kept on", cell: (b) => <Place backup={b} host={host(b)?.name ?? "a removed host"} /> },
             {
               header: "Actions", actions: true,
               cell: (b) => {
@@ -42,9 +45,10 @@ export function BackupTable({ show, named, empty }: { show: (b: Backup) => boole
                 if (b.state === "deleting") return <Status tone="idle">Being deleted</Status>;
                 return admin && (
                   <>
-                    <Button small icon="undo" disabled={!online(b)} onClick={() => setRestoring(b)} label={`Restore ${about(b)}`}>Restore</Button>
+                    <Button small icon="undo" disabled={!reachable(b)} onClick={() => setRestoring(b)} label={`Restore ${about(b)}`}>Restore</Button>
                     {" "}
-                    {online(b) && <LinkButton small download icon="download" to={`/api/v1/backups/${b.id}/download`}>Download</LinkButton>}
+                    {reachable(b) && <LinkButton small download icon="download" to={`/api/v1/backups/${b.id}/download`}>Download</LinkButton>}
+                    {storages.length > 0 && canCopy(b) && <IconButton icon="cloud" label={`Copy ${about(b)} to cloud storage`} onClick={() => setCopying(b)} />}
                     <IconButton icon="remove" label={`Delete ${about(b)}`} onClick={() => setDeleting(b)} />
                   </>
                 );
@@ -54,6 +58,7 @@ export function BackupTable({ show, named, empty }: { show: (b: Backup) => boole
         )}
       </QueryView>
       {restoring && <RestoreDialog backup={restoring} onClose={() => setRestoring(null)} />}
+      {copying && <CopyDialog backup={copying} onClose={() => setCopying(null)} />}
       {deleting && <DeleteDialog backup={deleting} onClose={() => setDeleting(null)} />}
     </>
   );
@@ -61,13 +66,15 @@ export function BackupTable({ show, named, empty }: { show: (b: Backup) => boole
 
 export function BackupDialog({ instance: i, onClose }: { instance: Instance; onClose: () => void }) {
   const [note, setNote] = useState("");
-  const run = useAction(() => call(api.POST("/instances/{id}/backups", { params: { path: { id: i.id } }, body: note.trim() ? { note: note.trim() } : {} })), {
+  const [to, setTo] = useState(nowhere);
+  const run = useAction(() => call(api.POST("/instances/{id}/backups", { params: { path: { id: i.id } }, body: { ...to, ...(note.trim() ? { note: note.trim() } : {}) } })), {
     quiet: true, changes: [["backups"], ["instances"], ["instance", i.id], ["jobs"]], done: `Backing up ${i.name}`, onSuccess: onClose,
   });
   return (
     <ConfirmDialog title={`Back up ${i.name}?`} action="Back up" busy={run.isPending} error={messageOf(run.error)} onConfirm={() => run.mutate()} onClose={onClose}
       description={i.kind === "server" ? "Copies the world, plugins and all other files. Players can go on playing." : "Copies the plugins and all other files. Players stay connected."}>
       <TextField label="Note" value={note} onChange={setNote} maxLength={200} hint="Helps you find it later, such as: Before the update" optional />
+      <CopyFields value={to} onChange={setTo} />
     </ConfirmDialog>
   );
 }
@@ -93,13 +100,14 @@ function RestoreDialog({ backup: b, onClose }: { backup: Backup; onClose: () => 
       disabled={!target || fit === "downgrade" || (fit === "upgrade" && !upgrade)} onConfirm={() => target && run.mutate(target)}
       description={`The backup of ${b.name} from ${when(b.created_at)} replaces all files of the server you choose.`}>
       {instances.data && targets.length === 0
-        ? <Notice tone="warn" title="Nowhere to restore it">It fits a server on the same host with the same software. Deploy one first, or download the backup and import it.</Notice>
+        ? <Notice tone="warn" title="Nowhere to restore it">{hasCopy(b) ? "It fits any server with the same software." : "It fits a server on the same host with the same software. With a copy in cloud storage, another host works too."} Deploy one first, or download the backup and import it.</Notice>
         : <SelectField label="Restore to" value={target?.id ?? ""} placeholder="Choose a server" onChange={setPicked} required options={targets.map((i) => ({ value: i.id, label: `${i.name}, ${software(i)}` }))} />}
       {target && (
         <>
           <Notice tone="warn" title="What is there now is replaced">
             {`Everything since the backup is gone, and so are plugin and file changes that wait for a restart. Settings, ports and the list behind a proxy stay. ${stopped ? "The server stays stopped." : whoIsOn(target, "restarts")}`}
           </Notice>
+          {mustFetch(b, target) && b.size_bytes !== null && <Text tone="muted" size="small">{`Its host first downloads ${bytes(b.size_bytes)} from ${b.copy?.storage_name}. ${target.name} stays as it is until that is done.`}</Text>}
           {fit === "downgrade" && <Notice tone="bad" title={`It was made with Minecraft ${b.minecraft_version}`}>{target.name} runs an older version, which cannot open this world.</Notice>}
           {fit === "upgrade" && <CheckboxField label={`Upgrade the world to Minecraft ${target.minecraft_version}`} hint={`It was made with ${b.minecraft_version}. The upgrade cannot be undone.`} checked={upgrade} onChange={setUpgrade} />}
           <CheckboxField label={`Back up ${target.name} first`} hint="Kept for 7 days" checked={first} onChange={setFirst} />
@@ -114,11 +122,6 @@ function DeleteDialog({ backup: b, onClose }: { backup: Backup; onClose: () => v
   const run = useAction(() => call(api.DELETE("/backups/{id}", { params: { path: { id: b.id } } })), { quiet: true, changes: [["backups"]], done: "Backup deleted", onSuccess: onClose });
   return (
     <ConfirmDialog title="Delete this backup?" danger action="Delete for good" busy={run.isPending} error={messageOf(run.error)} onConfirm={() => run.mutate()} onClose={onClose}
-      description={`The backup of ${b.name} from ${when(b.created_at)} cannot be brought back. The server is not affected.`} />
+      description={`The backup of ${b.name} from ${when(b.created_at)} cannot be brought back${hasCopy(b) ? `, and its copy in ${b.copy!.storage_name} goes too` : ""}. The server is not affected.`} />
   );
-}
-
-/** Said wherever backups are listed. */
-export function SameDisk() {
-  return <Notice title="Backups stay on the server's host">If that disk breaks, they are gone with it. Download the ones that matter, and keep them somewhere else.</Notice>;
 }

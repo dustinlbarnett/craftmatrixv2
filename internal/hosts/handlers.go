@@ -245,7 +245,7 @@ func (s *Service) deleteHost(q *httpapi.Request) (any, error) {
 			return e
 		}
 		var backups int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM backups WHERE host_id = $1 AND state <> 'deleting'`, id).Scan(&backups); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM backups WHERE host_id = $1 AND state <> 'deleting' AND on_host AND copy_state IS DISTINCT FROM 'ready'`, id).Scan(&backups); err != nil {
 			return err
 		}
 		if backups > 0 && !abandon {

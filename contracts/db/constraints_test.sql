@@ -70,5 +70,9 @@ END $$;
 UPDATE instances SET removed_at = now(), observed_state = 'removed', volume_id = NULL WHERE name = 'p2';
 SELECT pg_temp.must_fail('backup schedule that keeps everything', $$INSERT INTO schedules (name, action, instance_id, cron, timezone, next_run_at) VALUES ('b', 'backup', '00000000-0000-4000-8000-000000000041', '0 4 * * *', 'UTC', now())$$);
 SELECT pg_temp.must_fail('finished backup without a size', $$INSERT INTO backups (host_id, instance_id, volume_id, name, kind, software, origin, requester_name, state) VALUES ('00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041', '00000000-0000-4000-8000-000000000031', 's1', 'server', 'fabric', 'manual', 'x', 'ready')$$);
+INSERT INTO backup_storage (id, name, provider, endpoint, region, bucket, access_key_id, secret_key_enc) VALUES ('00000000-0000-4000-8000-000000000051', 'b2', 'backblaze', 'https://s3.example.com', 'r', 'b', 'k', 'x');
+SELECT pg_temp.must_fail('restart schedule with a storage', $$INSERT INTO schedules (name, action, instance_id, cron, timezone, next_run_at, storage_id) VALUES ('b', 'restart', '00000000-0000-4000-8000-000000000041', '0 4 * * *', 'UTC', now(), '00000000-0000-4000-8000-000000000051')$$);
+SELECT pg_temp.must_fail('copy without a storage', $$INSERT INTO backups (host_id, instance_id, volume_id, name, kind, software, origin, requester_name, copy_state) VALUES ('00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041', '00000000-0000-4000-8000-000000000031', 's1', 'server', 'fabric', 'manual', 'x', 'waiting')$$);
+SELECT pg_temp.must_fail('upload with an instance', $$INSERT INTO jobs (type, host_id, instance_id, requester_name) VALUES ('upload_backup', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041', 'x')$$);
 ROLLBACK;
 \echo constraints ok

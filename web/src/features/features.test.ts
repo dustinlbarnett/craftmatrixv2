@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Schema } from "@/api/client";
+import { fromAddress, toAddress } from "./backups/providers";
 import { restoreTargets } from "./backups/targets";
 import { badNames, emptyPlan, nameProblem, playerNames, toRequest, withTemplate } from "./deploy/plan";
 import { consoleLines } from "./logs/lines";
@@ -116,8 +117,24 @@ test("servers are listed under their proxy", () => {
 
 test("a backup goes back to its own server first, and only where it fits", () => {
   const server = (id: string, more = {}) => ({ id, name: id, host_id: "h", software: "paper", ...more }) as Schema["Instance"];
-  const backup = { instance_id: "lobby", host_id: "h", software: "paper" } as Schema["Backup"];
+  const backup = { instance_id: "lobby", host_id: "h", software: "paper", on_host: true, copy: null } as Schema["Backup"];
   const all = [server("a"), server("far", { host_id: "x" }), server("lobby"), server("mods", { software: "fabric" })];
   expect(restoreTargets(backup, all).map((i) => i.id)).toEqual(["lobby", "a"]);
   expect(restoreTargets(backup, all.slice(0, 2)).map((i) => i.id)).toEqual(["a"]);
+  const copied = { ...backup, on_host: false, copy: { state: "ready" } } as Schema["Backup"];
+  expect(restoreTargets(copied, all).map((i) => i.id)).toEqual(["lobby", "a", "far"]);
+  expect(restoreTargets({ ...copied, copy: { ...copied.copy!, state: "uploading" } }, all)).toEqual([]);
+});
+
+test("a provider and a region make the address of a storage, and back", () => {
+  const typed = { provider: "backblaze", place: " US-west-004 ", endpoint: "", region: "" } as const;
+  const saved = { provider: "backblaze", endpoint: "https://s3.us-west-004.backblazeb2.com", region: "us-west-004" } as const;
+  expect(toAddress(typed)).toEqual(saved);
+  expect(fromAddress(saved)).toEqual({ ...typed, place: "us-west-004" });
+  const r2 = { provider: "cloudflare", endpoint: "https://abc.eu.r2.cloudflarestorage.com", region: "auto" } as const;
+  expect(fromAddress(r2).place).toBe("abc.eu");
+  expect(toAddress(fromAddress(r2))).toEqual(r2);
+  // One that the preset does not make, such as Amazon in China, stays as it is.
+  const china = { provider: "aws", endpoint: "https://s3.cn-north-1.amazonaws.com.cn", region: "cn-north-1" } as const;
+  expect(toAddress(fromAddress(china))).toEqual({ ...china, provider: "other" });
 });

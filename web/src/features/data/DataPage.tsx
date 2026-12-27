@@ -4,7 +4,8 @@ import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import { Button, CheckboxField, ConfirmDialog, DataTable, EmptyState, LinkButton, Page, Section, Status, Text, TextLink, Time } from "@/components";
 import { megabytes } from "@/lib/format";
-import { BackupTable, SameDisk } from "../backups/Backups";
+import { BackupTable } from "../backups/Backups";
+import { OnlyOnHost } from "../backups/Copies";
 import { QueryView } from "../QueryView";
 
 type Volume = Schema["Volume"];
@@ -51,7 +52,7 @@ export function DataPage() {
       <Section title="Backups" flush>
         <BackupTable named show={() => true} empty={<EmptyState title="No backups yet">Open a server to back it up, or add a schedule.</EmptyState>} />
       </Section>
-      <SameDisk />
+      <OnlyOnHost show={() => true} />
       {deleting && <DeleteData volume={deleting} onClose={() => setDeleting(null)} />}
     </Page>
   );

@@ -157,6 +157,10 @@ type request struct {
 	VolumeName       string         `json:"volume_name"`
 	Changes          []playerChange `json:"changes"`
 	BackupID         string         `json:"backup_id"`
+	Download         *download      `json:"download"`
+	PartBytes        int64          `json:"part_bytes"`
+	URLs             []string       `json:"urls"`
+	LimitMbit        *int           `json:"limit_mbit"`
 	ProxyConfig
 }
 
@@ -173,6 +177,9 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 	in.ProxyConfig.Revision = in.Revision
 	if in.Action == "delete_volume" {
 		return o.planDeleteVolume(in)
+	}
+	if in.Action == "upload_backup" {
+		return o.planUpload(in)
 	}
 	if !core.ValidID(in.InstanceID) {
 		return nil, core.Refusef(400, "invalid_request", "instance_id must be a lower case UUID")
@@ -289,6 +296,9 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 		}
 	case "restore_backup":
 		plan.Steps = slices.Concat([]string{"unpack_backup"}, stopSteps, []string{"restore_files", "write_config"}, end)
+		if in.Download != nil {
+			plan.Steps = append([]string{"fetch_backup"}, plan.Steps...)
+		}
 		// A server that crashed should run, so it gets another try.
 		goal = running || r.Desired == "running"
 	default:

@@ -7,7 +7,8 @@
 - Velocity is the only proxy type.
 - Hosts connect through WireGuard unless they already share a private network.
 - Deleted data can be restored for 7 days.
-- Servers and proxies are backed up on demand and on a schedule, while they run. Backups stay on the host of the server, and an Admin can download them. Copies to another machine or a cloud service are not made yet.
+- Servers and proxies are backed up on demand and on a schedule, while they run. They are kept on the host of the server, and an Admin can download them.
+- Backups can be copied to cloud storage, with any provider that speaks the S3 protocol. Only Admins can add a storage, and Operators can choose one for a backup or schedule. A host never sees the keys of a storage, only links that work for 3 days. The copies are not encrypted by CraftMatrix.
 - Operators can make backups. Only Admins can restore, download and delete them, because a backup contains secrets.
 - Operators and Admins can read logs. Viewers cannot.
 - Plugin management is in the first release, with Hangar, Modrinth and CurseForge. It covers Fabric and Forge mods and Velocity plugins too, and only Admins can change them.

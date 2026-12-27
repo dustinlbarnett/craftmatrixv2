@@ -2,7 +2,7 @@
 
 Decides what servers and proxies should look like, and starts the jobs that make it so: templates, placement checks, deploy, start, stop, restart, remove, data volumes, settings, players, files, groups, schedules, backups, and which servers are behind which proxy.
 
-Owns `approved_images`, `templates`, `instances`, `instance_ports`, `volumes`, `settings_revisions`, `proxy_configs`, `proxy_backends`, `groups`, `group_members`, `schedules`, `schedule_runs` and `backups`. M2 writes the observed state and the players of an instance.
+Owns `approved_images`, `templates`, `instances`, `instance_ports`, `volumes`, `settings_revisions`, `proxy_configs`, `proxy_backends`, `groups`, `group_members`, `schedules`, `schedule_runs`, `backups` and `backup_storage`. M2 writes the observed state and the players of an instance.
 
 ## Interface
 
@@ -11,7 +11,7 @@ servers := lifecycle.New(lifecycle.Config{Pool: ..., Runner: ..., Agents: ..., M
 api.Handle(servers.Handlers()) // servers.Streams() has those that send files
 inventory.OnRemove(servers.HostRemoved)
 inventory.Observe(servers.Observe)
-go servers.Run(ctx) // schedules, volumes and backups that are due, first templates
+go servers.Run(ctx) // schedules, volumes and backups that are due, copies of backups, first templates
 ```
 
 **For M6 (imports).** `CreateImported(q, tx, in)` creates the server or proxy and its `import` job in the caller's transaction. Call `AfterCommit` with the result after the commit. M6 writes the audit event. `Config.ImportDone` runs with every outcome of the job, in the transaction that stores it. If the import fails, the new instance and its volume are gone again, and the entry in `replaces_backend` stays an outside entry.
@@ -33,12 +33,17 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, first templa
 | Volume deleted | It can be restored for 7 days. After that, or with `immediately`, the agent deletes it |
 | Server is stopped | Group restarts and scheduled restarts leave it stopped. It can be backed up, and stays stopped when a backup is restored |
 | Backup fails | Its entry stays as `deleting` until the host has confirmed that no file is left |
-| Scheduled backup works | The oldest ones of that schedule and instance beyond `keep` are deleted. A failed one deletes nothing |
+| Scheduled backup works | The oldest ones of that schedule and instance beyond `keep` are deleted. A failed one deletes nothing. If the schedule has a storage, this happens once the copy is ready, and only backups with a ready copy count |
+| Copy of a backup fails | It waits 15 minutes, 1 hour and 4 hours, then it is `failed` until a person tries again. The parts that were sent are dropped |
+| Host or storage cannot be reached when a backup is deleted | Its entry stays as `deleting` until both have deleted their file |
+| Host removed | Backups with a ready copy stay in the list, and can be restored on another host |
 | One backup of a group fails | The others still run |
 | Backup before a restore | It is deleted after 7 days. If it fails, the restore does not start |
 | Restore fails | The files and plugins from before are back, and nothing changes in the database |
 | Server removed, or schedule deleted | The backups stay until someone deletes them |
 | Schedule is more than 10 minutes late | That run is skipped as `missed` |
+
+**Copies of backups** (`copies.go`, `storage.go`) go straight from the host to the storage. The control plane starts a multipart upload, sends the host one signed link for each part with an `upload_backup` job, and finishes the upload itself. So a host never has the keys. The job has no instance, and the server can be used meanwhile. Each host sends one copy at a time. A restore on a host without the file gets a signed link to the copy.
 
 **Files** (`manager.go`) are streamed between the browser and the agent, and nothing is stored here. The agent decides what may be changed. `Streams()` returns the handlers for uploads and downloads. Changes and uploads are in the audit log with their paths, and reads and downloads are not.
 

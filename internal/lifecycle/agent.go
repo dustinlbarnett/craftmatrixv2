@@ -36,7 +36,7 @@ type params struct {
 
 	Changes []playerChange `json:"changes,omitempty"` // manage_players
 
-	BackupID string `json:"backup_id,omitempty"` // backup and restore_backup
+	BackupID string `json:"backup_id,omitempty"` // backup, restore_backup and upload_backup
 
 	// These are set when the request is built, so that Done knows what was
 	// sent even if somebody saved a newer change since.
@@ -68,6 +68,7 @@ func (s *Service) registerJobs() {
 		"delete_volume":      requestDeleteVolume,
 		"backup":             requestBackup,
 		"restore_backup":     s.requestRestore,
+		"upload_backup":      s.requestUpload,
 	} {
 		s.Runner.Register(name, jobs.Action{
 			Request: func(ctx context.Context, q db.Querier, j jobs.Job) (any, error) {
@@ -398,6 +399,8 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 		err = s.doneBackup(ctx, tx, j, p, o)
 	case "restore_backup":
 		err = s.doneRestore(ctx, tx, j, p, o)
+	case "upload_backup":
+		err = s.doneUpload(ctx, tx, p, o)
 	case "delete_volume":
 		if worked || o.Code == "volume_missing" {
 			exec(`UPDATE volumes SET state = 'deleted', deleted_at = now() WHERE id = $1 AND state <> 'deleted'`, j.VolumeID)

@@ -29,7 +29,7 @@ func BySystem() Requester { return Requester{Name: "system"} }
 type NewJob struct {
 	Type       string
 	HostID     string
-	InstanceID string // empty only for delete_volume
+	InstanceID string // empty only for delete_volume and upload_backup
 	VolumeID   string
 	// Params is stored with the job for Action.Request and Action.Done. It
 	// must not hold secrets.
@@ -131,6 +131,9 @@ func (r *Runner) settle(ctx context.Context, tx pgx.Tx, e *effects, j Job, o Out
 	if j.InstanceID != nil {
 		err = tx.QueryRow(ctx, `SELECT name FROM instances WHERE id = $1`, *j.InstanceID).Scan(&name)
 		ev = ev.On("instance", *j.InstanceID, name)
+	} else if j.VolumeID == nil {
+		err = tx.QueryRow(ctx, `SELECT name FROM hosts WHERE id = $1`, j.HostID).Scan(&name)
+		ev = ev.On("host", j.HostID, name)
 	} else {
 		err = tx.QueryRow(ctx, `SELECT label FROM volumes WHERE id = $1`, *j.VolumeID).Scan(&name)
 		ev = ev.On("volume", *j.VolumeID, name)
@@ -170,7 +173,7 @@ func (r *Runner) finish(ctx context.Context, jobID string, o Outcome) error {
 }
 
 // HostRemoved is a hosts.RemoveHook. A host without instances can only have
-// open jobs that delete volumes.
+// open jobs that delete volumes or copy backups.
 func (r *Runner) HostRemoved(ctx context.Context, tx pgx.Tx, hostID string, _ bool) (func(), error) {
 	rows, err := tx.Query(ctx, selectJobs+` WHERE host_id = $1 AND state IN ('queued', 'running', 'disconnected') FOR UPDATE`, hostID)
 	if err != nil {

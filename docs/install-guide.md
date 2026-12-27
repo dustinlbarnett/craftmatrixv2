@@ -182,9 +182,48 @@ To back up every night, open **Groups and schedules**, choose **New schedule** a
 
 **Restore** replaces all files of the server with those of the backup. The console backs up the current files first, unless you turn that off, and keeps them for 7 days. If the server does not start with the backup, its files from before return.
 
-**The backups are on the same machine as the server.** If its disk breaks, both are gone. An Admin can **Download** a backup and keep it somewhere else. To use it on another host, import it as a whole server. Keep the file private, because it contains secrets.
+**At first, the backups are only on the same machine as the server.** If its disk breaks, both are gone. Add [cloud storage](#cloud-storage-for-backups), and copies are kept there too. An Admin can also **Download** a backup and keep it somewhere else. Keep the file private, because it contains secrets.
 
 The folder on the host is `/var/lib/craftmatrix/agent/backups`. You can mount another disk there, which has to belong to the user `craftmatrix`. The disk with the server needs room for a second copy of its files during a restore.
+
+### Cloud storage for backups
+
+CraftMatrix can copy backups to a bucket at any provider that speaks the S3 protocol. Each provider charges for what you store there.
+
+**1. Make a bucket and a key at the provider.** Keep the bucket private. Give the key access to that one bucket only.
+
+| Provider | Key | What the console asks for |
+| --- | --- | --- |
+| Amazon S3 | An access key of an IAM user with the policy below | The region, such as `eu-central-1` |
+| Backblaze B2 | **Application Keys**, **Add a New Application Key**, with your bucket and **Read and Write** | The region, which is the middle of the bucket's endpoint, such as `us-west-004`. The master key does not work |
+| Cloudflare R2 | An API token with **Object Read & Write** for your bucket. You need its Access Key ID and Secret Access Key | The account ID. For a bucket in the EU jurisdiction, add `.eu` to it |
+| Wasabi, DigitalOcean Spaces | An access key that can read, write and delete in the bucket | The region, such as `eu-central-2` or `fra1` |
+| Any other, also on your own machine | The same | The full endpoint and the region that its documentation names |
+
+The policy for Amazon S3, with your bucket's name in place of `my-backups`:
+
+```
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": ["s3:PutObject", "s3:GetObject", "s3:GetObjectVersion", "s3:DeleteObject", "s3:DeleteObjectVersion", "s3:AbortMultipartUpload"],
+    "Resource": "arn:aws:s3:::my-backups/*"
+  }]
+}
+```
+
+**2. Add it to CraftMatrix.** Open **Settings**, then **Cloud storage for backups**, and choose **Add storage**. CraftMatrix stores, reads and deletes a small test file before it saves anything. The control plane and every host that has backups must be able to reach the provider.
+
+**3. Use it.** Choose the storage under **Copy to cloud storage** in **Back up now** or in a schedule. To copy a backup that you already have, choose the cloud button beside it.
+
+- If you turn off **Keep it on the host too**, the file on the host is deleted once its copy is complete.
+- With a storage, **Backups to keep** counts only backups whose copy is complete, so a problem with the provider never costs you the last good one. Until it is solved, more backups stay on the host.
+- A copy that fails is tried again after 15 minutes, 1 hour and 4 hours. After that, the backup shows **Copy failed**, and an Admin can try again.
+- A backup with a complete copy can be restored on any host, also when the host it was made on is gone.
+- An **Upload limit** keeps enough of the connection free for players.
+- Deleting a backup deletes its copy too. Do not use a bucket that forbids deleting, such as one with Object Lock.
+- The copies are not encrypted by CraftMatrix, and hold the same secrets as the server's files. Anyone who can read the bucket can read them.
 
 ## Back up and restore the control plane
 
@@ -249,6 +288,7 @@ If an update changes the agent, the console marks those hosts. Open the host, ch
 | `the build failed` | Read the lines above it. Usually the machine has no internet access or too little memory. Run the command again |
 | `only ... MB of memory is free` | Other programs use the memory. [Add swap](#add-memory-to-a-small-machine), or use a larger machine |
 | `the control plane did not start` or `the database did not start` | The last messages are above the error, and `sudo ./craftmatrix logs` shows more. Often the machine has too little free memory, which `free -h` shows under `available`. Then run `sudo ./craftmatrix install` again. It continues safely |
+| `Copy failed` beside a backup | The text below it says why. Check that the key is still valid and the bucket still exists, and that the host can reach the provider. Then choose the cloud button to try again |
 | `a database of an earlier installation is still here` | The settings in `deploy/.env` are gone. Restore a backup, or delete the old data as the message says |
 | The browser does not reach the console | Check the address, and that no firewall blocks port 443. `sudo ./craftmatrix status` shows whether everything runs |
 | The browser says that the domain's certificate is wrong | The domain must point to this machine, and ports 80 and 443 must be open to the internet. `sudo ./craftmatrix logs caddy` names the reason |
