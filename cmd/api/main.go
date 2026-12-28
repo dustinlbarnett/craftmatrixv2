@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -20,6 +21,7 @@ import (
 
 	"craftmatrix/internal/alerts"
 	"craftmatrix/internal/hosts"
+	"craftmatrix/internal/hosts/tunnel"
 	"craftmatrix/internal/identity"
 	"craftmatrix/internal/imports"
 	"craftmatrix/internal/jobs"
@@ -97,7 +99,11 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	inventory, err := hosts.New(hosts.Config{Pool: pool, Box: box, CA: ca, Hub: hub, Version: version,
+	wireguard, err := strconv.ParseUint(setting("WIREGUARD_PORT", strconv.Itoa(tunnel.Port)), 10, 16)
+	if err != nil {
+		return fmt.Errorf("CRAFTMATRIX_WIREGUARD_PORT: %w", err)
+	}
+	inventory, err := hosts.New(hosts.Config{Pool: pool, Box: box, CA: ca, Hub: hub, Version: version, WireguardPort: int(wireguard),
 		PublicURL: setting("INSTALL_URL", setting("PUBLIC_URL", "")), Install: os.DirFS(setting("INSTALL_DIR", "/usr/share/craftmatrix/install"))})
 	if err != nil {
 		return err

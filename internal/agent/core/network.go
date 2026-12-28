@@ -21,13 +21,24 @@ type NetworkConfig struct {
 	OwnAddress string `json:"own_address"`
 	Subnet     string `json:"subnet"`
 	Peers      []Peer `json:"peers"`
+	// ControlPlane is set on a host behind a firewall, which has to open the
+	// connection with the control plane.
+	ControlPlane *ControlPlane `json:"control_plane,omitempty"`
 }
 
 type Peer struct {
-	HostID    string `json:"host_id"`
-	PublicKey string `json:"public_key"`
-	Endpoint  string `json:"endpoint"`
-	Address   string `json:"address"`
+	HostID    string  `json:"host_id"`
+	PublicKey string  `json:"public_key"`
+	Endpoint  *string `json:"endpoint"` // nil if only the other host can connect
+	Address   string  `json:"address"`
+}
+
+// ControlPlane is where a host behind a firewall connects to.
+type ControlPlane struct {
+	PublicKey string   `json:"public_key"`
+	Endpoint  string   `json:"endpoint"`
+	Address   string   `json:"address"`
+	Relay     []string `json:"relay"` // addresses of hosts that are reached through it
 }
 
 // HelperStatus is what the root helper reports.
@@ -159,8 +170,24 @@ func (c NetworkConfig) Validate() error {
 			return fmt.Errorf("the key of host %s is used twice", p.HostID)
 		}
 		keys[p.PublicKey] = true
-		if _, _, err := net.SplitHostPort(p.Endpoint); err != nil {
+		if p.Endpoint == nil {
+			continue
+		}
+		if _, _, err := net.SplitHostPort(*p.Endpoint); err != nil {
 			return fmt.Errorf("endpoint of host %s: %w", p.HostID, err)
+		}
+	}
+	if p := c.ControlPlane; p != nil {
+		if keys[p.PublicKey] {
+			return errors.New("the key of the control plane is also that of a host")
+		}
+		if _, _, err := net.SplitHostPort(p.Endpoint); err != nil {
+			return fmt.Errorf("endpoint of the control plane: %w", err)
+		}
+		for _, a := range append([]string{p.Address}, p.Relay...) {
+			if err := inside(a); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

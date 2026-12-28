@@ -14,7 +14,7 @@ import { QueryView } from "../QueryView";
 import { ServerTable } from "../servers/ServerTable";
 import { checkNames } from "../words";
 import { InstallAgent, InstallCommand } from "./AgentUpdate";
-import { engineText, HostMeters, HostStatus, MemoryUse } from "./HostParts";
+import { engineText, hasPublicAddress, HostMeters, HostStatus, MemoryUse } from "./HostParts";
 import { HostWarnings } from "./HostsPage";
 
 export const hostTabs = (id: string) => [{ to: `/hosts/${id}`, label: "Overview", end: true }, { to: `/hosts/${id}/performance`, label: "Performance" }];
@@ -67,7 +67,7 @@ function HostDetail({ host }: { host: Schema["Host"] }) {
           </Section>
         )}
       </Split>
-      {open === "edit" && <EditHost host={host} onClose={close} />}
+      {open === "edit" && <EditHost host={host} onClose={close} onReconnect={() => setOpen("install")} />}
       {open === "install" && <InstallAgent host={host} onClose={close} />}
       {open === "token" && <NewToken host={host} onClose={close} />}
       {open === "remove" && <RemoveHost host={host} onClose={close} />}
@@ -90,7 +90,9 @@ function Pending({ host, onToken }: { host: Schema["Host"]; onToken: () => void 
 function Details({ host }: { host: Schema["Host"] }) {
   return (
     <Facts items={[
-      { label: "Address", value: <Text mono>{`${host.agent_address}:${host.agent_port}`}</Text> },
+      host.network.behind_firewall
+        ? { label: "Connection", value: "Behind a firewall. It connects to the control plane" }
+        : { label: "Address", value: <Text mono>{`${host.agent_address}:${host.agent_port}`}</Text> },
       { label: "Private address", value: host.private_address ? <Text mono>{host.private_address}</Text> : "None" },
       { label: "Private network", value: host.network.mode === "wireguard" ? (host.network.up_to_date ? "WireGuard" : "WireGuard, updating") : "Your own" },
       { label: "Ports for proxied servers", value: `${host.backend_port_min} to ${host.backend_port_max}` },
@@ -108,10 +110,12 @@ function Checks({ checks }: { checks: Schema["HostCheck"][] }) {
 
 const at = (host: Schema["Host"]) => ({ params: { path: { id: host.id } } });
 
-function EditHost({ host, onClose }: { host: Schema["Host"]; onClose: () => void }) {
+function EditHost({ host, onClose, onReconnect }: { host: Schema["Host"]; onClose: () => void; onReconnect: () => void }) {
   const wireguard = host.network.mode === "wireguard";
   const [name, setName] = useState(host.name);
-  const [address, setAddress] = useState(host.agent_address);
+  const [firewalled, setFirewalled] = useState(host.network.behind_firewall);
+  const [address, setAddress] = useState(hasPublicAddress(host) ? host.agent_address : "");
+  const changed = firewalled !== host.network.behind_firewall;
   const [port, setPort] = useState<number | null>(host.agent_port);
   const [endpoint, setEndpoint] = useState(wireguard ? (host.network.endpoint ?? "") : (host.private_address ?? ""));
   const [from, setFrom] = useState<number | null>(host.backend_port_min);
@@ -119,19 +123,24 @@ function EditHost({ host, onClose }: { host: Schema["Host"]; onClose: () => void
   const save = useAction(() => call(api.PATCH("/hosts/{id}", {
     ...at(host),
     body: {
-      name, agent_address: address, agent_port: port ?? undefined, backend_port_min: from ?? undefined, backend_port_max: to ?? undefined,
-      ...(wireguard ? (endpoint ? { wireguard_endpoint: endpoint } : {}) : { private_address: endpoint || null }),
+      name, agent_address: address.trim() || (firewalled ? host.private_address ?? undefined : undefined), agent_port: port ?? undefined, backend_port_min: from ?? undefined, backend_port_max: to ?? undefined,
+      ...(wireguard ? { behind_firewall: firewalled } : {}),
+      ...(wireguard ? (endpoint && !firewalled ? { wireguard_endpoint: endpoint } : {}) : { private_address: endpoint || null }),
     },
-  })), { quiet: true, done: "Host saved", changes: [["host", host.id], ["hosts"]], onSuccess: onClose });
+  })), { quiet: true, done: "Host saved", changes: [["host", host.id], ["hosts"]], onSuccess: changed && host.status !== "pending" ? onReconnect : onClose });
   return (
     <Dialog title={`Edit ${host.name}`} onClose={onClose}>
       <Form onSubmit={() => save.mutate()}>
         <TextField label="Name" value={name} onChange={setName} maxLength={64} required />
+        {wireguard && <CheckboxField label="Behind a firewall or router that blocks incoming connections" checked={firewalled} onChange={setFirewalled} hint="The host then connects to the control plane, and no port has to be opened for it." />}
+        {changed && <Notice tone="warn" title="The host needs its install command again">You get it after saving. Until you run it on the host, the console may not reach the host. Servers keep running.</Notice>}
         <FieldRow>
-          <TextField label="Address" value={address} onChange={setAddress} hint="As the control plane reaches it" required />
+          {firewalled
+            ? <TextField label="Address for players" value={address} onChange={setAddress} hint="Only if players join servers on this host directly" optional />
+            : <TextField label="Address" value={address} onChange={setAddress} hint="As the control plane reaches it" required />}
           <NumberField label="Agent port" value={port} onChange={setPort} min={1} max={65535} required />
         </FieldRow>
-        {wireguard
+        {firewalled ? null : wireguard
           ? <TextField label="WireGuard address and port" value={endpoint} onChange={setEndpoint} hint="As the other hosts reach it, such as 192.0.2.10:51820" />
           : <TextField label="Private address" value={endpoint} onChange={setEndpoint} hint="Proxies on other hosts use it to reach servers here" optional />}
         <FieldRow>

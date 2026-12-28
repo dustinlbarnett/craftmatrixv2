@@ -453,6 +453,16 @@ func (m *mock) handlers() map[string]handlerFunc {
 			n["endpoint"] = e
 			delete(q.in, "wireguard_endpoint")
 		}
+		if v, ok := q.in["behind_firewall"].(bool); ok {
+			n := host["network"].(obj)
+			if v && n["mode"] != "wireguard" {
+				stop(400, "invalid_request", "A host behind a firewall needs WireGuard")
+			}
+			if n["behind_firewall"] = v; v {
+				n["endpoint"] = nil
+			}
+			delete(q.in, "behind_firewall")
+		}
 		return merge(host, q.in)
 	}
 	h["deleteHost"] = func(q *req) any {

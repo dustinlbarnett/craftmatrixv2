@@ -21,5 +21,6 @@ Host enrollment, certificates, inventory, the WireGuard host list and status col
 - **Status** is read every 10 seconds. After 30 seconds without an answer the host is `offline` and its instances are `unknown`. A report from before the end of a job never overwrites the state after it.
 - **Agent updates** (`updateAgent`): the request only stores `hosts.agent_update`. The program is then sent in the background, signed with the key of the CA, and the next status reports tell how it went. The column is null again after a success. An update whose end nobody reports fails after 15 minutes.
 - **WireGuard**: the revision of the host list is a hash of its content. A host with another revision gets the new list after its next status.
+- **Hosts behind a firewall** connect to `tunnel`, a WireGuard end inside this program that only listens. `connections` uses it for them, and everybody else calls `Client` as usual. It also passes packets on between two such hosts. See [the protocol](../../contracts/agent-protocol.md#hosts-behind-a-firewall).
 
 `ca.pem` in the data directory holds the certificate authority and its key. Without it, every host must be enrolled again.

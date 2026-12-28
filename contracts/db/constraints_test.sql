@@ -58,6 +58,7 @@ SELECT pg_temp.must_fail('public WireGuard range', $$UPDATE wireguard_settings S
 SELECT pg_temp.must_fail('logs kept under 30 days', $$UPDATE retention_settings SET log_days = 29$$);
 INSERT INTO log_sets (id, source, host_id, instance_id) VALUES ('00000000-0000-4000-8000-000000000041', 'instance', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041');
 SELECT pg_temp.must_fail('deleting an instance that has logs', $$DELETE FROM instances WHERE name = 's1'$$);
+SELECT pg_temp.must_fail('Host behind a firewall without WireGuard', $$INSERT INTO hosts (name, agent_address, network_mode, behind_firewall) VALUES ('fw', '192.0.2.98', 'shared', true)$$);
 SELECT pg_temp.must_fail('WireGuard key on a shared network', $$INSERT INTO hosts (name, agent_address, network_mode, wireguard_public_key) VALUES ('wg', '192.0.2.99', 'shared', repeat('A', 43) || '=')$$);
 INSERT INTO proxy_backends (proxy_id, alias, outside_address, outside_port) VALUES ('00000000-0000-4000-8000-000000000042', 'Old Lobby', 'localhost', 25566);
 SELECT pg_temp.must_fail('entry with neither server nor address', $$INSERT INTO proxy_backends (proxy_id, alias) VALUES ('00000000-0000-4000-8000-000000000042', 'x')$$);

@@ -17,6 +17,9 @@ func (m *mock) installCommand(r *http.Request, host obj) obj {
 	network := host["network"].(obj)["mode"].(string)
 	if network == "wireguard" {
 		network += " --subnet " + m.subnet
+		if host["network"].(obj)["behind_firewall"] == true {
+			network += fmt.Sprintf(" --address %s --control-plane-wireguard %s --control-plane-wireguard-key bW9ja21vY2ttb2NrbW9ja21vY2ttb2NrbW9ja21vY2s=", host["private_address"], m.panelEndpoint())
+		}
 	}
 	from := "http://" + r.Host
 	return obj{
@@ -110,7 +113,7 @@ func (m *mock) updateAgent(q *req) any {
 
 // freeAddress returns the first unused address in the WireGuard range.
 func (m *mock) freeAddress() string {
-	for n := 1; n < 255; n++ {
+	for n := 1; n < 254; n++ { // the last one is the control plane's
 		a := strings.TrimSuffix(m.subnet, "0/24") + strconv.Itoa(n)
 		if !slices.ContainsFunc(m.t["hosts"], func(h obj) bool { return h["private_address"] == a }) {
 			return a
@@ -120,41 +123,83 @@ func (m *mock) freeAddress() string {
 	return ""
 }
 
+const defaultPanelEndpoint = "panel.example:51821"
+
+func (m *mock) panelEndpoint() string {
+	if m.panel != "" {
+		return m.panel
+	}
+	return defaultPanelEndpoint
+}
+
 func (m *mock) wireguardHandlers(h map[string]handlerFunc) {
 	locked := func() bool {
 		return slices.ContainsFunc(m.t["hosts"], func(h obj) bool {
 			return h["network"].(obj)["mode"] == "wireguard" && h["status"] != "pending"
 		})
 	}
-	h["getWireguardSettings"] = func(*req) any { return obj{"subnet": m.subnet, "locked": locked()} }
+	settings := func() obj {
+		return obj{"subnet": m.subnet, "locked": locked(), "panel_endpoint": m.panelEndpoint(), "default_panel_endpoint": defaultPanelEndpoint}
+	}
+	h["getWireguardSettings"] = func(*req) any { return settings() }
 	h["updateWireguardSettings"] = func(q *req) any {
-		if locked() {
-			stop(409, "in_use", "A WireGuard host is already enrolled")
-		}
-		m.subnet = q.in["subnet"].(string)
-		for _, host := range m.t["hosts"] {
-			if host["network"].(obj)["mode"] == "wireguard" {
-				host["private_address"] = m.freeAddress()
-				m.publish("host", host)
+		if subnet, ok := q.in["subnet"].(string); ok && subnet != m.subnet {
+			if locked() {
+				stop(409, "in_use", "A WireGuard host is already enrolled")
+			}
+			m.subnet = subnet
+			for _, host := range m.t["hosts"] {
+				if host["network"].(obj)["mode"] == "wireguard" {
+					old := host["private_address"]
+					host["private_address"] = m.freeAddress()
+					if host["agent_address"] == old {
+						host["agent_address"] = host["private_address"]
+					}
+					m.publish("host", host)
+				}
 			}
 		}
+		if endpoint, ok := q.in["panel_endpoint"]; ok {
+			m.panel, _ = endpoint.(string)
+		}
 		m.audit("user", q.user, q.op, "", nil, "succeeded")
-		return obj{"subnet": m.subnet, "locked": false}
+		return settings()
+	}
+	// The real one checks the proof with the secret of the token.
+	h["registerWireguardKey"] = func(q *req) any {
+		host := m.find("hosts", q.in["host_id"].(string))
+		if n := host["network"].(obj); n["behind_firewall"] != true || host["enrollment"] == nil {
+			stop(409, "enrollment_failed", "The token does not belong to a host behind a firewall, or it has expired")
+		} else {
+			n["public_key"] = q.in["public_key"]
+		}
+		return nil
 	}
 }
 
 func (m *mock) newHost(q *req) obj {
 	in := q.in
-	network, private := obj{"mode": in["network_mode"], "public_key": nil, "endpoint": nil, "up_to_date": true}, in["private_address"]
+	network, private := obj{"mode": in["network_mode"], "public_key": nil, "endpoint": nil, "behind_firewall": in["behind_firewall"] == true, "up_to_date": true}, in["private_address"]
+	firewalled, address := in["behind_firewall"] == true, in["agent_address"]
+	if firewalled && (in["network_mode"] != "wireguard" || in["wireguard_endpoint"] != nil) {
+		stop(400, "invalid_request", "A host behind a firewall needs WireGuard, and has no endpoint")
+	} else if !firewalled && address == nil {
+		stop(400, "invalid_request", "The host needs an address")
+	}
 	if in["network_mode"] == "wireguard" {
 		if private != nil {
 			stop(400, "invalid_request", "The control plane picks the address for WireGuard")
 		}
-		network["endpoint"] = orDefault(in, "wireguard_endpoint", fmt.Sprintf("%s:51820", in["agent_address"]))
+		if !firewalled {
+			network["endpoint"] = orDefault(in, "wireguard_endpoint", fmt.Sprintf("%s:51820", address))
+		}
 		network["up_to_date"] = false
 		private = m.freeAddress()
+		if address == nil {
+			address = private
+		}
 	}
-	return m.add("hosts", obj{"id": newID(), "name": in["name"], "agent_address": in["agent_address"],
+	return m.add("hosts", obj{"id": newID(), "name": in["name"], "agent_address": address,
 		"agent_port": orDefault(in, "agent_port", 9443), "private_address": private, "network": network,
 		"backend_port_min": orDefault(in, "backend_port_min", 25600), "backend_port_max": orDefault(in, "backend_port_max", 25699),
 		"status": "pending", "enrollment": nil, "checks": []obj{}, "agent_outdated": false, "agent_updatable": false, "agent_update": nil,

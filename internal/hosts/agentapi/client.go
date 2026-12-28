@@ -40,12 +40,20 @@ type Client struct {
 	http *http.Client
 }
 
+// Direct opens a normal connection.
+var Direct = (&net.Dialer{Timeout: DialTimeout, KeepAlive: 15 * time.Second}).DialContext
+
+const DialTimeout = 5 * time.Second
+
 // New connects to addr (host:port) when the first request is sent.
-func New(addr string, cfg *tls.Config) *Client {
+func New(addr string, cfg *tls.Config) *Client { return NewThrough(Direct, addr, cfg) }
+
+// NewThrough is New with another way to connect.
+func NewThrough(dial func(ctx context.Context, network, addr string) (net.Conn, error), addr string, cfg *tls.Config) *Client {
 	return &Client{base: "https://" + addr + "/v1", http: &http.Client{Transport: &http.Transport{
 		TLSClientConfig: cfg, TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: 8,
 		ExpectContinueTimeout: 10 * time.Second,
-		DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
+		DialContext:           dial,
 	}}}
 }
 

@@ -190,6 +190,15 @@ func TestEveryOperation(t *testing.T) {
 		t.Fatal(h)
 	}
 	c.call("PUT", "/wireguard-settings", obj{"subnet": "10.98.0.0/24"}, 409)
+	c.call("PUT", "/wireguard-settings", obj{"panel_endpoint": "direct.example:4000"}, 200)
+	c.call("POST", "/hosts", obj{"name": "x", "network_mode": "shared", "behind_firewall": true}, 400)
+	c.call("POST", "/hosts", obj{"name": "x", "network_mode": "wireguard"}, 400)
+	out := c.call("POST", "/hosts", obj{"name": "host-e", "network_mode": "wireguard", "behind_firewall": true}, 201)
+	if h := out["host"].(obj); h["agent_address"] != "10.99.0.2" || !strings.Contains(s(out, "install", "command"), "--control-plane-wireguard direct.example:4000") {
+		t.Fatal(out)
+	}
+	c.call("POST", "/install/wireguard-key", obj{"host_id": s(out, "host", "id"), "public_key": strings.Repeat("A", 43) + "=", "proof": "AAAA"}, 204)
+	c.call("DELETE", "/hosts/"+s(out, "host", "id"), nil, 204)
 	if w := c.call("GET", "/wireguard-settings", nil, 200); w["locked"] != true {
 		t.Fatal(w)
 	}

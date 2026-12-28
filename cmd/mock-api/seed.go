@@ -46,7 +46,7 @@ func (m *mock) seed() {
 	m.backedUp, m.backupOf, m.madeBy = map[string][]obj{}, map[string]string{}, map[string]any{}
 	m.copyOf, m.undoVersion = map[string]obj{}, map[string]func() []obj{}
 	m.shared, m.sharing = map[string]*shared{}, map[string]*shared{}
-	m.subnet = "10.213.0.0/24"
+	m.subnet, m.panel = "10.213.0.0/24", ""
 	m.keep = obj{"log_days": 30, "metric_days": 30}
 	m.limits = obj{"cpu_percent": 90, "memory_percent": 90, "disk_percent": 90, "minutes": 5}
 	m.temporary = map[string]bool{}
@@ -59,7 +59,7 @@ func (m *mock) seed() {
 	for i, id := range []string{hostA, hostB} {
 		m.add("hosts", merge(obj{"id": id, "name": []string{"host-a", "host-b"}[i], "agent_address": []string{"192.0.2.10", "192.0.2.11"}[i],
 			"agent_port": 9443, "private_address": []string{"10.8.0.10", "10.8.0.11"}[i], "backend_port_min": 25600, "backend_port_max": 25699,
-			"network": obj{"mode": "shared", "public_key": nil, "endpoint": nil, "up_to_date": true}}, online()))
+			"network": obj{"mode": "shared", "public_key": nil, "endpoint": nil, "behind_firewall": false, "up_to_date": true}}, online()))
 		m.t["hosts"][i]["agent_outdated"] = id == hostB
 	}
 	m.add("images", obj{"id": imgServer, "reference": "docker.io/itzg/minecraft-server:java21", "kind": "server"})

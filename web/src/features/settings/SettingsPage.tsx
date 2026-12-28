@@ -14,7 +14,7 @@ export function SettingsPage() {
       <PluginSources />
       <BackupStorage />
       <QueryView query={retention}>{(r) => <Retention key={JSON.stringify(r)} saved={r} />}</QueryView>
-      <QueryView query={wireguard}>{(w) => <PrivateNetwork key={w.subnet} saved={w} />}</QueryView>
+      <QueryView query={wireguard}>{(w) => <><PrivateNetwork key={w.subnet} saved={w} /><PanelEndpoint key={w.panel_endpoint} saved={w} /></>}</QueryView>
     </Page>
   );
 }
@@ -61,6 +61,24 @@ function Retention({ saved }: { saved: Schema["Retention"] }) {
         <FormActions><Button submit kind="primary" disabled={same} busy={save.isPending && !ask}>Save</Button></FormActions>
       </Form>
       {ask && <ConfirmDialog title="Delete older data?" danger action="Save and delete" busy={save.isPending} error={messageOf(save.error)} onConfirm={() => save.mutate()} onClose={() => setAsk(false)} description="Logs or history older than the new limit are deleted for good." />}
+    </Section>
+  );
+}
+
+function PanelEndpoint({ saved }: { saved: Schema["WireguardSettings"] }) {
+  const [endpoint, setEndpoint] = useState(saved.panel_endpoint);
+  const save = useAction(() => call(api.PUT("/wireguard-settings", { body: { panel_endpoint: endpoint.trim() === saved.default_panel_endpoint ? null : endpoint.trim() || null } })), { quiet: true, changes: [["wireguard"], ["hosts"], ["host"]], done: "Saved" });
+  return (
+    <Section title="Hosts behind a firewall" description="These hosts open the connection to the control plane by themselves, with WireGuard.">
+      <Form onSubmit={() => save.mutate()}>
+        <TextField label="Where they reach the control plane" value={endpoint} onChange={setEndpoint} mono optional
+          hint={`Address and UDP port. It must lead to this control plane directly, because Cloudflare's proxy does not pass WireGuard on. Leave it empty for ${saved.default_panel_endpoint}`} />
+        {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
+        <FormActions>
+          <Text tone="muted" size="small">Connected hosts get a new address by themselves.</Text>
+          <Button submit kind="primary" disabled={endpoint.trim() === saved.panel_endpoint} busy={save.isPending}>Save</Button>
+        </FormActions>
+      </Form>
     </Section>
   );
 }

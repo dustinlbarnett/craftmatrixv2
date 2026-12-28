@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import {
-  Button, ChoiceField, CopyText, FieldRow, Form, FormActions, LinkButton, List, Notice, NumberField, Page, Section, Stack, Status, Text, TextField, TextLink, Time, WizardSteps,
+  Button, CheckboxField, ChoiceField, CopyText, FieldRow, Form, FormActions, LinkButton, List, Notice, NumberField, Page, Section, Stack, Status, Text, TextField, TextLink, Time, WizardSteps,
 } from "@/components";
 import { HostWarnings } from "./HostsPage";
 import { InstallCommand } from "./AgentUpdate";
@@ -28,7 +28,9 @@ function Describe({ onDone }: { onDone: (e: Enrollment) => void }) {
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [port, setPort] = useState<number | null>(9443);
-  const [mode, setMode] = useState<Schema["NetworkMode"]>("wireguard");
+  const [firewalled, setFirewalled] = useState(false);
+  const [chosen, setMode] = useState<Schema["NetworkMode"]>("wireguard");
+  const mode = firewalled ? "wireguard" : chosen;
   const [privateAddress, setPrivateAddress] = useState("");
   const [endpoint, setEndpoint] = useState("");
   const [first, setFirst] = useState<number | null>(25600);
@@ -36,24 +38,33 @@ function Describe({ onDone }: { onDone: (e: Enrollment) => void }) {
   const range = useQuery(queries.wireguard());
   const create = useAction(() => call(api.POST("/hosts", {
     body: {
-      name: name.trim(), agent_address: address.trim(), agent_port: port ?? undefined, network_mode: mode, backend_port_min: first ?? undefined, backend_port_max: last ?? undefined,
-      ...(mode === "shared" ? { private_address: privateAddress.trim() || null } : endpoint.trim() ? { wireguard_endpoint: endpoint.trim() } : {}),
+      name: name.trim(), agent_address: address.trim() || undefined, behind_firewall: firewalled, agent_port: port ?? undefined, network_mode: mode, backend_port_min: first ?? undefined, backend_port_max: last ?? undefined,
+      ...(mode === "shared" ? { private_address: privateAddress.trim() || null } : endpoint.trim() && !firewalled ? { wireguard_endpoint: endpoint.trim() } : {}),
     },
   })), { quiet: true, changes: [["hosts"]], onSuccess: onDone });
   return (
     <Section>
       <Form onSubmit={() => create.mutate()}>
-        <Text tone="muted">You need root access to a machine with a current Ubuntu LTS, Debian or Rocky Linux. The control plane must be able to reach it. The <TextLink to="/guide.html#add-a-game-host">install guide</TextLink> explains each step.</Text>
+        <Text tone="muted">You need root access to a machine with a current Ubuntu LTS, Debian or Rocky Linux. The <TextLink to="/guide.html#add-a-game-host">install guide</TextLink> explains each step.</Text>
         <TextField label="Name" value={name} onChange={setName} maxLength={64} hint="Only used in this console" autoFocus required />
+        <CheckboxField label="This host is behind a firewall or router that blocks incoming connections" checked={firewalled} onChange={setFirewalled}
+          hint="The host then connects to the control plane, and no port has to be opened for it." />
         <FieldRow>
-          <TextField label="Address" value={address} onChange={setAddress} hint="IP address or name, as the control plane reaches it" required />
-          <NumberField label="Agent port" value={port} onChange={setPort} min={1} max={65535} hint="Open it only for the control plane" required />
+          {firewalled
+            ? <TextField label="Address for players" value={address} onChange={setAddress} hint="Only if players join servers on this host directly. Servers behind a proxy on another host do not need it" optional />
+            : <TextField label="Address" value={address} onChange={setAddress} hint="IP address or name, as the control plane reaches it" required />}
+          <NumberField label="Agent port" value={port} onChange={setPort} min={1} max={65535} hint={firewalled ? "Used inside WireGuard only" : "Open it only for the control plane"} required />
         </FieldRow>
-        <ChoiceField label="Do your hosts share a private network already?" value={mode} onChange={setMode} options={[
+        {firewalled && (
+          <Notice title="The control plane needs one open port">
+            {range.data ? <>The host connects to <Text mono>{range.data.panel_endpoint}</Text> over UDP. Open that port at the control plane, and make sure that the name leads to it directly and not to Cloudflare&apos;s proxy. <TextLink to="/settings">Change the address</TextLink></> : "The host connects to it over UDP."}
+          </Notice>
+        )}
+        {!firewalled && <ChoiceField label="Do your hosts share a private network already?" value={mode} onChange={setMode} options={[
           { value: "wireguard", label: "No, set one up", description: <>The installer creates an encrypted WireGuard network between your hosts{range.data && `, in the range ${range.data.subnet}`}. {range.data && !range.data.locked && <TextLink to="/settings">Change the range</TextLink>}</> },
           { value: "shared", label: "Yes, use it", description: "For hosts in one data center network or an existing VPN that only you control." },
-        ]} />
-        {mode === "shared"
+        ]} />}
+        {firewalled ? null : mode === "shared"
           ? <TextField label="Private address of this host" value={privateAddress} onChange={setPrivateAddress} hint="Proxies on other hosts use it. Leave it empty if you have one host" optional />
           : <TextField label="WireGuard address and port" value={endpoint} onChange={setEndpoint} hint="Only if other hosts reach it at another address than the one above. UDP port 51820 must be open" optional />}
         <FieldRow>
@@ -96,7 +107,9 @@ function Install({ enrollment, host, onRenew }: { enrollment: Enrollment; host: 
           <List items={[
             "The control plane keeps trying by itself, so you can leave this page.",
             <>Problems that the installer finds show up in the terminal only. The <TextLink to="/guide.html#problems-and-fixes">install guide</TextLink> has a fix for each.</>,
-            `Nothing happens? Check that the control plane can reach ${host.agent_address} on port ${host.agent_port}.`,
+            host.network.behind_firewall
+              ? "Nothing happens? After a minute, the installer says what to check. Usually the control plane's UDP port is closed."
+              : `Nothing happens? Check that the control plane can reach ${host.agent_address} on port ${host.agent_port}.`,
           ]} />
         </Stack>
       </Section>

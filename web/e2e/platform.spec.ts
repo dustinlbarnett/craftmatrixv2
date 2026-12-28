@@ -189,8 +189,9 @@ test("changes platform settings", async ({ ui, page }) => {
   await ui.button("Save and delete").click();
   await expect(ui.dialog("Delete older data?")).toBeHidden();
   await ui.field("Address range").fill("10.77.0.0/24");
-  await ui.button("Save").last().click();
-  await expect(ui.button("Save").last()).toBeDisabled();
+  const saveRange = page.locator("form").filter({ has: ui.field("Address range") }).getByRole("button", { name: "Save" });
+  await saveRange.click();
+  await expect(saveRange).toBeDisabled();
   await page.getByRole("switch", { name: "Use Hangar" }).click();
   await expect(page.getByRole("switch", { name: "Use Hangar" })).not.toBeChecked();
 });

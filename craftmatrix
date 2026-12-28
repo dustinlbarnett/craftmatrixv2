@@ -34,6 +34,7 @@ Options of install, which asks for what is missing:
                        files    your own, in deploy/certs/cert.pem and key.pem
   --https-port PORT    Default 443
   --http-port PORT     Default 80
+  --wireguard-port PORT  Default 51821, UDP. Hosts behind a firewall connect to it
   --yes                Do not ask
 
 install, update and restore download the finished images of this version. If
@@ -135,8 +136,8 @@ certificate_for() {
 
 check_port() {
 	command -v ss >/dev/null || return 0
-	used=$(ss -Hltnp "sport = :$1")
-	[ -z "$used" ] || fail "another program uses port $1: $(printf '%s' "$used" | sed -n '1s/.*users:(("\([^"]*\)".*/\1/p'). Stop it, or choose another port with --$2-port. To see which one: sudo ss -ltnp 'sport = :$1'"
+	used=$(ss "-Hl${3:-t}np" "sport = :$1")
+	[ -z "$used" ] || fail "another program uses port $1: $(printf '%s' "$used" | sed -n '1s/.*users:(("\([^"]*\)".*/\1/p'). Stop it, or choose another port with --$2-port. To see which one: sudo ss -l${3:-t}np 'sport = :$1'"
 }
 
 # free_disk <MB>
@@ -258,8 +259,9 @@ install() {
 	certificate=${certificate:-$(certificate_for "$address")}
 	https=${https:-$(setting CRAFTMATRIX_HTTPS_PORT)}
 	http=${http:-$(setting CRAFTMATRIX_HTTP_PORT)}
-	https=${https:-443} http=${http:-80}
-	for p in "$https" "$http"; do
+	wireguard=${wireguard:-$(setting CRAFTMATRIX_WIREGUARD_PORT)}
+	https=${https:-443} http=${http:-80} wireguard=${wireguard:-51821}
+	for p in "$https" "$http" "$wireguard"; do
 		case $p in *[!0-9]* | '') fail "\"$p\" is not a port" ;; esac
 	done
 
@@ -274,6 +276,7 @@ install() {
 	esac
 	if [ "$https" != "$(setting CRAFTMATRIX_HTTPS_PORT)" ] || [ -z "$(compose ps -q caddy 2>/dev/null)" ]; then check_port "$https" https; fi
 	if [ "$http" != "$(setting CRAFTMATRIX_HTTP_PORT)" ] || [ -z "$(compose ps -q caddy 2>/dev/null)" ]; then check_port "$http" http; fi
+	if [ "$wireguard" != "$(setting CRAFTMATRIX_WIREGUARD_PORT)" ] || [ -z "$(compose ps -q api 2>/dev/null)" ]; then check_port "$wireguard" wireguard u; fi
 
 	url=https://$address
 	[ "$https" = 443 ] || url=$url:$https
@@ -319,6 +322,7 @@ CRAFTMATRIX_PUBLIC_URL=$url
 CRAFTMATRIX_INSTALL_URL=$from
 CRAFTMATRIX_HTTPS_PORT=$https
 CRAFTMATRIX_HTTP_PORT=$http
+CRAFTMATRIX_WIREGUARD_PORT=$wireguard
 CRAFTMATRIX_DATABASE_PASSWORD=$password
 EOF
 	)
@@ -424,16 +428,17 @@ installed_or_volumes() {
 
 command=${1:-help}
 [ $# = 0 ] || shift
-yes='' delete='' build='' address='' certificate='' https='' http='' rest=''
+yes='' delete='' build='' address='' certificate='' https='' http='' wireguard='' rest=''
 while [ $# -gt 0 ]; do
 	case $1 in
-	--address | --certificate | --https-port | --http-port)
+	--address | --certificate | --https-port | --http-port | --wireguard-port)
 		[ $# -gt 1 ] || fail "$1 needs a value"
 		case $1 in
 		--address) address=$2 ;;
 		--certificate) certificate=$2 ;;
 		--https-port) https=$2 ;;
 		--http-port) http=$2 ;;
+		--wireguard-port) wireguard=$2 ;;
 		esac
 		shift
 		;;

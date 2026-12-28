@@ -341,7 +341,7 @@ paths:
       tags: [hosts]
       x-module: M2
       x-min-role: admin
-      summary: Address range of the private network between hosts
+      summary: Private network between hosts, and where hosts behind a firewall connect to
       responses:
         '200': {description: Settings, content: {application/json: {schema: {$ref: '#/components/schemas/WireguardSettings'}}}}
         default: {$ref: '#/components/responses/Error'}
@@ -350,14 +350,37 @@ paths:
       tags: [hosts]
       x-module: M2
       x-min-role: admin
-      summary: Change the range before the first WireGuard host is enrolled
+      summary: Change the range, or where hosts behind a firewall connect to
       description: |
-        For a range that a host already uses. Fails with `in_use` once a
-        WireGuard host is enrolled. Hosts that still wait get new addresses, and
-        their install command changes, so it must be copied again.
+        A field that is missing stays as it is. The range is for the case that a
+        host already uses it. Changing it fails with `in_use` once a WireGuard
+        host is enrolled. Hosts that still wait get new addresses, and their
+        install command changes, so it must be copied again.
+
+        `panel_endpoint` is sent to the hosts behind a firewall that are
+        connected. One that is offline needs its install command again.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WireguardSettingsUpdate'}}}}
       responses:
         '200': {description: Settings, content: {application/json: {schema: {$ref: '#/components/schemas/WireguardSettings'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /install/wireguard-key:
+    post:
+      operationId: registerWireguardKey
+      tags: [hosts]
+      x-module: M2
+      x-min-role: public
+      security: []
+      summary: Tell the control plane the WireGuard key of a host behind a firewall
+      description: |
+        The installer calls this, because the control plane cannot connect to such
+        a host before it knows the key. The proof is HMAC-SHA256, keyed with the
+        secret in the host's one-time token, over the text
+        `craftmatrix wireguard key`, the host id and the key, each followed by a
+        line break. So it also works over plain HTTP. It does not use up the
+        token. Fails with `enrollment_failed` if the token or proof is wrong.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WireguardKey'}}}}
+      responses:
+        '204': {description: The control plane now accepts this key}
         default: {$ref: '#/components/responses/Error'}
   /install/{file}:
     get:
@@ -2457,10 +2480,11 @@ components:
     HostCreate:
       type: object
       additionalProperties: false
-      required: [name, agent_address, network_mode]
+      required: [name, network_mode]
       properties:
         name: {type: string, minLength: 1, maxLength: 64}
-        agent_address: {type: string, minLength: 1}
+        agent_address: {type: string, minLength: 1, description: Required unless `behind_firewall` is true. Then it is only shown to players and defaults to the private address}
+        behind_firewall: {$ref: '#/components/schemas/BehindFirewall'}
         agent_port: {type: integer, minimum: 1, maximum: 65535, default: 9443}
         network_mode: {$ref: '#/components/schemas/NetworkMode'}
         private_address: {type: string, nullable: true, description: IP that proxies on other hosts use to reach servers here. For shared only. The control plane picks it for wireguard}
@@ -2474,11 +2498,19 @@ components:
       properties:
         name: {type: string, minLength: 1, maxLength: 64}
         agent_address: {type: string, minLength: 1}
+        behind_firewall: {$ref: '#/components/schemas/BehindFirewall'}
         agent_port: {type: integer, minimum: 1, maximum: 65535}
         private_address: {type: string, nullable: true, description: For shared only}
         wireguard_endpoint: {$ref: '#/components/schemas/WireguardEndpoint'}
         backend_port_min: {type: integer, minimum: 1024, maximum: 65535}
         backend_port_max: {type: integer, minimum: 1024, maximum: 65535}
+    BehindFirewall:
+      type: boolean
+      description: |
+        The control plane cannot open connections to this host, so the host connects
+        to the control plane's WireGuard port and everything goes through that. For
+        `wireguard` only, and without a `wireguard_endpoint`. After changing it for
+        an existing host, run its install command again.
     NetworkMode:
       type: string
       enum: [shared, wireguard]
@@ -2486,15 +2518,27 @@ components:
     WireguardSubnet: {type: string, pattern: '^(10\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])|192\.168)\.[0-9]{1,3}\.0/24$', description: A private range that ends in .0/24}
     WireguardSettings:
       type: object
-      required: [subnet, locked]
+      required: [subnet, locked, panel_endpoint, default_panel_endpoint]
       properties:
+        panel_endpoint: {type: string, description: Address and port where hosts behind a firewall reach the control plane over UDP}
+        default_panel_endpoint: {type: string, description: Used unless an Admin sets another one}
         subnet: {$ref: '#/components/schemas/WireguardSubnet'}
         locked: {type: boolean, description: True once a WireGuard host is enrolled}
     WireguardSettingsUpdate:
       type: object
       additionalProperties: false
-      required: [subnet]
-      properties: {subnet: {$ref: '#/components/schemas/WireguardSubnet'}}
+      minProperties: 1
+      properties:
+        subnet: {$ref: '#/components/schemas/WireguardSubnet'}
+        panel_endpoint: {type: string, nullable: true, maxLength: 260, pattern: '^[A-Za-z0-9.:\[\]-]+:[0-9]{1,5}$', description: Null for the default}
+    WireguardKey:
+      type: object
+      additionalProperties: false
+      required: [host_id, public_key, proof]
+      properties:
+        host_id: {type: string, format: uuid}
+        public_key: {type: string, pattern: '^[A-Za-z0-9+/]{43}=$'}
+        proof: {type: string, format: byte, maxLength: 64}
     WireguardEndpoint: {type: string, maxLength: 260, pattern: '^[A-Za-z0-9.:\[\]-]+:[0-9]{1,5}$', description: 'Address and port that the other hosts reach. Defaults to the agent address and port 51820'}
     HostCheck:
       type: object
@@ -2561,8 +2605,9 @@ components:
             last_tried_at: {type: string, format: date-time, nullable: true}
         network:
           type: object
-          required: [mode, public_key, endpoint, up_to_date]
+          required: [mode, public_key, endpoint, behind_firewall, up_to_date]
           properties:
+            behind_firewall: {type: boolean, description: The host connects to the control plane and not the other way around}
             mode: {$ref: '#/components/schemas/NetworkMode'}
             public_key: {type: string, nullable: true, description: WireGuard public key. Null for shared or before enrollment}
             endpoint: {type: string, nullable: true}

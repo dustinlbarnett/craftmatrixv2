@@ -9,6 +9,7 @@ The API service. It wires together the control plane modules in `internal/`. Thi
 | `CRAFTMATRIX_INSTALL_URL` | Where hosts download the installer, if not at the public address. Plain HTTP is fine, because the install command has the checksum. Players also download resource packs from it, and the game server tells them the hash |
 | `CRAFTMATRIX_DATA_DIR` | Holds `secret.key` and `ca.pem`, created at the first start. Back both up with the database. Also holds the API's own log in `logs`, and in `plugins` uploads and modpacks for a day, up to 200 MB of plugin pictures and the resource packs that players download. Back up `plugins/packs` too. Default `/var/lib/craftmatrix` |
 | `CRAFTMATRIX_INSTALL_DIR` | The files of `downloadInstallFile`. Default `/usr/share/craftmatrix/install` |
+| `CRAFTMATRIX_WIREGUARD_PORT` | The UDP port that hosts behind a firewall see from outside. Default 51821. The API itself always listens on 51821, once there is such a host |
 | `CRAFTMATRIX_LISTEN` | Default `:8080` |
 | `CRAFTMATRIX_TRUSTED_PROXIES` | Networks of the reverse proxy, such as `172.16.0.0/12`. Without it, every sign-in seems to come from the proxy |
 | `CRAFTMATRIX_INSECURE_COOKIE` | `true` allows sign-in over plain HTTP. For development only |

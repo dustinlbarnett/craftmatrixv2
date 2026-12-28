@@ -12,6 +12,7 @@ type Status struct {
 	Update          *Updates         `json:"update"` // nil if the agent takes no updates
 	Checks          json.RawMessage  `json:"checks"`
 	NetworkRevision *string          `json:"network_revision"`
+	PassivePeers    bool             `json:"passive_peers"`
 	Engine          Engine           `json:"engine"`
 	CPUCount        int              `json:"cpu_count"`
 	MemoryTotalMB   int              `json:"memory_total_mb"`
