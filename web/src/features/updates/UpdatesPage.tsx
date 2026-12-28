@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
-import { Button, DataTable, EmptyState, EntryList, LinkButton, Notice, Page, Section, Stack, Text, TextLink, Time } from "@/components";
+import { Button, DataTable, EmptyState, EntryList, LinkButton, Notice, Page, Row, Section, Stack, Text, TextLink, Time } from "@/components";
 import { count } from "@/lib/format";
+import { AgentButton } from "../hosts/AgentUpdate";
 import { QueryView } from "../QueryView";
 import { can, StopDialog } from "../servers/ServerActions";
 import { software, softwareNames } from "../words";
@@ -42,7 +43,7 @@ function Lists({ updates }: { updates: Schema["Updates"] }) {
         <Section title="CraftMatrix">
           <EntryList label="CraftMatrix" entries={[
             ...(own.latest ? [{ key: "own", title: `Version ${own.latest}`, note: <>This console runs {own.version}. On its machine, open the CraftMatrix folder and run <Text mono>sudo ./craftmatrix update</Text></> }] : []),
-            ...old.map((h) => ({ key: h.id, title: <TextLink to={`/hosts/${h.id}`}>{`Agent on ${h.name}`}</TextLink>, note: `Has ${h.agent_version}, which is older than this console`, end: <LinkButton small to={`/hosts/${h.id}`}>Open host</LinkButton> })),
+            ...old.map((h) => ({ key: h.id, title: <TextLink to={`/hosts/${h.id}`}>{`Agent on ${h.name}`}</TextLink>, note: agentNote(h), end: <Row><AgentButton host={h} named /><LinkButton small to={`/hosts/${h.id}`}>Open host</LinkButton></Row> })),
           ]} />
         </Section>
       )}
@@ -59,6 +60,12 @@ function Lists({ updates }: { updates: Schema["Updates"] }) {
       )}
     </Stack>
   );
+}
+
+function agentNote({ agent_version, agent_update: update }: Schema["Host"]) {
+  if (update?.state === "running") return `Updating to ${update.version}. Servers keep running`;
+  if (update) return `The agent was not updated. ${update.message ?? ""}`;
+  return `Has ${agent_version}, which is older than this console`;
 }
 
 const None = () => <Text tone="muted">Up to date</Text>;

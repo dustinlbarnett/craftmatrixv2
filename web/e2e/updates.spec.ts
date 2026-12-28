@@ -19,6 +19,22 @@ test("lists what is out of date, and updates it with a restart", async ({ ui, pa
   await expect(page.getByRole("button", { name: "Check now" })).toBeEnabled();
 });
 
+test("updates the agent of a host from the list", async ({ ui, page }) => {
+  await ui.enter("/updates");
+  const agent = page.getByRole("list", { name: "CraftMatrix" }).getByRole("listitem").filter({ hasText: "Agent on host-b" });
+  await expect(agent.getByRole("link", { name: "Open host" })).toBeVisible();
+  await ui.failNext("updateAgent", "start_failed");
+  await agent.getByRole("button", { name: "Update agent for host-b" }).click();
+  await ui.dialog("Update the agent on host-b?").getByRole("button", { name: "Update agent" }).click();
+  await expect(agent).toContainText("Updating to 0.2.0-mock. Servers keep running");
+  await expect(agent.getByRole("button")).toHaveCount(0);
+  await expect(agent).toContainText("so version 0.1.0-mock runs again");
+  await agent.getByRole("button", { name: "Try again for host-b" }).click();
+  await ui.dialog("Update the agent on host-b?").getByRole("button", { name: "Update agent" }).click();
+  await expect(agent).toContainText("Updating to 0.2.0-mock");
+  await expect(agent).toBeHidden();
+});
+
 test("changes the Minecraft version together with the plugins, and goes back", async ({ ui, page }) => {
   const csrf = await ui.signIn();
   const add = (project_id: string) => ({ action: "install", source: "hangar", project_id, version_id: "1.0.0" });
@@ -70,5 +86,7 @@ test("people without the rights see the updates but cannot install them", async 
   await ui.enter("/updates", "viewer");
   await expect(ui.row(/^lobby/)).toBeVisible();
   await expect(ui.button("Check now")).toBeHidden();
+  await expect(ui.link("Open host")).toBeVisible();
+  await expect(ui.button(/^Update agent/)).toBeHidden();
   await expect(ui.row(/^lobby/).getByRole("button")).toHaveCount(0);
 });
