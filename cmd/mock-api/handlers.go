@@ -726,6 +726,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 	h["streamEvents"] = func(*req) any { return nil } // served by m.events
 
 	m.pluginHandlers(h)
+	m.lobbyHandlers(h)
 	m.modpackHandlers(h)
 	m.packHandlers(h)
 	m.addonHandlers(h)

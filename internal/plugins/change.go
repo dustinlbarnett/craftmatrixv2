@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -81,7 +82,7 @@ func (s *Service) deliver(ctx context.Context, x server, next []item, fetches []
 	one := func(f fetch) error {
 		path := f.upload
 		if path == "" {
-			got, err := s.files.download(ctx, f.source.site(), f.key, f.release, maxFile)
+			got, err := s.fetch(ctx, f)
 			if err != nil {
 				return err
 			}
@@ -96,6 +97,13 @@ func (s *Service) deliver(ctx context.Context, x server, next []item, fetches []
 		}
 	}
 	return nil
+}
+
+func (s *Service) fetch(ctx context.Context, f fetch) (received, error) {
+	if f.release.content != nil {
+		return s.files.receive(bytes.NewReader(f.release.content), nil, maxFile)
+	}
+	return s.files.download(ctx, f.source.site(), f.key, f.release, maxFile)
 }
 
 func errChanged() error {

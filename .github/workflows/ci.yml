@@ -37,6 +37,20 @@ jobs:
           go-version-file: go.mod
       - run: make check
 
+  lobby-plugin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Check that the plugin in the repository is made from its source
+        run: |
+          lobby/build.sh
+          git diff --exit-code lobby
+
   contracts:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

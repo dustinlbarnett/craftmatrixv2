@@ -1404,6 +1404,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/lobby": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Portals in this server to the others behind the same proxy
+         * @description A Paper server becomes a lobby with the plugin `lobby` from the source
+         *     `craftmatrix`, which `changePlugins` installs and removes. Someone marks
+         *     spots for portals in the game with `/portals add`. Each server behind the
+         *     proxy then gets one, and keeps it while it stays there.
+         */
+        get: operations["getLobby"];
+        /**
+         * Choose which servers get no portal
+         * @description Reaches the lobby within seconds, without a restart.
+         */
+        put: operations["updateLobby"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/groups": {
         parameters: {
             query?: never;
@@ -3629,6 +3658,48 @@ export interface components {
             /** @description Public IPv4 address or domain name of the host. The game connects to it, so it has to be right */
             address: string;
         };
+        Lobby: {
+            /**
+             * @description waiting means that the plugin is installed with the next restart. not_supported is for anything but Paper from 1.20 on
+             * @enum {string}
+             */
+            state: "off" | "waiting" | "on" | "not_supported";
+            /** @description What `changePlugins` needs as `version_id` to install the plugin */
+            plugin_version: string;
+            /**
+             * Format: uuid
+             * @description Null if the server is behind no proxy. It then has no portals
+             */
+            proxy_id: string | null;
+            /** @description The others behind the proxy, in the order in which they get free spots */
+            servers: {
+                /**
+                 * Format: uuid
+                 * @description The `id` of the `ProxyBackend`
+                 */
+                backend_id: string;
+                /** Format: uuid */
+                server_id: string | null;
+                /** @description The name above the portal */
+                alias: string;
+                /**
+                 * @description Only an online server has an open portal
+                 * @enum {string}
+                 */
+                state: "online" | "starting" | "offline";
+                hidden: boolean;
+                /** @description Number of its spot. Null without one or if that is not known */
+                spot: number | null;
+            }[];
+            /** @description How many are marked in the game. Null if that is not known, such as before the first start with the plugin or while the host is offline */
+            spots: number | null;
+            /** @description False if the proxy does not answer the lobby, so that nobody gets through a portal. Null until a player was in the lobby */
+            proxy_answers: boolean | null;
+        };
+        LobbyChange: {
+            /** @description Each `backend_id` without a portal */
+            hidden: string[];
+        };
         ProxyBedrockChange: {
             /** @description Null turns it off */
             bedrock: components["schemas"]["BedrockAccess"] | null;
@@ -3915,10 +3986,10 @@ export interface components {
         /** @enum {string} */
         PluginSourceName: "hangar" | "modrinth" | "curseforge";
         /**
-         * @description geysermc has Geyser, Floodgate and MCXboxBroadcast for a proxy. It cannot be searched or turned off, and `setProxyBedrock` uses it
+         * @description geysermc has Geyser, Floodgate and MCXboxBroadcast for a proxy, which `setProxyBedrock` uses. craftmatrix has the project `lobby`, the plugin for `getLobby`. Neither can be searched or turned off
          * @enum {string}
          */
-        PluginVersionSource: "hangar" | "modrinth" | "curseforge" | "geysermc";
+        PluginVersionSource: "hangar" | "modrinth" | "curseforge" | "geysermc" | "craftmatrix";
         /** @enum {string} */
         PluginSort: "relevance" | "downloads" | "updated";
         /**
@@ -3991,7 +4062,7 @@ export interface components {
             items: components["schemas"]["PluginVersion"][];
         };
         /** @enum {string} */
-        PluginOrigin: "hangar" | "modrinth" | "curseforge" | "manual" | "geysermc";
+        PluginOrigin: "hangar" | "modrinth" | "curseforge" | "manual" | "geysermc" | "craftmatrix";
         PluginFileName: string;
         PluginUpload: {
             /** @description The file name */
@@ -6679,6 +6750,56 @@ export interface operations {
         };
         responses: {
             202: components["responses"]["BatchAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getLobby: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lobby */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lobby"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateLobby: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LobbyChange"];
+            };
+        };
+        responses: {
+            /** @description Lobby */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lobby"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

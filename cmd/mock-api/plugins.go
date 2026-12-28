@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"craftmatrix/lobby"
 )
 
 const mockBadKey = "bad-key" // the mock refuses this key and accepts any other
@@ -311,6 +313,13 @@ func (m *mock) change(inst obj, next []obj, in obj) []obj {
 			stop(404, "not_found", "Upload the file first")
 		}
 		merge(o, obj{"name": id, "url": nil, "version_name": nil, "file_name": id})
+	} else if source == lobby.Source {
+		if id != lobby.Project || v != lobby.Version {
+			stop(404, "not_found", "No such version")
+		} else if inst["software"] != "paper" {
+			stop(409, "plugin_incompatible", "The plugin needs Paper")
+		}
+		merge(o, obj{"name": "CraftMatrix Lobby", "url": "https://github.com/dustinlbarnett/craftmatrixv2/tree/main/lobby", "version_name": v, "file_name": "craftmatrix-lobby.jar"})
 	} else {
 		p := m.lookup(source, id)
 		switch {

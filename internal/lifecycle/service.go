@@ -102,8 +102,9 @@ type Config struct {
 
 type Service struct {
 	Config
-	wake     chan struct{} // runCopies has something to do
-	wakeSync chan struct{} // and so has runPlayers
+	wake      chan struct{} // runCopies has something to do
+	wakeSync  chan struct{} // and so has runPlayers
+	wakeLobby chan struct{} // and so has runLobbies
 }
 
 // New registers the module's job types and events.
@@ -114,7 +115,7 @@ func New(cfg Config) *Service {
 	if cfg.UndoFor == 0 {
 		cfg.UndoFor = 7 * 24 * time.Hour
 	}
-	s := &Service{Config: cfg, wake: make(chan struct{}, 1), wakeSync: make(chan struct{}, 1)}
+	s := &Service{Config: cfg, wake: make(chan struct{}, 1), wakeSync: make(chan struct{}, 1), wakeLobby: make(chan struct{}, 1)}
 	s.registerJobs()
 	s.Hub.Register("instance", "viewer", func(ctx context.Context, id string) (any, error) {
 		v, err := s.instanceView(ctx, s.Pool, id)
@@ -194,6 +195,8 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"assignProxyServers":  s.assignProxyServers,
 		"setProxyAddressHost": s.setProxyAddressHost,
 		"setProxyBedrock":     s.setProxyBedrock,
+		"getLobby":            s.getLobby,
+		"updateLobby":         s.updateLobby,
 
 		"listGroups":       s.listGroups,
 		"createGroup":      s.createGroup,
@@ -214,8 +217,8 @@ func (s *Service) Streams() map[string]httpapi.Stream {
 }
 
 // Run starts what is scheduled, deletes volumes and backups that are due,
-// copies backups to their storage, and keeps the player lists of servers up to
-// date, until ctx ends.
+// copies backups to their storage, and keeps the player lists of servers and
+// the portals of lobbies up to date, until ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	if err := s.addFirstTemplates(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("adding the first templates", "error", err)
@@ -223,6 +226,7 @@ func (s *Service) Run(ctx context.Context) {
 	var others sync.WaitGroup
 	others.Go(func() { s.runCopies(ctx) })
 	others.Go(func() { s.runPlayers(ctx) })
+	others.Go(func() { s.runLobbies(ctx) })
 	defer others.Wait()
 	t := time.NewTicker(s.CheckEvery)
 	defer t.Stop()

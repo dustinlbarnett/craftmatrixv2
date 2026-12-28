@@ -1,0 +1,49 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"craftmatrix/lobby"
+)
+
+// TestRealLobby installs the plugin for portals on the real Paper, and gives it
+// servers while it runs.
+func TestRealLobby(t *testing.T) {
+	const image = "localhost/cm-test-paper"
+	a := start(t)
+	id := newID(63)
+	wipe(t, id)
+	if engineCall(t, "GET", "/images/"+image+"/json", nil) != 200 {
+		t.Skip("the image " + image + " was not built")
+	}
+	hash := sha256.Sum256(lobby.Jar)
+	sum := hex.EncodeToString(hash[:])
+	a.call(204, "PUT", "/plugin-files/"+sum, lobby.Jar)
+	a.ok(with(deploy(id, with(spec(id, a.port+1), func(o obj) { o["image"], o["memory_mb"] = image, 2048 })), func(o obj) {
+		o["plugins"] = []obj{{"file_name": "craftmatrix-lobby.jar", "sha256": sum, "enabled": true}}
+	}))
+	want(t, "log", a.logs(id), "Enabling CraftMatrixLobby v"+lobby.Version)
+
+	list := `{"servers":[{"id":"a","name":"survival","state":"online"}]}`
+	to := url.Values{"path": {lobby.ServersFile}, "size_bytes": {fmt.Sprint(len(list))}, "replace": {"true"}}
+	a.call(204, "PUT", "/instances/"+id+"/files/content?"+to.Encode(), []byte(list))
+	eventually(t, 20*time.Second, func() error {
+		// The command says what the plugin has read.
+		if out := a.exec(id, "rcon-cli", "portals list"); !strings.Contains(out, "survival: no spot is free, online") {
+			return errors.New(out)
+		}
+		return nil
+	})
+	status := a.call(200, "GET", "/instances/"+id+"/files/content?path="+url.QueryEscape(lobby.StatusFile), nil)
+	if status["proxy_answers"] != nil || len(status["spots"].([]any)) != 0 {
+		t.Error("status", status)
+	}
+	want(t, "owner", a.exec(id, "ls", "-ln", lobby.ServersFile), " 1000 ")
+}

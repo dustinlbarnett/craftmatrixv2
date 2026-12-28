@@ -30,6 +30,7 @@ function ServerFrame({ instance: i }: { instance: Instance }) {
   const tabs = [
     { to, label: "Overview", end: true, show: true },
     { to: `${to}/proxy`, label: "Servers", show: i.kind === "proxy" && !removed },
+    { to: `${to}/portals`, label: "Portals", show: i.software === "paper" && i.proxy_id !== null && !removed },
     { to: `${to}/performance`, label: "Performance", show: true },
     { to: `${to}/logs`, label: "Logs", show: operator },
     { to: `${to}/plugins`, label: i.software === "fabric" || i.software === "forge" ? "Mods" : "Plugins", show: !bedrock && !removed },

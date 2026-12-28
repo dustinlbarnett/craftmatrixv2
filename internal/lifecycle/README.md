@@ -2,7 +2,7 @@
 
 Decides what servers and proxies should look like, and starts the jobs that make it so: templates, placement checks, deploy, start, stop, restart, remove, data volumes, settings, players, files, versions, groups, schedules, backups, add-ons, and which servers are behind which proxy.
 
-Owns `approved_images`, `templates`, `instances`, `instance_ports`, `volumes`, `settings_revisions`, `proxy_configs`, `proxy_backends`, `groups`, `group_members`, `schedules`, `schedule_runs`, `backups`, `backup_storage`, `shared_players` and `shared_player_syncs`. M2 writes the observed state and the players of an instance.
+Owns `approved_images`, `templates`, `instances`, `instance_ports`, `volumes`, `settings_revisions`, `proxy_configs`, `proxy_backends`, `groups`, `group_members`, `schedules`, `schedule_runs`, `backups`, `backup_storage`, `shared_players`, `shared_player_syncs` and `lobbies`. M2 writes the observed state and the players of an instance.
 
 ## Interface
 
@@ -11,7 +11,7 @@ servers := lifecycle.New(lifecycle.Config{Pool: ..., Runner: ..., Agents: ..., M
 api.Handle(servers.Handlers()) // servers.Streams() has those that send files
 inventory.OnRemove(servers.HostRemoved)
 inventory.Observe(servers.Observe)
-go servers.Run(ctx) // schedules, volumes and backups that are due, copies of backups, player lists, first templates
+go servers.Run(ctx) // schedules, volumes and backups that are due, copies of backups, player lists, lobbies, first templates
 ```
 
 **For M6 (imports).** `CreateImported(q, tx, in)` creates the server or proxy and its `import` job in the caller's transaction. Call `AfterCommit` with the result after the commit. M6 writes the audit event. `Config.ImportDone` runs with every outcome of the job, in the transaction that stores it. If the import fails, the new instance and its volume are gone again, and the entry in `replaces_backend` stays an outside entry.
@@ -64,6 +64,8 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 **Proxy assignment** changes the database at once and sends one batch: old proxies first, then servers that join, then the proxy, then servers that leave. The setup from before is stored in the batch. If a job fails, that setup returns to the database and is sent again to everything the batch touched, in reverse order and with unreachable hosts last. The revision still goes up, so that an old browser tab cannot save over it.
 
 **Bedrock players** (`geyser.go`) join through Geyser and Floodgate on a proxy. The change stores the port, the address and enough memory at once, and sends one batch: the plugin list of M9, then the new settings with the restart. If a job fails, all of that goes back.
+
+**Portals in a lobby** (`lobby.go`) are made by [our own plugin](../../lobby/README.md). A loop looks every 3 seconds which servers are behind the proxy of each running lobby and whether they are online, and sends the plugin the list as a file when it has changed. There is no job for it, because nothing restarts. Where the spots are is only known to the plugin.
 
 **Placement** counts the memory limits of all instances on a host, running or not, and the larger of the current and waiting limit. 400 MB of each host are left out, for Linux, the container engine, the agent and perhaps the control plane. Direct access cannot use the port range meant for servers behind a proxy.
 

@@ -73,6 +73,7 @@ type release struct {
 	HashKind      string // sha512, sha256, sha1 or md5
 	SHA1          string // if the source publishes it. Games check a resource pack with it
 	ManualURL     string
+	content       []byte // instead of an address, if this program brings the file
 }
 
 // need is a dependency.

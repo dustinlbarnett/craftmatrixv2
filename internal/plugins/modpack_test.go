@@ -411,7 +411,7 @@ func TestDeployCurseForgePack(t *testing.T) {
 func TestPackBundle(t *testing.T) {
 	x := newStandIn(t)
 	x.addPacks()
-	s := &Service{Config: Config{}, hangar: newHangar("t"), modrinth: newModrinth("t"), curseforge: newCurseForge("t"), geysermc: newGeyserMC("t", nil), packFiles: newPackFiles("t")}
+	s := &Service{Config: Config{}, hangar: newHangar("t"), modrinth: newModrinth("t"), curseforge: newCurseForge("t"), geysermc: newGeyserMC("t", nil), ourOwn: newOurOwn("t"), packFiles: newPackFiles("t")}
 	x.use(s)
 	s.files, _ = openStore(t.TempDir())
 	content := x.packs["modrinth packv001"].content
