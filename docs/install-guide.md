@@ -408,7 +408,7 @@ It makes a backup, downloads the newest version and restarts the control plane. 
 
 The **Updates** page of the console says when a newer version of CraftMatrix is ready, and which servers, plugins and agents are out of date. It checks every 6 hours. The control plane must reach `ghcr.io` and `pkg-containers.githubusercontent.com` for its own version, and `fill.papermc.io`, `meta.fabricmc.net`, `files.minecraftforge.net`, `piston-meta.mojang.com` and `net-secondary.web.minecraft-services.net` for the servers.
 
-Afterwards, the console marks the hosts whose agent is older. Choose **Update agent** there. The control plane sends the new version to the host and restarts the agent, which takes about a minute. Game servers keep running. If the new version does not start, the old one comes back, and the console says why.
+Afterwards, the console marks the hosts whose agent is older. Choose **Update agent** there, or on the **Updates** page. The control plane sends the new version to the host and restarts the agent, which takes about a minute. Game servers keep running. If the new version does not start, the old one comes back, and the console says why.
 
 A host that was added before the console had this button needs the command one last time: choose **Show the command** and run it on the host. The command also repairs an agent that no longer answers. You find it on the host's page under **Update or repair the agent**.
 

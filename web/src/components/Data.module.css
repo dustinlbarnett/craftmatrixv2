@@ -71,10 +71,10 @@
   .selectable td.actions:last-child { position: absolute; top: var(--space-2); right: var(--space-3); }
 }
 
-.entries li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: var(--border-width) solid var(--color-border); }
+.entries li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: var(--border-width) solid var(--color-border); }
 .entries li:first-child { padding-top: 0; }
 .entries li:last-child { padding-bottom: 0; border-bottom: 0; }
-.entryText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.entryText { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
 .entryNote { color: var(--color-text-muted); font-size: var(--text-small); }
 .entryEnd { display: flex; align-items: center; gap: var(--space-1); }
 .place { flex: none; width: 1.5rem; color: var(--color-text-muted); }

@@ -7,27 +7,36 @@ import { QueryView } from "../QueryView";
 
 const at = (host: Schema["Host"]) => ({ params: { path: { id: host.id } } });
 
+const direct = (host: Schema["Host"]) => host.agent_updatable && host.status === "online";
+
 /** Says that the agent is outdated, being updated or could not be updated, with the way to go on. */
 export function AgentNotice({ host }: { host: Schema["Host"] }) {
-  const admin = useMay("admin");
-  const [open, setOpen] = useState(false);
   const update = host.agent_update;
   if (update?.state === "running") {
     return <Notice title={`Updating the agent to ${update.version}`}>Servers keep running. The host may not answer for a moment.</Notice>;
   }
   if (!host.agent_outdated && !update) return null;
-  const direct = host.agent_updatable && host.status === "online";
-  const button = admin && <Button small onClick={() => setOpen(true)}>{!direct ? "Show the command" : update ? "Try again" : "Update agent"}</Button>;
+  const button = <AgentButton host={host} />;
+  return update
+    ? <Notice tone="bad" title="The agent was not updated" actions={button}>{update.message}</Notice>
+    : <Notice tone="warn" title="The agent is older than the control plane" actions={button}>
+        {direct(host) ? "Update it from here. Servers keep running."
+          : host.agent_updatable ? "It can be updated from here once the host answers."
+            : "Run the install command on the host once more. After that, you can update it from here."}
+      </Notice>;
+}
+
+/** Updates an outdated agent, or shows the command that does. A list of hosts names the host in the label. */
+export function AgentButton({ host, named }: { host: Schema["Host"]; named?: boolean }) {
+  const admin = useMay("admin");
+  const [open, setOpen] = useState(false);
+  if (!admin || host.agent_update?.state === "running") return null;
+  const text = !direct(host) ? "Show the command" : host.agent_update ? "Try again" : "Update agent";
+  const close = () => setOpen(false);
   return (
     <>
-      {update
-        ? <Notice tone="bad" title="The agent was not updated" actions={button}>{update.message}</Notice>
-        : <Notice tone="warn" title="The agent is older than the control plane" actions={button}>
-            {direct ? "Update it from here. Servers keep running."
-              : host.agent_updatable ? "It can be updated from here once the host answers."
-                : "Run the install command on the host once more. After that, you can update it from here."}
-          </Notice>}
-      {open && (direct ? <UpdateAgent host={host} onClose={() => setOpen(false)} /> : <InstallAgent host={host} onClose={() => setOpen(false)} />)}
+      <Button small label={named ? `${text} for ${host.name}` : undefined} onClick={() => setOpen(true)}>{text}</Button>
+      {open && (direct(host) ? <UpdateAgent host={host} onClose={close} /> : <InstallAgent host={host} onClose={close} />)}
     </>
   );
 }
