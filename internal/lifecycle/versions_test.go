@@ -118,6 +118,7 @@ func TestChangeVersion(t *testing.T) {
 	state, done = f.batch(t, f.Must(t, "POST", "/backups/"+last["id"].(string)+"/restore", restore))
 	equal(t, "back failed", fmt.Sprint(state, done), "failed succeeded[stop lobby succeeded backup lobby succeeded restore_backup lobby succeeded configure_instance lobby failed restore_backup lobby succeeded start lobby succeeded]")
 	equal(t, "after a failed way back", f.runs(t, id), "26.5 26.5 java29 running")
+	f.waitState(t, id, "running")
 	state, done = f.batch(t, f.Must(t, "POST", "/backups/"+last["id"].(string)+"/restore", restore))
 	equal(t, "back", fmt.Sprint(state, done), "succeeded[stop lobby succeeded backup lobby succeeded restore_backup lobby succeeded configure_instance lobby succeeded]")
 	equal(t, "after the way back", f.runs(t, id), was)
