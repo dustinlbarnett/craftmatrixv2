@@ -62,8 +62,8 @@ describe("cron", () => {
     for (const cron of ["0 4 * * *", "30 5 * * 0,6", "*/5 * * * *"]) expect(toCron(fromCron(cron))).toBe(cron);
   });
   test("says it in words", () => {
-    expect(sayRhythm("0 4 * * *")).toBe("Every day at 04:00");
-    expect(sayRhythm("30 5 * * 0,6")).toBe("Sunday and Saturday at 05:30");
+    expect(sayRhythm("0 4 * * *", "en-GB")).toBe("Every day at 04:00");
+    expect(sayRhythm("30 5 * * 0,6", "en-US").replace("\u202f", " ")).toBe("Sunday and Saturday at 5:30 AM");
   });
 });
 

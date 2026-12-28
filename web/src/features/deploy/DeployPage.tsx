@@ -7,7 +7,9 @@ import { megabytes, num } from "@/lib/format";
 import { worldFit } from "@/lib/version";
 import { GameFields } from "../servers/GameFields";
 import { badNames, emptyPlan, nameProblem, playerNames, toRequest, withAccess, withTemplate, type Plan } from "./plan";
-import { EulaField, HostField, JoinFields, PlayerFields, ResourceFields, TemplateFields, usePlacement, WorldVersion } from "./PlanFields";
+import { useMissing } from "./Missing";
+import { EulaField, HostField, JoinFields, PlayerFields, ResourceFields, TemplateFields, placeProblem, usePlacement, WorldVersion } from "./PlanFields";
+import { useSteps } from "./useSteps";
 
 const steps = ["Template", "Access and host", "Settings", "Review"];
 
@@ -19,7 +21,7 @@ export function DeployPage() {
   const templates = useQuery(queries.templates());
   if (templates.isPending || (volumeId && volumes.isPending)) return <Loading />;
   const volume = volumes.data?.find((v) => v.id === volumeId && v.state === "retained");
-  if (volumeId && !volume) return <Page title="New server"><Notice tone="bad" title="This data is no longer available" actions={<LinkButton small to="/data">Stored data</LinkButton>}>It is in use, or it was deleted.</Notice></Page>;
+  if (volumeId && !volume) return <Page title="New server"><Notice tone="bad" title="This data is no longer available" actions={<LinkButton small to="/data">Backups and data</LinkButton>}>It is in use, or it was deleted.</Notice></Page>;
   return <Wizard volume={volume ?? null} host={volume?.host_id ?? search.get("host") ?? ""} templates={templates.data ?? []} />;
 }
 
@@ -27,7 +29,7 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
   const navigate = useNavigate();
   const instances = useQuery(queries.instances());
   const hosts = useQuery(queries.hosts());
-  const [step, setStep] = useState(0);
+  const { step, next, back } = useSteps();
   const [hostId, setHostId] = useState(host);
   const [whitelist, setWhitelist] = useState("");
   const [operators, setOperators] = useState("");
@@ -39,7 +41,6 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
   const template = templates.find((t) => t.id === filled.templateId);
   const plan = template?.kind === "proxy" ? filled : withAccess(filled, instances.data);
   const placement = usePlacement(plan);
-  const fits = placement.data?.items.find((r) => r.host_id === hostId)?.fits ?? false;
   const taken = instances.data?.map((i) => i.name) ?? [];
   const wrong = [...badNames(playerNames(whitelist)), ...badNames(playerNames(operators))];
   const deploy = useAction(() => call(api.POST("/instances", {
@@ -51,21 +52,23 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
     quiet: true, changes: [["instances"], ["hosts"], ["volumes"]],
     onSuccess: (out) => void navigate(out.batch ? `/activity/batches/${out.batch.id}` : `/servers/${out.instance.id}`),
   });
-  const ready = [
-    template !== undefined && !!plan.name && !nameProblem(plan.name, taken) && (!volume || worldFit(volume.minecraft_version, template.minecraft_version) !== "downgrade"),
-    hostId !== "" && fits,
-    wrong.length === 0,
-    true,
-  ][step];
-  const next = () => (step < steps.length - 1 ? setStep(step + 1) : deploy.mutate());
+  const old = template && volume && worldFit(volume.minecraft_version, template.minecraft_version) === "downgrade";
+  const missing = [
+    !template ? "Choose a template." : !plan.name ? "Give the server a name." : nameProblem(plan.name, taken) ?? (old ? "Choose a template with the version of the world or a newer one." : null),
+    placeProblem(placement.data, hostId),
+    wrong.length > 0 ? "Correct the player names." : null,
+    null,
+  ][step] ?? null;
+  const { guard, notice } = useMissing(missing, step);
+  const send = guard(() => (step < steps.length - 1 ? next() : deploy.mutate()));
   const fields = { plan, onChange: setPlan };
 
   return (
-    <Page title={volume ? `Deploy ${volume.label} again` : "New server"} parent={volume ? { to: "/data", label: "Stored data" } : { to: "/servers", label: "Servers" }}
+    <Page title={volume ? `Deploy ${volume.label} again` : "New server"} parent={volume ? { to: "/data", label: "Backups and data" } : { to: "/servers", label: "Servers" }}
       description={volume && `On the data that was kept${volume.minecraft_version ? `, from Minecraft ${volume.minecraft_version}` : ""}.`}>
       <WizardSteps steps={steps} current={step} />
       <Section>
-        <Form onSubmit={next}>
+        <Form onSubmit={send}>
           {step === 0 && (
             <>
               <TemplateFields {...fields} kind={volume ? templates.find((t) => t.id === volume.template_id)?.kind : undefined} />
@@ -92,9 +95,10 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
               {deploy.error && <Notice tone="bad">{messageOf(deploy.error)}</Notice>}
             </Stack>
           )}
+          {notice}
           <FormActions>
-            {step > 0 ? <Button onClick={() => setStep(step - 1)}>Back</Button> : <LinkButton to="/servers">Cancel</LinkButton>}
-            <Button submit kind="primary" disabled={!ready} busy={deploy.isPending}>{step === steps.length - 1 ? "Deploy" : "Continue"}</Button>
+            {step > 0 ? <Button onClick={back}>Back</Button> : <LinkButton to="/servers">Cancel</LinkButton>}
+            <Button submit kind="primary" busy={deploy.isPending}>{step === steps.length - 1 ? "Deploy" : "Continue"}</Button>
           </FormActions>
         </Form>
       </Section>

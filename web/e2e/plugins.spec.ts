@@ -10,6 +10,7 @@ test("finds a plugin, adds what it needs and restarts", async ({ ui, page }) => 
   await ui.choice(/1\.0\.0/).check();
   await expect(page.getByRole("list", { name: "Also added" })).toContainText("ViaVersion 1.1.0");
   await ui.button("Add and restart now").click();
+  await ui.dialog(/^Restart/).getByRole("button", { name: "Restart" }).click();
   const table = page.getByRole("table", { name: "Installed plugins" });
   await expect(table.getByRole("row", { name: /^ViaBackwards/ })).toBeVisible();
   await expect(table.getByRole("row", { name: /^ViaVersion Needed by ViaBackwards/ })).toBeVisible();
@@ -20,7 +21,7 @@ test("finds a plugin, adds what it needs and restarts", async ({ ui, page }) => 
   await ui.button("Add at next restart").click();
   await expect(page.getByRole("list", { name: "Waiting changes" })).toContainText("Update ViaBackwards from 1.0.0 to 1.1.0");
   await ui.button("Restart now").click();
-  await ui.dialog(/to apply these changes/).getByRole("button", { name: "Restart" }).click();
+  await ui.dialog(/^Restart lobby/).getByRole("button", { name: "Restart" }).click();
   await expect(ui.text("Changes are waiting for the next restart")).toBeHidden();
 
   await ui.button("Remove ViaVersion").click();
@@ -105,5 +106,6 @@ test("shows plugins that kept a server from starting", async ({ ui }) => {
   await ui.button("Choose version of LuckPerms").click();
   await ui.failNext("sync_plugins", "config_rolled_back");
   await ui.button("Add and restart now").click();
+  await ui.dialog(/^Restart/).getByRole("button", { name: "Restart" }).click();
   await expect(ui.text("The last change did not work, so the earlier files are back")).toBeVisible();
 });

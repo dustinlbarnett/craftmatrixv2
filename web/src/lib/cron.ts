@@ -21,9 +21,13 @@ export function toCron(r: Rhythm): string {
   return `${minute} ${hour} * * ${r.kind === "daily" ? "*" : [...r.days].sort().join(",")}`;
 }
 
-export function sayRhythm(cron: string): string {
+/** "04:00" as this browser writes times, such as "4:00 AM". */
+const sayTime = (time: string, locale?: string) => new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: "UTC" }).format(new Date(`2000-01-01T${time}:00Z`));
+
+/** A schedule in words. `locale` is that of the browser if left out. */
+export function sayRhythm(cron: string, locale?: string): string {
   const r = fromCron(cron);
   if (r.kind === "custom") return `Cron ${cron}`;
-  if (r.kind === "daily" || r.days.length === 7) return `Every day at ${r.time}`;
-  return `${new Intl.ListFormat("en-GB").format(r.days.map((d) => dayNames[d]!))} at ${r.time}`;
+  if (r.kind === "daily" || r.days.length === 7) return `Every day at ${sayTime(r.time, locale)}`;
+  return `${new Intl.ListFormat("en-GB").format(r.days.map((d) => dayNames[d]!))} at ${sayTime(r.time, locale)}`;
 }

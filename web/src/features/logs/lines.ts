@@ -7,7 +7,7 @@ const reasons: Record<Schema["LogGap"]["reason"], string> = {
   low_disk: "the host had under 2 GB of free disk",
   agent_stopped: "the agent was not running",
 };
-const clock = new Intl.DateTimeFormat(undefined, { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+const clock = new Intl.DateTimeFormat(undefined, { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 export const stamp = (time: string) => clock.format(new Date(time));
 
 function tone(line: Line): ConsoleLine["tone"] {

@@ -31,6 +31,13 @@ export const queries = {
   pluginSources: () => queryOptions({ queryKey: ["plugin-sources"], queryFn: () => items(call(api.GET("/plugin-sources"))) }),
   /** Changed by live events. */
   updates: () => queryOptions({ queryKey: ["updates"], queryFn: () => call(api.GET("/updates")) }),
+  /** Texts of settings files that were saved for the next restart. Read from the host. */
+  waitingFiles: (id: string) =>
+    queryOptions({
+      queryKey: ["instance", id, "files", "waiting"],
+      queryFn: async () => (await items(call(api.GET("/instances/{id}/config-files", at(id))))).filter((f) => f.versions.includes("waiting")).map((f) => f.path),
+      retry: false,
+    }),
   versions: (id: string) => queryOptions({ queryKey: ["instance", id, "versions"], queryFn: () => items(call(api.GET("/instances/{id}/versions", at(id)))) }),
   versionCheck: (id: string, version: string) =>
     queryOptions({

@@ -8,6 +8,8 @@ export type Column<T> = {
   numeric?: boolean;
   /** For a column of buttons. The header is read out but not shown. */
   actions?: boolean;
+  /** Left out of the cards on a narrow screen. */
+  wideOnly?: boolean;
   cell: (row: T) => ReactNode;
 };
 
@@ -20,6 +22,8 @@ type TableProps<T> = {
   /** Rows that belong to the row above them. */
   nested?: (row: T) => boolean;
   empty?: ReactNode;
+  /** Puts the values of a card side by side on a narrow screen, for long lists. */
+  dense?: boolean;
   /** Lets the person tick rows. */
   select?: {
     selected: ReadonlySet<string | number>;
@@ -31,7 +35,7 @@ type TableProps<T> = {
 };
 
 /** A table that becomes a list of labelled cards on a narrow screen. */
-export function DataTable<T>({ label, columns, rows, rowKey, nested, empty, select }: TableProps<T>) {
+export function DataTable<T>({ label, columns, rows, rowKey, nested, empty, dense, select }: TableProps<T>) {
   if (rows.length === 0 && empty) return <>{empty}</>;
   const free = select ? rows.filter(select.allowed).map(rowKey) : [];
   const all = free.length > 0 && free.every((k) => select?.selected.has(k));
@@ -44,7 +48,7 @@ export function DataTable<T>({ label, columns, rows, rowKey, nested, empty, sele
   }
   return (
     <div className={css.scroll}>
-      <table className={`${css.table} ${select ? css.selectable : ""}`} aria-label={label}>
+      <table className={`${css.table} ${select ? css.selectable : ""} ${dense ? css.dense : ""}`} aria-label={label}>
         <thead>
           <tr>
             {select && (
@@ -67,7 +71,7 @@ export function DataTable<T>({ label, columns, rows, rowKey, nested, empty, sele
                   </td>
                 )}
                 {columns.map((c, i) => (
-                  <td key={c.header} data-label={c.actions ? undefined : c.header} className={c.actions ? css.actions : c.numeric ? css.numeric : undefined}>
+                  <td key={c.header} data-label={c.actions ? undefined : c.header} className={[c.actions ? css.actions : c.numeric && css.numeric, c.wideOnly && css.wideOnly].filter(Boolean).join(" ") || undefined}>
                     {i === 0 && inner ? <div className={css.nested}><CornerDownRight size={15} aria-hidden="true" /><div>{c.cell(row)}</div></div> : c.cell(row)}
                   </td>
                 ))}

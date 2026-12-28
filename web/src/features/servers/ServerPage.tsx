@@ -4,6 +4,7 @@ import { Outlet, useOutletContext, useParams } from "react-router";
 import { queries, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import { LinkButton, Loading, Notice, Page } from "@/components";
+import { AlertNotices } from "../alerts/AlertNotices";
 import { QueryView } from "../QueryView";
 import { software } from "../words";
 import { ServerActions } from "./ServerActions";
@@ -27,11 +28,11 @@ function ServerFrame({ instance: i }: { instance: Instance }) {
   const removed = i.state === "removed";
   const tabs = [
     { to, label: "Overview", end: true, show: true },
-    { to: `${to}/proxy`, label: "Servers behind it", show: i.kind === "proxy" && !removed },
+    { to: `${to}/proxy`, label: "Servers", show: i.kind === "proxy" && !removed },
     { to: `${to}/performance`, label: "Performance", show: true },
     { to: `${to}/logs`, label: "Logs", show: operator },
     { to: `${to}/plugins`, label: i.software === "fabric" || i.software === "forge" ? "Mods" : "Plugins", show: !removed },
-    { to: `${to}/packs`, label: "Packs", show: i.kind === "server" && !removed },
+    { to: `${to}/packs`, label: "Data and resource packs", show: i.kind === "server" && !removed },
     { to: `${to}/players`, label: "Players", show: admin && i.kind === "server" && !removed },
     { to: `${to}/settings`, label: "Settings", show: admin && !removed },
     { to: `${to}/files`, label: "Files", show: admin && !removed },
@@ -40,9 +41,10 @@ function ServerFrame({ instance: i }: { instance: Instance }) {
   return (
     <Page title={i.name} parent={{ to: "/servers", label: "Servers" }} status={<ServerStatus instance={i} />}
       description={`${software(i)}${host.data ? ` on ${host.data.name}` : ""}`} tabs={tabs} actions={!removed && <ServerActions instance={i} />}>
-      {removed && <Notice title="This server was removed" actions={operator && <LinkButton small to="/data">Stored data</LinkButton>}>Its world is kept until someone deletes it, and its logs stay until they expire.</Notice>}
+      {removed && <Notice title="This server was removed" actions={operator && <LinkButton small to="/data">Backups and data</LinkButton>}>Its world is kept until someone deletes it, and its logs stay until they expire.</Notice>}
       {host.data?.status === "offline" && <Notice tone="warn" title={`${host.data.name} is offline`}>The server may still be running, but it cannot be managed until its host is back.</Notice>}
       {i.state === "missing" && <Notice tone="bad" title="The container is gone">Something outside the console removed it. The world is still there.</Notice>}
+      <AlertNotices of={i.id} />
       <Suspense fallback={<Loading />}><Outlet context={i} /></Suspense>
     </Page>
   );

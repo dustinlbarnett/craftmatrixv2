@@ -10,7 +10,7 @@ import { hostOf, isPrivateAddress, largestPack, packName } from "./packs/files";
 import { adding, together } from "./players/lists";
 import { planInstall } from "./plugins/resolve";
 import { differs, freeAlias, leaving, toAssignment, toDraft } from "./proxies/draft";
-import { byProxy } from "./servers/tree";
+import { byProxy, matching } from "./servers/tree";
 import { changesFor, firstChoice, type Fit } from "./updates/plan";
 
 const template = { id: "t", name: "Paper", kind: "server", software: "paper", minecraft_version: "1.21.4", memory_mb: 4096, cpu_limit: null, settings: { max_players: 20 } } as Schema["Template"];
@@ -238,4 +238,16 @@ describe("packs", () => {
 test("a world gets a server of its own version, if that can run here", () => {
   expect(ownTemplate("1.20.4")).toMatchObject({ name: "Paper 1.20.4", minecraft_version: "1.20.4" });
   for (const v of ["1.12.2", "24w14a", null, undefined]) expect(ownTemplate(v), String(v)).toBeNull();
+});
+
+describe("a long list of servers", () => {
+  const server = (name: string, state: string) => ({ name, state, software: "paper", minecraft_version: "1.21.4" }) as Schema["Instance"];
+  const all = [server("lobby", "running"), server("event", "crashed"), server("old", "stopped")];
+  const names = (text: string, kind: Parameters<typeof matching>[2]) => matching(all, text, kind).map((i) => i.name);
+  test("is searched by name and software, and by state", () => {
+    expect(names(" LOB ", "")).toEqual(["lobby"]);
+    expect(names("paper", "")).toHaveLength(3);
+    expect(names("", "problem")).toEqual(["event"]);
+    expect(names("lobby", "stopped")).toEqual([]);
+  });
 });

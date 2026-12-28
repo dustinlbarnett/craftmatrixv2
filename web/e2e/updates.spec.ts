@@ -4,8 +4,8 @@ const lobby = `/servers/${ids.lobby}`;
 
 test("lists what is out of date, and updates it with a restart", async ({ ui, page }) => {
   await ui.enter("/servers");
-  await expect(ui.link(/^Updates/)).toContainText("5");
-  await ui.row(/^lobby/).getByRole("link", { name: "Update: Minecraft 26.3, Paper" }).click();
+  await expect(ui.link(/^Updates \d/)).toContainText("5");
+  await ui.row(/^lobby/).getByRole("link", { name: "Updates for lobby: Minecraft 26.3, Paper" }).click();
   await expect(ui.heading("Updates")).toBeVisible();
   await expect(ui.text("Version 0.2.0")).toBeVisible();
   await expect(ui.text("Agent on host-b")).toBeVisible();
@@ -13,7 +13,7 @@ test("lists what is out of date, and updates it with a restart", async ({ ui, pa
   await row.getByRole("button", { name: "Restart to update main-proxy" }).click();
   await ui.button("Restart").click();
   await expect(row).toBeHidden();
-  await expect(ui.link(/^Updates/)).toContainText("4");
+  await expect(ui.link(/^Updates \d/)).toContainText("4");
   await ui.button("Check now").click();
   await expect(ui.text(/^Checked (just now|less than|now|a few|[0-9]+ sec)/i)).toBeVisible();
   await expect(page.getByRole("button", { name: "Check now" })).toBeEnabled();

@@ -19,7 +19,11 @@ export function DataPage() {
   const host = (id: string) => hosts.data?.find((h) => h.id === id)?.name ?? "";
   const size = (v: Volume) => (v.size_mb === null ? "Not measured" : megabytes(v.size_mb));
   return (
-    <Page title="Stored data" description="Worlds, files and backups. Removing a server keeps its data here until an admin deletes it.">
+    <Page title="Backups and data" description="Backups of all servers, and the worlds and files on your hosts. Removing a server keeps its data here until an admin deletes it.">
+      <OnlyOnHost show={() => true} />
+      <Section title="Backups" flush actions={<LinkButton small to="/groups" icon="schedules">Schedules</LinkButton>}>
+        <BackupTable named show={() => true} empty={<EmptyState title="No backups yet">Open a server to back it up, or add a schedule.</EmptyState>} />
+      </Section>
       <QueryView query={volumes}>
         {(all) => (
           <>
@@ -49,10 +53,6 @@ export function DataPage() {
           </>
         )}
       </QueryView>
-      <Section title="Backups" flush>
-        <BackupTable named show={() => true} empty={<EmptyState title="No backups yet">Open a server to back it up, or add a schedule.</EmptyState>} />
-      </Section>
-      <OnlyOnHost show={() => true} />
       {deleting && <DeleteData volume={deleting} onClose={() => setDeleting(null)} />}
     </Page>
   );

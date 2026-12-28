@@ -10,7 +10,7 @@ import { QueryView } from "../QueryView";
 import { VersionDialog } from "../updates/VersionDialog";
 import { software, softwareNames } from "../words";
 import { GameFields } from "./GameFields";
-import { whoIsOn } from "./ServerActions";
+import { can, StopDialog, whoIsOn } from "./ServerActions";
 import { useServer } from "./ServerPage";
 
 type Config = Schema["InstanceConfig"];
@@ -40,12 +40,12 @@ function Editor({ view }: { view: Schema["SettingsView"] }) {
   // Saving replaces a waiting change, so the form starts from it.
   const start = (pending ?? view.active).config;
   const { value: draft, set: setDraft, forget, notice } = useDraft<Config>(`settings ${server.id}`, versionOf(view), start, (c) => changesBetween(start, tidied(c)).length === 0);
-  const [ask, setAsk] = useState<"restart" | "history" | null>(null);
-  const [seconds, setSeconds] = useState<number | null>(30);
+  const [ask, setAsk] = useState<"restart" | "save" | "history" | null>(null);
   const config = tidied(draft);
   const edits = changesBetween(start, config);
   const changes = [["instance", server.id]];
-  const save = useAction((restart: boolean) => call(api.PUT("/instances/{id}/settings", { ...at(server.id), body: { based_on: view.latest, config, restart, warning_seconds: seconds ?? 0 } })), {
+  const put = (restart: boolean, warning_seconds?: number) => call(api.PUT("/instances/{id}/settings", { ...at(server.id), body: { based_on: view.latest, config, restart, warning_seconds } }));
+  const save = useAction((restart: boolean) => put(restart), {
     quiet: true, changes, done: (out) => (out.job ? "Saved. Applying the settings now" : "Saved for the next restart"), onSuccess: () => { forget(); setAsk(null); },
   });
   const discard = useAction(() => call(api.DELETE("/instances/{id}/settings", at(server.id))), { changes, done: "The waiting change was dropped" });
@@ -56,7 +56,7 @@ function Editor({ view }: { view: Schema["SettingsView"] }) {
       <Form onSubmit={() => save.mutate(false)}>
         {notice}
         {pending && (
-          <Notice title="A change is waiting for the next restart" actions={<><Button small onClick={() => setAsk("restart")}>Restart now</Button><Button small kind="quiet" onClick={() => discard.mutate()} busy={discard.isPending}>Drop it</Button></>}>
+          <Notice title="A change is waiting for the next restart" actions={<>{can("restart", server) && <Button small onClick={() => setAsk("restart")}>Restart now</Button>}<Button small kind="quiet" onClick={() => discard.mutate()} busy={discard.isPending}>Drop it</Button></>}>
             <ChangeList changes={changesBetween(view.active.config, pending.config)} />
           </Notice>
         )}
@@ -80,15 +80,16 @@ function Editor({ view }: { view: Schema["SettingsView"] }) {
         )}
         <FormActions>
           <Button onClick={() => setDraft(start)} disabled={edits.length === 0}>Reset</Button>
-          <Button disabled={edits.length === 0} onClick={() => setAsk("restart")}>Save and restart now</Button>
-          <Button submit kind="primary" disabled={edits.length === 0} busy={save.isPending && !ask}>Save for next restart</Button>
+          {can("start", server)
+            ? <Button disabled={edits.length === 0 || save.isPending} onClick={() => save.mutate(true)}>Save and start now</Button>
+            : <Button disabled={edits.length === 0 || !can("restart", server)} onClick={() => setAsk("save")}>Save and restart now</Button>}
+          <Button submit kind="primary" disabled={edits.length === 0} busy={save.isPending}>Save for next restart</Button>
         </FormActions>
       </Form>
-      {ask === "restart" && (
-        <ConfirmDialog title={`Restart ${server.name} with these settings?`} action="Restart" busy={save.isPending} error={messageOf(save.error)} onConfirm={() => save.mutate(true)} onClose={() => setAsk(null)}
-          description={`${whoIsOn(server, "restarts")} If the server does not come back, the settings before this are restored.`}>
-          {server.kind === "server" && <NumberField label="Warn players for" unit="seconds" value={seconds} onChange={setSeconds} min={0} max={3600} required />}
-        </ConfirmDialog>
+      {ask === "restart" && <StopDialog instance={server} restart onClose={() => setAsk(null)} />}
+      {ask === "save" && (
+        <StopDialog instance={server} restart onClose={() => setAsk(null)}
+          apply={{ changes: edits.map((c) => `${c.name}: ${c.from} to ${c.to}`), run: async (seconds) => { await put(true, seconds); forget(); } }} />
       )}
       {ask === "history" && <History onUse={(c) => { setDraft(c); setAsk(null); }} onClose={() => setAsk(null)} />}
     </Section>

@@ -66,6 +66,8 @@ export class Console {
   choice = (name: string | RegExp) => this.page.getByRole("radio", { name });
   check = (name: string | RegExp) => this.page.getByRole("checkbox", { name });
   heading = (name: string | RegExp) => this.page.getByRole("heading", { name, exact: true });
+  /** A tab of the open page. */
+  tab = (name: string) => this.page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name, exact: true });
   row = (name: string | RegExp) => this.page.getByRole("row", { name });
   dialog = (name: string | RegExp) => this.page.getByRole("dialog", { name });
   text = (text: string | RegExp) => this.page.getByText(text);

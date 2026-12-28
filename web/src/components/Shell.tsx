@@ -5,7 +5,7 @@ import { Link, NavLink } from "react-router";
 import { icons, type IconName } from "./icons";
 import css from "./Shell.module.css";
 
-export type NavItem = { to: string; label: string; icon: IconName; badge?: number };
+export type NavItem = { to: string; label: string; icon: IconName; badge?: number; /** What the badge counts. */ badgeLabel?: string };
 export type NavGroup = { label?: string; items: NavItem[] };
 
 export function Brand() {
@@ -32,7 +32,7 @@ function Nav({ groups, onPick }: { groups: NavGroup[]; onPick?: () => void }) {
               <NavLink key={item.to} to={item.to} className={css.link} onClick={onPick}>
                 <Icon size={17} aria-hidden="true" />
                 {item.label}
-                {!!item.badge && <span className={css.badge} title={`${item.badge} available`}>{item.badge}</span>}
+                {!!item.badge && <span className={css.badge} title={`${item.badge} ${item.badgeLabel ?? "available"}`}>{item.badge}</span>}
               </NavLink>
             );
           })}

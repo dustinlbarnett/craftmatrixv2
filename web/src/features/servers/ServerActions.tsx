@@ -3,8 +3,9 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
-import { Button, CheckboxField, ConfirmDialog, IconButton, Menu, Notice, NumberField, TextField, type MenuItem } from "@/components";
+import { Button, CheckboxField, ConfirmDialog, EntryList, IconButton, Menu, Notice, NumberField, TextField, type MenuItem } from "@/components";
 import { count } from "@/lib/format";
+import { useWaiting } from "./waiting";
 
 type Instance = Schema["Instance"];
 type State = Schema["InstanceState"];
@@ -81,29 +82,48 @@ export function whoIsOn(i: Pick<Instance, "kind" | "players">, verb: string): st
     : `${count(online, "player")} ${online === 1 ? "is" : "are"} online and will be disconnected.`;
 }
 
-export function WarningFields({ seconds, onSeconds, message, onMessage }: { seconds: number | null; onSeconds: (n: number | null) => void; message: string; onMessage: (m: string) => void }) {
+export function WarningFields({ seconds, onSeconds, message, onMessage }: { seconds: number | null; onSeconds: (n: number | null) => void; message: string; /** Left out where a message cannot be sent. */ onMessage?: (m: string) => void }) {
   return (
     <>
       <NumberField label="Warn players for" unit="seconds" value={seconds} onChange={onSeconds} min={0} max={3600} hint="Skipped when nobody is online" required />
-      <TextField label="Message" value={message} onChange={onMessage} maxLength={200} hint="Shown in the game with the countdown" optional />
+      {onMessage && <TextField label="Message" value={message} onChange={onMessage} maxLength={200} hint="Shown in the game with the countdown" optional />}
     </>
   );
 }
 
-export function StopDialog({ instance: i, restart, onClose }: { instance: Instance; restart: boolean; onClose: () => void }) {
+/** Stops or restarts, after a question. A restart says which saved changes it puts in use. */
+export function StopDialog({ instance: i, restart, onClose, apply }: {
+  instance: Instance; restart: boolean; onClose: (done: boolean) => void;
+  /** Saves changes and restarts to put them in use, in place of a plain restart. */
+  apply?: { changes: string[]; run: (warningSeconds: number) => Promise<unknown> };
+}) {
   const [seconds, setSeconds] = useState<number | null>(30);
   const [message, setMessage] = useState("");
   const action = restart ? "Restart" : "Stop";
-  const crashed = i.state === "crashed";
-  const run = useAction(() => {
+  const crashed = !restart && i.state === "crashed";
+  const run = useAction((): Promise<unknown> => {
+    if (apply) return apply.run(seconds ?? 0);
     const options = { ...at(i), body: i.kind === "proxy" ? {} : { warning_seconds: crashed ? 0 : seconds ?? 0, ...(message ? { message } : {}) } };
     return restart ? call(api.POST("/instances/{id}/restart", options)) : call(api.POST("/instances/{id}/stop", options));
-  }, { quiet: true, changes: changes(i), onSuccess: onClose });
+  }, { quiet: true, changes: changes(i), onSuccess: () => onClose(true) });
   return (
-    <ConfirmDialog title={`${action} ${i.name}?`} action={action} busy={run.isPending} error={messageOf(run.error)} onConfirm={() => run.mutate()} onClose={onClose}
+    <ConfirmDialog title={`${action} ${i.name}?`} action={action} busy={run.isPending} error={messageOf(run.error)} onConfirm={() => run.mutate()} onClose={() => onClose(false)}
       description={crashed ? "It has crashed, and its host keeps trying to start it. Stopping ends that." : `${whoIsOn(i, restart ? "restarts" : "stops")}${i.kind === "server" ? " The world is saved first." : ""}`}>
-      {i.kind === "server" && !crashed && <WarningFields seconds={seconds} onSeconds={setSeconds} message={message} onMessage={setMessage} />}
+      {i.kind === "server" && !crashed && <WarningFields seconds={seconds} onSeconds={setSeconds} message={message} onMessage={apply ? undefined : setMessage} />}
+      {restart && <Applied instance={i} more={apply?.changes ?? []} />}
     </ConfirmDialog>
+  );
+}
+
+/** What a restart puts in use. */
+function Applied({ instance, more }: { instance: Instance; more: string[] }) {
+  const waiting = useWaiting(instance);
+  if (waiting.length + more.length === 0) return null;
+  return (
+    <Notice title="These changes go in use">
+      <EntryList label="Changes that go in use" entries={[...more.map((m) => ({ key: m, title: m, note: undefined })), ...waiting.map((w) => ({ key: w.key, title: w.title, note: w.note }))]} />
+      If the server does not come back, they are undone.
+    </Notice>
   );
 }
 

@@ -182,20 +182,20 @@ type alert struct {
 	ID         string     `json:"id"`
 	Kind       string     `json:"kind"`
 	Category   string     `json:"category"`
+	Subject    string     `json:"subject_id"`
 	Title      string     `json:"title"`
 	Detail     string     `json:"detail"`
 	Link       string     `json:"link"`
 	OpenedAt   time.Time  `json:"opened_at"`
 	ResolvedAt *time.Time `json:"resolved_at"`
 
-	subject string
-	cause   string
+	cause string
 }
 
 const selectAlerts = `SELECT id, kind, title, detail, link, opened_at, resolved_at, subject_id::text, cause FROM alerts`
 
 func scanAlert(row pgx.CollectableRow) (a alert, err error) {
-	err = row.Scan(&a.ID, &a.Kind, &a.Title, &a.Detail, &a.Link, &a.OpenedAt, &a.ResolvedAt, &a.subject, &a.cause)
+	err = row.Scan(&a.ID, &a.Kind, &a.Title, &a.Detail, &a.Link, &a.OpenedAt, &a.ResolvedAt, &a.Subject, &a.cause)
 	a.Category = categoryOf[a.Kind]
 	return a, err
 }

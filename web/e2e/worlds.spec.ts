@@ -8,7 +8,7 @@ async function addKey(ui: Console) {
 
 test("makes a server from a world on CurseForge", async ({ ui, page }) => {
   await ui.enter("/servers");
-  await ui.link("Browse worlds").click();
+  await ui.link("Browse worlds (needs a key)").click();
   await expect(ui.text("CurseForge needs an API key")).toBeVisible();
   await addKey(ui);
   await expect(page.getByRole("list", { name: "Available worlds" }).getByRole("heading")).toHaveText(["The Lost Lighthouse", "Skyline City", "Dropper Classic"]);
@@ -46,14 +46,15 @@ test("replaces the world of a server, after a backup", async ({ ui, page }) => {
   await expect(ui.heading("Replace the world of survival")).toBeVisible();
   await expect(ui.field("Host")).toBeDisabled();
   await expect(ui.choice(/A Velocity proxy/)).toBeHidden();
-  await ui.link("Browse worlds").click();
+  await ui.link("Browse worlds (needs a key)").click();
   await addKey(ui);
   await ui.link("Choose Skyline City").click();
   await ui.button("Get this world").click();
 
   await expect(ui.choice(/A server you have/)).toBeChecked();
   await expect(ui.field("Server")).toHaveValue(ids.survival);
-  await expect(ui.button("Replace world")).toBeDisabled();
+  await ui.button("Replace world").click();
+  await expect(page.getByRole("dialog")).toBeHidden(); // the upgrade has to be accepted
   await ui.check(/^Upgrade the world to Minecraft/).check();
   await expect(ui.check(/Back up survival first/)).toBeChecked();
   await ui.button("Replace world").click();

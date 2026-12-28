@@ -5,19 +5,19 @@ import { useMay } from "@/app/session";
 import { Button, ConfirmDialog, DataTable, EmptyState, EntryList, FileField, Form, FormActions, IconButton, LinkButton, Notice, Section, Stack, Status, SwitchField, Tag, Text, TextLink } from "@/components";
 import { count } from "@/lib/format";
 import { QueryView } from "../QueryView";
-import { whoIsOn } from "../servers/ServerActions";
+import { can, StopDialog } from "../servers/ServerActions";
 import { useServer } from "../servers/ServerPage";
 import { FindPlugins, VersionDialog, type Project } from "./FindPlugins";
 import { sourceNames } from "./sources";
+import { stagedChanges } from "./staged";
 
 type Plugin = Schema["InstalledPlugin"];
 type Change = Schema["PluginChanges"]["changes"][number];
-const same = (a: Pick<Plugin, "source" | "project_id">) => (b: Pick<Plugin, "source" | "project_id">) => a.source === b.source && a.project_id === b.project_id;
 
 /** Sends one change. It is staged, and the next restart puts it in use. */
 export function useChangePlugins(onSuccess?: () => void) {
   const server = useServer();
-  return useAction((input: { changes: Change[]; restart?: boolean }) => call(api.POST("/instances/{id}/plugin-changes", { params: { path: { id: server.id } }, body: input })), {
+  return useAction((input: { changes: Change[] }) => call(api.POST("/instances/{id}/plugin-changes", { params: { path: { id: server.id } }, body: input })), {
     changes: [["instance", server.id]], onSuccess,
   });
 }
@@ -53,39 +53,23 @@ function Pack({ pack }: { pack: NonNullable<Schema["InstancePlugins"]["modpack"]
   );
 }
 
-function stagedChanges(data: Schema["InstancePlugins"]): string[] {
-  const next = data.staged?.items ?? [];
-  const label = (p: Plugin) => `${p.name}${p.version_name ? ` ${p.version_name}` : ""}`;
-  return [
-    ...next.flatMap((p) => {
-      const now = data.items.find(same(p));
-      if (!now) return [`Install ${label(p)}`];
-      if (now.version_id !== p.version_id) return [`Update ${p.name} from ${now.version_name ?? "an uploaded file"} to ${p.version_name ?? "another file"}`];
-      return now.enabled !== p.enabled ? [`Turn ${p.enabled ? "on" : "off"} ${p.name}`] : [];
-    }),
-    ...data.items.filter((p) => !next.some(same(p))).map((p) => `Remove ${p.name}`),
-  ];
-}
-
 function Staged({ data }: { data: Schema["InstancePlugins"] }) {
   const server = useServer();
   const admin = useMay("admin");
   const [ask, setAsk] = useState(false);
   const changes = [["instance", server.id], ["instances"]];
   const drop = useAction(() => call(api.DELETE("/instances/{id}/plugin-changes", { params: { path: { id: server.id } } })), { changes });
-  const restart = useAction(() => call(api.POST("/instances/{id}/restart", { params: { path: { id: server.id } }, body: {} })), { quiet: true, changes, onSuccess: () => setAsk(false) });
   const failed = data.staged?.state === "failed";
   const busy = server.active_job_id !== null;
   return (
     <Notice tone={failed ? "bad" : "info"} title={failed ? "The last change did not work, so the earlier files are back" : "Changes are waiting for the next restart"}
       actions={admin && <>
-        {!failed && server.state === "running" && <Button small onClick={() => setAsk(true)} disabled={busy}>Restart now</Button>}
+        {!failed && can("restart", server) && <Button small onClick={() => setAsk(true)}>Restart now</Button>}
         <Button small kind="quiet" onClick={() => drop.mutate()} busy={drop.isPending} disabled={busy}>{failed ? "Forget it" : "Drop them"}</Button>
       </>}>
       {data.staged?.error}
       <EntryList label="Waiting changes" entries={stagedChanges(data).map((c) => ({ key: c, title: c }))} />
-      {ask && <ConfirmDialog title={`Restart ${server.name} to apply these changes?`} action="Restart" busy={restart.isPending} error={messageOf(restart.error)} onConfirm={() => restart.mutate()} onClose={() => setAsk(false)}
-        description={`${whoIsOn(server, "restarts")} If it does not come back, the earlier files are restored.`} />}
+      {ask && <StopDialog instance={server} restart onClose={() => setAsk(false)} />}
     </Notice>
   );
 }

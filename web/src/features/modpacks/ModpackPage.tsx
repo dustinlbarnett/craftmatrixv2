@@ -6,7 +6,9 @@ import { Button, DataTable, EmptyState, FileField, Form, FormActions, LinkButton
 import { bytes, count } from "@/lib/format";
 import { QueryView } from "../QueryView";
 import { Summary } from "../deploy/DeployPage";
-import { EulaField, HostField, JoinFields, PlayerFields, ResourceFields, usePlacement } from "../deploy/PlanFields";
+import { EulaField, HostField, JoinFields, PlayerFields, ResourceFields, placeProblem, usePlacement } from "../deploy/PlanFields";
+import { useMissing } from "../deploy/Missing";
+import { useSteps } from "../deploy/useSteps";
 import { badNames, emptyPlan, nameProblem, playerNames, toServer, withAccess, type Plan } from "../deploy/plan";
 import { KeyDialog } from "../plugins/sources";
 import { GameFields } from "../servers/GameFields";
@@ -54,7 +56,7 @@ function Wizard({ source, id, versions }: { source: Source; id: string; versions
   const navigate = useNavigate();
   const instances = useQuery(queries.instances());
   const hosts = useQuery(queries.hosts());
-  const [step, setStep] = useState(0);
+  const { step, next, back } = useSteps();
   const [versionId, setVersionId] = useState(firstVersion(versions)!.version_id);
   const [filled, setPlan] = useState<Plan>(emptyPlan);
   const plan = withAccess(filled, instances.data);
@@ -83,21 +85,23 @@ function Wizard({ source, id, versions }: { source: Source; id: string; versions
     quiet: true, changes: [["instances"], ["hosts"], ["volumes"]],
     onSuccess: (out) => void navigate(out.batch ? `/activity/batches/${out.batch.id}` : `/servers/${out.instance.id}`),
   });
-  const ready = [
-    !!plan.name && !nameProblem(plan.name, taken),
-    pack !== undefined && !pack.mods.some((m) => needsFile(m, choices)),
-    hostId !== "" && (placement.data?.items.find((r) => r.host_id === hostId)?.fits ?? false),
-    badNames([...playerNames(whitelist), ...playerNames(operators)]).length === 0,
-    true,
-  ][step];
-  const next = () => (step < steps.length - 1 ? setStep(step + 1) : deploy.mutate());
+  const files = pack?.mods.filter((m) => needsFile(m, choices)) ?? [];
+  const missing = [
+    !plan.name ? "Give the server a name." : nameProblem(plan.name, taken),
+    contents.isPending ? "Wait until the pack is read." : !pack ? "Go back and choose another version." : files.length > 0 ? `Add the ${files.length === 1 ? "file" : "files"} of ${files.map((m) => m.name).join(", ")}, or leave ${files.length === 1 ? "it" : "them"} out.` : null,
+    placeProblem(placement.data, hostId),
+    badNames([...playerNames(whitelist), ...playerNames(operators)]).length > 0 ? "Correct the player names." : null,
+    null,
+  ][step] ?? null;
+  const { guard, notice } = useMissing(missing, step);
+  const send = guard(() => (step < steps.length - 1 ? next() : deploy.mutate()));
   const fields = { plan: shown, onChange: setPlan };
 
   return (
     <Page title="New server from a modpack" parent={parent} description={pack && <><TextLink to={pack.url}>{pack.name}</TextLink>{` ${pack.version_name}, for ${softwareNames[pack.software]} ${pack.minecraft_version}`}</>}>
       <WizardSteps steps={steps} current={step} />
       <Section>
-        <Form onSubmit={next}>
+        <Form onSubmit={send}>
           {step === 0 && (
             <>
               <SelectField label="Version" value={versionId} onChange={(v) => { setVersionId(v); setChoices(noChoices); setPlan({ ...plan, memory: null }); }} required
@@ -131,9 +135,10 @@ function Wizard({ source, id, versions }: { source: Source; id: string; versions
               {deploy.error && <Notice tone="bad">{messageOf(deploy.error)}</Notice>}
             </Stack>
           )}
+          {notice}
           <FormActions>
-            {step > 0 ? <Button onClick={() => setStep(step - 1)}>Back</Button> : <LinkButton to="/modpacks">Cancel</LinkButton>}
-            <Button submit kind="primary" disabled={!ready} busy={deploy.isPending}>{step === steps.length - 1 ? "Deploy" : "Continue"}</Button>
+            {step > 0 ? <Button onClick={back}>Back</Button> : <LinkButton to="/modpacks">Cancel</LinkButton>}
+            <Button submit kind="primary" busy={deploy.isPending}>{step === steps.length - 1 ? "Deploy" : "Continue"}</Button>
           </FormActions>
         </Form>
       </Section>

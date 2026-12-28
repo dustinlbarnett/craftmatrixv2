@@ -20,7 +20,7 @@ export function TemplateFields({ plan, onChange, kind, own }: Props & { kind?: S
   if (list.length === 0) return <EmptyState title="No template fits" actions={<LinkButton to="/templates" kind="primary">Go to templates</LinkButton>}>A template sets the server type and Minecraft version.</EmptyState>;
   return (
     <Stack>
-      <ChoiceField label="Template" value={plan.templateId || null} onChange={(id) => onChange(withTemplate(plan, list.find((t) => t.id === id)!))}
+      <ChoiceField required label="Template" value={plan.templateId || null} onChange={(id) => onChange(withTemplate(plan, list.find((t) => t.id === id)!))}
         options={list.map((t) => ({ value: t.id, label: t.name, description: [t.kind === "proxy" ? "Proxy that leads players to your servers" : `${softwareNames[t.software]} server`, megabytes(t.memory_mb), t === own ? "the version that the world is from" : null, (own ? t === own : t.software === "paper") ? "recommended" : null].filter(Boolean).join(", ") }))} />
       <TextField label="Name" value={plan.name} onChange={(name) => onChange({ ...plan, name })} error={problem} hint="Small letters, digits and dashes, such as survival" maxLength={40} required />
     </Stack>
@@ -45,6 +45,13 @@ export function usePlacement(plan: Plan, diskMb?: number) {
   return useQuery({ queryKey: ["hosts", "placement", body], queryFn: () => call(api.POST("/placement-checks", { body })), staleTime: 0 });
 }
 
+/** What is wrong with the choice of a host, or null. */
+export function placeProblem(placement: Schema["PlacementResultList"] | undefined, hostId: string): string | null {
+  if (!placement) return "Wait until the hosts are checked.";
+  if (!hostId) return placement.items.some((r) => r.fits) ? "Choose a host." : "No host has room for it. Lower the memory, or add a host.";
+  return placement.items.find((r) => r.host_id === hostId)?.fits ? null : "The chosen host has no room for it, or its port is in use. Lower the memory, or choose another host or port.";
+}
+
 /** Lets the person pick a host. One that cannot fit the server says why. */
 export function HostField({ plan, hostId, onHost, only, diskMb }: { plan: Plan; hostId: string; onHost: (id: string) => void; only?: string; diskMb?: number }) {
   const hosts = useQuery(queries.hosts());
@@ -52,7 +59,7 @@ export function HostField({ plan, hostId, onHost, only, diskMb }: { plan: Plan; 
   if (!hosts.data || !placement.data) return <Loading label="Checking which hosts have room" />;
   if (hosts.data.length === 0) return <EmptyState title="No hosts yet" actions={<LinkButton to="/hosts/new" kind="primary">Add host</LinkButton>} />;
   return (
-    <ChoiceField label="Host" value={hostId || null} onChange={onHost} hint={only && "The data is on this host, so the server has to run there too."} options={hosts.data.filter((h) => !only || h.id === only).map((h) => {
+    <ChoiceField required label="Host" value={hostId || null} onChange={onHost} hint={only && "The data is on this host, so the server has to run there too."} options={hosts.data.filter((h) => !only || h.id === only).map((h) => {
       const result = placement.data.items.find((r) => r.host_id === h.id);
       const c = h.capacity;
       return {

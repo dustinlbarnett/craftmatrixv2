@@ -1,5 +1,5 @@
 import { Switch } from "radix-ui";
-import { useId, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { icons } from "./icons";
 import css from "./Form.module.css";
 
@@ -8,6 +8,11 @@ type FieldProps = { label: string; hint?: ReactNode; error?: string | null; opti
 function Field({ label, hint, error, optional, children }: FieldProps & { children: (ids: { id: string; describedBy?: string; invalid?: boolean }) => ReactNode }) {
   const id = useId();
   const note = error || hint ? `${id}-note` : undefined;
+  // The browser points at the field when the form is sent, as it does for an empty one.
+  useEffect(() => {
+    const input = document.getElementById(id);
+    if (input && "setCustomValidity" in input) (input as HTMLInputElement).setCustomValidity(error || "");
+  }, [id, error]);
   return (
     <div className={css.field}>
       <label className={css.label} htmlFor={id}>{label}{optional && <span className={css.optional}> (optional)</span>}</label>
@@ -96,8 +101,8 @@ export function ThemePreview({ theme }: { theme: string }) {
 }
 
 /** One choice out of a few, each explained. */
-export function ChoiceField<T extends string>({ label, value, onChange, options, hint, inline }: {
-  label: string; value: T | null; onChange: (value: T) => void; options: Option<T>[]; hint?: ReactNode; inline?: boolean;
+export function ChoiceField<T extends string>({ label, value, onChange, options, hint, inline, required }: {
+  label: string; value: T | null; onChange: (value: T) => void; options: Option<T>[]; hint?: ReactNode; inline?: boolean; required?: boolean;
 }) {
   const name = useId();
   return (
@@ -106,7 +111,7 @@ export function ChoiceField<T extends string>({ label, value, onChange, options,
       <div className={inline ? css.choicesInline : css.choices}>
         {options.map((o) => (
           <label key={o.value} className={css.choice} data-disabled={o.disabled || undefined}>
-            <input type="radio" name={name} value={o.value} checked={value === o.value} disabled={o.disabled} onChange={() => onChange(o.value)} />
+            <input type="radio" name={name} value={o.value} checked={value === o.value} disabled={o.disabled} required={required} onChange={() => onChange(o.value)} />
             <span><span className={css.choiceLabel}>{o.label}</span>{o.description && <span className={css.hint}>{o.description}</span>}</span>
             {o.preview}
           </label>
@@ -137,7 +142,7 @@ export function SwitchField({ label, checked, onChange, disabled, hideLabel }: {
   );
 }
 
-export function FileField({ label, hint, accept, file, onChange, disabled }: { label: string; hint?: ReactNode; accept: string; file: File | null; onChange: (file: File | null) => void; disabled?: boolean }) {
+export function FileField({ label, hint, accept, file, onChange, disabled, required }: { label: string; hint?: ReactNode; accept: string; file: File | null; onChange: (file: File | null) => void; disabled?: boolean; required?: boolean }) {
   const Upload = icons.import;
   return (
     <Field label={label} hint={hint}>
@@ -145,7 +150,7 @@ export function FileField({ label, hint, accept, file, onChange, disabled }: { l
         <div className={css.drop} data-disabled={disabled || undefined}>
           <Upload size={20} aria-hidden="true" />
           <span>{file ? file.name : "Drop a file here or choose one"}</span>
-          <input id={id} type="file" accept={accept} disabled={disabled} onChange={(e) => onChange(e.target.files?.[0] ?? null)} aria-describedby={describedBy} />
+          <input id={id} type="file" accept={accept} disabled={disabled} required={required && !file} onChange={(e) => onChange(e.target.files?.[0] ?? null)} aria-describedby={describedBy} />
         </div>
       )}
     </Field>
@@ -160,6 +165,21 @@ export function Form({ onSubmit, children }: { onSubmit: () => void; children: R
     onSubmit();
   }
   return <form className={css.form} onSubmit={submit}>{children}</form>;
+}
+
+/** Search fields that fold behind a button on a narrow screen, so that the content comes first. */
+export function Filters({ label = "Search and filter", on, children }: { label?: string; /** Something is filtered now. */ on?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const Search = icons.search;
+  return (
+    <div className={css.filters}>
+      <button type="button" className={css.filterButton} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <Search size={16} aria-hidden="true" />{on ? `${label} (on)` : label}
+      </button>
+      <div id={id} className={open ? undefined : css.folded}>{children}</div>
+    </div>
+  );
 }
 
 /** Fields side by side where there is room. */

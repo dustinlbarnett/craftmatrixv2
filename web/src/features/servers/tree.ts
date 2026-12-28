@@ -1,4 +1,5 @@
-import type { Schema } from "@/api";
+import type { Schema } from "@/api/client";
+import { software } from "../words";
 
 type Instance = Schema["Instance"];
 
@@ -15,4 +16,20 @@ export function byProxy(instances: Instance[]): { instance: Instance; nested: bo
     ]),
     ...alone.map((instance) => ({ instance, nested: false })),
   ];
+}
+
+/** What people look for in a long list. */
+export const kinds = {
+  running: { label: "Running", states: ["running"] },
+  stopped: { label: "Stopped", states: ["stopped"] },
+  problem: { label: "Has a problem", states: ["unhealthy", "crashed", "missing", "unknown"] },
+  changing: { label: "Changing", states: ["creating", "starting", "stopping"] },
+} satisfies Record<string, { label: string; states: Instance["state"][] }>;
+export type Kind = keyof typeof kinds;
+
+/** The servers with a text in their name or software, and in a state. */
+export function matching(all: Instance[], text: string, kind: Kind | ""): Instance[] {
+  const wanted = text.trim().toLowerCase();
+  const states: Instance["state"][] | null = kind ? kinds[kind].states : null;
+  return all.filter((i) => `${i.name} ${software(i)}`.toLowerCase().includes(wanted) && (!states || states.includes(i.state)));
 }

@@ -18,6 +18,12 @@ test("bans a player on every server, and lifts the ban", async ({ ui, page }) =>
     await expect(bans.getByText("Not on this server yet")).toBeHidden();
     await expect(ui.button("Remove Griefer from bans")).toBeHidden();
   }
+  // Another reason has to go to all servers too.
+  await bans.getByLabel("Player name").fill("griefer");
+  await expect(bans.getByText(/on the list for all servers already/)).toBeVisible();
+  await bans.getByRole("checkbox", { name: "On all servers" }).check();
+  await expect(bans.getByText(/on the list for all servers already/)).toBeHidden();
+  await expect(bans.getByRole("button", { name: "Ban on all servers" })).toBeEnabled();
   await ui.link("Bans and whitelist").first().click();
   await ui.button("Remove Griefer from bans").click();
   await expect(bans).toContainText("Nobody");
@@ -40,17 +46,19 @@ test("says where the whitelist is off, and which servers wait or have a problem"
   await expect(ui.row(/survival Up to date/)).toBeVisible();
 });
 
-test("keeps an entry on one server, and shares it later", async ({ ui, page }) => {
+test("keeps an entry on one server, shares it later and takes it back", async ({ ui, page }) => {
   await ui.enter(`/servers/${ids.lobby}/players`);
   const bans = page.getByRole("region", { name: "Bans", exact: true });
   await bans.getByLabel("Player name").fill("Local");
-  await bans.getByRole("checkbox", { name: "On all servers" }).uncheck();
-  await bans.getByRole("button", { name: "Ban", exact: true }).click();
+  await bans.getByRole("button", { name: "Ban on this server" }).click();
   await expect(ui.button("Remove Local from bans")).toBeEnabled();
   await ui.button("Use Local on all servers").click();
   await expect(bans.getByRole("listitem")).toContainText("All servers");
   await ui.open(`/servers/${ids.survival}/players`);
   await expect(bans.getByRole("listitem")).toContainText("Local");
+  await ui.button("Remove Local from bans on all servers").click();
+  await ui.dialog(/^Lift the ban of Local/).getByRole("button", { name: "Lift the ban" }).click();
+  await expect(bans).toContainText("Nobody");
 });
 
 test("only admins see the lists", async ({ ui }) => {

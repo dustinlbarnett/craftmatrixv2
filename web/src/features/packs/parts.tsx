@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { api, call, messageOf, useAction } from "@/api";
+import { messageOf, useAction } from "@/api";
 import { useMay } from "@/app/session";
-import { Button, ConfirmDialog, FileField, Form, FormActions, Notice, Section } from "@/components";
-import { whoIsOn } from "../servers/ServerActions";
+import { Button, FileField, Form, FormActions, Notice, Section } from "@/components";
+import { can, StopDialog } from "../servers/ServerActions";
 import { useServer } from "../servers/ServerPage";
 import { packName } from "./files";
 
@@ -11,15 +11,11 @@ export function RestartButton() {
   const server = useServer();
   const operator = useMay("operator");
   const [ask, setAsk] = useState(false);
-  const restart = useAction(() => call(api.POST("/instances/{id}/restart", { params: { path: { id: server.id } }, body: {} })), {
-    quiet: true, changes: [["instance", server.id], ["instances"]], onSuccess: () => setAsk(false),
-  });
-  if (!operator || server.state !== "running") return null;
+  if (!operator || (!ask && !can("restart", server))) return null;
   return (
     <>
-      <Button small onClick={() => setAsk(true)} disabled={server.active_job_id !== null}>Restart now</Button>
-      {ask && <ConfirmDialog title={`Restart ${server.name}?`} action="Restart" busy={restart.isPending} error={messageOf(restart.error)} onConfirm={() => restart.mutate()} onClose={() => setAsk(false)}
-        description={`${whoIsOn(server, "restarts")} The world is saved first.`} />}
+      <Button small onClick={() => setAsk(true)}>Restart now</Button>
+      {ask && <StopDialog instance={server} restart onClose={() => setAsk(false)} />}
     </>
   );
 }

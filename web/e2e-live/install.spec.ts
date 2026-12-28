@@ -269,7 +269,7 @@ test("removes a server but keeps its world, then deletes that", async () => {
   await ui.check(/Also restart main-proxy/).check();
   await ui.button("Remove server").click();
   await expect(ui.row(/^survival/)).toBeHidden({ timeout: 4 * 60_000 });
-  await ui.link("Stored data").click();
+  await ui.link("Backups and data").click();
   await ui.button("Delete survival").click();
   await ui.field("Type survival to confirm").fill("survival");
   await ui.button("Delete in 7 days").click();

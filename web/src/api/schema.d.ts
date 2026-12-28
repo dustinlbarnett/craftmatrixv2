@@ -4203,6 +4203,11 @@ export interface components {
             /** @enum {string} */
             kind: "host_offline" | "server_down" | "host_cpu" | "host_memory" | "host_disk" | "server_cpu" | "backup_failed" | "backup_copy_failed" | "schedule_failed";
             category: components["schemas"]["AlertCategory"];
+            /**
+             * Format: uuid
+             * @description The host, server or schedule it is about
+             */
+            subject_id: string;
             /** @description Such as lobby has crashed */
             title: string;
             detail: string;

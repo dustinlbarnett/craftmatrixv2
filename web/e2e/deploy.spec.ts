@@ -60,7 +60,7 @@ test("deploys a proxy", async ({ ui }) => {
   await ui.button("Continue").click();
   await expect(ui.check(/Minecraft EULA/)).toBeHidden();
   await ui.button("Deploy").click();
-  await ui.link("Servers behind it").click();
+  await ui.tab("Servers").click();
   await expect(ui.text("No servers yet")).toBeVisible();
 });
 
@@ -68,7 +68,7 @@ test("keeps the unsaved servers of a proxy", async ({ ui }) => {
   await ui.enter(`/servers/${ids.proxy}/proxy`);
   await ui.field("Name for players").first().fill("hub");
   await ui.link("Logs").last().click();
-  await ui.link("Servers behind it").click();
+  await ui.tab("Servers").click();
   await expect(ui.field("Name for players").first()).toHaveValue("hub");
 });
 
@@ -90,7 +90,9 @@ test("does not offer a host without room", async ({ ui }) => {
   await ui.button("Continue").click();
   await ui.field("Memory").fill("102400");
   await expect(ui.choice(/host-a.*Not enough memory left/)).toBeDisabled();
-  await expect(ui.button("Continue")).toBeDisabled();
+  await ui.check(/Restart main-proxy when the server is ready/).check();
+  await ui.button("Continue").click();
+  await expect(ui.text("No host has room for it. Lower the memory, or add a host.")).toBeVisible();
 });
 
 test("imports a world from an upload", async ({ ui }) => {
@@ -140,7 +142,7 @@ test("imports a proxy and then the servers behind it", async ({ ui, page }) => {
   await ui.button("Import").click();
   await expect(ui.heading("old-proxy")).toBeVisible();
   await expect(ui.button("Restart")).toBeEnabled();
-  await ui.link("Servers behind it").click();
+  await ui.tab("Servers").click();
 
   const outside = page.getByRole("list", { name: "Servers outside the platform" });
   await expect(outside.getByRole("listitem")).toHaveCount(4);

@@ -48,7 +48,7 @@ func (s *Service) watch(ctx context.Context, now time.Time) error {
 		}
 		open := map[subject]alert{}
 		for _, a := range list {
-			open[subject{a.Kind, a.subject}] = a
+			open[subject{a.Kind, a.Subject}] = a
 		}
 
 		var all []news
@@ -56,7 +56,7 @@ func (s *Service) watch(ctx context.Context, now time.Time) error {
 			if _, err := tx.Exec(ctx, `UPDATE alerts SET resolved_at = greatest(now(), opened_at) WHERE id = $1`, a.ID); err != nil {
 				return err
 			}
-			delete(s.clearAt, subject{a.Kind, a.subject})
+			delete(s.clearAt, subject{a.Kind, a.Subject})
 			changed = append(changed, a.ID)
 			if f != nil {
 				body := a.Title + ", which lasted " + lasted(now.Sub(a.OpenedAt)) + "."
