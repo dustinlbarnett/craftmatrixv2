@@ -375,7 +375,8 @@ var textTypes = []string{".yml", ".yaml", ".toml", ".json", ".json5", ".properti
 // notEditable are files that the list of settings files leaves out, because
 // they are managed in another way or are not settings.
 var notEditable = []string{"server.properties", velocityFile, secretFile, "eula.txt", "whitelist.json", "ops.json", "banned-players.json",
-	"banned-ips.json", ".rcon-cli.env", ".rcon-cli.yaml", allowlistFile, permissionsFile, "usercache.json", "usernamecache.json", "version_history.json", "help.yml"}
+	"banned-ips.json", ".rcon-cli.env", ".rcon-cli.yaml", allowlistFile, permissionsFile, "usercache.json", "usernamecache.json", "version_history.json", "help.yml",
+	"plugins/" + geyserExtensions + "/mcxboxbroadcast/cache.json"} // holds a Microsoft sign-in
 
 // notSettings are folders without settings files.
 var notSettings = []string{"logs", "libraries", "versions", "cache", "crash-reports", "bundler", "plugins/.paper-remapped", "debug"}

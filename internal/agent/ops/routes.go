@@ -85,7 +85,7 @@ func (o *Ops) listPlugins(r *http.Request, i Record) (any, error) {
 	if i.Spec.bedrock() {
 		return nil, errNoPlugins
 	}
-	res, err := o.files.Do(r.Context(), i.volume(), volume.Request{Op: "jars", Dir: i.Spec.pluginDir()}, nil)
+	files, err := o.jars(r.Context(), i)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +94,7 @@ func (o *Ops) listPlugins(r *http.Request, i Record) (any, error) {
 		return nil, err
 	}
 	items := []map[string]any{}
-	for _, f := range res.Files {
+	for _, f := range files {
 		managed := slices.ContainsFunc(state.Files, func(p PluginFile) bool { return p.onDisk() == f.Path })
 		name := f.Path
 		if managed {

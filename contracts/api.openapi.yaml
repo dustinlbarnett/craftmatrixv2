@@ -3189,8 +3189,14 @@ components:
     BedrockAccess:
       type: object
       additionalProperties: false
-      required: [port, address]
+      required: [port, address, console_players]
       properties:
+        console_players:
+          type: boolean
+          description: |
+            Shows the proxy as the game of a friend, because consoles have no way
+            to add a server. This installs MCXboxBroadcast, which signs in with a
+            Microsoft account. The code for that appears in the log of the proxy.
         port: {type: integer, minimum: 1024, maximum: 65535, description: 'For TCP and UDP. Bedrock uses 19132 if players do not type another one. On a host with Podman, the installer opens 19132 to 19199 in the firewall'}
         address: {type: string, maxLength: 253, pattern: '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$', description: 'Public IPv4 address or domain name of the host. The game connects to it, so it has to be right'}
     ProxyBedrockChange:
@@ -3472,7 +3478,7 @@ components:
         finished_at: {type: string, format: date-time, nullable: true}
 
     PluginSourceName: {type: string, enum: [hangar, modrinth, curseforge]}
-    PluginVersionSource: {type: string, enum: [hangar, modrinth, curseforge, geysermc], description: 'geysermc has Geyser and Floodgate for a proxy. It cannot be searched or turned off, and `setProxyBedrock` uses it'}
+    PluginVersionSource: {type: string, enum: [hangar, modrinth, curseforge, geysermc], description: 'geysermc has Geyser, Floodgate and MCXboxBroadcast for a proxy. It cannot be searched or turned off, and `setProxyBedrock` uses it'}
     PluginSort: {type: string, enum: [relevance, downloads, updated]}
     PluginCategory:
       type: string
@@ -3568,7 +3574,7 @@ components:
         version_name: {type: string, nullable: true}
         file_name: {type: string}
         enabled: {type: boolean}
-        locked: {type: boolean, description: 'The forwarding mod of a server behind a proxy, or Geyser and Floodgate while Bedrock players can join a proxy. It cannot be turned off or removed'}
+        locked: {type: boolean, description: 'The forwarding mod of a server behind a proxy, or what a proxy needs while Bedrock players can join. It cannot be turned off or removed'}
         required_by: {type: array, items: {type: string}, description: Names of installed plugins that need this one}
         update:
           type: object

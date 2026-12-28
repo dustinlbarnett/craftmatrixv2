@@ -20,7 +20,7 @@
 - Admins can change all server settings after deployment.
 - The agent is installed by hand with one command from the console, never over SSH. Admins update it from the console, and nothing updates it by itself. With Podman, the agent has no special rights, but updates let the control plane run programs as root on every host.
 - Adding a Velocity proxy also lists every server behind it, and Admins can assign several servers to a proxy at once.
-- Bedrock players join Java servers through a Velocity proxy with Geyser and Floodgate. An Admin turns that on for a proxy, and the platform installs both, opens the port and sets them up. Game servers need nothing for it.
+- Bedrock players join Java servers through a Velocity proxy with Geyser and Floodgate. An Admin turns that on for a proxy, and the platform installs both, opens the port and sets them up. Game servers need nothing for it. Consoles can see the proxy as the game of a friend through MCXboxBroadcast. That is off by default, because it needs a spare Microsoft account that could be banned.
 - Servers behind an imported proxy are brought in one at a time, with a short stop for each.
 - Logs of all servers and proxies are kept for at least 30 days, also after a server is removed.
 - CPU, RAM and disk use are monitored, with history.

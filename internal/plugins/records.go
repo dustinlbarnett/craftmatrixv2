@@ -47,13 +47,21 @@ func (i item) name() string {
 	return i.FileName
 }
 
+// folder is set for an extension, which Geyser loads and not the proxy.
+func (i item) folder() string {
+	if i.Source == geyserMC && i.ProjectID == broadcast {
+		return "Geyser-Velocity/extensions"
+	}
+	return ""
+}
+
 func find(list []item, source, projectID string) int {
 	return slices.IndexFunc(list, func(i item) bool { return i.Source == source && i.ProjectID == projectID })
 }
 
 // file is what the host needs to know.
 func (i item) file() lifecycle.PluginFile {
-	return lifecycle.PluginFile{FileName: i.FileName, SHA256: i.SHA256, Enabled: i.Enabled}
+	return lifecycle.PluginFile{FileName: i.FileName, SHA256: i.SHA256, Enabled: i.Enabled, Folder: i.folder()}
 }
 
 func files(list []item) []lifecycle.PluginFile {
@@ -344,7 +352,7 @@ func fromSnapshot(raw json.RawMessage) ([]item, error) {
 // or while a proxy lets Bedrock players join.
 func needed(software string, i item) bool {
 	if software == "velocity" {
-		return i.Source == geyserMC && slices.Contains(bedrockPlugins, i.ProjectID)
+		return i.Source == geyserMC
 	}
 	return i.Source == "modrinth" && i.ProjectID == forwardingMods[software]
 }
@@ -362,7 +370,7 @@ func (s *Service) Fits(software string, snapshot json.RawMessage, on bool) error
 	}
 	has := 0
 	for _, i := range list {
-		if i.Enabled && needed(software, i) {
+		if i.Enabled && needed(software, i) && i.ProjectID != broadcast {
 			has++
 		}
 	}

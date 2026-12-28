@@ -3,11 +3,14 @@ package plugins
 import (
 	"context"
 	"encoding/json"
+	"path"
 	"slices"
+	"strings"
 	"time"
 
 	"craftmatrix/internal/jobs"
 	"craftmatrix/internal/lifecycle"
+	"craftmatrix/internal/platform/db"
 	"craftmatrix/internal/platform/httpapi"
 
 	"github.com/jackc/pgx/v5"
@@ -23,9 +26,10 @@ func sameAsBedrock(name string) bool {
 	return slices.Contains([]string{"geyser", "geyservelocity", "floodgate", "floodgatevelocity"}, word(name))
 }
 
-// PrepareBedrock sends the newest Geyser and Floodgate to the host of a proxy.
+// PrepareBedrock sends the newest Geyser and Floodgate to the host of a proxy,
+// and for consoles MCXboxBroadcast.
 // The job puts them on its list, or takes them off, and locks them meanwhile.
-func (s *Service) PrepareBedrock(ctx context.Context, instanceID string, on bool, userID string) (lifecycle.PluginJob, error) {
+func (s *Service) PrepareBedrock(ctx context.Context, instanceID string, on, consoles bool, userID string) (lifecycle.PluginJob, error) {
 	x, err := getServer(ctx, s.Pool, instanceID)
 	if err != nil {
 		return nil, err
@@ -37,9 +41,16 @@ func (s *Service) PrepareBedrock(ctx context.Context, instanceID string, on bool
 	if r.State == "staged" {
 		return nil, httpapi.Conflict("wrong_state", "Other plugin changes of "+x.Name+" wait for a restart. Restart it or drop them first")
 	}
+	wanted := []string{}
+	if on {
+		wanted = append(wanted, bedrockPlugins...)
+	}
+	if on && consoles {
+		wanted = append(wanted, broadcast)
+	}
 	next := slices.DeleteFunc(slices.Clone(r.Active), func(i item) bool {
-		if i.Source == geyserMC && slices.Contains(bedrockPlugins, i.ProjectID) {
-			return !on
+		if i.Source == geyserMC && geyserNames[i.ProjectID] != "" {
+			return !slices.Contains(wanted, i.ProjectID)
 		}
 		return on && (sameAsBedrock(i.name()) || sameAsBedrock(i.FileName))
 	})
@@ -49,12 +60,13 @@ func (s *Service) PrepareBedrock(ctx context.Context, instanceID string, on bool
 			return nil, hostError(err)
 		}
 		for _, f := range others {
-			if isJar(f) && sameAsBedrock(f) {
+			name := path.Base(f) // with its folder, for an extension of Geyser
+			if isJar(name) && (sameAsBedrock(name) || consoles && strings.HasPrefix(word(name), broadcast)) {
 				return nil, httpapi.Conflict("conflict", "There is already a copy of this plugin that CraftMatrix did not install: plugins/"+f+". Delete it on the Files tab first. Its settings can stay")
 			}
 		}
 		var fetches []fetch
-		for _, id := range bedrockPlugins {
+		for _, id := range wanted {
 			at := find(next, geyserMC, id)
 			if at < 0 {
 				list, err := s.geysermc.releases(ctx, x.target(), "", id)
@@ -91,6 +103,11 @@ func (s *Service) PrepareBedrock(ctx context.Context, instanceID string, on bool
 		j := now.job(x, next)
 		return &j, nil
 	}, nil
+}
+
+func (s *Service) ForConsoles(ctx context.Context, q db.Querier, volumeID string) (bool, error) {
+	r, err := load(ctx, q, volumeID)
+	return find(r.Active, geyserMC, broadcast) >= 0, err
 }
 
 func sameList(a, b []item) bool {

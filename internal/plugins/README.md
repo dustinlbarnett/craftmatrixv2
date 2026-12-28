@@ -34,7 +34,7 @@ go addons.Run(ctx) // deletes old files and pictures
 | A needed plugin is missing | Refused with `missing_dependency`, but only if this change causes it |
 | The file does not match the published checksum, or there is none | Refused with `download_mismatch` |
 | The author does not allow the download | `manual_url` leads to the page. The Admin uploads the file |
-| Bedrock players may join a proxy | `PrepareBedrock` sends the newest Geyser and Floodgate from GeyserMC. They replace the same plugins from other sources, and stay locked until it is turned off. A copy that was put there by hand is refused with `conflict` |
+| Bedrock players may join a proxy | `PrepareBedrock` sends the newest Geyser and Floodgate from GeyserMC. They replace the same plugins from other sources, and stay locked until it is turned off. A copy that was put there by hand is refused with `conflict`. For consoles, MCXboxBroadcast from Modrinth joins them, in the folder that Geyser loads extensions from |
 | CurseForge is used without a key | `source_key_missing`. The console asks an Admin for the key |
 
 **Browsing** is a search without a text. "Most downloaded" and "last updated" hold across the three sites and all pages. Each site has its own categories, so ours stand for the closest one of each. A site without any is reported as `no_category`. CurseForge only takes numbers for them, which are asked for each time.

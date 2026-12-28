@@ -1,6 +1,11 @@
 package main
 
-import "craftmatrix/internal/mocklog"
+import (
+	"strings"
+	"time"
+
+	"craftmatrix/internal/mocklog"
+)
 
 const controlPlaneLogs = "00000000-0000-0000-0000-000000000000"
 
@@ -28,7 +33,13 @@ func (m *mock) logHandlers(h map[string]handlerFunc) {
 			if host, ok := s["host_id"].(string); ok && m.find("hosts", host)["status"] != "online" {
 				stop(409, "host_offline", "The host is not reachable")
 			}
-			return mocklog.Page(q.URL.Query())
+			page := mocklog.Page(q.URL.Query())
+			if s["source"] == "instance" {
+				if b, _ := m.proxyBedrock(s); b != nil && b["console_players"] == true {
+					page["items"] = append(page["items"].([]obj), m.consoleLines(q.URL.Query().Get("q"))...)
+				}
+			}
+			return page
 		}
 		stop(404, "not_found", "No such log set")
 		return nil
@@ -52,4 +63,19 @@ func (m *mock) logHandlers(h map[string]handlerFunc) {
 		m.audit("user", q.user, q.op, "", nil, "succeeded")
 		return m.keep
 	}
+}
+
+// consoleLines are what MCXboxBroadcast writes about its account.
+func (m *mock) consoleLines(find string) (out []obj) {
+	texts := []string{"[Auth] To sign in, use a web browser to open the page https://www.microsoft.com/link and enter the code MOCK1234 to authenticate."}
+	if m.signedIn {
+		texts = append(texts, "[Primary Session] Successfully authenticated as MockLobby (2535400000000000) with 0/1000 friends")
+	}
+	for n, text := range texts {
+		if find != "" && strings.Contains(text, find) {
+			at := time.Now().Add(time.Duration(n-2) * time.Second).UTC()
+			out = append(out, obj{"time": at.Format(time.RFC3339Nano), "stream": "stdout", "text": "[12:00:00 INFO] [geyser]: [mcxboxbroadcast] " + text})
+		}
+	}
+	return out
 }

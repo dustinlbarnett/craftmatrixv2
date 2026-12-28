@@ -509,10 +509,13 @@ func (a *attempt) writeTexts(ctx context.Context) error {
 
 // ---------------------------------------------------------------- plugins
 
-func checkPluginList(list []PluginFile) error {
+func checkPluginList(s Spec, list []PluginFile) error {
 	seen := map[string]bool{}
 	for _, p := range list {
-		if n := strings.ToLower(p.FileName); seen[n] {
+		if p.Folder != "" && (p.Folder != geyserExtensions || !s.proxy()) {
+			return core.Refusef(400, "invalid_request", "%s cannot be installed in the folder %q", p.FileName, p.Folder)
+		}
+		if n := strings.ToLower(p.file()); seen[n] {
 			return core.Refusef(400, "invalid_request", "The file %s is listed twice", p.FileName)
 		} else {
 			seen[n] = true
@@ -562,18 +565,18 @@ func (o *Ops) recoverPlugins(ctx context.Context, r Record, now PluginState) err
 		return nil
 	}
 	dir := r.Spec.pluginDir()
-	res, err := o.files.Do(ctx, r.volume(), volume.Request{Op: "jars", Dir: dir}, nil)
+	files, err := o.jars(ctx, r)
 	if err != nil {
 		return engineError(err)
 	}
 	var paths []string
-	for _, f := range res.Files {
+	for _, f := range files {
 		if slices.Contains(missing, f.Path) && f.Size <= maxPlugin {
 			paths = append(paths, dir+"/"+f.Path)
 		}
 	}
 	return engineError(o.files.Each(ctx, r.volume(), paths, func(p string, in io.Reader) error {
-		err := o.keepFile(in, sums[path.Base(p)], maxPlugin)
+		err := o.keepFile(in, sums[strings.TrimPrefix(p, dir+"/")], maxPlugin)
 		if refused := (*core.RequestError)(nil); errors.As(err, &refused) {
 			return nil // not the file that was installed
 		}
@@ -622,16 +625,32 @@ func (a *attempt) writePlugins(ctx context.Context) error {
 	return a.save()
 }
 
+// jars lists the files in the folder of the plugins, and for a proxy also the
+// extensions of Geyser. The paths start in that folder.
+func (o *Ops) jars(ctx context.Context, r Record) ([]volume.File, error) {
+	dir := r.Spec.pluginDir()
+	res, err := o.files.Do(ctx, r.volume(), volume.Request{Op: "jars", Dir: dir}, nil)
+	if err != nil || !r.Spec.proxy() {
+		return res.Files, err
+	}
+	more, err := o.files.Do(ctx, r.volume(), volume.Request{Op: "jars", Dir: dir + "/" + geyserExtensions}, nil)
+	for _, f := range more.Files {
+		f.Path = geyserExtensions + "/" + f.Path
+		res.Files = append(res.Files, f)
+	}
+	return res.Files, err
+}
+
 // pluginRequest compares the wanted list with the folder. It never touches a
 // file that the platform did not install.
 func (o *Ops) pluginRequest(ctx context.Context, r Record, now, want PluginState) (volume.Request, error) {
 	dir := r.Spec.pluginDir()
-	res, err := o.files.Do(ctx, r.volume(), volume.Request{Op: "jars", Dir: dir}, nil)
+	files, err := o.jars(ctx, r)
 	if err != nil {
 		return volume.Request{}, engineError(err)
 	}
 	present := map[string]bool{}
-	for _, f := range res.Files {
+	for _, f := range files {
 		present[f.Path] = true
 	}
 	ours := map[string]PluginFile{} // by name on disk
@@ -647,8 +666,8 @@ func (o *Ops) pluginRequest(ctx context.Context, r Record, now, want PluginState
 	for _, p := range want.Files {
 		name := p.onDisk()
 		keep[name] = true
-		for _, n := range []string{p.FileName, p.FileName + ".disabled"} {
-			if present[n] && !owned(n) && !slices.ContainsFunc(now.Files, func(q PluginFile) bool { return q.FileName == p.FileName }) {
+		for _, n := range []string{p.file(), p.file() + ".disabled"} {
+			if present[n] && !owned(n) && !slices.ContainsFunc(now.Files, func(q PluginFile) bool { return q.file() == p.file() }) {
 				return req, core.Failf("plugin_file_conflict", "%s/%s already exists and was not installed by the platform", dir, n)
 			}
 		}

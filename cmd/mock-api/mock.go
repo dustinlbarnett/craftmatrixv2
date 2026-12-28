@@ -70,6 +70,7 @@ type mock struct {
 	image       map[string]string // instance id to an image that differs from the first one
 	updatesAt   string
 	updatesBusy bool
+	signedIn    bool                    // the account that shows a proxy to consoles
 	undoVersion map[string]func() []obj // batch id to the jobs that undo it
 	shared      map[string]*shared      // instance id to what the lists for all servers mean for it
 	sharing     map[string]*shared      // job id to the same
@@ -399,6 +400,7 @@ func (m *mock) controls() http.Handler {
 		m.share()
 		m.hostAlert(h)
 	})
+	handle("POST /__mock/console-account", func(obj, *http.Request) { m.signedIn = true })
 	handle("POST /__mock/schedules/{id}/run", func(_ obj, r *http.Request) { m.runSchedule(m.find("schedules", r.PathValue("id"))) })
 	return mux
 }

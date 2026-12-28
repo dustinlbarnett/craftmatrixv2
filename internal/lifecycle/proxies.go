@@ -52,6 +52,15 @@ func (s *Service) proxyView(ctx context.Context, q db.Querier, id string) (proxy
 	if v.Bedrock, err = bedrockOf(ctx, q, id); err != nil {
 		return v, err
 	}
+	if v.Bedrock != nil && s.Plugins != nil {
+		var volume string
+		if err := q.QueryRow(ctx, `SELECT volume_id FROM instances WHERE id = $1`, id).Scan(&volume); err != nil {
+			return v, err
+		}
+		if v.Bedrock.ConsolePlayers, err = s.Plugins.ForConsoles(ctx, q, volume); err != nil {
+			return v, err
+		}
+	}
 	// An address is matched again each time, because its host may have been
 	// added after the import.
 	v.Backends, err = collect[backend](ctx, q, `SELECT b.id, b.alias, b.default_order, b.server_id, b.outside_address, b.outside_port, h.id,

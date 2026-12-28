@@ -18,7 +18,7 @@ func (o *Ops) planDeploy(in request) (*core.Plan, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	if err := checkPluginList(in.Plugins); err != nil {
+	if err := checkPluginList(s, in.Plugins); err != nil {
 		return nil, err
 	}
 	for _, name := range slices.Concat(in.InitialWhitelist, in.InitialOperators) {

@@ -42,8 +42,11 @@ type PluginLists interface {
 	PrepareVersion(ctx context.Context, instanceID, version string, changes []PluginChange, userID string) (PluginJob, error)
 
 	// PrepareBedrock sends the plugins to the host with which Bedrock players
-	// can join a proxy. The job installs them, or removes them again.
-	PrepareBedrock(ctx context.Context, instanceID string, on bool, userID string) (PluginJob, error)
+	// can join a proxy, with consoles also the one that shows the proxy as the
+	// game of a friend. The job installs them, or removes them again.
+	PrepareBedrock(ctx context.Context, instanceID string, on, consoles bool, userID string) (PluginJob, error)
+	// ForConsoles says whether that last one is in use.
+	ForConsoles(ctx context.Context, q db.Querier, volumeID string) (bool, error)
 	// PutBack returns the job that brings back a list from Snapshot, or nil if
 	// it is in use.
 	PutBack(ctx context.Context, tx pgx.Tx, instanceID string, snapshot json.RawMessage) (*jobs.NewJob, error)
