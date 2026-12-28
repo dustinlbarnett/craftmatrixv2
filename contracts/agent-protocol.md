@@ -186,7 +186,7 @@ Bedrock servers run Mojang's own program. The host downloads it from Mojang when
 - **Backups.** `save hold` and `save query` list the files of the world with the length that is complete, and only that much is copied. `save resume` always follows.
 - **Not there:** plugins, proxies, imports and replacing the world. The agent refuses them with `invalid_request`.
 
-**Add-ons** are plain requests, like files. `uploadAddon` takes a `.mcaddon`, `.mcpack` or `.zip` file and puts its packs into the world. A pack with an id that the world has already replaces the old one. The running server keeps its files: a change writes new folders and the lists of the world, and the next start deletes what is no longer used. `turnOnBetaApis` changes `level.dat` at the next start, and nothing can turn it off again.
+**Add-ons** are plain requests, like files. `uploadAddon` takes a `.mcaddon`, `.mcpack` or `.zip` file and puts its packs into the world. A pack with an id that the world has already replaces the old one. The running server keeps its files: a change writes new folders and the lists of the world, and the next start deletes what is no longer used. `turnOnBetaApis` changes `level.dat` at the next start, and nothing can turn it off again. A new server can start with add-ons: `storeAddonFile` brings each file first, and `deploy` unpacks them into the new volume. The game makes `level.dat` only at its first start, so with `beta_apis` the deploy ends with one more restart.
 
 ### Forwarding support by server type
 

@@ -377,6 +377,20 @@ func extract(f *zip.File, to string) error {
 }
 
 // Bytes is the unpacked size.
+// Main is the pack that names the whole add-on. The behavior pack usually has
+// the better name.
+func (a *Addon) Main() Pack {
+	if at := slices.IndexFunc(a.Packs, func(p Pack) bool { return p.Kind == Behavior }); at > 0 {
+		return a.Packs[at]
+	}
+	return a.Packs[0]
+}
+
+// NeedsBeta reports whether a script needs the experiment Beta APIs.
+func (a *Addon) NeedsBeta() bool {
+	return slices.ContainsFunc(a.Packs, func(p Pack) bool { return p.Beta })
+}
+
 func (a *Addon) Bytes() int64 { return int64(a.bytes) }
 
 // WriteTar writes all packs, each into the folder that place returns, for the

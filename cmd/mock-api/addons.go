@@ -3,8 +3,11 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/url"
 	"slices"
 	"strings"
@@ -46,7 +49,18 @@ func (m *mock) addonHandlers(h map[string]handlerFunc) {
 			stop(400, "invalid_request", "The upload broke off")
 		}
 	})
-	h["installAddon"] = change(func(q *req, a *mocklog.Addons, running bool) {
+	// download is the file of a version in the mock catalog.
+	download := func(q *req) (string, []byte) {
+		if link, ok := q.in["url"].(string); ok {
+			u, err := url.Parse(link)
+			switch {
+			case err != nil || u.Scheme != "https":
+				stop(409, "link_refused", "Only links that begin with https:// work")
+			case strings.Contains(u.Host, "curseforge.com") || strings.Contains(u.Host, "mcpedl.com"):
+				stop(409, "link_refused", "CurseForge and MCPEDL do not allow programs to take files from their sites. Download the file there, and then upload it")
+			}
+			return "linked.mcaddon", catalogAddons[0].file()
+		}
 		x := m.findAddon(q.in["project_id"])
 		at := slices.IndexFunc(x.versions(), func(v obj) bool { return v["version_id"] == q.in["version_id"] })
 		if at < 0 {
@@ -59,10 +73,32 @@ func (m *mock) addonHandlers(h map[string]handlerFunc) {
 		if v["manual_url"] != nil {
 			stop(409, "plugin_manual_download", "The author of this add-on only allows downloads on CurseForge. Download it there, and then upload the file")
 		}
-		if err := a.Add(v["file_name"].(string), bytes.NewReader(x.file()), running); err != nil {
+		return v["file_name"].(string), x.file()
+	}
+	h["installAddon"] = change(func(q *req, a *mocklog.Addons, running bool) {
+		name, file := download(q)
+		if err := a.Add(name, bytes.NewReader(file), running); err != nil {
 			panic(err)
 		}
 	})
+	keep := func(name string, file []byte) any {
+		var a mocklog.Addons
+		if err := a.Add(name, bytes.NewReader(file), false); err != nil {
+			stop(409, "archive_invalid", err.Error())
+		}
+		hash := sha256.Sum256(file)
+		sum, x := hex.EncodeToString(hash[:]), a.View()["items"].([]map[string]any)[0]
+		m.newAddons[sum] = file
+		return obj{"sha256": sum, "file_name": name, "size_bytes": len(file), "name": x["name"], "version": x["version"], "needs_beta_apis": x["needs_beta_apis"]}
+	}
+	h["uploadAddonFile"] = func(q *req) any {
+		file, err := io.ReadAll(q.Body)
+		if err != nil {
+			stop(400, "invalid_request", "The upload broke off")
+		}
+		return keep(q.URL.Query().Get("file_name"), file)
+	}
+	h["fetchAddonFile"] = func(q *req) any { return keep(download(q)) }
 	h["searchAddons"] = func(q *req) any {
 		m.usable("curseforge")
 		items := []obj{}
@@ -88,6 +124,25 @@ func (m *mock) addonHandlers(h map[string]handlerFunc) {
 		}
 	})
 	h["turnOnBetaApis"] = change(func(_ *req, a *mocklog.Addons, running bool) { a.TurnOnBeta(running) })
+}
+
+// firstAddons gives a new server the add-ons of its request.
+func (m *mock) firstAddons(in, job obj, a *mocklog.Addons) {
+	list, _ := in["addons"].([]any)
+	if len(list) == 0 {
+		return
+	}
+	for _, x := range list {
+		f := x.(obj)
+		if err := a.Add(f["file_name"].(string), bytes.NewReader(m.newAddons[f["sha256"].(string)]), false); err != nil {
+			panic(err)
+		}
+	}
+	job["steps"] = slices.Insert(job["steps"].([]obj), 2, obj{"name": "unpack", "state": "pending", "message": nil})
+	if in["beta_apis"] == true {
+		a.TurnOnBeta(false)
+		job["steps"] = append(job["steps"].([]obj), obj{"name": "turn_on_beta_apis", "state": "pending", "message": nil})
+	}
 }
 
 // catalogAddon is an add-on in the mock catalog. Each has the same files.

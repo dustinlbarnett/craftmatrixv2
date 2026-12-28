@@ -153,6 +153,8 @@ type request struct {
 	InitialOperators []string       `json:"initial_operators"`
 	EULA             bool           `json:"eula_accepted"`
 	PackFiles        string         `json:"pack_files"`
+	Addons           []addonUpload  `json:"addons"`
+	BetaAPIs         bool           `json:"beta_apis"`
 	Warning          int            `json:"warning_seconds"`
 	Message          *string        `json:"message"`
 	Start            bool           `json:"start"`

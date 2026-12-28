@@ -61,16 +61,12 @@ func (a *Addons) Add(name string, body io.Reader, running bool) error {
 		return err
 	}
 	defer in.Close()
-	main, packs, beta := in.Packs[0], []map[string]any{}, false
+	main, packs := in.Main(), []map[string]any{}
 	for _, p := range in.Packs {
-		if p.Kind == addon.Behavior && main.Kind != addon.Behavior {
-			main = p
-		}
-		beta = beta || p.Beta
 		packs = append(packs, map[string]any{"id": p.ID, "name": p.Name, "type": p.Kind, "version": addon.VersionText(p.Version)})
 	}
 	item := map[string]any{"id": in.Packs[0].ID, "name": main.Name, "description": main.Description, "version": addon.VersionText(main.Version), "file_name": name,
-		"enabled": true, "packs": packs, "needs_beta_apis": beta, "missing_packs": 0}
+		"enabled": true, "packs": packs, "needs_beta_apis": in.NeedsBeta(), "missing_packs": 0}
 	if old := a.find(item["id"].(string)); old != nil {
 		item["enabled"] = old["enabled"]
 		a.Remove(item["id"].(string), running)

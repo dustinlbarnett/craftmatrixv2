@@ -178,12 +178,9 @@ func (s *Service) uploadAddon(q *httpapi.Request) (any, error) {
 		Write(context.WithoutCancel(q.Context()), s.Pool)
 }
 
-// installAddon downloads an add-on from CurseForge and sends it to the host.
+// installAddon downloads an add-on and sends it to the host.
 func (s *Service) installAddon(q *httpapi.Request) (any, error) {
-	var in struct {
-		ProjectID string `json:"project_id"`
-		VersionID string `json:"version_id"`
-	}
+	var in AddonDownload
 	if err := q.Bind(&in); err != nil {
 		return nil, err
 	}
@@ -194,7 +191,7 @@ func (s *Service) installAddon(q *httpapi.Request) (any, error) {
 	if s.Addons == nil {
 		return nil, httpapi.Conflict("source_unavailable", "Add-ons cannot be downloaded here")
 	}
-	path, name, err := s.Addons.FetchAddon(q.Context(), in.ProjectID, in.VersionID)
+	path, name, err := s.Addons.FetchAddon(q.Context(), in)
 	if err != nil {
 		return nil, err
 	}
@@ -212,8 +209,13 @@ func (s *Service) installAddon(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return out, audit.By(q, audit.Succeeded).On("instance", i.ID, i.Name).With("source", "curseforge").With("project_id", in.ProjectID).With("version_id", in.VersionID).
-		With("file_name", name).With("size_bytes", info.Size()).Write(context.WithoutCancel(q.Context()), s.Pool)
+	e := audit.By(q, audit.Succeeded).On("instance", i.ID, i.Name).With("file_name", name).With("size_bytes", info.Size())
+	if u, err := url.Parse(strings.TrimSpace(in.URL)); in.URL != "" && err == nil {
+		e = e.With("source", u.Hostname()) // the rest of a link can hold a secret
+	} else {
+		e = e.With("source", "curseforge").With("project_id", in.ProjectID).With("version_id", in.VersionID)
+	}
+	return out, e.Write(context.WithoutCancel(q.Context()), s.Pool)
 }
 
 // sendAddon returns the add-ons that the server has then.

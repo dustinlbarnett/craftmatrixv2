@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"craftmatrix/internal/jobs"
 	"craftmatrix/internal/platform/apitest"
 	"craftmatrix/internal/platform/httpapi"
 )
@@ -33,20 +36,67 @@ func addonFile(t *testing.T) []byte {
 
 // fakeAddons stands in for CurseForge.
 type fakeAddons struct {
-	t    *testing.T
-	path string
-	err  error
+	t      *testing.T
+	path   string
+	err    error
+	agents jobs.Agents
 }
 
-func (a *fakeAddons) FetchAddon(_ context.Context, project, version string) (string, string, error) {
+func (a *fakeAddons) FetchAddon(_ context.Context, from AddonDownload) (string, string, error) {
 	if a.err != nil {
 		return "", "", a.err
 	}
-	if project != "70" || version != "7001" {
-		a.t.Error("asked for", project, version)
+	if from != (AddonDownload{ProjectID: "70", VersionID: "7001"}) && from != (AddonDownload{URL: "https://example.com/x?key=secret"}) {
+		a.t.Error("asked for", from)
 	}
 	a.path = filepath.Join(a.t.TempDir(), "file")
 	return a.path, "dragons.mcaddon", os.WriteFile(a.path, addonFile(a.t), 0o600)
+}
+
+func (a *fakeAddons) CheckAddons([]AddonFile) error { return a.err }
+
+// SendAddons does what M9 does with files that it keeps.
+func (a *fakeAddons) SendAddons(ctx context.Context, hostID string, files []AddonFile) error {
+	c, err := a.agents.Client(ctx, hostID)
+	if err != nil {
+		return err
+	}
+	res, err := c.Send(ctx, "PUT", "/addon-files/"+files[0].SHA256, bytes.NewReader(addonFile(a.t)), http.Header{"Content-Type": {"application/octet-stream"}})
+	if err == nil {
+		res.Body.Close()
+	}
+	return err
+}
+
+func TestNewBedrockWithAddons(t *testing.T) {
+	f := setup(t)
+	f.Versions = &fakeVersions{}
+	host, _ := f.host(t, "one", "10.0.0.1")
+	hash := sha256.Sum256(addonFile(t))
+	with := func(template string, more obj) obj {
+		b := f.body("pocket", template, host, direct(19132))
+		b["addons"] = []obj{{"sha256": hex.EncodeToString(hash[:]), "file_name": "dragons.mcaddon"}}
+		for k, v := range more {
+			b[k] = v
+		}
+		return b
+	}
+	f.Fails(t, "source_unavailable", "POST", "/instances", with(f.bedrock, nil))
+	files := &fakeAddons{t: t, agents: f.Agents}
+	f.Addons = files
+	f.Fails(t, "unsupported_software", "POST", "/instances", with(f.paper, nil))
+	f.Fails(t, "invalid_request", "POST", "/instances", with(f.bedrock, obj{"addons": []obj{}, "beta_apis": true}))
+	f.Fails(t, "invalid_request", "POST", "/instances", with(f.bedrock, obj{"volume_id": host}))
+	files.err = httpapi.Conflict("wrong_state", "It is gone")
+	f.Fails(t, "wrong_state", "POST", "/instances", with(f.bedrock, nil))
+	files.err = nil
+	out := f.Must(t, "POST", "/instances", with(f.bedrock, obj{"beta_apis": true}))
+	equal(t, "job", f.job(t, out["job"]), "succeeded")
+	id := out["instance"].(obj)["id"].(string)
+	f.waitState(t, id, "running")
+	list := f.Must(t, "GET", "/instances/"+id+"/addons", nil)
+	item := list["items"].([]any)[0].(obj)
+	equal(t, "add-ons", fmt.Sprint(item["name"], item["enabled"], item["file_name"], list["beta_apis"], list["restart_needed"]), "Dragonstruedragons.mcaddononfalse")
 }
 
 func TestBedrock(t *testing.T) {
@@ -116,6 +166,9 @@ func TestBedrock(t *testing.T) {
 	f.Addons = files
 	pick := obj{"project_id": "70", "version_id": "7001"}
 	equal(t, "from CurseForge", len(f.Must(t, "POST", path+"/addon-downloads", pick)["items"].([]any)), 1)
+	f.Must(t, "POST", path+"/addon-downloads", obj{"url": "https://example.com/x?key=secret"})
+	equal(t, "link in the audit log", f.sql(t, `SELECT details ->> 'source' FROM audit_events WHERE action = 'installAddon' AND details::text NOT LIKE '%secret%' ORDER BY id DESC LIMIT 1`), "example.com")
+	f.Fails(t, "invalid_request", "POST", path+"/addon-downloads", obj{"url": "https://example.com/", "project_id": "70"})
 	files.err = httpapi.Conflict("plugin_manual_download", "Get it there")
 	f.Fails(t, "plugin_manual_download", "POST", path+"/addon-downloads", pick)
 	f.Fails(t, "wrong_state", "POST", "/instances/"+proxy+"/addon-downloads", pick)
@@ -132,7 +185,7 @@ func TestBedrock(t *testing.T) {
 	equal(t, "after the restart", fmt.Sprint(out["beta_apis"], out["restart_needed"]), "onfalse")
 	equal(t, "removed", len(f.Must(t, "DELETE", path+"/addons/"+item["id"].(string), nil)["items"].([]any)), 0)
 	f.Fails(t, "wrong_state", "GET", "/instances/"+proxy+"/addons", nil)
-	equal(t, "audit", f.sql(t, `SELECT string_agg(action, ' ' ORDER BY id) FROM audit_events WHERE action ILIKE '%addon%' OR action = 'turnOnBetaApis'`), "uploadAddon installAddon updateAddon turnOnBetaApis removeAddon")
+	equal(t, "audit", f.sql(t, `SELECT string_agg(action, ' ' ORDER BY id) FROM audit_events WHERE action ILIKE '%addon%' OR action = 'turnOnBetaApis'`), "uploadAddon installAddon installAddon updateAddon turnOnBetaApis removeAddon")
 
 	// A new version, for a server that was made with an older one.
 	f.exec(t, `UPDATE instances SET minecraft_version = '1.26.60.3' WHERE id = $1`, id)

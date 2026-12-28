@@ -53,27 +53,28 @@ type upload struct {
 }
 
 type mock struct {
-	mu        sync.Mutex
-	hostID    string
-	step      time.Duration
-	network   any           // revision of the host list
-	agent     *enroll.Agent // nil in plain HTTP mode
-	instances map[string]*instance
-	volumes   map[string]bool
-	ops       map[string]*operation
-	uploads   map[string]*upload
-	logged    map[string]bool   // instances that ever ran, also removed ones
-	backups   map[string]obj    // what a restore brings back
-	files     map[string]bool   // SHA-256 of stored plugin files
-	failNext  map[string]string // action to error code
-	offline   time.Time
-	version   string
-	update    any // the last update of the agent
+	mu         sync.Mutex
+	hostID     string
+	step       time.Duration
+	network    any           // revision of the host list
+	agent      *enroll.Agent // nil in plain HTTP mode
+	instances  map[string]*instance
+	volumes    map[string]bool
+	ops        map[string]*operation
+	uploads    map[string]*upload
+	logged     map[string]bool   // instances that ever ran, also removed ones
+	backups    map[string]obj    // what a restore brings back
+	files      map[string]bool   // SHA-256 of stored plugin files
+	addonFiles map[string][]byte // by SHA-256
+	failNext   map[string]string // action to error code
+	offline    time.Time
+	version    string
+	update     any // the last update of the agent
 }
 
 func newMock(hostID string, step time.Duration) *mock {
 	return &mock{hostID: hostID, step: step, version: "0.1.0-mock", instances: map[string]*instance{}, volumes: map[string]bool{},
-		ops: map[string]*operation{}, uploads: map[string]*upload{}, files: map[string]bool{}, backups: map[string]obj{}, logged: map[string]bool{hostID: true}, failNext: map[string]string{}}
+		ops: map[string]*operation{}, uploads: map[string]*upload{}, files: map[string]bool{}, addonFiles: map[string][]byte{}, backups: map[string]obj{}, logged: map[string]bool{hostID: true}, failNext: map[string]string{}}
 }
 
 var steps = map[string][]string{
@@ -167,6 +168,12 @@ func (m *mock) handler() (http.Handler, error) {
 	mux.HandleFunc("GET /v1/instances/{id}/plugin-files", lock(m.pluginFiles))
 	mux.HandleFunc("PUT /v1/plugin-files/{sha256}", lock(m.storePluginFile))
 	mux.HandleFunc("PUT /v1/pack-files/{sha256}", lock(m.storePluginFile))
+	mux.HandleFunc("PUT /v1/addon-files/{sha256}", lock(func(w http.ResponseWriter, r *http.Request) {
+		var file bytes.Buffer
+		r.Body = io.NopCloser(io.TeeReader(r.Body, &file))
+		m.storePluginFile(w, r)
+		m.addonFiles[r.PathValue("sha256")] = file.Bytes()
+	}))
 	mux.HandleFunc("DELETE /v1/backups/{id}", lock(func(w http.ResponseWriter, r *http.Request) {
 		delete(m.backups, r.PathValue("id"))
 		w.WriteHeader(204)
@@ -397,6 +404,11 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 		if pack, ok := in["pack_files"].(string); ok && !m.files[pack] {
 			code = "plugin_file_missing"
 		}
+		for _, a := range objects(in["addons"]) {
+			if m.addonFiles[a["sha256"].(string)] == nil {
+				code = "plugin_file_missing"
+			}
+		}
 		if action == "import" {
 			if u := m.uploads[in["upload_id"].(string)]; u == nil || u.view["state"] != "ready" {
 				code = "archive_invalid"
@@ -428,8 +440,11 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 
 	stopped := inst != nil && inst.State == "stopped"
 	names := slices.Clone(steps[action])
-	if in["pack_files"] != nil {
+	if in["pack_files"] != nil || in["addons"] != nil {
 		names = slices.Insert(names, 2, "unpack")
+	}
+	if in["beta_apis"] == true {
+		names = append(names, "turn_on_beta_apis")
 	}
 	if action == "sync_plugins" && stopped {
 		names = append(names, "write_plugins")
@@ -637,6 +652,12 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 			return slices.ContainsFunc(list, func(s any) bool { return s.(obj)["name"] == name && s.(obj)["state"] == "succeeded" })
 		}
 		if inst != nil && did("start") {
+			for _, a := range objects(in["addons"]) {
+				_ = inst.Addons.Add(a["file_name"].(string), bytes.NewReader(m.addonFiles[a["sha256"].(string)]), false)
+			}
+			if in["beta_apis"] == true {
+				inst.Addons.TurnOnBeta(false)
+			}
 			inst.Addons.Started()
 			installSoftware(inst, action == "deploy" || action == "import")
 		}
@@ -1068,4 +1089,13 @@ func fetchCopy(url string) bool {
 	defer in.Close()
 	b, err := io.ReadAll(in)
 	return err == nil && bytes.Equal(b, mocklog.ArchiveFile())
+}
+
+// objects are the entries of a list in a request, which may be missing.
+func objects(list any) (out []obj) {
+	all, _ := list.([]any)
+	for _, x := range all {
+		out = append(out, x.(obj))
+	}
+	return out
 }

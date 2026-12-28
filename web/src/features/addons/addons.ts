@@ -32,5 +32,21 @@ export function firstFile<T extends Pick<Version, "channel" | "manual_url" | "pr
   return usable.find((v) => v.channel === "release" && !v.manual_url) ?? usable.find((v) => !v.manual_url) ?? usable[0];
 }
 
-/** A site with many add-ons. Its terms forbid programs to read it, so people go there themselves. */
+/** Sites with many add-ons. Their terms forbid programs to read them, so people go there themselves. */
 export const mcpedl = "https://mcpedl.com/addons/";
+export const curseforge = "https://www.curseforge.com/minecraft-bedrock/addons";
+
+/** What is wrong with a link to an add-on. The control plane checks the rest. */
+export function linkProblem(link: string): string | null {
+  const text = link.trim();
+  if (!text) return null;
+  const url = URL.canParse(text) ? new URL(text) : null;
+  if (url?.protocol !== "https:") return "Enter a link that begins with https://";
+  const site = /(^|\.)(curseforge\.com|forgecdn\.net|mcpedl\.com|overwolf\.com)$/.exec(url.hostname);
+  // The page of an add-on works through the API of CurseForge.
+  return site && !(/^(www\.)?curseforge\.com$/.test(url.hostname) && url.pathname.startsWith("/minecraft-bedrock/addons/"))
+    ? "This site does not let programs take its files. Download the file there, and then upload it." : null;
+}
+
+/** The form for a new Bedrock server. */
+export const newBedrock = "/deploy?software=bedrock";

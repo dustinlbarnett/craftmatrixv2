@@ -447,6 +447,54 @@ func (o *Ops) addAddon(r *http.Request, i Record) (any, error) {
 	})
 }
 
+// addonUpload is a file that was sent before the deployment.
+type addonUpload struct {
+	FileName string `json:"file_name"`
+	SHA256   string `json:"sha256"`
+}
+
+// firstAddons puts add-ons into the volume of a new server, which makes its
+// world around them when it starts.
+func (o *Ops) firstAddons(ctx context.Context, r Record, files []addonUpload, beta bool) error {
+	dir, err := os.MkdirTemp(o.store.dir, "addon-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	w, now := &world{lists: map[string][]json.RawMessage{}}, time.Now()
+	for n, f := range files {
+		if err := func() error {
+			a, err := addon.Open(o.pluginPath(f.SHA256), dir)
+			if err != nil {
+				return err
+			}
+			defer a.Close()
+			// Each has another time, because it is in the names of the folders.
+			place, _ := w.add(a, f.FileName, now.Add(time.Duration(n)*time.Millisecond))
+			return o.putFiles(ctx, r, func(to io.Writer) error {
+				err := a.WriteTar(to, volume.ServerID, place)
+				return addonFailure(f.FileName, err)
+			})
+		}(); err != nil {
+			return addonFailure(f.FileName, err)
+		}
+	}
+	w.record.BetaAPIs = beta
+	edits, err := w.edits(now)
+	if err != nil {
+		return err
+	}
+	return o.applyEdits(ctx, r.volume(), edits)
+}
+
+// addonFailure names the file in the error of a job.
+func addonFailure(name string, err error) error {
+	if e := addon.Invalid(""); errors.As(err, &e) {
+		return core.Failf("archive_invalid", "%s: %s", name, string(e))
+	}
+	return err
+}
+
 // dropUploads deletes what an agent that was stopped midway left of an upload.
 func (o *Ops) dropUploads() error {
 	list, err := filepath.Glob(filepath.Join(o.store.dir, "addon-*"))

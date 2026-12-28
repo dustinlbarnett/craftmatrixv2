@@ -2,13 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
-import { Button, ConfirmDialog, DataTable, EmptyState, FileField, Form, FormActions, IconButton, LinkButton, Notice, Section, Stack, Status, SwitchField, Text, TextLink } from "@/components";
+import { Button, ConfirmDialog, DataTable, EmptyState, FileField, Form, FormActions, IconButton, LinkButton, Notice, Section, Stack, Status, SwitchField, Text, TextField } from "@/components";
 import { count } from "@/lib/format";
 import { asFile } from "../packs/files";
 import { RestartButton } from "../packs/parts";
 import { QueryView } from "../QueryView";
 import { useServer } from "../servers/ServerPage";
-import { fileProblem, largest, mcpedl, namesOf, needBeta } from "./addons";
+import { linkHint, Sites } from "./AddonFields";
+import { fileProblem, largest, linkProblem, namesOf, needBeta } from "./addons";
 
 type Addon = Schema["Addon"];
 
@@ -19,6 +20,7 @@ function useAddons() {
   const changes = [["instance", server.id]];
   return {
     upload: useAction((file: File) => call(api.POST("/instances/{id}/addons", { params: { path: at, query: { file_name: file.name } }, ...asFile(file) })), { quiet: true, changes, done: `Add-on added${later}` }),
+    fetch: useAction((url: string) => call(api.POST("/instances/{id}/addon-downloads", { params: { path: at }, body: { url } })), { quiet: true, changes, done: `Add-on added${later}` }),
     turn: useAction(({ id, enabled }: { id: string; enabled: boolean }) => call(api.PUT("/instances/{id}/addons/{addon_id}", { params: { path: { ...at, addon_id: id } }, body: { enabled } })), {
       changes, done: (_, { enabled }) => `Add-on turned ${enabled ? "on" : "off"}${later}`,
     }),
@@ -38,6 +40,7 @@ export function AddonsTab() {
           {data.restart_needed && <Notice title="Changes are waiting for the next restart" actions={<RestartButton />}>The server still runs with the add-ons that it started with.</Notice>}
           <Installed data={data} />
           {admin && <Upload />}
+          {admin && <FromLink />}
           <Beta data={data} />
         </Stack>
       )}
@@ -99,11 +102,27 @@ function Upload() {
   const [file, setFile] = useState<File | null>(null);
   const problem = file && fileProblem(file);
   return (
-    <Section title="Upload an add-on" description={<>For a file from another site, such as <TextLink to={mcpedl}>MCPEDL</TextLink>, or one of your own. A newer version of an add-on replaces the old one. Only use files you trust.</>}>
+    <Section title="Upload an add-on" description={<>For a file from another site, such as <Sites />, or one of your own. A newer version of an add-on replaces the old one. Only use files you trust.</>}>
       <Form onSubmit={() => upload.mutate(file!, { onSuccess: () => setFile(null) })}>
         <FileField label="File" accept=".mcaddon,.mcpack,.zip" file={file} onChange={setFile} hint={`A .mcaddon, .mcpack or .zip file up to ${largest} MB. Players get what they need when they join`} />
         {(problem || upload.error) && <Notice tone="bad">{problem ?? messageOf(upload.error)}</Notice>}
         <FormActions><Button submit icon="import" disabled={!file || Boolean(problem) || server.active_job_id !== null} busy={upload.isPending}>Upload and add</Button></FormActions>
+      </Form>
+    </Section>
+  );
+}
+
+function FromLink() {
+  const server = useServer();
+  const { fetch } = useAddons();
+  const [link, setLink] = useState("");
+  const problem = linkProblem(link);
+  return (
+    <Section title="Add from a link" description="CraftMatrix downloads the file for you. The page of an add-on on CurseForge works too, if your API key can search there.">
+      <Form onSubmit={() => fetch.mutate(link.trim(), { onSuccess: () => setLink("") })}>
+        <TextField label="Link" value={link} onChange={setLink} error={problem} hint={linkHint} placeholder="https://" maxLength={2000} disabled={fetch.isPending} required />
+        {fetch.error && <Notice tone="bad">{messageOf(fetch.error)}</Notice>}
+        <FormActions><Button submit icon="import" disabled={!link.trim() || problem !== null || server.active_job_id !== null} busy={fetch.isPending}>Add from link</Button></FormActions>
       </Form>
     </Section>
   );

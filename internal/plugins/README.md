@@ -92,7 +92,7 @@ The check before a change of the Minecraft version covers plugins and mods, not 
 
 `worlds.go` searches the worlds of CurseForge, and downloads one for the module of imports, which does the rest. Neither Hangar nor Modrinth has worlds. A file that is no `.zip` or `.tar.gz`, or is over 4 GB, is listed with the reason. The versions that an author names are only a hint, because the world itself says which one saved it.
 
-`addons.go` does the same with add-ons for Bedrock servers, and `installAddon` of the lifecycle module sends the file to the host. For CurseForge, Bedrock is a game of its own (78022), and add-ons are its class 4984. A search takes no version, because CurseForge names those of Bedrock in several ways, such as 26.70 for 1.26.70.
+`addons.go` does the same with add-ons for Bedrock servers, and `installAddon` of the lifecycle module sends the file to the host. For CurseForge, Bedrock is a game of its own (78022), and add-ons are its class 4984. `addon-files` and `addon-file-downloads` keep a checked add-on for a day under its SHA-256, and a new server takes it from there (`CheckAddons`, `SendAddons`). A search takes no version, because CurseForge names those of Bedrock in several ways, such as 26.70 for 1.26.70.
 
 ## The three sites
 
@@ -105,6 +105,10 @@ The check before a change of the Minecraft version covers plugins and mods, not 
 - All three stop for as long as a site asks with 429, `Retry-After` or `X-Ratelimit-Reset`.
 - The CurseForge terms do not allow storing its data. The database and the audit log hold only ids, the file name and the checksum. Names are asked for again each time.
 - The CurseForge key is encrypted in the database and only goes to CurseForge addresses.
+
+## Links from people
+
+`link.go` downloads an add-on from an address that an Admin gives. It must not lead into the network of the control plane, so the check is on the address that is really connected to, after each DNS lookup and each of at most five redirects: only public addresses, only `https` and only port 443. It uses no proxy, because a proxy would connect in its place. The sites of CurseForge and MCPEDL are refused, as their terms forbid programs to read them. Only the page of an add-on on CurseForge works, because its name can be looked up through the API with a key that can search. The audit log gets the host of a link and not the rest, which can hold a secret.
 
 ## Tests
 

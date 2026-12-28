@@ -31,8 +31,11 @@ type params struct {
 	Whitelist    []string `json:"initial_whitelist,omitempty"`
 	Operators    []string `json:"initial_operators,omitempty"`
 	UploadID     string   `json:"upload_id,omitempty"`
-	World        *string  `json:"world,omitempty"`
-	Join         *join    `json:"join,omitempty"`
+	// For a Bedrock server
+	Addons   []AddonFile `json:"addons,omitempty"`
+	BetaAPIs bool        `json:"beta_apis,omitempty"`
+	World    *string     `json:"world,omitempty"`
+	Join     *join       `json:"join,omitempty"`
 
 	// manage_players. Shared is set if it is for the lists of all servers.
 	Changes []playerChange `json:"changes,omitempty"`
@@ -80,8 +83,8 @@ func (s *Service) registerJobs() {
 		"replace_world":      requestWorld,
 	} {
 		var prepare func(context.Context, jobs.Job, func(string)) error
-		if name == "deploy" && s.Modpacks != nil {
-			prepare = s.Modpacks.Prepare
+		if name == "deploy" {
+			prepare = s.prepareDeploy
 		}
 		s.Runner.Register(name, jobs.Action{
 			Prepare: prepare,
@@ -173,6 +176,21 @@ func (s *Service) requestProxy(ctx context.Context, q db.Querier, j jobs.Job, p 
 	return s.proxyRequest(ctx, q, *j.InstanceID, p.ProxyRevision, p.Without)
 }
 
+// prepareDeploy sends the files that a new server starts with to its host.
+func (s *Service) prepareDeploy(ctx context.Context, j jobs.Job, note func(string)) error {
+	p, err := decode[params](j.Params)
+	if err != nil {
+		return err
+	}
+	if len(p.Addons) > 0 {
+		return s.Addons.SendAddons(ctx, j.HostID, p.Addons)
+	}
+	if s.Modpacks == nil {
+		return nil
+	}
+	return s.Modpacks.Prepare(ctx, j, note)
+}
+
 func (s *Service) requestCreate(ctx context.Context, q db.Querier, j jobs.Job, p params) (any, error) {
 	var proxy *string
 	if p.Join != nil {
@@ -208,6 +226,9 @@ func (s *Service) requestCreate(ctx context.Context, q db.Querier, j jobs.Job, p
 		if files != "" && p.CreateVolume {
 			body["pack_files"] = files
 		}
+	}
+	if len(p.Addons) > 0 {
+		body["addons"], body["beta_apis"] = p.Addons, p.BetaAPIs
 	}
 	if len(p.Whitelist) > 0 {
 		body["initial_whitelist"] = p.Whitelist

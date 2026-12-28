@@ -548,7 +548,18 @@ func (m *mock) handlers() map[string]handlerFunc {
 	h["deployInstance"] = func(q *req) any {
 		id, ok := q.in["volume_id"].(string)
 		if !ok {
-			return m.create(q, q.in["host_id"].(string), "deploy", "new", nil)
+			list, _ := q.in["addons"].([]any)
+			for _, a := range list {
+				if m.newAddons[a.(obj)["sha256"].(string)] == nil {
+					stop(409, "wrong_state", a.(obj)["file_name"].(string)+" is no longer here, because files are only kept for a day. Choose it again")
+				}
+			}
+			if len(list) > 0 && m.find("templates", q.in["template_id"].(string))["software"] != "bedrock" {
+				stop(409, "unsupported_software", "Only Bedrock servers have add-ons")
+			}
+			out := m.create(q, q.in["host_id"].(string), "deploy", "new", nil)
+			m.firstAddons(q.in, out["job"].(obj), m.addons[out["instance"].(obj)["id"].(string)])
+			return out
 		}
 		v, tpl := m.find("volumes", id), m.find("templates", q.in["template_id"].(string))
 		if v["state"] != "retained" || v["host_id"] != q.in["host_id"] {

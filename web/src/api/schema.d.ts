@@ -850,8 +850,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Add an add-on from CurseForge
-         * @description Downloads a file from `listAddonVersions` and then does the same as
+         * Add an add-on from CurseForge or from a link
+         * @description Downloads a file from `listAddonVersions` or a link, and then does the same as
          *     `uploadAddon`. It answers when the add-on is in the world. Fails with
          *     `plugin_manual_download` if its author does not let the platform download it.
          */
@@ -2087,6 +2087,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/addon-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload an add-on of up to 250 MB for a new Bedrock server
+         * @description Read and kept for 24 hours. `deployInstance` takes it as one of `addons`.
+         *     Fails with `archive_invalid` if the file is not an add-on.
+         */
+        post: operations["uploadAddonFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/addon-file-downloads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get an add-on from CurseForge or a link for a new Bedrock server
+         * @description Downloads a file from `listAddonVersions` or a link, and then does the same as
+         *     `uploadAddonFile`. Fails with `plugin_manual_download` if its author does
+         *     not let the platform download it.
+         */
+        post: operations["fetchAddonFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/plugin-pictures": {
         parameters: {
             query?: never;
@@ -2542,7 +2585,7 @@ export interface components {
              * @description Stable value for program logic
              * @enum {string}
              */
-            code: "invalid_request" | "unauthenticated" | "mfa_required" | "forbidden" | "csrf_failed" | "not_found" | "conflict" | "name_taken" | "in_use" | "instance_busy" | "wrong_state" | "host_offline" | "host_not_empty" | "insufficient_capacity" | "port_unavailable" | "unsupported_software" | "already_behind_proxy" | "eula_not_accepted" | "world_upgrade_not_confirmed" | "world_downgrade" | "forwarding_change_not_confirmed" | "confirmation_mismatch" | "last_admin" | "too_large" | "offset_mismatch" | "enrollment_failed" | "agent_unreachable" | "agent_outdated" | "stale_revision" | "locked_setting" | "file_not_allowed" | "plugin_incompatible" | "missing_dependency" | "plugin_locked" | "plugin_manual_download" | "download_mismatch" | "archive_invalid" | "source_unavailable" | "source_key_missing" | "source_key_rejected" | "storage_refused" | "alert_not_sent" | "rate_limited" | "internal";
+            code: "invalid_request" | "unauthenticated" | "mfa_required" | "forbidden" | "csrf_failed" | "not_found" | "conflict" | "name_taken" | "in_use" | "instance_busy" | "wrong_state" | "host_offline" | "host_not_empty" | "insufficient_capacity" | "port_unavailable" | "unsupported_software" | "already_behind_proxy" | "eula_not_accepted" | "world_upgrade_not_confirmed" | "world_downgrade" | "forwarding_change_not_confirmed" | "confirmation_mismatch" | "last_admin" | "too_large" | "offset_mismatch" | "enrollment_failed" | "agent_unreachable" | "agent_outdated" | "stale_revision" | "locked_setting" | "file_not_allowed" | "plugin_incompatible" | "missing_dependency" | "plugin_locked" | "plugin_manual_download" | "download_mismatch" | "archive_invalid" | "link_refused" | "source_unavailable" | "source_key_missing" | "source_key_rejected" | "storage_refused" | "alert_not_sent" | "rate_limited" | "internal";
             /** @description Plain text that can be shown to the user */
             message: string;
             details?: {
@@ -3171,6 +3214,13 @@ export interface components {
             /** @default false */
             accept_world_upgrade?: boolean;
             proxy?: components["schemas"]["ProxyJoin"];
+            /** @description Files from `uploadAddonFile` or `fetchAddonFile`, for a Bedrock server without `volume_id`. The new world has them from its first start on */
+            addons?: components["schemas"]["AddonFileRef"][];
+            /**
+             * @description Also turns on the experiment Beta APIs, for good. Only with `addons`
+             * @default false
+             */
+            beta_apis?: boolean;
         };
         ImportDeploy: {
             name: components["schemas"]["InstanceName"];
@@ -4384,9 +4434,34 @@ export interface components {
         AddonVersionList: {
             items: components["schemas"]["AddonVersion"][];
         };
-        AddonDownload: {
+        AddonFile: {
+            sha256: string;
+            file_name: string;
+            /** Format: int64 */
+            size_bytes: number;
+            name: string;
+            version: string;
+            needs_beta_apis: boolean;
+        };
+        AddonFileRef: {
+            sha256: string;
+            file_name: string;
+        };
+        /** @description A file on CurseForge, or a link */
+        AddonDownload: components["schemas"]["AddonVersionRef"] | components["schemas"]["AddonLink"];
+        AddonVersionRef: {
             project_id: string;
             version_id: string;
+        };
+        AddonLink: {
+            /**
+             * @description Leads to the file itself on the internet, with https. The page of an
+             *     add-on on CurseForge works too, through its API, which needs a key.
+             *     Other addresses of CurseForge and MCPEDL fail with `link_refused`,
+             *     because their terms forbid programs to read them. So do addresses in
+             *     private networks.
+             */
+            url: string;
         };
         WorldVersionList: {
             items: components["schemas"]["WorldVersion"][];
@@ -7735,6 +7810,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonVersionList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    uploadAddonFile: {
+        parameters: {
+            query: {
+                file_name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Stored */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonFile"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    fetchAddonFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonDownload"];
+            };
+        };
+        responses: {
+            /** @description Stored */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonFile"];
                 };
             };
             default: components["responses"]["Error"];
