@@ -31,3 +31,6 @@ export function firstFile<T extends Pick<Version, "channel" | "manual_url" | "pr
   const usable = versions.filter((v) => !v.problem);
   return usable.find((v) => v.channel === "release" && !v.manual_url) ?? usable.find((v) => !v.manual_url) ?? usable[0];
 }
+
+/** A site with many add-ons. Its terms forbid programs to read it, so people go there themselves. */
+export const mcpedl = "https://mcpedl.com/addons/";

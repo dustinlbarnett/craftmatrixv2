@@ -2,13 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
-import { Button, ConfirmDialog, DataTable, EmptyState, FileField, Form, FormActions, IconButton, LinkButton, Notice, Section, Stack, Status, SwitchField, Text } from "@/components";
+import { Button, ConfirmDialog, DataTable, EmptyState, FileField, Form, FormActions, IconButton, LinkButton, Notice, Section, Stack, Status, SwitchField, Text, TextLink } from "@/components";
 import { count } from "@/lib/format";
 import { asFile } from "../packs/files";
 import { RestartButton } from "../packs/parts";
 import { QueryView } from "../QueryView";
 import { useServer } from "../servers/ServerPage";
-import { fileProblem, largest, namesOf, needBeta } from "./addons";
+import { fileProblem, largest, mcpedl, namesOf, needBeta } from "./addons";
 
 type Addon = Schema["Addon"];
 
@@ -99,7 +99,7 @@ function Upload() {
   const [file, setFile] = useState<File | null>(null);
   const problem = file && fileProblem(file);
   return (
-    <Section title="Upload an add-on" description="For a file from another site or one of your own. A newer version of an add-on replaces the old one. Only use files you trust.">
+    <Section title="Upload an add-on" description={<>For a file from another site, such as <TextLink to={mcpedl}>MCPEDL</TextLink>, or one of your own. A newer version of an add-on replaces the old one. Only use files you trust.</>}>
       <Form onSubmit={() => upload.mutate(file!, { onSuccess: () => setFile(null) })}>
         <FileField label="File" accept=".mcaddon,.mcpack,.zip" file={file} onChange={setFile} hint={`A .mcaddon, .mcpack or .zip file up to ${largest} MB. Players get what they need when they join`} />
         {(problem || upload.error) && <Notice tone="bad">{problem ?? messageOf(upload.error)}</Notice>}
