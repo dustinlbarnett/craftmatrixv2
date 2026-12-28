@@ -29,6 +29,9 @@ const categories = Object.keys(categoryNames) as Category[];
 const needsKey = (error: unknown) => codeOf(error) === "source_key_missing" || codeOf(error) === "source_key_rejected";
 
 /** What to look for. Without `content` it is what the software of the server runs. */
+/** What CurseForge calls them in its addresses. */
+const classes = { plugin: "bukkit-plugins", mod: "mc-mods", "data pack": "data-packs", "resource pack": "texture-packs" };
+
 export type Wanted = { kind: "plugin" | "mod" | "data pack" | "resource pack"; content?: Schema["PackKind"] };
 type FindProps = Wanted & {
   installed: { source: Schema["PluginOrigin"] | null; project_id: string | null }[];
@@ -63,7 +66,7 @@ export function FindPlugins({ kind, content, installed, add }: FindProps) {
     ...(search.q ? [{ value: "relevance" as const, label: "Best match" }] : []), { value: "downloads", label: "Most downloaded" }, { value: "updated", label: "Last updated" },
   ];
   // Whoever does not want CurseForge should not get a warning on every visit.
-  const quiet = !search.q && sources.includes("curseforge") && unavailable.some((u) => u.reason === "key_missing");
+  const quiet = sources.includes("curseforge") && unavailable.some((u) => u.reason === "key_missing");
   const rejected = codeOf(results.error) === "source_key_rejected" || unavailable.some((u) => u.reason === "key_rejected");
 
   return (
@@ -80,14 +83,14 @@ export function FindPlugins({ kind, content, installed, add }: FindProps) {
             <FormActions><Button submit icon="search">Search</Button></FormActions>
           </Form>
         </Filters>
-        {quiet && <Text tone="muted" size="small">CurseForge is not included yet. Choose it as the source to add its API key.</Text>}
+        {quiet && <Text tone="muted" size="small">CurseForge is not included, because it needs an API key. To go on without one or to add one, choose it as the source.</Text>}
         {unavailable.filter((u) => sources.includes(u.source) && !(quiet && u.reason === "key_missing")).map((u) => (
           <Notice key={u.source} tone={u.reason === "no_category" ? "info" : "warn"} title={`${sourceNames[u.source]} is not included`} actions={u.reason.startsWith("key") && <Button small icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>
             {{ key_missing: "It needs an API key first.", key_rejected: "It refused the saved key.", no_answer: "It did not answer. Try again later.", no_category: "It has no category like this one." }[u.reason]}
           </Notice>
         ))}
         {results.error && (needsKey(results.error)
-          ? <EmptyState title="CurseForge needs an API key" actions={<Button kind="primary" icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>You need it once, for all servers.</EmptyState>
+          ? <EmptyState title="Get it on CurseForge" actions={<><LinkButton kind="primary" to={`https://www.curseforge.com/minecraft/search?class=${classes[kind]}`}>Browse CurseForge</LinkButton><Button icon="key" onClick={() => setAskKey(true)}>Add key</Button></>}>{`Download the ${kind} there, and then upload it further down on this page. With an API key, which is optional, you can search CurseForge here.`}</EmptyState>
           : <Notice tone="bad">{messageOf(results.error)}</Notice>)}
         {results.isPending && <Loading label="Searching" />}
         {results.data && found.length === 0 && <EmptyState title={`No ${kind} matches`}>{search.q ? "Try a shorter name, or another source." : "Try another source or category."}</EmptyState>}

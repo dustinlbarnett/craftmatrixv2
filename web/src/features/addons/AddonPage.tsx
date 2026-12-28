@@ -6,7 +6,8 @@ import { Button, EmptyState, Form, FormActions, LinkButton, Notice, Page, Sectio
 import { bytes } from "@/lib/format";
 import { KeyDialog } from "../plugins/sources";
 import { QueryView } from "../QueryView";
-import { firstFile, largest, newBedrock, versionLabel } from "./addons";
+import { ServerField } from "./AddonFields";
+import { firstFile, fresh, largest, newBedrock, onBedrock, versionLabel } from "./addons";
 
 /** Picks a file of an add-on and the Bedrock server that gets it, which can be a new one. */
 export function AddonPage() {
@@ -28,7 +29,7 @@ export function AddonPage() {
         {(list) => list.some((v) => !v.problem)
           ? (
             <QueryView query={instances}>
-              {(all) => <Choose id={id} versions={list} servers={all.filter((i) => i.software === "bedrock" && i.state !== "removed")} serverId={serverId} back={back} />}
+              {(all) => <Choose id={id} versions={list} servers={onBedrock(all)} serverId={serverId} back={back} />}
             </QueryView>
           )
           : <Section><EmptyState title="No file of this add-on can be used" actions={<LinkButton to={back} kind="primary">Other add-ons</LinkButton>}>{list.length === 0 ? "It has no files yet." : `Only .mcaddon, .mcpack and .zip files of up to ${largest} MB can.`}</EmptyState></Section>}
@@ -37,9 +38,6 @@ export function AddonPage() {
     </Page>
   );
 }
-
-/** Stands for a server that is made with the add-on. */
-const fresh = "new";
 
 function Choose({ id, versions, servers, serverId, back }: { id: string; versions: Schema["AddonVersion"][]; servers: Schema["Instance"][]; serverId: string | null; back: string }) {
   const navigate = useNavigate();
@@ -51,7 +49,7 @@ function Choose({ id, versions, servers, serverId, back }: { id: string; version
     quiet: true, changes: [["instance", picked]], done: `Add-on added${server?.state === "running" ? ". It counts from the next restart" : ""}`, onSuccess: () => void navigate(`/servers/${picked}/addons`),
   });
   const keep = useAction(() => call(api.POST("/addon-file-downloads", { body: { project_id: id, version_id: versionId } })), {
-    quiet: true, onSuccess: (addon) => void navigate(newBedrock, { state: { addon } }),
+    quiet: true, onSuccess: (addon) => void navigate(newBedrock, { state: { addons: [addon] } }),
   });
   const { isPending, error, mutate } = picked === fresh ? keep : add;
   return (
@@ -59,7 +57,7 @@ function Choose({ id, versions, servers, serverId, back }: { id: string; version
       <Form onSubmit={() => mutate()}>
         <SelectField label="Version" value={versionId} onChange={setVersionId} required options={versions.map((v) => ({ value: v.version_id, label: versionLabel(v), disabled: v.problem !== null }))} />
         <Text tone="muted" size="small">{`${version.file_name}, ${bytes(version.size_bytes)}, from `}<Time value={version.published_at} /></Text>
-        <SelectField label="Server" value={server || picked === fresh ? picked : ""} onChange={setPicked} placeholder="Choose a Bedrock server" required options={[...servers.map((s) => ({ value: s.id, label: s.name })), { value: fresh, label: "A new Bedrock server" }]} />
+        <ServerField servers={servers} value={picked} onChange={setPicked} />
         {version.manual_url ? (
           <Notice tone="warn" title="Its author only allows downloads on CurseForge" actions={
             <Stack gap="tight"><LinkButton small icon="download" to={version.manual_url}>Open CurseForge</LinkButton>{(server || picked === fresh) && <LinkButton small icon="import" to={server ? `/servers/${server.id}/addons` : newBedrock}>Upload the file</LinkButton>}</Stack>

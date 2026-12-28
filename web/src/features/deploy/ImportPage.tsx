@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import {
   Button, CheckboxField, ChoiceField, ConfirmDialog, EmptyState, EntryList, Facts, FileField, Form, FormActions, LinkButton, List, Loading, Notice, Page, Progress, Row, Section, SelectField, Stack, Text, Time, WizardSteps,
 } from "@/components";
 import { bytes, count } from "@/lib/format";
+import { receive } from "@/lib/handed";
 import { worldFit } from "@/lib/version";
 import { QueryView } from "../QueryView";
 import { canBackUp } from "../backups/targets";
@@ -51,11 +52,11 @@ function Start({ server, onCreated }: { /** Gets the world, instead of a new ser
   const wanted = search.get("content") as Content | null;
   const hosts = useQuery(queries.hosts());
   const imports = useQuery(queries.imports());
-  const noKey = useQuery(queries.pluginSources()).data?.some((s) => s.source === "curseforge" && !s.key_set);
   const [content, setContent] = useState<Content>(wanted && wanted in contents ? wanted : "world");
   const [hostId, setHostId] = useState(server?.host_id ?? search.get("host") ?? "");
   const [from, setFrom] = useState<"upload" | "folder">("upload");
   const [file, setFile] = useState<File | null>(null);
+  useEffect(() => receive(/\.(zip|tar\.gz)$/i, (given) => setFile(given.at(-1)!)), []);
   const [item, setItem] = useState("");
   const folder = useQuery({ queryKey: ["host", hostId, "import-folder"], queryFn: () => call(api.GET("/hosts/{id}/import-folder", { params: { path: { id: hostId } } })), enabled: from === "folder" && hostId !== "" });
   const limit = contents[content].limit;
@@ -81,7 +82,7 @@ function Start({ server, onCreated }: { /** Gets the world, instead of a new ser
       )}
       <Section>
         <Form onSubmit={guard(() => create.mutate())}>
-          {server && content === "world" && <Notice actions={<LinkButton small icon="world" to={`/worlds?server=${server.id}`}>{noKey ? "Browse worlds (needs a key)" : "Browse worlds"}</LinkButton>}>Do you want a new one? CurseForge has adventure maps and finished worlds.</Notice>}
+          {server && content === "world" && <Notice actions={<LinkButton small icon="world" to={`/worlds?server=${server.id}`}>Browse worlds</LinkButton>}>Do you want a new one? CurseForge has adventure maps and finished worlds.</Notice>}
           <ChoiceField label="What do you have?" value={content} onChange={setContent} options={(Object.keys(contents) as Content[]).filter((c) => !server || c !== "proxy").map((c) => ({ value: c, label: contents[c].label, description: server ? targeted[c] : contents[c].description }))} />
           <SelectField label="Host" value={hostId} onChange={(h) => { setHostId(h); setItem(""); }} placeholder="Choose a host" hint={server ? `${server.name} runs there` : "The files go straight to it, and the server runs there"} required disabled={server !== undefined}
             options={(hosts.data ?? []).map((h) => ({ value: h.id, label: h.status === "online" ? h.name : `${h.name} (not connected)`, disabled: h.status !== "online" }))} />

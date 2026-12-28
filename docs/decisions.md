@@ -25,7 +25,7 @@
 - Servers behind an imported proxy are brought in one at a time, with a short stop for each.
 - Logs of all servers and proxies are kept for at least 30 days, also after a server is removed.
 - CPU, RAM and disk use are monitored, with history.
-- The console asks an Admin for the CurseForge API key when they first use CurseForge.
+- Nobody needs a CurseForge API key, and CraftMatrix needs no service of ours. The main way to add-ons and worlds is to download them on the site and choose the file in the console. An Admin can add a key to search CurseForge from the console.
 - The console shows which server software, plugins, agents and control plane are out of date. It checks every 6 hours and never updates anything by itself.
 - A restart installs the newest build of the same Minecraft version, so Operators can do that. Only Admins can change the version, because that makes a backup, can upgrade the world and can change plugins.
 - If a server does not start with its new version, its files, plugins and version from before return. An older version than the world has is only reached by restoring a backup.
@@ -41,7 +41,7 @@
 - Hosts run Ubuntu LTS, Debian or Rocky Linux.
 - One list of bans and one whitelist cover all servers, and each server can have more entries of its own. The list for all servers wins over an unban in the game, from the next start on. Operators stay per server.
 - Data packs and the resource pack of a server are managed on its **Data and resource packs** page. A server offers one resource pack. Players download it from Modrinth, or from the control plane if it was uploaded or comes from CurseForge.
-- Bedrock servers run Mojang's own server software, with add-ons in their world. Each host downloads it from Mojang after someone has accepted the EULA, so CraftMatrix passes nothing of it on. They have one port of their own and no proxy. Worlds and servers cannot be imported into them yet. Admins can pick add-ons from CurseForge, upload them or give a direct link, also for a server that they are about to make. MCPEDL is only a link, because it has no API and its terms forbid programs to read it. Since April 2025, its new and updated add-ons are on CurseForge too. Where an add-on came from is not stored, so nothing says when a newer version is out.
+- Bedrock servers run Mojang's own server software, with add-ons in their world. Each host downloads it from Mojang after someone has accepted the EULA, so CraftMatrix passes nothing of it on. They have one port of their own and no proxy. Worlds and servers cannot be imported into them yet. Admins upload add-ons or give a direct link, or pick them from CurseForge if they have a key, also for a server that they are about to make. MCPEDL is only a link, because it has no API and its terms forbid programs to read it. Since April 2025, its new and updated add-ons are on CurseForge too. Where an add-on came from is not stored, so nothing says when a newer version is out.
 - CraftMatrix is open source under AGPL-3.0. Everything it passes on is listed with its license in the console.
 
 ## Assumptions to check
@@ -67,7 +67,7 @@ The contracts work with these guesses, and each can change without a redesign.
 | A20 | High use means 90% of CPU or memory for 5 minutes, or a disk that is 90% full | `updateAlertSettings` |
 | A21 | Anyone who knows the address of a resource pack on the control plane can download it, because the games of players have no account. The address contains the hash of the file | `downloadResourcePack` |
 
-**CurseForge needs an API key** that you apply for. When an Admin first uses CurseForge, the console asks for it, tries it against CurseForge and saves it only if it works. CurseForge's terms restrict saving data from its API, so the platform keeps only the ids and file details of an installed CurseForge file. Whether that is allowed is a question for CurseForge.
+**Searching CurseForge needs an API key** that you apply for, so it is an optional extra. When an Admin adds one, the console tries it against CurseForge and saves it only if it works. CurseForge's terms restrict saving data from its API, so the platform keeps only the ids and file details of an installed CurseForge file. Whether that is allowed is a question for CurseForge.
 
 **Tested outside these files:** the host agent prototype stopped real Paper servers cleanly on Docker and rootless Podman.
 

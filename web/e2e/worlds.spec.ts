@@ -8,8 +8,7 @@ async function addKey(ui: Console) {
 
 test("makes a server from a world on CurseForge", async ({ ui, page }) => {
   await ui.enter("/servers");
-  await ui.link("Browse worlds (needs a key)").click();
-  await expect(ui.text("CurseForge needs an API key")).toBeVisible();
+  await ui.link("Browse worlds").click();
   await addKey(ui);
   await expect(page.getByRole("list", { name: "Available worlds" }).getByRole("heading")).toHaveText(["The Lost Lighthouse", "Skyline City", "Dropper Classic"]);
   await ui.field("Search worlds").fill("skyline");
@@ -46,7 +45,7 @@ test("replaces the world of a server, after a backup", async ({ ui, page }) => {
   await expect(ui.heading("Replace the world of survival")).toBeVisible();
   await expect(ui.field("Host")).toBeDisabled();
   await expect(ui.choice(/A Velocity proxy/)).toBeHidden();
-  await ui.link("Browse worlds (needs a key)").click();
+  await ui.link("Browse worlds").click();
   await addKey(ui);
   await ui.link("Choose Skyline City").click();
   await ui.button("Get this world").click();
@@ -89,4 +88,16 @@ test("keeps the files when a server does not start with the new world", async ({
   await expect(ui.text("Failed").first()).toBeVisible();
   await ui.open("/import");
   await expect(ui.text("Not finished yet")).toBeVisible();
+});
+
+test("brings in a downloaded world without a key", async ({ ui }) => {
+  await ui.enter("/worlds");
+  await expect(ui.link("Browse CurseForge")).toHaveAttribute("href", "https://www.curseforge.com/minecraft/worlds");
+  await ui.field("File that you downloaded").setInputFiles({ name: "island.zip", mimeType: "application/zip", buffer: Buffer.from("a world") });
+  await expect(ui.heading("Import")).toBeVisible();
+  await expect(ui.text("island.zip")).toBeVisible();
+  await ui.field("Host").selectOption("host-a");
+  await ui.button("Continue").click();
+  await expect(ui.heading("Upload island.zip")).toBeVisible();
+  await expect(ui.button("Start upload")).toBeEnabled();
 });

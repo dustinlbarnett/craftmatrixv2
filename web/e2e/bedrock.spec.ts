@@ -127,12 +127,9 @@ test("adds an add-on from CurseForge", async ({ ui, page }) => {
   await deploy(ui);
   await ui.tab("Add-ons").click();
   await expect(ui.link("MCPEDL")).toHaveAttribute("href", "https://mcpedl.com/addons/");
-  await ui.link("Browse add-ons (needs a key)").click();
-  await expect(ui.link("Open MCPEDL")).toHaveAttribute("href", "https://mcpedl.com/addons/");
-  await expect(ui.link("Open CurseForge")).toHaveAttribute("href", "https://www.curseforge.com/minecraft-bedrock/addons");
-  await ui.link("Upload a file").click();
-  await expect(ui.heading("Upload an add-on")).toBeVisible();
-  await ui.link("Browse add-ons (needs a key)").click();
+  await ui.link("Browse add-ons").click();
+  await expect(ui.link("Browse MCPEDL")).toHaveAttribute("href", "https://mcpedl.com/addons/");
+  await expect(ui.link("Browse CurseForge")).toHaveAttribute("href", "https://www.curseforge.com/minecraft-bedrock/addons");
   await addKey(ui);
   await expect(page.getByRole("list", { name: "Available add-ons" }).getByRole("heading")).toHaveText(["Better Dragons", "Tree Chopper", "Cozy Furniture"]);
   await expect(ui.field("Minecraft version")).toBeHidden();
@@ -162,7 +159,7 @@ test("browses add-ons without a Bedrock server", async ({ ui, page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await ui.link("Browse add-ons (needs a key)").click();
+  await ui.link("Browse add-ons").click();
   await addKey(ui);
   await ui.link("Choose Better Dragons").click();
   await expect(ui.field("Server").locator("option:checked")).toHaveText("A new Bedrock server");
@@ -191,8 +188,7 @@ async function finish(ui: Console, files: Locator) {
 }
 
 test("makes a new server from an add-on", async ({ ui, page }) => {
-  await ui.enter("/addons");
-  await ui.link("New server from a file").click();
+  await ui.enter("/deploy?software=bedrock");
   await expect(ui.choice(/^Bedrock/)).toBeChecked();
   const files = page.getByRole("table", { name: "Add-ons for the new server" });
   await ui.field(/^Add-on file/).setInputFiles({ ...addon([1, 2, 0]), name: "dragons.rar" });
@@ -229,4 +225,46 @@ test("makes a new server from an add-on", async ({ ui, page }) => {
   await ui.field("Link").fill("https://example.com/x.mcaddon");
   await ui.button("Add from link").click();
   await expect(page.getByRole("table", { name: "Add-ons" }).getByRole("row", { name: /^Better Dragons/ })).toBeVisible();
+});
+
+test("adds downloaded files without a key", async ({ ui, page }) => {
+  await deploy(ui);
+  await ui.tab("Add-ons").click();
+  await ui.link("Browse add-ons").click();
+  await expect(ui.field("Server").locator("option:checked")).toHaveText("pocket");
+  await expect(ui.button("Add to server")).toBeDisabled();
+  await ui.field("File that you downloaded").setInputFiles({ ...addon([1, 2, 0]), name: "dragons.rar" });
+  await expect(ui.text("Choose a .mcaddon, .mcpack or .zip file.")).toBeVisible();
+  await ui.field("File that you downloaded").setInputFiles(addon([1, 2, 0]));
+  await ui.field("Another file").setInputFiles({ name: "broken.zip", mimeType: "application/zip", buffer: zip("readme.txt", "Hello") });
+  await ui.button("Add to server").click();
+  await expect(ui.text(/manifest\.json/)).toBeVisible();
+  const files = page.getByRole("list", { name: "Chosen files" });
+  await expect(files.getByRole("listitem")).toHaveCount(1); // the good one is on the server
+  await ui.button("Leave out broken.zip").click();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await ui.field("File that you downloaded").setInputFiles(addon([1, 3, 0]));
+  await page.setViewportSize({ width: 375, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ui.button("Add to server").click();
+  await expect(page.getByRole("table", { name: "Add-ons" }).getByRole("row", { name: /^Dragons/ })).toContainText("1.3.0");
+});
+
+test("takes a file that was opened with the app", async ({ ui, page }) => {
+  // Stands in for the browser of an installed app.
+  await page.addInitScript((data) => {
+    const file = new File([Uint8Array.from(data)], "dragons.mcaddon");
+    Object.defineProperty(window, "launchQueue", { value: { setConsumer: (open: (launch: object) => void) => open({ files: [{ getFile: async () => file }] }) } });
+  }, [...addon([1, 2, 0]).buffer]);
+  await ui.enter("/addons");
+  await expect(page.getByRole("list", { name: "Chosen files" })).toContainText("dragons.mcaddon");
+  await expect(ui.field("Server").locator("option:checked")).toHaveText("A new Bedrock server");
+  await ui.button("Continue").click();
+  const files = page.getByRole("table", { name: "Add-ons for the new server" });
+  await expect(files.getByRole("row", { name: /^Dragons/ })).toBeVisible();
+  await finish(ui, files);
+  await expect(page.getByRole("table", { name: "Add-ons" }).getByRole("row", { name: /^Dragons/ })).toBeVisible();
 });

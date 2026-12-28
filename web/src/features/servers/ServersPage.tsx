@@ -14,13 +14,12 @@ const many = 8;
 export function ServersPage() {
   const instances = useQuery(queries.instances());
   const admin = useMay("admin");
-  const noKey = useQuery({ ...queries.pluginSources(), enabled: admin }).data?.some((s) => s.source === "curseforge" && !s.key_set);
   const buttons = admin && (
     <>
       <LinkButton to="/import" icon="import">Import</LinkButton>
       <LinkButton to="/modpacks" icon="modpack">Browse modpacks</LinkButton>
-      <LinkButton to="/worlds" icon="world">{noKey ? "Browse worlds (needs a key)" : "Browse worlds"}</LinkButton>
-      <LinkButton to="/addons" icon="addon">{noKey ? "Browse add-ons (needs a key)" : "Browse add-ons"}</LinkButton>
+      <LinkButton to="/worlds" icon="world">Browse worlds</LinkButton>
+      <LinkButton to="/addons" icon="addon">Browse add-ons</LinkButton>
       <LinkButton to="/deploy" kind="primary" icon="add">New server</LinkButton>
     </>
   );

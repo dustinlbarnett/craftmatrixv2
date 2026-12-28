@@ -11,8 +11,8 @@ export function KeyDialog({ rejected, onSaved, onClose }: { rejected?: boolean; 
     quiet: true, changes: [["plugin-sources"], ["plugin-search"], ["plugin-versions"], ["modpacks"], ["worlds"], ["addons"]], done: "CurseForge accepted the key", onSuccess: () => { onSaved?.(); onClose(); },
   });
   return (
-    <Dialog title="CurseForge needs an API key" onClose={onClose}
-      description={<>{rejected && "CurseForge refused the saved key. It may have been replaced, or not be allowed to search. "}<TextLink to="https://support.curseforge.com/support/solutions/articles/9000208346-about-the-curseforge-api-and-how-to-apply-for-a-key">Apply for a key at CurseForge</TextLink>. They review each request, so it can take a while. Hangar and Modrinth work without a key.</>}>
+    <Dialog title="Search CurseForge with an API key" onClose={onClose}
+      description={<>{rejected && "CurseForge refused the saved key. It may have been replaced, or not be allowed to search. "}This is optional. Without a key, you can download files on CurseForge and upload them here. CurseForge reviews each request for a key, so it can take a while. <TextLink to="https://support.curseforge.com/support/solutions/articles/9000208346-about-the-curseforge-api-and-how-to-apply-for-a-key">Apply for a key</TextLink>.</>}>
       <Form onSubmit={() => save.mutate()}>
         <TextField label="API key" type="password" value={key} onChange={setKey} required autoFocus
           hint={`It usually starts with $2a$10$ and has 60 characters${key.trim() ? `. This has ${key.trim().length}` : ""}`} />

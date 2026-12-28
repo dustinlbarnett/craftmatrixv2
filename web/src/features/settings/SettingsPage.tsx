@@ -28,7 +28,7 @@ function PluginSources() {
       <QueryView query={sources}>
         {(all) => (
           <EntryList label="Plugin sources" entries={all.map((s) => ({
-            key: s.source, title: sourceNames[s.source], note: !s.needs_key ? "Needs no key" : s.key_set ? "A key is saved" : "Needs an API key before you can use it",
+            key: s.source, title: sourceNames[s.source], note: !s.needs_key ? "Needs no key" : s.key_set ? "A key is saved" : "Optional. Searching it from here needs an API key",
             end: (
               <Row>
                 {s.needs_key && <Button small icon="key" onClick={() => setAskKey(true)}>{s.key_set ? "Replace key" : "Add key"}</Button>}
