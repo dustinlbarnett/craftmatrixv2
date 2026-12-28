@@ -3810,11 +3810,12 @@ components:
     AlertCategories: {type: array, uniqueItems: true, maxItems: 3, items: {$ref: '#/components/schemas/AlertCategory'}}
     Alert:
       type: object
-      required: [id, kind, category, title, detail, link, opened_at, resolved_at]
+      required: [id, kind, category, subject_id, title, detail, link, opened_at, resolved_at]
       properties:
         id: {type: string, format: uuid}
         kind: {type: string, enum: [host_offline, server_down, host_cpu, host_memory, host_disk, server_cpu, backup_failed, backup_copy_failed, schedule_failed]}
         category: {$ref: '#/components/schemas/AlertCategory'}
+        subject_id: {type: string, format: uuid, description: 'The host, server or schedule it is about'}
         title: {type: string, description: Such as lobby has crashed}
         detail: {type: string}
         link: {type: string, description: Page of the console about it}

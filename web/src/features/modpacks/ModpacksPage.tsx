@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, codeOf, messageOf, type Schema } from "@/api";
-import { Button, EmptyState, FieldRow, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, Text, TextField, Tile, TileGrid, Time } from "@/components";
+import { Button, EmptyState, FieldRow, Filters, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, Text, TextField, Tile, TileGrid, Time } from "@/components";
 import { compact } from "@/lib/format";
 import { isRelease } from "@/lib/version";
 import { KeyDialog, sourceNames } from "../plugins/sources";
@@ -43,15 +43,17 @@ export function ModpacksPage() {
     <Page title="Modpacks" parent={{ to: "/servers", label: "Servers" }} description="A modpack becomes a new server, with its mods and settings installed.">
       <Section>
         <Stack>
-          <Form onSubmit={() => send(text.trim(), version.trim())}>
-            <FieldRow>
-              <TextField type="search" label="Search modpacks" value={text} onChange={(v) => { setText(v); if (!v) send("", search.version); }} maxLength={100} />
-              <TextField label="Minecraft version" value={version} onChange={(v) => { setVersion(v); if (!v) send(search.q, ""); }} placeholder="Any" maxLength={20} error={wrongVersion ? "Write it like 1.21.1" : null} />
-              <SelectField label="Source" value={search.source} onChange={(source) => setSearch({ ...search, source })} placeholder="All sources" options={(["modrinth", "curseforge"] as const).map((s) => ({ value: s, label: sourceNames[s] }))} />
-              <SelectField label="Sort by" value={search.sort} onChange={(sort) => setSearch({ ...search, sort })} options={sorts} />
-            </FieldRow>
-            <FormActions><Button submit icon="search" disabled={wrongVersion}>Search</Button></FormActions>
-          </Form>
+          <Filters on={search.q !== "" || search.source !== "" || search.version !== ""}>
+            <Form onSubmit={() => send(text.trim(), version.trim())}>
+              <FieldRow>
+                <TextField type="search" label="Search modpacks" value={text} onChange={(v) => { setText(v); if (!v) send("", search.version); }} maxLength={100} />
+                <TextField label="Minecraft version" value={version} onChange={(v) => { setVersion(v); if (!v) send(search.q, ""); }} placeholder="Any" maxLength={20} error={wrongVersion ? "Write it like 1.21.1" : null} />
+                <SelectField label="Source" value={search.source} onChange={(source) => setSearch({ ...search, source })} placeholder="All sources" options={(["modrinth", "curseforge"] as const).map((s) => ({ value: s, label: sourceNames[s] }))} />
+                <SelectField label="Sort by" value={search.sort} onChange={(sort) => setSearch({ ...search, sort })} options={sorts} />
+              </FieldRow>
+              <FormActions><Button submit icon="search" disabled={wrongVersion}>Search</Button></FormActions>
+            </Form>
+          </Filters>
           <Text tone="muted" size="small">
             {`Packs for Fabric and Forge can run here. Those that only exist for NeoForge or Quilt are not listed.${quiet ? " CurseForge is not included yet. Choose it as the source to add its API key." : ""}`}
           </Text>

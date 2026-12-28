@@ -17,7 +17,8 @@ test("makes a server from a modpack", async ({ ui, page }) => {
   await ui.button("Continue").click();
 
   await expect(ui.text("The server gets 3 mods. 1 mod only works in the game itself, so it is left out.")).toBeVisible();
-  await expect(ui.button("Continue")).toBeDisabled();
+  await ui.button("Continue").click();
+  await expect(ui.text("Add the file of Handmade, or leave it out.")).toBeVisible();
   await ui.field("Handmade").setInputFiles({ name: "Handmade (1).jar", mimeType: "application/java-archive", buffer: Buffer.from("jar") });
   await expect(ui.text("All files are here")).toBeVisible();
   await page.getByRole("switch", { name: "Install Useful Library" }).click();
@@ -60,7 +61,8 @@ test("leaves out what cannot be downloaded, and asks for the CurseForge key", as
   await ui.button("Continue").click();
   await ui.button("Leave Handmade out").click();
   await expect(ui.text("The server gets 2 mods.")).toBeVisible();
-  await expect(ui.button("Continue")).toBeEnabled();
+  await ui.button("Continue").click();
+  await expect(ui.field("Memory")).toBeVisible();
 });
 
 test("only admins can use modpacks", async ({ ui }) => {

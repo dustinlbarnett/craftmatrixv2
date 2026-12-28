@@ -11,9 +11,9 @@ const mockPushKey = "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInm
 
 func (m *mock) seedAlerts() {
 	hours := func(n int) string { return ts(time.Now().Add(-time.Duration(n) * time.Hour)) }
-	m.add("alerts", obj{"id": newID(), "kind": "server_down", "category": "offline", "title": "survival has crashed", "detail": "The log shows why. It is on host-b.",
+	m.add("alerts", obj{"id": newID(), "kind": "server_down", "category": "offline", "subject_id": instSurv, "title": "survival has crashed", "detail": "The log shows why. It is on host-b.",
 		"link": "/servers/" + instSurv, "opened_at": hours(30), "resolved_at": hours(29)})
-	m.add("alerts", obj{"id": newID(), "kind": "host_memory", "category": "performance", "title": "High memory use on host-a", "detail": "93% of 32 GB on average for 5 minutes. If it runs out, Linux ends a server.",
+	m.add("alerts", obj{"id": newID(), "kind": "host_memory", "category": "performance", "subject_id": hostA, "title": "High memory use on host-a", "detail": "93% of 32 GB on average for 5 minutes. If it runs out, Linux ends a server.",
 		"link": "/hosts/" + hostA + "/performance", "opened_at": hours(1), "resolved_at": nil})
 }
 
@@ -25,7 +25,7 @@ func (m *mock) hostAlert(host obj) {
 	})
 	switch {
 	case host["status"] == "offline" && i < 0:
-		m.publish("alert", m.add("alerts", obj{"id": newID(), "kind": "host_offline", "category": "offline", "title": host["name"].(string) + " is offline",
+		m.publish("alert", m.add("alerts", obj{"id": newID(), "kind": "host_offline", "category": "offline", "subject_id": host["id"], "title": host["name"].(string) + " is offline",
 			"detail": "The control plane cannot reach this host.", "link": link, "opened_at": now(), "resolved_at": nil}))
 	case host["status"] == "online" && i >= 0:
 		a := m.t["alerts"][i]

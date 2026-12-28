@@ -19,14 +19,24 @@ export const navigation: (Omit<NavGroup, "items"> & { items: (NavItem & { role?:
     items: [
       { to: "/servers", label: "Servers", icon: "servers" },
       { to: "/hosts", label: "Hosts", icon: "hosts" },
-      { to: "/groups", label: "Groups and schedules", icon: "schedules" },
-      { to: "/players", label: "Bans and whitelist", icon: "ban", role: "admin" },
-      { to: "/updates", label: "Updates", icon: "updates" },
-      { to: "/activity", label: "Activity", icon: "activity" },
       { to: "/alerts", label: "Alerts", icon: "alerts" },
-      { to: "/logs", label: "Logs", icon: "logs", role: "operator" },
-      { to: "/data", label: "Stored data", icon: "data" },
+      { to: "/updates", label: "Updates", icon: "updates" },
+    ],
+  },
+  {
+    label: "Manage",
+    items: [
+      { to: "/groups", label: "Groups and schedules", icon: "schedules" },
+      { to: "/data", label: "Backups and data", icon: "data" },
+      { to: "/players", label: "Bans and whitelist", icon: "ban", role: "admin" },
       { to: "/templates", label: "Templates", icon: "templates" },
+    ],
+  },
+  {
+    label: "History",
+    items: [
+      { to: "/activity", label: "Activity", icon: "activity" },
+      { to: "/logs", label: "Logs", icon: "logs", role: "operator" },
     ],
   },
   {

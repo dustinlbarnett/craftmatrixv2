@@ -86,7 +86,7 @@ test("schedules restarts and shows past runs", async ({ ui, page }) => {
   await ui.check("Saturday").check();
   await ui.check("Sunday").check();
   await ui.button("Save").click();
-  await expect(ui.row(/Weekend lobby Sunday and Saturday at 05:30/)).toBeVisible();
+  await expect(ui.row(/Weekend lobby Sunday and Saturday at 5:30\sAM/)).toBeVisible();
   await page.getByRole("switch", { name: "Weekend is on" }).click();
   await expect(ui.row(/Weekend.*Paused/)).toBeVisible();
   await ui.button("Delete Weekend").click();

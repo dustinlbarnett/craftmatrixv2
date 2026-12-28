@@ -8,13 +8,27 @@ import css from "./Dialog.module.css";
 
 type DialogProps = { title: string; description?: ReactNode; wide?: boolean; onClose: () => void; children: ReactNode };
 
+/** What had the focus when a dialog opened. An entry of a menu is gone by the end, so its button stands in. */
+function openedFrom(): Element | null {
+  const at = document.activeElement;
+  const menu = at?.closest("[role=menu]");
+  return menu ? document.getElementById(menu.getAttribute("aria-labelledby") ?? "") : at;
+}
+
+/** Puts the focus back, or at the start of the page if the button is gone or off by now. */
+function giveBack(to: Element | null) {
+  if (to instanceof HTMLElement && to.isConnected) to.focus();
+  if (document.activeElement === document.body || !document.activeElement) document.getElementById("content")?.focus({ preventScroll: true });
+}
+
 /** Open for as long as it is rendered. */
 export function Dialog({ title, description, wide, onClose, children }: DialogProps) {
+  const [opener] = useState(openedFrom);
   return (
     <Radix.Root open onOpenChange={(open) => !open && onClose()}>
       <Radix.Portal>
         <Radix.Overlay className={css.overlay}>
-          <Radix.Content className={`${css.dialog} ${wide ? css.wide : ""}`} {...(description ? {} : { "aria-describedby": undefined })}>
+          <Radix.Content className={`${css.dialog} ${wide ? css.wide : ""}`} onCloseAutoFocus={(e) => { e.preventDefault(); giveBack(opener); }} {...(description ? {} : { "aria-describedby": undefined })}>
             <header className={css.header}>
               <Radix.Title className={css.title}>{title}</Radix.Title>
               <Radix.Close className={css.close} aria-label="Close"><X size={18} /></Radix.Close>

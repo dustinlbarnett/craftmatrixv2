@@ -208,13 +208,13 @@ One server without a proxy works, too: choose **Directly** and a port for it.
 Open **Bans and whitelist** to ban a player everywhere, or to let someone join every server whose whitelist is on. Running servers follow within seconds, and the others once they run. New and imported servers get the lists too.
 
 - **The whitelist only works where it is on.** It is off at first. Turn it on in the **Settings** of each server.
-- **One server can have more of its own.** Add names on its **Players** page with **On all servers** unticked. The globe next to a name uses it on all servers.
+- **One server can have more of its own.** Add names on its **Players** page. Tick **On all servers** there to use a name everywhere. The globe next to a name uses it on all servers.
 - **Remove a name in the console, not in the game.** An unban in the game only lasts until that server starts again. Removing a name from the list for all servers removes it from every server.
 - **A ban in the game only counts on that server**, until you use it on all servers.
 
 ## Add data packs and a resource pack
 
-Open a server and choose **Packs**. Browse Modrinth and CurseForge there, or upload a `.zip` file. Changes count from the next restart on.
+Open a server and choose **Data and resource packs**. Browse Modrinth and CurseForge there, or upload a `.zip` file. Changes count from the next restart on.
 
 - **Data packs** change the game, and players need nothing for them. Turn one off to try the server without it. Some packs change the world for good, so back up first.
 - **The resource pack** changes how the game looks. Players are asked to download it when they join. A server offers one at a time, and you can require it.

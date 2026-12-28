@@ -13,6 +13,7 @@ import { whoIsOn, WarningFields } from "../servers/ServerActions";
 import { software } from "../words";
 import { Summary } from "./DeployPage";
 import { emptyPlan, nameProblem, ownId, ownTemplate, toRequest, withAccess, withTemplate, type Plan } from "./plan";
+import { useMissing } from "./Missing";
 import { EulaField, JoinFields, ResourceFields, TemplateFields, usePlacement, WorldVersion } from "./PlanFields";
 import { useUpload } from "./upload";
 
@@ -50,6 +51,7 @@ function Start({ server, onCreated }: { /** Gets the world, instead of a new ser
   const wanted = search.get("content") as Content | null;
   const hosts = useQuery(queries.hosts());
   const imports = useQuery(queries.imports());
+  const noKey = useQuery(queries.pluginSources()).data?.some((s) => s.source === "curseforge" && !s.key_set);
   const [content, setContent] = useState<Content>(wanted && wanted in contents ? wanted : "world");
   const [hostId, setHostId] = useState(server?.host_id ?? search.get("host") ?? "");
   const [from, setFrom] = useState<"upload" | "folder">("upload");
@@ -65,6 +67,7 @@ function Start({ server, onCreated }: { /** Gets the world, instead of a new ser
       onCreated(created);
     },
   });
+  const { guard, notice } = useMissing(!hostId ? "Choose a host." : from === "upload" ? (file ? problem : "Choose an archive.") : item ? null : "Choose what to import from the folder on the host.");
   const open = imports.data?.filter((i) => ["uploading", "inspecting", "ready"].includes(i.state)) ?? [];
   return (
     <>
@@ -77,8 +80,8 @@ function Start({ server, onCreated }: { /** Gets the world, instead of a new ser
         </Section>
       )}
       <Section>
-        <Form onSubmit={() => create.mutate()}>
-          {server && content === "world" && <Notice actions={<LinkButton small icon="world" to={`/worlds?server=${server.id}`}>Browse worlds</LinkButton>}>Do you want a new one? CurseForge has adventure maps and finished worlds.</Notice>}
+        <Form onSubmit={guard(() => create.mutate())}>
+          {server && content === "world" && <Notice actions={<LinkButton small icon="world" to={`/worlds?server=${server.id}`}>{noKey ? "Browse worlds (needs a key)" : "Browse worlds"}</LinkButton>}>Do you want a new one? CurseForge has adventure maps and finished worlds.</Notice>}
           <ChoiceField label="What do you have?" value={content} onChange={setContent} options={(Object.keys(contents) as Content[]).filter((c) => !server || c !== "proxy").map((c) => ({ value: c, label: contents[c].label, description: server ? targeted[c] : contents[c].description }))} />
           <SelectField label="Host" value={hostId} onChange={(h) => { setHostId(h); setItem(""); }} placeholder="Choose a host" hint={server ? `${server.name} runs there` : "The files go straight to it, and the server runs there"} required disabled={server !== undefined}
             options={(hosts.data ?? []).map((h) => ({ value: h.id, label: h.status === "online" ? h.name : `${h.name} (not connected)`, disabled: h.status !== "online" }))} />
@@ -87,16 +90,17 @@ function Start({ server, onCreated }: { /** Gets the world, instead of a new ser
             { value: "folder", label: "On the host", description: "Copied from its import folder. Best for large worlds" },
           ]} />
           {from === "upload"
-            ? <><FileField label="Archive" accept=".zip,.gz" file={file} onChange={setFile} hint="Stop the old server first, so that the world is complete" />{problem && <Notice tone="bad">{problem}</Notice>}</>
+            ? <><FileField required label="Archive" accept=".zip,.gz" file={file} onChange={setFile} hint="Stop the old server first, so that the world is complete" />{problem && <Notice tone="bad">{problem}</Notice>}</>
             : !hostId ? <Text tone="muted">Choose a host to see its import folder.</Text> : (
               <QueryView query={folder}>
                 {(f) => f.items.length === 0
                   ? <EmptyState title="The import folder is empty">{`Copy the server's folder to ${f.path} on the host.`}</EmptyState>
-                  : <ChoiceField label={`In ${f.path}`} value={item || null} onChange={setItem} options={f.items.map((x) => ({ value: x.name, label: x.name, description: <>{x.kind === "archive" ? "Archive" : "Folder"}, <Time value={x.modified_at} /></> }))} />}
+                  : <ChoiceField required label={`In ${f.path}`} value={item || null} onChange={setItem} options={f.items.map((x) => ({ value: x.name, label: x.name, description: <>{x.kind === "archive" ? "Archive" : "Folder"}, <Time value={x.modified_at} /></> }))} />}
               </QueryView>
             )}
           {create.error && <Notice tone="bad">{messageOf(create.error)}</Notice>}
-          <FormActions><LinkButton to={server ? `/servers/${server.id}` : "/servers"}>Cancel</LinkButton><Button submit kind="primary" busy={create.isPending} disabled={!hostId || (from === "upload" ? !file || problem !== null : !item)}>Continue</Button></FormActions>
+          {!problem && notice}
+          <FormActions><LinkButton to={server ? `/servers/${server.id}` : "/servers"}>Cancel</LinkButton><Button submit kind="primary" busy={create.isPending}>Continue</Button></FormActions>
         </Form>
       </Section>
     </>
@@ -233,12 +237,13 @@ function ReplaceWorld({ item, world }: { item: Import; world: World }) {
       backup_first: first, accept_world_upgrade: upgrade, warning_seconds: seconds ?? 0, ...(message ? { message } : {}),
     },
   })), { quiet: true, changes: [["imports"], ["instances"], ["jobs"], ["backups"]], onSuccess: (batch) => void navigate(`/activity/batches/${batch.id}`) });
+  const { guard, notice } = useMissing(!target ? "Choose a server." : !canBackUp(target) ? `${target.name} is not ready for this now.` : fit === "downgrade" ? "Choose a server with the version of the world or a newer one." : null);
   const stopped = target?.state === "stopped" || target?.state === "crashed";
   if (instances.isPending) return <Loading />;
   if (targets.length === 0) return <Section><EmptyState title="No server on this host">The files are on one host, so only a server there can take them. Make a new server, or start again with another host.</EmptyState></Section>;
   return (
     <Section title="The server that gets it">
-      <Form onSubmit={() => setAsking(true)}>
+      <Form onSubmit={guard(() => setAsking(true))}>
         <SelectField label="Server" value={target?.id ?? ""} placeholder="Choose a server" onChange={(id) => { setPicked(id); setUpgrade(false); }} hint="Only those on the host that has the files" required
           options={targets.map((i) => ({ value: i.id, label: `${i.name}, ${software(i)}${canBackUp(i) ? "" : i.active_job_id ? " (busy)" : " (not ready)"}`, disabled: !canBackUp(i) }))} />
         {target && (
@@ -250,7 +255,8 @@ function ReplaceWorld({ item, world }: { item: Import; world: World }) {
             {!stopped && <WarningFields seconds={seconds} onSeconds={setSeconds} message={message} onMessage={setMessage} />}
           </>
         )}
-        <FormActions><Button onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel import</Button><Button submit kind="primary" disabled={!target || !canBackUp(target) || fit === "downgrade" || (fit !== "same" && !upgrade)}>Replace world</Button></FormActions>
+        {notice}
+        <FormActions><Button onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel import</Button><Button submit kind="primary">Replace world</Button></FormActions>
       </Form>
       {asking && target && (
         <ConfirmDialog title={`Replace the world of ${target.name}?`} danger action="Replace the world" typeName={target.name} busy={run.isPending} error={messageOf(run.error)} onClose={() => setAsking(false)} onConfirm={() => run.mutate(target)}
@@ -300,12 +306,16 @@ function NewServer({ item, used }: { item: Import; used?: World }) {
     quiet: true, changes: [["instances"], ["hosts"], ["imports"], ["instance"]],
     onSuccess: (out) => void navigate(out.batch ? `/activity/batches/${out.batch.id}` : `/servers/${out.instance.id}`),
   });
-  if (proxyId && target.isPending) return <Loading />;
   const fields = { plan, onChange: setPlan };
-  const ready = template && plan.name && !nameProblem(plan.name, instances.data?.map((i) => i.name) ?? []) && place?.fits && worldFit(used?.minecraft_version, template.minecraft_version) !== "downgrade";
+  const { guard, notice } = useMissing(
+    !template ? "Choose a template." : !plan.name ? "Give the server a name." : nameProblem(plan.name, instances.data?.map((i) => i.name) ?? [])
+      ?? (worldFit(used?.minecraft_version, template.minecraft_version) === "downgrade" ? "Choose a template with the version of the world or a newer one."
+        : !place ? "Wait until the host is checked." : !place.fits ? "Lower the memory, or choose another port." : null),
+  );
+  if (proxyId && target.isPending) return <Loading />;
   return (
       <Section title={kind === "proxy" ? "The new proxy" : "The new server"}>
-        <Form onSubmit={() => deploy.mutate()}>
+        <Form onSubmit={guard(() => deploy.mutate())}>
           <TemplateFields {...fields} kind={kind} own={own} />
           {template && (
             <>
@@ -327,7 +337,8 @@ function NewServer({ item, used }: { item: Import; used?: World }) {
             </>
           )}
           {deploy.error && <Notice tone="bad">{messageOf(deploy.error)}</Notice>}
-          <FormActions><Button onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel import</Button><Button submit kind="primary" busy={deploy.isPending} disabled={!ready}>Import</Button></FormActions>
+          {notice}
+          <FormActions><Button onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel import</Button><Button submit kind="primary" busy={deploy.isPending}>Import</Button></FormActions>
         </Form>
       </Section>
   );

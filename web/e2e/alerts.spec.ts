@@ -15,6 +15,15 @@ test("shows problems as they come and go", async ({ ui, page }) => {
   await expect(ui.row(/host-b is offline/)).toBeVisible();
 });
 
+test("shows a problem in the menu and on the host it is about", async ({ ui }) => {
+  await ui.enter(`/hosts/${ids.hostA}`, "viewer");
+  await expect(ui.link("Alerts 1")).toBeVisible();
+  await expect(ui.text("High memory use on host-a")).toBeVisible();
+  await ui.open(`/hosts/${ids.hostB}`);
+  await expect(ui.heading("host-b")).toBeVisible();
+  await expect(ui.text("High memory use on host-a")).toBeHidden();
+});
+
 test("adds a Discord channel and changes the limits", async ({ ui, page }) => {
   await ui.enter("/alerts");
   await ui.button("Add channel").click();

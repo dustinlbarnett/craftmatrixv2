@@ -1,7 +1,7 @@
 import { useInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api, call, codeOf, messageOf, type Schema } from "@/api";
-import { Button, ConsoleView, EmptyState, FieldRow, Form, FormActions, LinkButton, Loading, Notice, Section, Stack, SwitchField, Text, TextField } from "@/components";
+import { Button, ConsoleView, EmptyState, FieldRow, Filters, Form, FormActions, LinkButton, Loading, Notice, Section, Stack, SwitchField, Text, TextField } from "@/components";
 import { consoleLines } from "./lines";
 
 type Filter = { q: string; from: string; to: string };
@@ -38,17 +38,19 @@ export function LogViewer({ id, name, live: canFollow }: { id: string; name: str
         <LinkButton small icon="download" download to={`/api/v1/log-sets/${id}/download${query && `?${query}`}`}>Download</LinkButton>
       </>}>
       <Stack>
-        <Form onSubmit={() => setFilter({ ...form, q: form.q.trim() })}>
-          <FieldRow>
-            <TextField type="search" label="Find text" value={form.q} onChange={(q) => setForm({ ...form, q })} maxLength={200} />
-            <TextField type="datetime-local" label="From" value={form.from} onChange={(from) => setForm({ ...form, from })} />
-            <TextField type="datetime-local" label="Until" value={form.to} onChange={(to) => setForm({ ...form, to })} />
-          </FieldRow>
-          <FormActions>
-            {(filter.q || filter.from || filter.to) && <Button onClick={() => { setForm(everything); setFilter(everything); }}>Clear</Button>}
-            <Button submit icon="search">Search</Button>
-          </FormActions>
-        </Form>
+        <Filters on={filter.q !== "" || filter.from !== "" || filter.to !== ""}>
+          <Form onSubmit={() => setFilter({ ...form, q: form.q.trim() })}>
+            <FieldRow>
+              <TextField type="search" label="Find text" value={form.q} onChange={(q) => setForm({ ...form, q })} maxLength={200} />
+              <TextField type="datetime-local" label="From" value={form.from} onChange={(from) => setForm({ ...form, from })} />
+              <TextField type="datetime-local" label="Until" value={form.to} onChange={(to) => setForm({ ...form, to })} />
+            </FieldRow>
+            <FormActions>
+              {(filter.q || filter.from || filter.to) && <Button onClick={() => { setForm(everything); setFilter(everything); }}>Clear</Button>}
+              <Button submit icon="search">Search</Button>
+            </FormActions>
+          </Form>
+        </Filters>
         {pages.error && <Notice tone={offline ? "warn" : "bad"} title={offline ? "The host is offline" : "The log could not be read"} actions={<Button small onClick={() => void pages.refetch()}>Try again</Button>}>{offline ? "Logs stay on their host, so they can be read again when it is back." : messageOf(pages.error)}</Notice>}
         {pages.isPending && <Loading label="Reading the log" />}
         {pages.data && (lines.length === 0

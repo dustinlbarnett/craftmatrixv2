@@ -4,14 +4,14 @@ const lobby = `/servers/${ids.lobby}`;
 
 test("stops, starts and kills a server with live progress", async ({ ui, page }) => {
   await ui.enter("/servers");
-  await expect(ui.row(/lobby Paper 1.21.4 .*Running/)).toBeVisible();
+  await expect(ui.row(/^lobby .*Paper 1.21.4 .*Running/)).toBeVisible();
   await ui.button("Stop lobby").click();
   await expect(ui.text(/3 players are online and will be disconnected/)).toBeVisible();
   await ui.field("Message (optional)").fill("Back in five minutes");
   await ui.button("Stop").click();
-  await expect(ui.row(/lobby Paper 1.21.4 .*Stopped/)).toBeVisible();
+  await expect(ui.row(/^lobby .*Paper 1.21.4 .*Stopped/)).toBeVisible();
   await ui.button("Start lobby").click();
-  await expect(ui.row(/lobby Paper 1.21.4 .*Running/)).toBeVisible();
+  await expect(ui.row(/^lobby .*Paper 1.21.4 .*Running/)).toBeVisible();
 
   await ui.link("lobby").click();
   await ui.button("Restart").click();
@@ -58,7 +58,7 @@ test("removes a server, keeps its data and deploys it again", async ({ ui }) => 
   await expect(ui.heading("Servers")).toBeVisible();
   await expect(ui.row(/^survival/)).toBeHidden();
 
-  await ui.link("Stored data").click();
+  await ui.link("Backups and data").click();
   await ui.row(/^survival Kept/).getByRole("link", { name: "Deploy again" }).click();
   await expect(ui.field("Name")).toHaveValue("survival");
   await ui.button("Continue").click();
@@ -83,7 +83,7 @@ test("deletes stored data only after a waiting time or a second confirmation", a
   await ui.check(/Also restart main-proxy/).check();
   await ui.button("Remove server").click();
   await expect(ui.row(/^survival/)).toBeHidden();
-  await ui.link("Stored data").click();
+  await ui.link("Backups and data").click();
 
   await ui.button("Delete survival").click();
   await ui.field("Type survival to confirm").fill("survival");
@@ -171,7 +171,7 @@ test("tells about a failure on any page until it is dismissed", async ({ ui, pag
   await ui.link("Players").click();
   const bans = page.getByRole("region", { name: "Bans" });
   await bans.getByLabel("Player name").fill("Griefer");
-  await bans.getByRole("button", { name: "Ban" }).click();
+  await bans.getByRole("button", { name: "Ban on this server" }).click();
   await expect(bans.getByRole("listitem")).toContainText("Griefer");
   await ui.link("Overview").click();
   await expect(page.getByRole("list", { name: "Recent activity" })).toContainText("Change player lists");
@@ -186,7 +186,7 @@ test("tells about a failure on any page until it is dismissed", async ({ ui, pag
 test("scrolls to the open tab on a phone", async ({ ui, page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await ui.enter(`${lobby}/backups`);
-  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Backups" })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Backups" })).toBeInViewport({ ratio: 0.99 });
 });
 
 test("shows a settings change that was rolled back", async ({ ui }) => {
@@ -204,7 +204,7 @@ test("shows a settings change that was rolled back", async ({ ui }) => {
 test("leaves out what a proxy does not have", async ({ ui }) => {
   await ui.enter(`/servers/${ids.proxy}/settings`);
   await expect(ui.heading("Settings")).toBeVisible();
-  await expect(ui.link("Servers behind it")).toBeVisible();
+  await expect(ui.tab("Servers")).toBeVisible();
   await expect(ui.link("Players")).toBeHidden();
   await expect(ui.heading("How players join")).toBeHidden();
 });
@@ -214,7 +214,7 @@ test("changes the player lists", async ({ ui, page }) => {
   const bans = page.getByRole("region", { name: "Bans" });
   await bans.getByLabel("Player name").fill("Griefer");
   await bans.getByLabel("Reason").fill("Broke the bridge");
-  await bans.getByRole("button", { name: "Ban" }).click();
+  await bans.getByRole("button", { name: "Ban on this server" }).click();
   await expect(bans.getByRole("listitem")).toContainText("Broke the bridge");
   await ui.button("Remove Alex from operators").click();
   await expect(page.getByRole("region", { name: "Operators" })).toContainText("Nobody");

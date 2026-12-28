@@ -7,6 +7,7 @@ import { bytes } from "@/lib/format";
 import { FindPlugins, PickVersion, type Project } from "../plugins/FindPlugins";
 import { sourceNames } from "../plugins/sources";
 import { QueryView } from "../QueryView";
+import { can, StopDialog } from "../servers/ServerActions";
 import { useServer } from "../servers/ServerPage";
 import { asFile, hostOf, isPrivateAddress, largestPack } from "./files";
 import { RestartButton, UploadPack } from "./parts";
@@ -21,8 +22,9 @@ function useResourcePack(view: View, done?: string) {
   const server = useServer();
   const now = chosen(view);
   const changes = [["instance", server.id]];
-  return useAction(({ required = now?.required ?? false, prompt = now?.prompt ?? null, ...more }: Partial<Schema["ResourcePackSave"]>) =>
-    call(api.PUT("/instances/{id}/resource-pack", { params: { path: { id: server.id } }, body: { required, prompt, ...more } })), { quiet: true, changes, done });
+  const put = ({ required = now?.required ?? false, prompt = now?.prompt ?? null, ...more }: Partial<Schema["ResourcePackSave"]>) =>
+    call(api.PUT("/instances/{id}/resource-pack", { params: { path: { id: server.id } }, body: { required, prompt, ...more } }));
+  return { put, ...useAction(put, { quiet: true, changes, done }) };
 }
 
 export function ResourcePack() {
@@ -112,19 +114,26 @@ function Current({ view }: { view: View }) {
 function UsePack({ project, view, onClose }: { project: Project; view: View; onClose: () => void }) {
   const server = useServer();
   const save = useResourcePack(view);
-  const busy = server.active_job_id !== null;
+  const [asking, setAsking] = useState(false);
   return (
     <PickVersion project={project} content="resource_pack" onClose={onClose}>
       {(version) => {
-        const use = (restart: boolean) => save.mutate({ pack: { source: project.source as "modrinth", project_id: project.project_id, version_id: version.version_id }, restart }, { onSuccess: onClose });
+        const pack = { source: project.source as "modrinth", project_id: project.project_id, version_id: version.version_id };
         return (
-          <Form onSubmit={() => use(false)}>
+          <Form onSubmit={() => save.mutate({ pack }, { onSuccess: onClose })}>
             {project.source === "curseforge" && <Reach address={view.upload_address} />}
             {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
             <FormActions>
-              {server.state === "running" && <Button onClick={() => use(true)} disabled={busy || save.isPending}>Use and restart now</Button>}
+              {can("restart", server) && <Button onClick={() => setAsking(true)} disabled={save.isPending}>Use and restart now</Button>}
               <Button submit kind="primary" busy={save.isPending}>{server.state === "running" ? "Use at next restart" : "Use"}</Button>
             </FormActions>
+            {asking && <StopDialog instance={server} restart onClose={(done) => { setAsking(false); if (done) onClose(); }} apply={{
+              changes: [`Offer ${project.name} ${version.name}`],
+              run: async (warning_seconds) => {
+                await save.put({ pack });
+                return call(api.POST("/instances/{id}/restart", { params: { path: { id: server.id } }, body: { warning_seconds } }));
+              },
+            }} />}
           </Form>
         );
       }}

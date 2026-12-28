@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { api, call, codeOf, messageOf, queries, type Schema } from "@/api";
-import { Button, EmptyState, FieldRow, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, TextField, Tile, TileGrid, Time } from "@/components";
+import { Button, EmptyState, FieldRow, Filters, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, TextField, Tile, TileGrid, Time } from "@/components";
 import { compact } from "@/lib/format";
 import { isRelease } from "@/lib/version";
 import { KeyDialog } from "../plugins/sources";
@@ -42,14 +42,16 @@ export function WorldsPage() {
       description={server ? `Adventure maps and finished worlds from CurseForge, for ${server.name}.` : "Adventure maps and finished worlds from CurseForge. One becomes a new server, or replaces the world of a server you have."}>
       <Section>
         <Stack>
-          <Form onSubmit={() => send(text.trim(), version.trim())}>
-            <FieldRow>
-              <TextField type="search" label="Search worlds" value={text} onChange={(v) => { setText(v); if (!v) send("", search.version); }} maxLength={100} />
-              <TextField label="Minecraft version" value={version} onChange={(v) => { setVersion(v); if (!v) send(search.q, ""); }} placeholder="Any" maxLength={20} error={wrongVersion ? "Write it like 1.21.1" : null} />
-              <SelectField label="Sort by" value={search.sort} onChange={(sort) => setSearch({ ...search, sort })} options={sorts} />
-            </FieldRow>
-            <FormActions><Button submit icon="search" disabled={wrongVersion}>Search</Button></FormActions>
-          </Form>
+          {!needsKey && <Filters on={search.q !== "" || search.version !== ""}>
+            <Form onSubmit={() => send(text.trim(), version.trim())}>
+              <FieldRow>
+                <TextField type="search" label="Search worlds" value={text} onChange={(v) => { setText(v); if (!v) send("", search.version); }} maxLength={100} />
+                <TextField label="Minecraft version" value={version} onChange={(v) => { setVersion(v); if (!v) send(search.q, ""); }} placeholder="Any" maxLength={20} error={wrongVersion ? "Write it like 1.21.1" : null} />
+                <SelectField label="Sort by" value={search.sort} onChange={(sort) => setSearch({ ...search, sort })} options={sorts} />
+              </FieldRow>
+              <FormActions><Button submit icon="search" disabled={wrongVersion}>Search</Button></FormActions>
+            </Form>
+          </Filters>}
           {results.error && (needsKey
             ? <EmptyState title={code === "source_key_rejected" ? "CurseForge no longer accepts the saved key" : "CurseForge needs an API key"} actions={<Button kind="primary" icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>You need it once, for all servers.</EmptyState>
             : <Notice tone="bad">{messageOf(results.error)}</Notice>)}

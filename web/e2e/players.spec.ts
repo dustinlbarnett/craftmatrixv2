@@ -40,17 +40,19 @@ test("says where the whitelist is off, and which servers wait or have a problem"
   await expect(ui.row(/survival Up to date/)).toBeVisible();
 });
 
-test("keeps an entry on one server, and shares it later", async ({ ui, page }) => {
+test("keeps an entry on one server, shares it later and takes it back", async ({ ui, page }) => {
   await ui.enter(`/servers/${ids.lobby}/players`);
   const bans = page.getByRole("region", { name: "Bans", exact: true });
   await bans.getByLabel("Player name").fill("Local");
-  await bans.getByRole("checkbox", { name: "On all servers" }).uncheck();
-  await bans.getByRole("button", { name: "Ban", exact: true }).click();
+  await bans.getByRole("button", { name: "Ban on this server" }).click();
   await expect(ui.button("Remove Local from bans")).toBeEnabled();
   await ui.button("Use Local on all servers").click();
   await expect(bans.getByRole("listitem")).toContainText("All servers");
   await ui.open(`/servers/${ids.survival}/players`);
   await expect(bans.getByRole("listitem")).toContainText("Local");
+  await ui.button("Remove Local from bans on all servers").click();
+  await ui.dialog(/^Lift the ban of Local/).getByRole("button", { name: "Lift the ban" }).click();
+  await expect(bans).toContainText("Nobody");
 });
 
 test("only admins see the lists", async ({ ui }) => {

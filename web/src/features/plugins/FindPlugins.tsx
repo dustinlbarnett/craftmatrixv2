@@ -1,11 +1,12 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { api, call, codeOf, messageOf, useAction, type Schema } from "@/api";
+import { api, call, codeOf, messageOf, type Schema } from "@/api";
 import {
-  Button, ChoiceField, Dialog, EmptyState, EntryList, FieldRow, Form, FormActions, LinkButton, Loading, Notice, Section, SelectField, Stack, Tag, Text, TextField, TextLink, Tile, TileGrid, Time,
+  Button, ChoiceField, Dialog, EmptyState, EntryList, FieldRow, Filters, Form, FormActions, LinkButton, Loading, Notice, Section, SelectField, Stack, Tag, Text, TextField, TextLink, Tile, TileGrid, Time,
 } from "@/components";
 import { bytes, compact } from "@/lib/format";
 import { QueryView } from "../QueryView";
+import { can, StopDialog } from "../servers/ServerActions";
 import { useServer } from "../servers/ServerPage";
 import { software } from "../words";
 import { useChangePlugins } from "./PluginsTab";
@@ -68,15 +69,17 @@ export function FindPlugins({ kind, content, installed, add }: FindProps) {
   return (
     <Section title={`Browse ${kind}s`} description={`Shows only what fits ${software(server)}.`}>
       <Stack>
-        <Form onSubmit={() => send(text.trim())}>
-          <FieldRow>
-            <TextField type="search" label={`Search ${kind}s`} value={text} onChange={(v) => { setText(v); if (!v) send(""); }} maxLength={100} />
-            <SelectField label="Source" value={search.source} onChange={(source) => setSearch({ ...search, source })} placeholder="All sources" options={sources.map((s) => ({ value: s, label: sourceNames[s] }))} />
-            {content !== "resource_pack" && <SelectField label="Category" value={search.category} onChange={(category) => setSearch({ ...search, category })} placeholder="All categories" options={categories.filter((c) => kind === "plugin" || c !== "protection").map((c) => ({ value: c, label: categoryNames[c] }))} />}
-            <SelectField label="Sort by" value={search.sort} onChange={(sort) => setSearch({ ...search, sort })} options={sorts} />
-          </FieldRow>
-          <FormActions><Button submit icon="search">Search</Button></FormActions>
-        </Form>
+        <Filters on={search.q !== "" || search.source !== "" || search.category !== ""}>
+          <Form onSubmit={() => send(text.trim())}>
+            <FieldRow>
+              <TextField type="search" label={`Search ${kind}s`} value={text} onChange={(v) => { setText(v); if (!v) send(""); }} maxLength={100} />
+              <SelectField label="Source" value={search.source} onChange={(source) => setSearch({ ...search, source })} placeholder="All sources" options={sources.map((s) => ({ value: s, label: sourceNames[s] }))} />
+              {content !== "resource_pack" && <SelectField label="Category" value={search.category} onChange={(category) => setSearch({ ...search, category })} placeholder="All categories" options={categories.filter((c) => kind === "plugin" || c !== "protection").map((c) => ({ value: c, label: categoryNames[c] }))} />}
+              <SelectField label="Sort by" value={search.sort} onChange={(sort) => setSearch({ ...search, sort })} options={sorts} />
+            </FieldRow>
+            <FormActions><Button submit icon="search">Search</Button></FormActions>
+          </Form>
+        </Filters>
         {quiet && <Text tone="muted" size="small">CurseForge is not included yet. Choose it as the source to add its API key.</Text>}
         {unavailable.filter((u) => sources.includes(u.source) && !(quiet && u.reason === "key_missing")).map((u) => (
           <Notice key={u.source} tone={u.reason === "no_category" ? "info" : "warn"} title={`${sourceNames[u.source]} is not included`} actions={u.reason.startsWith("key") && <Button small icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>
@@ -160,19 +163,25 @@ function AddPlugin({ project, version, onDone }: { project: Project; version: Ve
     gcTime: 0,
   });
   const change = useChangePlugins(onDone);
-  const install = useAction((restart: boolean) => change.mutateAsync({ changes: plan.data!.changes, restart }), { quiet: true });
+  const [asking, setAsking] = useState(false);
   const blocked = !plan.data || plan.data.missing.length > 0 || server.active_job_id !== null;
   return (
-    <Form onSubmit={() => install.mutate(false)}>
+    <Form onSubmit={() => change.mutate({ changes: plan.data!.changes })}>
       {plan.error && <Notice tone="bad">{messageOf(plan.error)}</Notice>}
       {plan.data && plan.data.extras.length > 0 && <Notice title="It needs these too, so they are added"><EntryList label="Also added" entries={plan.data.extras.map((e) => ({ key: e.name, title: `${e.name} ${e.versionName}` }))} /></Notice>}
       {plan.data && plan.data.missing.length > 0 && <Notice tone="bad" title="Add these by hand first"><EntryList label="Missing" entries={plan.data.missing.map((m) => ({ key: m.name, title: m.url ? <TextLink to={m.url}>{m.name}</TextLink> : m.name }))} /></Notice>}
       <Text tone="muted" size="small">A plugin has full control of its server. If the server does not start with it, the earlier files are restored.</Text>
-      {(install.error ?? change.error) && <Notice tone="bad">{messageOf(install.error ?? change.error)}</Notice>}
+      {change.error && <Notice tone="bad">{messageOf(change.error)}</Notice>}
       <FormActions>
-        {server.state === "running" && <Button onClick={() => install.mutate(true)} disabled={blocked || install.isPending}>Add and restart now</Button>}
-        <Button submit kind="primary" disabled={blocked} busy={install.isPending}>{server.state === "running" ? "Add at next restart" : "Add"}</Button>
+        {can("restart", server) && <Button onClick={() => setAsking(true)} disabled={blocked || change.isPending}>Add and restart now</Button>}
+        <Button submit kind="primary" disabled={blocked} busy={change.isPending}>{server.state === "running" ? "Add at next restart" : "Add"}</Button>
       </FormActions>
+      {asking && (
+        <StopDialog instance={server} restart onClose={(done) => { setAsking(false); if (done) onDone(); }} apply={{
+          changes: [`${project.update ? "Update" : "Install"} ${project.name} ${version.name}`, ...plan.data!.extras.map((e) => `Install ${e.name} ${e.versionName}`)],
+          run: (warning_seconds) => call(api.POST("/instances/{id}/plugin-changes", { params: { path: { id: server.id } }, body: { changes: plan.data!.changes, restart: true, warning_seconds } })),
+        }} />
+      )}
     </Form>
   );
 }

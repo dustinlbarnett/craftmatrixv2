@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, queries, useAction, type Schema } from "@/api";
-import { Button, CheckboxField, Columns, EntryList, IconButton, Notice, Row, Section, Stack, Tag, Text, TextLink } from "@/components";
+import { Button, CheckboxField, Columns, ConfirmDialog, EntryList, IconButton, Notice, Row, Section, Stack, Tag, Text, TextLink } from "@/components";
 import { AddPlayer } from "../players/AddPlayer";
-import { adding, together, type Entry, type ListName } from "../players/lists";
+import { adding, removing as removingFrom, together, type Entry, type ListName } from "../players/lists";
 import { useShare } from "../players/useShare";
 import { QueryView } from "../QueryView";
 import { useServer } from "./ServerPage";
@@ -60,8 +60,9 @@ function Operators({ names, off, onChange }: { names: string[]; off: boolean; on
 function Shareable({ list, title, hint, entries, add, remove, off, onChange }: {
   list: ListName; title: string; hint: string; entries: Entry[]; add: Change["action"]; remove: Change["action"]; off: boolean; onChange: OnChange;
 }) {
-  const [everywhere, setEverywhere] = useState(true);
+  const [everywhere, setEverywhere] = useState(false);
   const share = useShare();
+  const [removing, setRemoving] = useState<Entry | null>(null);
   const own = entries.filter((e) => !e.shared);
   return (
     <Section title={title} description={hint}>
@@ -69,7 +70,12 @@ function Shareable({ list, title, hint, entries, add, remove, off, onChange }: {
         {entries.length === 0 ? <Text tone="muted">Nobody</Text> : (
           <EntryList label={title} entries={entries.map((e) => ({
             key: e.name, title: e.name, note: [e.reason, e.here ? null : "Not on this server yet"].filter(Boolean).join(". "),
-            end: e.shared ? <Tag>All servers</Tag> : (
+            end: e.shared ? (
+              <Row>
+                <Tag>All servers</Tag>
+                <IconButton icon="close" label={`Remove ${e.name} from ${title.toLowerCase()} on all servers`} disabled={share.isPending} onClick={() => setRemoving(e)} />
+              </Row>
+            ) : (
               <Row>
                 <IconButton icon="everywhere" label={`Use ${e.name} on all servers`} disabled={share.isPending} onClick={() => share.mutate(adding(list, [e]))} />
                 <Remove name={e.name} from={title.toLowerCase()} off={off} onClick={() => onChange({ action: remove, name: e.name })} />
@@ -78,10 +84,15 @@ function Shareable({ list, title, hint, entries, add, remove, off, onChange }: {
           }))} />
         )}
         {own.length > 1 && <Row><Button small icon="everywhere" disabled={share.isPending} onClick={() => share.mutate(adding(list, own.slice(0, 1000)))}>Use all on all servers</Button></Row>}
-        {own.length < entries.length && <Text tone="muted" size="small">Remove names for all servers under <TextLink to="/players">Bans and whitelist</TextLink>.</Text>}
-        <AddPlayer ban={list === "bans"} off={off && !everywhere} busy={share.isPending} onAdd={(p) => (everywhere ? share.mutateAsync(adding(list, [p])) : onChange({ action: add, ...p }))}>
+        {own.length < entries.length && <Text tone="muted" size="small">See the lists for all servers under <TextLink to="/players">Bans and whitelist</TextLink>.</Text>}
+        <AddPlayer ban={list === "bans"} where={`${list === "bans" ? "on" : "to"} ${everywhere ? "all servers" : "this server"}`} off={off && !everywhere} busy={share.isPending} onAdd={(p) => (everywhere ? share.mutateAsync(adding(list, [p])) : onChange({ action: add, ...p }))}>
           <CheckboxField label="On all servers" checked={everywhere} onChange={setEverywhere} />
         </AddPlayer>
+        {removing && (
+          <ConfirmDialog title={list === "bans" ? `Lift the ban of ${removing.name} everywhere?` : `Take ${removing.name} off every whitelist?`} action={list === "bans" ? "Lift the ban" : "Remove"} busy={share.isPending}
+            description="This entry is for all servers, so it goes from each of them."
+            onConfirm={() => share.mutate(removingFrom(list, removing.name), { onSuccess: () => setRemoving(null) })} onClose={() => setRemoving(null)} />
+        )}
       </Stack>
     </Section>
   );

@@ -52,6 +52,12 @@ export function IconButton({ icon, label, onClick, disabled }: { icon: IconName;
 
 export type MenuItem = { label: string; icon?: IconName; danger?: boolean; disabled?: boolean; onSelect: () => void } | "separator";
 
+/** A small mark that leads to more about it. */
+export function IconLink({ icon, label, to }: { icon: IconName; label: string; to: string }) {
+  const Icon = icons[icon];
+  return <Link className={css.mark} to={to} aria-label={label} title={label}><Icon size={15} aria-hidden="true" /></Link>;
+}
+
 /** A button that opens a list of actions. Without `text`, it is a small "more" button. */
 export function Menu({ label, text, icon = "more", items, onNav }: { label: string; text?: ReactNode; icon?: IconName; items: MenuItem[]; onNav?: boolean }) {
   const Icon = icons[icon];

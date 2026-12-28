@@ -8,6 +8,7 @@ import {
   NumberField, Page, Section, Split, Stack, Status, Text, TextField, Time,
 } from "@/components";
 import { bytes, count } from "@/lib/format";
+import { AlertNotices } from "../alerts/AlertNotices";
 import { hasCopy } from "../backups/targets";
 import { QueryView } from "../QueryView";
 import { ServerTable } from "../servers/ServerTable";
@@ -47,6 +48,11 @@ function HostDetail({ host }: { host: Schema["Host"] }) {
       )}>
       {host.status === "offline" && host.agent_update?.state !== "running" && <Notice tone="bad" title="This host does not answer">Its servers may still be running, but they cannot be managed until the agent is back. Last seen <Time value={host.last_seen_at} />.</Notice>}
       {host.status === "pending" && <Pending host={host} onToken={() => setOpen("token")} />}
+      <AlertNotices of={host.id} except={["host_offline"]} />
+      <HostWarnings host={{ ...host, checks: [] }} />
+      <Section title="Servers" flush>
+        {here ? <ServerTable instances={here} hideHost empty={<EmptyState title="No servers on this host yet" />} /> : <Loading />}
+      </Section>
       <Split
         aside={
           <>
@@ -55,10 +61,6 @@ function HostDetail({ host }: { host: Schema["Host"] }) {
           </>
         }
       >
-        <HostWarnings host={{ ...host, checks: [] }} />
-        <Section title="Servers" flush>
-          {here ? <ServerTable instances={here} hideHost empty={<EmptyState title="No servers on this host yet" />} /> : <Loading />}
-        </Section>
         {host.capacity && (
           <Section title="Capacity" description="Each server gets a fixed share of memory, also while it is stopped.">
             <Stack gap="loose"><MemoryUse host={host} instances={here ?? []} /><HostMeters host={host} /></Stack>

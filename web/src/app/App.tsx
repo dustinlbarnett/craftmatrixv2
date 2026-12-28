@@ -2,10 +2,11 @@ import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tan
 import { Suspense, useEffect, useRef } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
 import { ApiError, api, call, codeOf, messageOf, queries, setCsrf, useAction, useLiveUpdates, whenSignedOut, type Schema } from "@/api";
-import { AppShell, Button, EmptyState, GateLayout, LinkButton, Loading, Menu, NavChoice, Notice, Page, ToastProvider, useToast } from "@/components";
+import { AppShell, Button, EmptyState, GateLayout, LinkButton, Loading, Menu, NavChoice, Notice, Page, ToastProvider, useToast, type NavItem } from "@/components";
 import { setMode, useLook } from "@/theme";
 import { SignIn } from "@/features/auth/SignIn";
 import { jobNames } from "@/features/words";
+import { useAlertCount } from "@/features/alerts/AlertNotices";
 import { useUpdateCount } from "@/features/updates/news";
 import { drafts } from "@/lib/drafts";
 import { InstallNotice } from "./InstallNotice";
@@ -67,12 +68,12 @@ function SignedIn() {
 function Frame() {
   const user = useUser();
   const connected = useLiveUpdates(useFailureNews());
-  const updates = useUpdateCount();
+  const badges: Record<string, Pick<NavItem, "badge" | "badgeLabel">> = { "/updates": { badge: useUpdateCount() }, "/alerts": { badge: useAlertCount(), badgeLabel: "open" } };
   const version = useQuery(queries.updates()).data?.control_plane.version;
   useEffect(() => void renewDevice().catch(() => {}), []); // the next start tries again
   useOpenedAlerts();
   const groups = navigation
-    .map((g) => ({ ...g, items: g.items.filter((i) => allows(user.role, i.role ?? "viewer")).map((i) => (i.to === "/updates" ? { ...i, badge: updates } : i)) }))
+    .map((g) => ({ ...g, items: g.items.filter((i) => allows(user.role, i.role ?? "viewer")).map((i) => ({ ...i, ...badges[i.to] })) }))
     .filter((g) => g.items.length > 0);
   return (
     <AppShell

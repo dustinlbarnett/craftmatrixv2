@@ -56,6 +56,7 @@ test("offers a resource pack, changes its options and removes it", async ({ ui }
 
   await ui.button("Update to 1.1.0").click();
   await ui.button("Use and restart now").click();
+  await ui.dialog(/^Restart/).getByRole("button", { name: "Restart" }).click();
   await expect(ui.button("Update to 1.1.0")).toBeHidden();
 
   await ui.button("Remove").click();
