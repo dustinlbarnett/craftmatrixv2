@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { Button, Facts, Form, FormActions, LinkButton, Loading, Notice, Page, Section, Stack, WizardSteps } from "@/components";
 import { megabytes, num } from "@/lib/format";
 import { worldFit } from "@/lib/version";
+import { AddonFields } from "../addons/AddonFields";
+import { namesOf } from "../addons/addons";
 import { GameFields } from "../servers/GameFields";
 import { badGamertags, badNames, emptyPlan, gamertags, nameProblem, playerNames, standsAlone, toRequest, withAccess, withTemplate, type Plan } from "./plan";
 import { useMissing } from "./Missing";
@@ -13,7 +15,10 @@ import { useSteps } from "./useSteps";
 
 const steps = ["Template", "Access and host", "Settings", "Review"];
 
-/** Deploys a new server or proxy, or one on data that was kept from a removed server. */
+/**
+ * Deploys a new server or proxy, also with the add-on that a page hands over in the history entry, or one on data that was kept from a
+ * removed server.
+ */
 export function DeployPage() {
   const [search] = useSearchParams();
   const volumeId = search.get("volume");
@@ -22,10 +27,10 @@ export function DeployPage() {
   if (templates.isPending || (volumeId && volumes.isPending)) return <Loading />;
   const volume = volumes.data?.find((v) => v.id === volumeId && v.state === "retained");
   if (volumeId && !volume) return <Page title="New server"><Notice tone="bad" title="This data is no longer available" actions={<LinkButton small to="/data">Backups and data</LinkButton>}>It is in use, or it was deleted.</Notice></Page>;
-  return <Wizard volume={volume ?? null} host={volume?.host_id ?? search.get("host") ?? ""} templates={templates.data ?? []} />;
+  return <Wizard volume={volume ?? null} host={volume?.host_id ?? search.get("host") ?? ""} software={search.get("software")} templates={templates.data ?? []} />;
 }
 
-function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; host: string; templates: Schema["Template"][] }) {
+function Wizard({ volume, host, software, templates }: { volume: Schema["Volume"] | null; host: string; software: string | null; templates: Schema["Template"][] }) {
   const navigate = useNavigate();
   const instances = useQuery(queries.instances());
   const hosts = useQuery(queries.hosts());
@@ -33,10 +38,16 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
   const [hostId, setHostId] = useState(host);
   const [whitelist, setWhitelist] = useState("");
   const [operators, setOperators] = useState("");
+  const given = (useLocation().state as { addon?: Schema["AddonFile"] } | null)?.addon;
+  const [addons, setAddons] = useState(given ? [given] : []);
+  const [link, setLink] = useState("");
+  const [wantsBeta, setBeta] = useState<boolean | null>(null);
+  const beta = addons.length > 0 && (wantsBeta ?? addons.some((a) => a.needs_beta_apis));
   const original = templates.find((t) => t.id === volume?.template_id);
   const [filled, setPlan] = useState<Plan>(() => {
     const start = { ...emptyPlan, name: volume?.label ?? "" };
-    return original ? withTemplate(start, original) : start;
+    const first = original ?? templates.find((t) => t.software === software);
+    return first ? withTemplate(start, first) : start;
   });
   const template = templates.find((t) => t.id === filled.templateId);
   const plan = template && standsAlone(template) ? filled : withAccess(filled, instances.data);
@@ -47,7 +58,7 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
   const deploy = useAction(() => call(api.POST("/instances", {
     body: {
       ...toRequest(plan, template!), host_id: hostId, volume_id: volume?.id ?? null,
-      ...(template!.kind === "server" && !volume ? (bedrock ? { initial_whitelist: gamertags(whitelist) } : { initial_whitelist: playerNames(whitelist), initial_operators: playerNames(operators) }) : {}),
+      ...(template!.kind === "server" && !volume ? (bedrock ? { initial_whitelist: gamertags(whitelist), addons: addons.map(({ sha256, file_name }) => ({ sha256, file_name })), beta_apis: beta } : { initial_whitelist: playerNames(whitelist), initial_operators: playerNames(operators) }) : {}),
     },
   })), {
     quiet: true, changes: [["instances"], ["hosts"], ["volumes"]],
@@ -55,7 +66,7 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
   });
   const old = template && volume && worldFit(volume.minecraft_version, template.minecraft_version) === "downgrade";
   const missing = [
-    !template ? "Choose a template." : !plan.name ? "Give the server a name." : nameProblem(plan.name, taken) ?? (old ? "Choose a template with the version of the world or a newer one." : null),
+    !template ? "Choose a template." : !plan.name ? "Give the server a name." : nameProblem(plan.name, taken) ?? (old ? "Choose a template with the version of the world or a newer one." : bedrock && !volume && link.trim() ? "Press Add from link, or clear the link." : null),
     placeProblem(placement.data, hostId),
     wrong.length > 0 ? "Correct the player names." : null,
     null,
@@ -73,6 +84,7 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
           {step === 0 && (
             <>
               <TemplateFields {...fields} fits={original && ((t) => t.kind === original.kind && (t.software === "bedrock") === (original.software === "bedrock"))} />
+              {bedrock && !volume && <AddonFields files={addons} onFiles={setAddons} beta={beta} onBeta={setBeta} link={link} onLink={setLink} />}
               {volume && template && <WorldVersion {...fields} world={volume.minecraft_version} template={template} />}
             </>
           )}
@@ -91,7 +103,7 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
           )}
           {step === 3 && template && (
             <Stack>
-              <Summary plan={plan} template={template} host={hosts.data?.find((h) => h.id === hostId)?.name ?? ""} proxy={instances.data?.find((i) => i.id === plan.proxyId)?.name} />
+              <Summary plan={plan} template={template} host={hosts.data?.find((h) => h.id === hostId)?.name ?? ""} proxy={instances.data?.find((i) => i.id === plan.proxyId)?.name} addons={bedrock ? addons : []} beta={beta} />
               {template.kind === "server" && <EulaField {...fields} />}
               {deploy.error && <Notice tone="bad">{messageOf(deploy.error)}</Notice>}
             </Stack>
@@ -107,7 +119,7 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
   );
 }
 
-export function Summary({ plan, template, label = "Template", host, proxy }: { plan: Plan; template: Pick<Schema["Template"], "name" | "memory_mb">; label?: string; host: string; proxy?: string }) {
+export function Summary({ plan, template, label = "Template", host, proxy, addons = [], beta }: { plan: Plan; template: Pick<Schema["Template"], "name" | "memory_mb">; label?: string; host: string; proxy?: string; addons?: Schema["AddonFile"][]; beta?: boolean }) {
   return (
     <Facts items={[
       { label: "Name", value: plan.name },
@@ -116,6 +128,7 @@ export function Summary({ plan, template, label = "Template", host, proxy }: { p
       { label: "Memory", value: megabytes(plan.memory ?? template.memory_mb) },
       { label: "CPU limit", value: plan.cpu ? `${num(plan.cpu)} cores` : "None" },
       { label: "Players join", value: plan.exposure === "direct" ? `Directly on port ${plan.port}` : proxy ? `Through ${proxy}, as ${plan.alias.trim() || plan.name}` : "Not yet, it has no proxy" },
+      ...(addons.length > 0 ? [{ label: "Add-ons", value: `${namesOf(addons)}${beta ? ", with Beta APIs" : ""}` }] : []),
     ]} />
   );
 }

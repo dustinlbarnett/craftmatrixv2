@@ -3,7 +3,9 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -152,6 +154,45 @@ func TestBedrock(t *testing.T) {
 	a.wantState(id, "stopped", "stopped")
 }
 
+// TestNewBedrockWithAddons makes a server whose world has add-ons from the
+// first start on.
+func TestNewBedrockWithAddons(t *testing.T) {
+	a := start(t)
+	id := newID(92)
+	defer wipe(t, id)
+	s := with(spec(id, a.port+2), func(o obj) {
+		o["software"], o["minecraft_version"], o["image"] = "bedrock", "1.26.71.1", "localhost/cm-test-bedrock"
+		o["settings"] = obj{"motd": "Our island"}
+	})
+	with := func(files ...obj) obj {
+		o := deploy(id, s)
+		o["addons"], o["beta_apis"] = files, true
+		return o
+	}
+	a.fails("plugin_file_missing", with(obj{"file_name": "gone.mcaddon", "sha256": strings.Repeat("0", 64)}))
+	a.fails("archive_invalid", with(a.storeAddon("bad.mcaddon", []byte("hello"))))
+	o := a.ok(with(a.storeAddon("trees.mcaddon", addonFile(t, "1,0,0")), a.storeAddon("trees2.mcaddon", addonFile(t, "2,0,0"))))
+	a.wantSteps(o, "pull_image create_volume unpack write_config create_container start health_check turn_on_beta_apis")
+	want(t, "the log", a.logs(id), "Quit correctly", "Pack "+packA+" of type behavior", "Pack "+packB+" of type resource", "Experiment gametest")
+	list := a.call(200, "GET", "/instances/"+id+"/addons", nil)
+	items := list["items"].([]any)
+	if len(items) != 1 || items[0].(obj)["version"] != "2.0.0" || items[0].(obj)["file_name"] != "trees2.mcaddon" || list["beta_apis"] != "on" || list["restart_needed"] != false {
+		t.Errorf("got %v", list)
+	}
+	if n := a.exec(id, "sh", "-c", "ls /data/worlds/world/behavior_packs | wc -l; stat -c %u /data/worlds /data/worlds/world/behavior_packs"); n != "1\n1000\n1000" {
+		t.Errorf("the folders are %q", n)
+	}
+	a.wantState(id, "running", "running")
+}
+
+// storeAddon sends an add-on for a new server and returns how the deploy names it.
+func (a *agent) storeAddon(name string, content []byte) obj {
+	a.t.Helper()
+	sum := fmt.Sprintf("%x", sha256.Sum256(content))
+	a.call(204, "PUT", "/addon-files/"+sum, content)
+	return obj{"file_name": name, "sha256": sum}
+}
+
 // TestRealBedrock runs the server from Mojang with an add-on whose script needs
 // Beta APIs. The stand-in of TestBedrock cannot show that the server really
 // loads what the agent puts into the world. Minecraft's online services are off.
@@ -217,4 +258,23 @@ func TestRealBedrock(t *testing.T) {
 		return nil
 	})
 	a.ok(obj{"action": "stop", "instance_id": id, "warning_seconds": 0})
+
+	// A new server runs the add-on from the start.
+	second := newID(93)
+	defer wipe(t, second)
+	made := deploy(second, with(spec(second, a.port+3), func(o obj) {
+		o["software"], o["minecraft_version"], o["image"], o["memory_mb"] = "bedrock", "1.26.71.1", image, 2048
+		o["settings"] = obj{"motd": "Another island"}
+	}))
+	made["addons"], made["beta_apis"] = []obj{a.storeAddon("hello.mcaddon", b.Bytes())}, true
+	a.ok(made)
+	eventually(t, 30*time.Second, func() error {
+		if log := a.logs(second); !strings.Contains(log, "hello from the add-on") {
+			return errors.New("the script did not run on the new server:\n" + log)
+		}
+		return nil
+	})
+	if list = a.call(200, "GET", "/instances/"+second+"/addons", nil); list["beta_apis"] != "on" || list["restart_needed"] != false {
+		t.Errorf("got %v", list)
+	}
 }

@@ -43,6 +43,7 @@ func (o *Ops) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/instances/{id}/beta-apis", o.forBedrock(o.turnOnBetaAPIs))
 	mux.HandleFunc("PUT /v1/plugin-files/{sha256}", o.storeFile(maxPlugin))
 	mux.HandleFunc("PUT /v1/pack-files/{sha256}", o.storeFile(maxPack))
+	mux.HandleFunc("PUT /v1/addon-files/{sha256}", o.storeFile(maxAddon))
 	mux.HandleFunc("DELETE /v1/backups/{id}", o.deleteBackup)
 	mux.HandleFunc("GET /v1/backups/{id}/content", o.readBackup)
 }

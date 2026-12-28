@@ -972,6 +972,28 @@ func TestEveryOperation(t *testing.T) {
 	for version, want := range map[string]int{"1": 409, "2": 409, "3": 200, "4": 404} {
 		c.call("POST", strings.TrimSuffix(addons, "addons")+"addon-downloads", obj{"project_id": "400001", "version_id": version}, want)
 	}
+	// A new server with an add-on
+	keptFile := c.call("POST", "/addon-file-downloads", obj{"project_id": "400001", "version_id": "3"}, 201)
+	c.call("POST", "/addon-file-downloads", obj{"url": "https://www.curseforge.com/api/v1/mods/1/files/2/download"}, 409)
+	c.call("POST", "/addon-file-downloads", obj{"url": "https://example.com/dragons.mcaddon"}, 201)
+	req, _ := http.NewRequest("POST", c.base+"/addon-files?file_name=x.mcpack", bytes.NewReader(pack.Bytes()))
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("X-CSRF-Token", c.csrf)
+	res, err = c.http.Do(req)
+	if err != nil || res.StatusCode != 201 {
+		t.Fatal(err, res)
+	}
+	res.Body.Close()
+	seen["POST /addon-files"] = true
+	pocket["name"], pocket["host_port"], pocket["beta_apis"] = "island", 19133, true
+	pocket["addons"] = []obj{{"sha256": strings.Repeat("0", 64), "file_name": "gone.mcaddon"}}
+	c.call("POST", "/instances", pocket, 409)
+	pocket["addons"] = []obj{{"sha256": keptFile["sha256"], "file_name": keptFile["file_name"]}}
+	made = c.call("POST", "/instances", pocket, 202)
+	c.wait("jobs", s(made["job"].(obj), "id"), "succeeded")
+	if a := c.call("GET", "/instances/"+s(made["instance"].(obj), "id")+"/addons", nil, 200); len(a["items"].([]any)) != 1 || a["restart_needed"] != false || a["beta_apis"] != "on" {
+		t.Fatal(a)
+	}
 	one := addons + "/11111111-1111-4111-8111-111111111111"
 	c.call("PUT", one, obj{"enabled": false}, 200)
 	c.call("POST", strings.TrimSuffix(addons, "addons")+"beta-apis", nil, 200)

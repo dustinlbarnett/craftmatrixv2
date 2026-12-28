@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -66,6 +67,7 @@ type Service struct {
 	// packFiles download the many files of a modpack. Unlike the API, the
 	// servers with the files take that many requests.
 	packFiles map[string]*web
+	links     *http.Client // for addresses that a person gives
 
 	// Servers has to be set before the first request.
 	Servers *lifecycle.Service
@@ -82,7 +84,7 @@ func New(cfg Config) (*Service, error) {
 	}
 	s := &Service{Config: cfg, files: files, mods: map[target]foundMods{},
 		hangar: newHangar(cfg.UserAgent), modrinth: newModrinth(cfg.UserAgent), curseforge: newCurseForge(cfg.UserAgent),
-		packFiles: newPackFiles(cfg.UserAgent)}
+		packFiles: newPackFiles(cfg.UserAgent), links: newLinks(publicOnly)}
 	s.geysermc = newGeyserMC(cfg.UserAgent, s.modrinth)
 	s.ourOwn = newOurOwn(cfg.UserAgent)
 	cfg.Runner.Register("sync_plugins", jobs.Action{Request: s.request, Done: s.synced})
@@ -122,6 +124,8 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"changePlugins":        s.changePlugins,
 		"discardPluginChanges": s.discardPluginChanges,
 		"uploadPluginFile":     s.uploadPluginFile,
+		"uploadAddonFile":      s.uploadAddonFile,
+		"fetchAddonFile":       s.fetchAddonFile,
 		"searchModpacks":       s.searchModpacks,
 		"listModpackVersions":  s.listModpackVersions,
 		"getModpackContents":   s.getModpackContents,

@@ -58,6 +58,7 @@ type mock struct {
 	modpacks  map[string]obj            // volume id to the modpack it was made from
 	staged    map[string]obj            // volume id to a change that is not in use
 	uploads   map[string]bool           // file name and SHA-256 of uploaded plugins
+	newAddons map[string][]byte         // add-ons for new servers, by SHA-256
 	backedUp  map[string][]obj          // backup id to its plugins
 	backupOf  map[string]string         // job id to the backup it makes
 	madeBy    map[string]any            // backup id to its schedule

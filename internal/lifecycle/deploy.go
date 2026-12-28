@@ -116,9 +116,25 @@ func (s *Service) deployInstance(q *httpapi.Request) (any, error) {
 		Whitelist []string `json:"initial_whitelist"`
 		Operators []string `json:"initial_operators"`
 		VolumeID  *string  `json:"volume_id"`
+
+		Addons   []AddonFile `json:"addons"`
+		BetaAPIs bool        `json:"beta_apis"`
 	}
 	if err := q.Bind(&in); err != nil {
 		return nil, err
+	}
+	switch {
+	case in.BetaAPIs && len(in.Addons) == 0:
+		return nil, httpapi.Invalid("Beta APIs are only for a server with add-ons")
+	case len(in.Addons) > 0 && in.VolumeID != nil:
+		return nil, httpapi.Invalid("The data of this server has a world already. Add the add-ons to the server later")
+	case len(in.Addons) > 0:
+		if s.Addons == nil {
+			return nil, httpapi.Conflict("source_unavailable", "Add-ons cannot be kept here")
+		}
+		if err := s.Addons.CheckAddons(in.Addons); err != nil {
+			return nil, err
+		}
 	}
 	// Asked before the transaction, because it can take a while.
 	newest, err := s.newestFor(q.Context(), in.TemplateID)
@@ -128,7 +144,7 @@ func (s *Service) deployInstance(q *httpapi.Request) (any, error) {
 	var out Accepted
 	err = s.write(q.Context(), func(tx pgx.Tx) (err error) {
 		out, err = s.create(q, tx, creation{newest: newest, CreateBody: in.CreateBody, hostID: in.HostID, source: "new", volumeID: in.VolumeID,
-			params: params{Whitelist: in.Whitelist, Operators: in.Operators}})
+			params: params{Whitelist: in.Whitelist, Operators: in.Operators, Addons: in.Addons, BetaAPIs: in.BetaAPIs}})
 		return err
 	})
 	if err != nil {
@@ -187,6 +203,8 @@ func (s *Service) create(q *httpapi.Request, tx pgx.Tx, in creation) (out Accept
 		if err := t.checkBedrock(in); err != nil {
 			return out, err
 		}
+	} else if len(in.params.Addons) > 0 {
+		return out, httpapi.Conflict("unsupported_software", "Only Bedrock servers have add-ons")
 	}
 	for _, name := range slices.Concat(in.params.Whitelist, in.params.Operators) {
 		if err := checkPlayer(t.Software, playerChange{Name: name}); err != nil {

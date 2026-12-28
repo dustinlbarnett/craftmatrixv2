@@ -53,10 +53,28 @@ type Modpacks interface {
 	Files(ctx context.Context, q db.Querier, volumeID string) (string, error)
 }
 
-// AddonFiles downloads add-ons from CurseForge. M9 implements it.
+// AddonFiles downloads add-ons, and keeps those for new
+// servers. M9 implements it.
 type AddonFiles interface {
 	// FetchAddon downloads and checks a file, which the caller deletes.
-	FetchAddon(ctx context.Context, projectID, versionID string) (path, fileName string, err error)
+	FetchAddon(ctx context.Context, from AddonDownload) (path, fileName string, err error)
+	// CheckAddons refuses files that are no longer there.
+	CheckAddons(files []AddonFile) error
+	// SendAddons sends such files to a host, before the deploy that uses them.
+	SendAddons(ctx context.Context, hostID string, files []AddonFile) error
+}
+
+// AddonDownload is the schema of the same name: a file on CurseForge, or a link.
+type AddonDownload struct {
+	ProjectID string `json:"project_id"`
+	VersionID string `json:"version_id"`
+	URL       string `json:"url"`
+}
+
+// AddonFile has the schema of the same name in the agent API.
+type AddonFile struct {
+	FileName string `json:"file_name"`
+	SHA256   string `json:"sha256"`
 }
 
 // PluginFile has the schema of the same name in the agent API.
@@ -78,7 +96,7 @@ type Config struct {
 	Mods ForwardingMods
 	// Modpacks may be nil. Servers then cannot be made from one.
 	Modpacks Modpacks
-	// Addons may be nil. Add-ons then have to be uploaded.
+	// Addons may be nil. Add-ons then have to be uploaded to a server.
 	Addons AddonFiles
 	// Plugins may be nil. Backups then know nothing about plugins.
 	Plugins PluginLists

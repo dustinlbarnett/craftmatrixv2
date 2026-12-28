@@ -48,6 +48,14 @@ func (o *Ops) planDeploy(in request) (*core.Plan, error) {
 			return nil, core.Refusef(400, "invalid_request", "A modpack needs a new volume")
 		}
 		plan.Steps = slices.Insert(plan.Steps, 2, "unpack")
+	} else if len(in.Addons) > 0 {
+		if !s.bedrock() || !in.Volume.Create {
+			return nil, core.Refusef(400, "invalid_request", "Add-ons need a new Bedrock server")
+		}
+		plan.Steps = slices.Insert(plan.Steps, 2, "unpack")
+		if in.BetaAPIs {
+			plan.Steps = append(plan.Steps, "turn_on_beta_apis")
+		}
 	}
 	plan.Run = func(ctx context.Context, p *core.Progress) (map[string]any, error) {
 		return o.deploy(ctx, p, in, plan.Steps)
@@ -76,6 +84,11 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 			if in.PackFiles != "" {
 				if _, err := os.Stat(o.pluginPath(in.PackFiles)); err != nil {
 					return "", core.Failf("plugin_file_missing", "The agent does not have the files of the modpack. Send them first")
+				}
+			}
+			for _, a := range in.Addons {
+				if _, err := os.Stat(o.pluginPath(a.SHA256)); err != nil {
+					return "", core.Failf("plugin_file_missing", "The agent does not have the add-on %s. Send it first", a.FileName)
 				}
 			}
 			if err := o.pull(ctx, r.Spec.Image, func(s string) { p.Note("pull_image", s) }); err != nil {
@@ -127,6 +140,9 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 			return "Using the existing volume", nil
 		},
 		"unpack": func() (string, error) {
+			if len(in.Addons) > 0 {
+				return "", o.firstAddons(ctx, r, in.Addons, in.BetaAPIs)
+			}
 			return "", o.putFiles(ctx, r, func(w io.Writer) error {
 				if in.PackFiles != "" {
 					return writePack(o.pluginPath(in.PackFiles), w)
@@ -158,6 +174,19 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 		"start":            func() (string, error) { return "", o.startContainer(ctx, r.ID) },
 		"health_check": func() (string, error) {
 			return "", o.waitHealthy(ctx, r, func(s string) { p.Note("health_check", s) })
+		},
+		// The setting is in a file that only the first start of the server makes.
+		"turn_on_beta_apis": func() (string, error) {
+			if _, err := o.stop(ctx, r, time.Duration(r.Spec.StopTimeout)*time.Second); err != nil {
+				return "", err
+			}
+			if err := o.finishAddons(ctx, r); err != nil {
+				return "", engineError(err)
+			}
+			if err := o.startContainer(ctx, r.ID); err != nil {
+				return "", err
+			}
+			return "", o.waitHealthy(ctx, r, func(s string) { p.Note("turn_on_beta_apis", s) })
 		},
 	}
 	for _, s := range steps {

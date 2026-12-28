@@ -41,7 +41,7 @@ func (m *mock) seed() {
 	m.packs, m.offered = map[string]map[string]obj{}, map[string]obj{}
 	m.plugins, m.modpacks, m.staged, m.uploads = map[string][]obj{}, map[string]obj{}, map[string]obj{}, map[string]bool{}
 	m.revisions, m.files, m.players = map[string][]obj{}, map[string]mocklog.Files{}, map[string]*mocklog.Players{}
-	m.addons = map[string]*mocklog.Addons{}
+	m.addons, m.newAddons = map[string]*mocklog.Addons{}, map[string][]byte{}
 	m.backedUp, m.backupOf, m.madeBy = map[string][]obj{}, map[string]string{}, map[string]any{}
 	m.copyOf, m.undoVersion = map[string]obj{}, map[string]func() []obj{}
 	m.shared, m.sharing = map[string]*shared{}, map[string]*shared{}

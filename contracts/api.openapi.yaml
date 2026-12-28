@@ -770,9 +770,9 @@ paths:
       tags: [addons]
       x-module: M3
       x-min-role: admin
-      summary: Add an add-on from CurseForge
+      summary: Add an add-on from CurseForge or from a link
       description: |
-        Downloads a file from `listAddonVersions` and then does the same as
+        Downloads a file from `listAddonVersions` or a link, and then does the same as
         `uploadAddon`. It answers when the add-on is in the world. Fails with
         `plugin_manual_download` if its author does not let the platform download it.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AddonDownload'}}}}
@@ -1805,6 +1805,37 @@ paths:
       responses:
         '200': {description: Versions, content: {application/json: {schema: {$ref: '#/components/schemas/AddonVersionList'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /addon-files:
+    post:
+      operationId: uploadAddonFile
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Upload an add-on of up to 250 MB for a new Bedrock server
+      description: |
+        Read and kept for 24 hours. `deployInstance` takes it as one of `addons`.
+        Fails with `archive_invalid` if the file is not an add-on.
+      parameters:
+        - {name: file_name, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 200}}
+      requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+      responses:
+        '201': {description: Stored, content: {application/json: {schema: {$ref: '#/components/schemas/AddonFile'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /addon-file-downloads:
+    post:
+      operationId: fetchAddonFile
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Get an add-on from CurseForge or a link for a new Bedrock server
+      description: |
+        Downloads a file from `listAddonVersions` or a link, and then does the same as
+        `uploadAddonFile`. Fails with `plugin_manual_download` if its author does
+        not let the platform download it.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AddonDownload'}}}}
+      responses:
+        '201': {description: Stored, content: {application/json: {schema: {$ref: '#/components/schemas/AddonFile'}}}}
+        default: {$ref: '#/components/responses/Error'}
   /plugin-pictures:
     get:
       operationId: getPluginPicture
@@ -2236,7 +2267,7 @@ components:
                  port_unavailable, unsupported_software, already_behind_proxy, eula_not_accepted,
                  world_upgrade_not_confirmed, world_downgrade, forwarding_change_not_confirmed, confirmation_mismatch, last_admin, too_large,
                  offset_mismatch, enrollment_failed, agent_unreachable, agent_outdated, stale_revision, locked_setting, file_not_allowed, plugin_incompatible, missing_dependency, plugin_locked,
-                 plugin_manual_download, download_mismatch, archive_invalid, source_unavailable, source_key_missing, source_key_rejected, storage_refused, alert_not_sent, rate_limited, internal]
+                 plugin_manual_download, download_mismatch, archive_invalid, link_refused, source_unavailable, source_key_missing, source_key_rejected, storage_refused, alert_not_sent, rate_limited, internal]
         message: {type: string, description: Plain text that can be shown to the user}
         details: {type: object, additionalProperties: true}
     Role: {type: string, enum: [viewer, operator, admin]}
@@ -2869,6 +2900,12 @@ components:
         volume_id: {type: string, format: uuid, nullable: true, description: A retained volume on the same host}
         accept_world_upgrade: {type: boolean, default: false}
         proxy: {$ref: '#/components/schemas/ProxyJoin'}
+        addons:
+          type: array
+          maxItems: 10
+          description: Files from `uploadAddonFile` or `fetchAddonFile`, for a Bedrock server without `volume_id`. The new world has them from its first start on
+          items: {$ref: '#/components/schemas/AddonFileRef'}
+        beta_apis: {type: boolean, default: false, description: 'Also turns on the experiment Beta APIs, for good. Only with `addons`'}
     ImportDeploy:
       type: object
       additionalProperties: false
@@ -3964,13 +4001,50 @@ components:
         manual_url: {type: string, nullable: true, description: 'Set when its author does not let the platform download it'}
         problem: {type: string, nullable: true, enum: [not_an_addon, too_large, null], description: Why it cannot be used here}
     AddonVersionList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/AddonVersion'}}}}
+    AddonFile:
+      type: object
+      required: [sha256, file_name, size_bytes, name, version, needs_beta_apis]
+      properties:
+        sha256: {type: string}
+        file_name: {type: string}
+        size_bytes: {type: integer, format: int64}
+        name: {type: string}
+        version: {type: string}
+        needs_beta_apis: {type: boolean}
+    AddonFileRef:
+      type: object
+      additionalProperties: false
+      required: [sha256, file_name]
+      properties:
+        sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        file_name: {type: string, minLength: 1, maxLength: 200}
     AddonDownload:
+      description: A file on CurseForge, or a link
+      oneOf:
+        - {$ref: '#/components/schemas/AddonVersionRef'}
+        - {$ref: '#/components/schemas/AddonLink'}
+    AddonVersionRef:
       type: object
       additionalProperties: false
       required: [project_id, version_id]
       properties:
         project_id: {type: string, pattern: '^[0-9]{1,18}$'}
         version_id: {type: string, pattern: '^[0-9]{1,18}$'}
+    AddonLink:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: |
+            Leads to the file itself on the internet, with https. The page of an
+            add-on on CurseForge works too, through its API, which needs a key.
+            Other addresses of CurseForge and MCPEDL fail with `link_refused`,
+            because their terms forbid programs to read them. So do addresses in
+            private networks.
     WorldVersionList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/WorldVersion'}}}}
     ModpackMod:
       type: object

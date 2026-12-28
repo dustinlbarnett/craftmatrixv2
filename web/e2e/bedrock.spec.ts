@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { crc32 } from "node:zlib";
+import type { Locator } from "@playwright/test";
 import { expect, ids, test, type Console } from "./console";
 
 /** A zip file with one stored entry. */
@@ -128,6 +129,7 @@ test("adds an add-on from CurseForge", async ({ ui, page }) => {
   await expect(ui.link("MCPEDL")).toHaveAttribute("href", "https://mcpedl.com/addons/");
   await ui.link("Browse add-ons (needs a key)").click();
   await expect(ui.link("Open MCPEDL")).toHaveAttribute("href", "https://mcpedl.com/addons/");
+  await expect(ui.link("Open CurseForge")).toHaveAttribute("href", "https://www.curseforge.com/minecraft-bedrock/addons");
   await ui.link("Upload a file").click();
   await expect(ui.heading("Upload an add-on")).toBeVisible();
   await ui.link("Browse add-ons (needs a key)").click();
@@ -163,6 +165,68 @@ test("browses add-ons without a Bedrock server", async ({ ui, page }) => {
   await ui.link("Browse add-ons (needs a key)").click();
   await addKey(ui);
   await ui.link("Choose Better Dragons").click();
-  await expect(ui.text("You have no Bedrock server yet")).toBeVisible();
-  await expect(ui.link("New server")).toBeVisible();
+  await expect(ui.field("Server").locator("option:checked")).toHaveText("A new Bedrock server");
+  await ui.button("Continue").click();
+  await expect(ui.choice(/^Bedrock/)).toBeChecked();
+  const files = page.getByRole("table", { name: "Add-ons for the new server" });
+  await expect(files.getByRole("row", { name: /^Better Dragons/ })).toBeVisible();
+  await expect(ui.check(/Turn on Beta APIs/)).not.toBeChecked();
+  await finish(ui, files);
+  await expect(page.getByRole("table", { name: "Add-ons" }).getByRole("row", { name: /^Better Dragons/ })).toBeVisible();
+});
+
+/** Goes from the first step of the form to the page Add-ons of the new server. */
+async function finish(ui: Console, files: Locator) {
+  await ui.field("Name").fill("island");
+  await ui.button("Continue").click();
+  await expect(files).toBeHidden();
+  await ui.choice(/^host-a/).check();
+  await ui.button("Continue").click();
+  await ui.button("Continue").click();
+  await ui.check(/Minecraft EULA/).check();
+  await ui.button("Deploy").click();
+  await expect(ui.heading("island")).toBeVisible();
+  await expect(ui.button("Restart")).toBeEnabled();
+  await ui.tab("Add-ons").click();
+}
+
+test("makes a new server from an add-on", async ({ ui, page }) => {
+  await ui.enter("/addons");
+  await ui.link("New server from a file").click();
+  await expect(ui.choice(/^Bedrock/)).toBeChecked();
+  const files = page.getByRole("table", { name: "Add-ons for the new server" });
+  await ui.field(/^Add-on file/).setInputFiles({ ...addon([1, 2, 0]), name: "dragons.rar" });
+  await expect(ui.text("Choose a .mcaddon, .mcpack or .zip file.")).toBeVisible();
+  await ui.field(/^Add-on file/).setInputFiles(addon([1, 2, 0], true));
+  await expect(files.getByRole("row", { name: /^Dragons/ })).toContainText("1.2.0");
+  await expect(ui.text("Choose a .mcaddon, .mcpack or .zip file.")).toBeHidden();
+  await expect(ui.check(/Turn on Beta APIs/)).toBeChecked();
+  await expect(ui.text("Beta APIs cannot be turned off again")).toBeVisible();
+
+  const link = ui.field(/^Or a link to the file/);
+  await link.fill("https://mcpedl.com/dragons/");
+  await expect(ui.text(/does not let programs take its files/)).toBeVisible();
+  await link.fill("https://example.com/other.mcaddon");
+  await ui.field("Name").fill("island");
+  await ui.button("Continue").click();
+  await expect(ui.text("Press Add from link, or clear the link.")).toBeVisible();
+  await ui.button("Add from link").click();
+  await expect(files.getByRole("row", { name: /^Better Dragons/ })).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await page.setViewportSize({ width: 375, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ui.button("Leave out Better Dragons").click();
+
+  await finish(ui, files);
+  await expect(page.getByRole("table", { name: "Add-ons" }).getByRole("row", { name: /^Dragons/ })).toBeVisible();
+  await expect(ui.text("Changes are waiting for the next restart")).toBeHidden();
+
+  await ui.field("Link").fill("http://example.com/x.mcaddon");
+  await expect(ui.text("Enter a link that begins with https://")).toBeVisible();
+  await ui.field("Link").fill("https://example.com/x.mcaddon");
+  await ui.button("Add from link").click();
+  await expect(page.getByRole("table", { name: "Add-ons" }).getByRole("row", { name: /^Better Dragons/ })).toBeVisible();
 });

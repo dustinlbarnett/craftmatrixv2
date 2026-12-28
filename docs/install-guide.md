@@ -247,7 +247,9 @@ Minecraft on phones, consoles and Windows is the Bedrock edition. It has its own
 1. Open **Servers**, then **New server**, and choose the template **Bedrock**. It gets the newest version of the game, because the games of players update by themselves.
 2. On the page **Settings**, fill in **Address for players**. For players from the internet, this is the public IP address of your network. Without it, the server names an address that may only work at home. A server has one such address, so choose the one that your players use.
 3. If the host is behind a router, forward the port 19132 for TCP **and** UDP.
-4. Open the page **Add-ons** of the server and choose **Browse add-ons** to add one from CurseForge, which needs an API key once. Without a key, download a `.mcaddon` or `.mcpack` file from a site such as [MCPEDL](https://mcpedl.com/addons/) and upload it there. Then restart the server. Players get what they need from it when they join.
+4. Open the page **Add-ons** of the server and choose **Browse add-ons** to add one from CurseForge, which needs an API key once. Without a key, download a `.mcaddon` or `.mcpack` file from a site such as [CurseForge](https://www.curseforge.com/minecraft-bedrock/addons) or [MCPEDL](https://mcpedl.com/addons/) and upload it there, or paste a direct link to a file on another site. CurseForge and MCPEDL do not let programs take files from their sites, so links to them do not work, except for the page of an add-on on CurseForge when you have a key. Then restart the server. Players get what they need from it when they join.
+
+A new server can also start with add-ons: choose files or paste a link right below the template **Bedrock**, or choose **A new Bedrock server** when you pick an add-on.
 
 Some add-ons need the experiment **Beta APIs**. The page says so, and turns it on for the world. This cannot be undone, so make a backup first.
 

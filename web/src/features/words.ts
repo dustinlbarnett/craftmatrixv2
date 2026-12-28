@@ -76,7 +76,7 @@ export const jobDoing: Record<S["JobType"], string> = {
 };
 
 const steps: Record<string, string> = {
-  get_files: "Download the modpack",
+  get_files: "Get the files",
   pull_image: "Download the image",
   create_volume: "Create storage",
   unpack: "Unpack the files",
@@ -92,6 +92,7 @@ const steps: Record<string, string> = {
   start: "Start",
   kill: "Force kill",
   health_check: "Check that it answers",
+  turn_on_beta_apis: "Turn on Beta APIs and restart",
   run_commands: "Run commands",
   delete_volume: "Delete the data",
   pause_saving: "Pause saving",

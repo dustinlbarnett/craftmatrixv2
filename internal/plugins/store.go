@@ -38,6 +38,7 @@ func openStore(dir string) (*store, error) {
 }
 
 func (s *store) upload(sha, name string) string { return filepath.Join(s.dir, "upload-"+sha+"-"+name) }
+func (s *store) addon(sha string) string        { return filepath.Join(s.dir, "addon-"+sha) }
 func (s *store) mod(sha string) string          { return filepath.Join(s.dir, "mod-"+sha) }
 func (s *store) pack(source, version string) string {
 	return filepath.Join(s.dir, "pack-"+source+"-"+version)
