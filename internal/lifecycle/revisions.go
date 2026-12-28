@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"craftmatrix/internal/identity/audit"
@@ -76,18 +77,30 @@ func (s *Service) saveInstanceSettings(q *httpapi.Request) (any, error) {
 	if err := q.Bind(&in); err != nil {
 		return nil, err
 	}
+	return s.saveSettings(q, in.Restart, in.WarningSeconds, func(list []revision) (InstanceConfig, error) {
+		if in.BasedOn != list[0].Number {
+			return in.Config, httpapi.Conflict("stale_revision", "Somebody else has changed the settings. Look at theirs first")
+		}
+		return in.Config, nil
+	})
+}
+
+type savedSettings struct {
+	Revision revision   `json:"revision"`
+	Job      *jobs.View `json:"job"`
+}
+
+// saveSettings stores what build makes of the revisions so far, newest first.
+func (s *Service) saveSettings(q *httpapi.Request, restart bool, warning int, build func(list []revision) (InstanceConfig, error)) (savedSettings, error) {
 	ctx := q.Context()
-	var out struct {
-		Revision revision   `json:"revision"`
-		Job      *jobs.View `json:"job"`
-	}
+	var out savedSettings
 	err := s.write(ctx, func(tx pgx.Tx) error {
 		out.Job = nil
 		i, err := lockInstance(ctx, tx, q.ID())
 		if err != nil {
 			return err
 		}
-		if in.Restart {
+		if restart {
 			if err := i.available(); err != nil {
 				return err
 			}
@@ -96,14 +109,15 @@ func (s *Service) saveInstanceSettings(q *httpapi.Request) (any, error) {
 		if err != nil {
 			return err
 		}
-		if in.BasedOn != list[0].Number {
-			return httpapi.Conflict("stale_revision", "Somebody else has changed the settings. Look at theirs first")
-		}
-		now := active(list).Config
-		if err := checkSettings(i.Kind, in.Config.Settings, &now.Settings); err != nil {
+		config, err := build(list)
+		if err != nil {
 			return err
 		}
-		if in.Config.MemoryMB > now.MemoryMB {
+		now := active(list).Config
+		if err := checkSettings(i.Kind, config.Settings, &now.Settings); err != nil {
+			return err
+		}
+		if config.MemoryMB > now.MemoryMB {
 			if err := s.lockHost(ctx, tx, i.HostID); err != nil {
 				return err
 			}
@@ -111,33 +125,74 @@ func (s *Service) saveInstanceSettings(q *httpapi.Request) (any, error) {
 			if err != nil {
 				return err
 			}
-			if h.MemoryMB < in.Config.MemoryMB {
+			if h.MemoryMB < config.MemoryMB {
 				return httpapi.Conflict("insufficient_capacity", "The host does not have that much memory left")
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE settings_revisions SET state = 'replaced' WHERE instance_id = $1 AND state = 'pending'`, i.ID); err != nil {
 			return err
 		}
+		number := list[0].Number + 1
 		if _, err := tx.Exec(ctx, `INSERT INTO settings_revisions (instance_id, number, memory_mb, cpu_limit, stop_timeout_seconds, settings, changed_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`, i.ID, in.BasedOn+1, in.Config.MemoryMB, in.Config.CPULimit, in.Config.StopTimeout, in.Config.Settings, q.User.ID); err != nil {
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`, i.ID, number, config.MemoryMB, config.CPULimit, config.StopTimeout, config.Settings, q.User.ID); err != nil {
 			return err
 		}
 		if list, err = revisions(ctx, tx, i.ID); err != nil {
 			return err
 		}
 		out.Revision = list[0]
-		if !in.Restart {
-			return audit.By(q, audit.Succeeded).On("instance", i.ID, i.Name).With("revision", in.BasedOn+1).Write(ctx, tx)
+		if !restart {
+			return audit.By(q, audit.Succeeded).On("instance", i.ID, i.Name).With("revision", number).Write(ctx, tx)
 		}
-		job, err := s.startOn(q, tx, i, jobs.NewJob{Type: "configure_instance", Params: params{WarningSeconds: in.WarningSeconds, UseWaiting: true, Start: true}})
+		job, err := s.startOn(q, tx, i, jobs.NewJob{Type: "configure_instance", Params: params{WarningSeconds: warning, UseWaiting: true, Start: true}})
 		out.Job = &job
 		return err
 	})
-	if err != nil {
-		return nil, err
+	if err == nil {
+		s.changed(q.ID())
 	}
-	s.changed(q.ID())
+	return out, err
+}
+
+// Properties are the entries of server.properties in the settings of a server.
+type Properties struct {
+	Active map[string]string
+	// Waiting is what a newer revision has. State is pending, failed, or empty
+	// if there is none.
+	Waiting map[string]string
+	State   string
+	Error   *string
+}
+
+// Properties returns the entries in use, and those of a waiting or failed change.
+func (s *Service) Properties(ctx context.Context, instanceID string) (Properties, error) {
+	list, err := revisions(ctx, s.Pool, instanceID)
+	if err != nil {
+		return Properties{}, err
+	}
+	out := Properties{Active: active(list).Config.Settings.Properties}
+	if newest := list[0]; newest.State == "pending" || newest.State == "failed" {
+		out.Waiting, out.State, out.Error = newest.Config.Settings.Properties, newest.State, newest.Error
+	}
 	return out, nil
+}
+
+// SetProperties saves new values for some entries as a change of the settings,
+// for the instance of the request. Settings that wait already are kept. With
+// restart, it returns the job that applies them.
+func (s *Service) SetProperties(q *httpapi.Request, set map[string]string, restart bool) (*jobs.View, error) {
+	out, err := s.saveSettings(q, restart, defaultWarning, func(list []revision) (InstanceConfig, error) {
+		config := active(list).Config
+		if list[0].State == "pending" {
+			config = list[0].Config
+		}
+		merged := map[string]string{}
+		maps.Copy(merged, config.Settings.Properties)
+		maps.Copy(merged, set)
+		config.Settings.Properties = merged
+		return config, nil
+	})
+	return out.Job, err
 }
 
 // discardInstanceSettings drops the waiting revision, or hides a failed one.

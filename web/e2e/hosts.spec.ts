@@ -51,6 +51,7 @@ test("updates an outdated agent", async ({ ui, page }) => {
   await expect(ui.text("Updating the agent to 0.2.0-mock")).toBeVisible();
   await expect(ui.text("so version 0.1.0-mock runs again")).toBeVisible();
   await ui.link("host-b").click();
+  await expect(page.getByRole("heading", { name: "host-b", level: 1 })).toBeVisible(); // the list has the same button
   await ui.button("Try again").click();
   await ui.button("Update agent").click();
   await expect(ui.text("Updating the agent to 0.2.0-mock")).toBeVisible();

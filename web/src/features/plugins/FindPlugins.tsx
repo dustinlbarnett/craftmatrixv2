@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api, call, codeOf, messageOf, useAction, type Schema } from "@/api";
 import {
   Button, ChoiceField, Dialog, EmptyState, EntryList, FieldRow, Form, FormActions, LinkButton, Loading, Notice, Section, SelectField, Stack, Tag, Text, TextField, TextLink, Tile, TileGrid, Time,
@@ -27,16 +27,24 @@ const categories = Object.keys(categoryNames) as Category[];
 
 const needsKey = (error: unknown) => codeOf(error) === "source_key_missing" || codeOf(error) === "source_key_rejected";
 
+/** What to look for. Without `content` it is what the software of the server runs. */
+export type Wanted = { kind: "plugin" | "mod" | "data pack" | "resource pack"; content?: Schema["PackKind"] };
+type FindProps = Wanted & {
+  installed: { source: Schema["PluginOrigin"] | null; project_id: string | null }[];
+  /** The dialog that adds a project. */
+  add: (project: Project, onClose: () => void) => ReactNode;
+};
+
 /** Shows the most downloaded ones at first. Filters apply at once, and the text when it is sent. */
-export function FindPlugins({ kind, installed }: { kind: "plugin" | "mod"; installed: Pick<Schema["InstalledPlugin"], "source" | "project_id">[] }) {
+export function FindPlugins({ kind, content, installed, add }: FindProps) {
   const server = useServer();
   const [text, setText] = useState("");
   const [search, setSearch] = useState<Search>({ q: "", source: "", category: "", sort: "downloads" });
   const [picked, setPicked] = useState<Project | null>(null);
   const [askKey, setAskKey] = useState(false);
   const results = useInfiniteQuery({
-    queryKey: ["plugin-search", server.id, search],
-    queryFn: ({ pageParam }) => call(api.GET("/instances/{id}/plugins/search", { params: { path: { id: server.id }, query: { q: search.q || undefined, source: search.source || undefined, category: search.category || undefined, sort: search.sort, cursor: pageParam } } })),
+    queryKey: ["plugin-search", server.id, content, search],
+    queryFn: ({ pageParam }) => call(api.GET("/instances/{id}/plugins/search", { params: { path: { id: server.id }, query: { content, q: search.q || undefined, source: search.source || undefined, category: search.category || undefined, sort: search.sort, cursor: pageParam } } })),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     // CurseForge does not allow keeping its search results.
@@ -46,7 +54,7 @@ export function FindPlugins({ kind, installed }: { kind: "plugin" | "mod"; insta
   });
   const found = results.data?.pages.flatMap((p) => p.items) ?? [];
   const unavailable = results.data?.pages[0]?.unavailable ?? [];
-  const sources: Source[] = server.software === "paper" ? ["hangar", "modrinth", "curseforge"] : server.software === "velocity" ? ["hangar", "modrinth"] : ["modrinth", "curseforge"];
+  const sources: Source[] = content ? ["modrinth", "curseforge"] : server.software === "paper" ? ["hangar", "modrinth", "curseforge"] : server.software === "velocity" ? ["hangar", "modrinth"] : ["modrinth", "curseforge"];
   const isInstalled = (p: Schema["PluginProject"]) => installed.some((i) => i.source === p.source && i.project_id === p.project_id);
   // A new text starts with the best match, and no text has none.
   const send = (q: string) => setSearch((s) => ({ ...s, q, sort: q === s.q ? s.sort : q ? "relevance" : s.sort === "relevance" ? "downloads" : s.sort }));
@@ -64,7 +72,7 @@ export function FindPlugins({ kind, installed }: { kind: "plugin" | "mod"; insta
           <FieldRow>
             <TextField type="search" label={`Search ${kind}s`} value={text} onChange={(v) => { setText(v); if (!v) send(""); }} maxLength={100} />
             <SelectField label="Source" value={search.source} onChange={(source) => setSearch({ ...search, source })} placeholder="All sources" options={sources.map((s) => ({ value: s, label: sourceNames[s] }))} />
-            <SelectField label="Category" value={search.category} onChange={(category) => setSearch({ ...search, category })} placeholder="All categories" options={categories.filter((c) => kind === "plugin" || c !== "protection").map((c) => ({ value: c, label: categoryNames[c] }))} />
+            {content !== "resource_pack" && <SelectField label="Category" value={search.category} onChange={(category) => setSearch({ ...search, category })} placeholder="All categories" options={categories.filter((c) => kind === "plugin" || c !== "protection").map((c) => ({ value: c, label: categoryNames[c] }))} />}
             <SelectField label="Sort by" value={search.sort} onChange={(sort) => setSearch({ ...search, sort })} options={sorts} />
           </FieldRow>
           <FormActions><Button submit icon="search">Search</Button></FormActions>
@@ -79,7 +87,7 @@ export function FindPlugins({ kind, installed }: { kind: "plugin" | "mod"; insta
           ? <EmptyState title="CurseForge needs an API key" actions={<Button kind="primary" icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>You need it once, for all servers.</EmptyState>
           : <Notice tone="bad">{messageOf(results.error)}</Notice>)}
         {results.isPending && <Loading label="Searching" />}
-        {results.data && found.length === 0 && <EmptyState title={`No ${kind} matches`}>{search.q ? "Try a shorter name, or another source or category." : "Try another source or category."}</EmptyState>}
+        {results.data && found.length === 0 && <EmptyState title={`No ${kind} matches`}>{search.q ? "Try a shorter name, or another source." : "Try another source or category."}</EmptyState>}
         {found.length > 0 && (
           <TileGrid label={search.q ? "Search results" : `Available ${kind}s`}>
             {found.map((p) => (
@@ -91,63 +99,80 @@ export function FindPlugins({ kind, installed }: { kind: "plugin" | "mod"; insta
         )}
         {results.hasNextPage && <Button onClick={() => void results.fetchNextPage()} busy={results.isFetchingNextPage}>More results</Button>}
       </Stack>
-      {picked && <VersionDialog project={picked} onClose={() => setPicked(null)} />}
+      {picked && add(picked, () => setPicked(null))}
       {askKey && <KeyDialog rejected={rejected} onClose={() => setAskKey(false)} />}
     </Section>
   );
 }
 
-/** Picks an exact version, and brings in what it needs. */
-export function VersionDialog({ project, onClose }: { project: Project; onClose: () => void }) {
+type Version = Schema["PluginVersion"];
+
+const versionsOf = (server: string, content: Wanted["content"], source: Source, projectId: string) => ({
+  queryKey: ["plugin-versions", server, content, source, projectId],
+  queryFn: async () => (await call(api.GET("/instances/{id}/plugins/versions", { params: { path: { id: server }, query: { content, source, project_id: projectId } } }))).items,
+  gcTime: 0,
+});
+
+/** Lets the person pick an exact version. `children` adds it, unless only its author's page has the file. */
+export function PickVersion({ project, content, onClose, children }: { project: Project; content?: Wanted["content"]; onClose: () => void; children: (version: Version) => ReactNode }) {
   const server = useServer();
-  const client = useQueryClient();
   const [choice, setChoice] = useState<string | null>(project.wanted ?? null);
-  const versionsOf = (source: Source, projectId: string) => ({
-    queryKey: ["plugin-versions", server.id, source, projectId],
-    queryFn: async () => (await call(api.GET("/instances/{id}/plugins/versions", { params: { path: { id: server.id }, query: { source, project_id: projectId } } }))).items,
-  });
-  const query = useQuery({ ...versionsOf(project.source, project.project_id), gcTime: 0 });
+  const query = useQuery(versionsOf(server.id, content, project.source, project.project_id));
   const version = query.data?.find((v) => v.version_id === choice) ?? query.data?.[0];
-  const plan = useQuery({
-    queryKey: ["plugin-versions", server.id, "plan", project, version?.version_id],
-    queryFn: () => planInstall(project.update ? "update" : "install", { source: project.source, project_id: project.project_id }, version!, (s, p) => client.fetchQuery({ ...versionsOf(s, p), gcTime: 0 })),
-    enabled: version !== undefined && !version.manual_url,
-    gcTime: 0,
-  });
-  const change = useChangePlugins(onClose);
-  const install = useAction((restart: boolean) => change.mutateAsync({ changes: plan.data!.changes, restart }), { quiet: true });
-  const blocked = !plan.data || plan.data.missing.length > 0 || server.active_job_id !== null;
+  const label = (v: Version) => `${v.name}${v.channel === "release" ? "" : ` (${v.channel})`}`;
 
   if (needsKey(query.error)) return <KeyDialog rejected={codeOf(query.error) === "source_key_rejected"} onClose={onClose} onSaved={() => void query.refetch()} />;
   return (
     <Dialog title={`${project.update ? "Update" : "Add"} ${project.name}`} description={`From ${sourceNames[project.source]}, for ${software(server)}.`} onClose={onClose}>
       <QueryView query={query}>
         {(versions) => versions.length === 0 ? <EmptyState title="No version fits this server" /> : (
-          <Form onSubmit={() => install.mutate(false)}>
+          <Stack>
             {versions.length > 5
-              ? <SelectField label="Version" value={version!.version_id} onChange={setChoice} options={versions.map((v) => ({ value: v.version_id, label: `${v.name}${v.channel === "release" ? "" : ` (${v.channel})`}` }))} />
+              ? <SelectField label="Version" value={version!.version_id} onChange={setChoice} options={versions.map((v) => ({ value: v.version_id, label: label(v) }))} />
               : <ChoiceField label="Version" value={version!.version_id} onChange={setChoice} options={versions.map((v) => ({
-                value: v.version_id, label: `${v.name}${v.channel === "release" ? "" : ` (${v.channel})`}`, description: <><Time value={v.published_at} />{v.size_bytes !== null && `, ${bytes(v.size_bytes)}`}</>,
+                value: v.version_id, label: label(v), description: <><Time value={v.published_at} />{v.size_bytes !== null && `, ${bytes(v.size_bytes)}`}</>,
               }))} />}
-            {version!.manual_url && (
-              <Notice tone="warn" title="The platform cannot download this file" actions={<LinkButton small to={version!.manual_url}>Open its page</LinkButton>}>
-                Its author does not allow it or hosts it elsewhere. Download it there, then upload it on this page.
-              </Notice>
-            )}
-            {plan.error && <Notice tone="bad">{messageOf(plan.error)}</Notice>}
-            {plan.data && plan.data.extras.length > 0 && <Notice title="It needs these too, so they are added"><EntryList label="Also added" entries={plan.data.extras.map((e) => ({ key: e.name, title: `${e.name} ${e.versionName}` }))} /></Notice>}
-            {plan.data && plan.data.missing.length > 0 && <Notice tone="bad" title="Add these by hand first"><EntryList label="Missing" entries={plan.data.missing.map((m) => ({ key: m.name, title: m.url ? <TextLink to={m.url}>{m.name}</TextLink> : m.name }))} /></Notice>}
-            {!version!.manual_url && <Text tone="muted" size="small">A plugin has full control of its server. If the server does not start with it, the earlier files are restored.</Text>}
-            {(install.error ?? change.error) && <Notice tone="bad">{messageOf(install.error ?? change.error)}</Notice>}
-            {!version!.manual_url && (
-              <FormActions>
-                {server.state === "running" && <Button onClick={() => install.mutate(true)} disabled={blocked || install.isPending}>Add and restart now</Button>}
-                <Button submit kind="primary" disabled={blocked} busy={install.isPending}>{server.state === "running" ? "Add at next restart" : "Add"}</Button>
-              </FormActions>
-            )}
-          </Form>
+            {version!.manual_url
+              ? (
+                <Notice tone="warn" title="The platform cannot download this file" actions={<LinkButton small to={version!.manual_url}>Open its page</LinkButton>}>
+                  Its author does not allow it or hosts it elsewhere. Download it there, then upload it on this page.
+                </Notice>
+              )
+              : children(version!)}
+          </Stack>
         )}
       </QueryView>
     </Dialog>
+  );
+}
+
+/** Adds a plugin, and brings in what it needs. */
+export function VersionDialog({ project, onClose }: { project: Project; onClose: () => void }) {
+  return <PickVersion project={project} onClose={onClose}>{(version) => <AddPlugin project={project} version={version} onDone={onClose} />}</PickVersion>;
+}
+
+function AddPlugin({ project, version, onDone }: { project: Project; version: Version; onDone: () => void }) {
+  const server = useServer();
+  const client = useQueryClient();
+  const plan = useQuery({
+    queryKey: ["plugin-versions", server.id, "plan", project, version.version_id],
+    queryFn: () => planInstall(project.update ? "update" : "install", { source: project.source, project_id: project.project_id }, version, (s, p) => client.fetchQuery(versionsOf(server.id, undefined, s, p))),
+    gcTime: 0,
+  });
+  const change = useChangePlugins(onDone);
+  const install = useAction((restart: boolean) => change.mutateAsync({ changes: plan.data!.changes, restart }), { quiet: true });
+  const blocked = !plan.data || plan.data.missing.length > 0 || server.active_job_id !== null;
+  return (
+    <Form onSubmit={() => install.mutate(false)}>
+      {plan.error && <Notice tone="bad">{messageOf(plan.error)}</Notice>}
+      {plan.data && plan.data.extras.length > 0 && <Notice title="It needs these too, so they are added"><EntryList label="Also added" entries={plan.data.extras.map((e) => ({ key: e.name, title: `${e.name} ${e.versionName}` }))} /></Notice>}
+      {plan.data && plan.data.missing.length > 0 && <Notice tone="bad" title="Add these by hand first"><EntryList label="Missing" entries={plan.data.missing.map((m) => ({ key: m.name, title: m.url ? <TextLink to={m.url}>{m.name}</TextLink> : m.name }))} /></Notice>}
+      <Text tone="muted" size="small">A plugin has full control of its server. If the server does not start with it, the earlier files are restored.</Text>
+      {(install.error ?? change.error) && <Notice tone="bad">{messageOf(install.error ?? change.error)}</Notice>}
+      <FormActions>
+        {server.state === "running" && <Button onClick={() => install.mutate(true)} disabled={blocked || install.isPending}>Add and restart now</Button>}
+        <Button submit kind="primary" disabled={blocked} busy={install.isPending}>{server.state === "running" ? "Add at next restart" : "Add"}</Button>
+      </FormActions>
+    </Form>
   );
 }

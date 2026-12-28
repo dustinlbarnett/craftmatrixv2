@@ -27,6 +27,9 @@ func (f Files) kind(p string) string {
 	return ""
 }
 
+// Has reports whether there is a file or folder.
+func (f Files) Has(p string) bool { return f.kind(p) != "" }
+
 // keep leaves an empty folder where the last file is about to go.
 func (f Files) keep(p string) {
 	if dir := path.Dir(p); dir != "." && !strings.HasSuffix(p, "/") {

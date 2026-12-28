@@ -260,13 +260,18 @@ func (s *Service) uploaded(name, sha string) (item, fetch, error) {
 }
 
 func (s *Service) published(ctx context.Context, x server, a access, projectID, versionID string, names map[string]string) (item, fetch, error) {
+	return s.publishedFor(ctx, x, x.target(), a, projectID, versionID, names)
+}
+
+// publishedFor looks up a version for a target on this server.
+func (s *Service) publishedFor(ctx context.Context, x server, t target, a access, projectID, versionID string, names map[string]string) (item, fetch, error) {
 	var none item
 	key, err := s.open(a)
 	if err != nil {
 		return none, fetch{}, err
 	}
-	src, t := s.source(a.Name), x.target()
-	unfit := httpapi.Conflict("plugin_incompatible", "This version does not run on "+x.Name+" ("+strings.TrimSpace(t.Software+" "+t.Version)+")")
+	src := s.source(a.Name)
+	unfit := httpapi.Conflict("plugin_incompatible", "This version does not run on "+x.Name+" ("+strings.TrimSpace(x.Software+" "+t.Version)+")")
 	if !src.supports(t) {
 		return none, fetch{}, unfit
 	}
@@ -287,13 +292,13 @@ func (s *Service) published(ctx context.Context, x server, a access, projectID, 
 			names[ref(a.Name, n.ProjectID)] = n.Name
 		}
 	}
-	return s.item(a.Name, p, r, ""), fetch{source: src, key: key, release: r}, nil
+	return s.item(t, a.Name, p, r, ""), fetch{source: src, key: key, release: r}, nil
 }
 
 // item is the record of a release. CurseForge's terms do not allow to keep
 // more than what identifies the file.
-func (s *Service) item(source string, p project, r release, prefix string) item {
-	i := item{Source: source, ProjectID: p.ID, VersionID: r.ID, FileName: jarName(r.FileName, prefix), Size: r.Size, Enabled: true, Requires: []string{}}
+func (s *Service) item(t target, source string, p project, r release, prefix string) item {
+	i := item{Source: source, ProjectID: p.ID, VersionID: r.ID, FileName: cleanName(r.FileName, prefix, "plugin", t.ending()), Size: r.Size, Enabled: true, Requires: []string{}}
 	if source != "curseforge" {
 		i.ProjectName, i.VersionName, i.URL = null(p.Name), null(r.Name), null(p.URL)
 	}

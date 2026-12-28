@@ -77,7 +77,7 @@ func (s *Service) forwarding(ctx context.Context, q db.Querier, t target) ([]ite
 		}
 		p := known[ids[n]]
 		p.ID = ids[n]
-		i := s.item("modrinth", p, pick, modPrefix)
+		i := s.item(target{}, "modrinth", p, pick, modPrefix)
 		if err := s.keepMod(ctx, &i, pick); err != nil {
 			return nil, err
 		}

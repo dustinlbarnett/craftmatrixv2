@@ -114,6 +114,25 @@ func (m *mock) settingsDone(inst obj, steps []obj, worked bool) {
 	}
 }
 
+// saveRevision stores new settings, and applies them now if the request says so.
+func (m *mock) saveRevision(q *req, inst, config obj) (rev obj, job any) {
+	if q.in["restart"] == true {
+		m.available(inst)
+	}
+	all := m.revisions[q.id()]
+	last := all[len(all)-1]
+	if last["state"] == "pending" {
+		last["state"] = "replaced"
+	}
+	rev = obj{"number": toInt(last["number"]) + 1, "state": "pending", "config": config, "error": nil, "changed_by": nameOf(q.user), "created_at": now()}
+	m.revisions[q.id()] = append(all, rev)
+	if q.in["restart"] == true {
+		return rev, m.single(q, "configure_instance", inst, nil)
+	}
+	m.audit("user", q.user, q.op, "instance", inst, "succeeded")
+	return rev, nil
+}
+
 func (m *mock) settingsHandlers(h map[string]handlerFunc) {
 	h["getInstanceSettings"] = func(q *req) any {
 		m.find("instances", q.id())
@@ -143,19 +162,8 @@ func (m *mock) settingsHandlers(h map[string]handlerFunc) {
 		if more > 0 && slices.Contains(m.problems(m.find("hosts", inst["host_id"].(string)), more, nil, 0), "not_enough_memory") {
 			stop(409, "insufficient_capacity", "The host does not have that much memory left")
 		}
-		if q.in["restart"] == true {
-			m.available(inst)
-		}
-		if last["state"] == "pending" {
-			last["state"] = "replaced"
-		}
-		rev := obj{"number": toInt(last["number"]) + 1, "state": "pending", "config": config, "error": nil, "changed_by": nameOf(q.user), "created_at": now()}
-		m.revisions[q.id()] = append(all, rev)
-		if q.in["restart"] == true {
-			return obj{"revision": rev, "job": m.single(q, "configure_instance", inst, nil)}
-		}
-		m.audit("user", q.user, q.op, "instance", inst, "succeeded")
-		return obj{"revision": rev, "job": nil}
+		rev, job := m.saveRevision(q, inst, config)
+		return obj{"revision": rev, "job": job}
 	}
 	h["discardInstanceSettings"] = func(q *req) any {
 		p := m.revision(m.find("instances", q.id()), "pending")

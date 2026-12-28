@@ -402,6 +402,60 @@ func TestEveryOperation(t *testing.T) {
 	c.call("POST", at+"/files", obj{"changes": []obj{{"action": "delete", "path": "newer"}}}, 204)
 	c.call("GET", at+"/files?path=newer", nil, 404)
 
+	// Packs
+	packAt := at + "/data-packs"
+	vein := func(version string) obj {
+		return obj{"source": "modrinth", "project_id": "mock-veinminer", "version_id": version}
+	}
+	sendFile := func(method, path, content string, want int) obj {
+		t.Helper()
+		req, _ := http.NewRequest(method, c.base+path, strings.NewReader(content))
+		req.Header.Set("Content-Type", "application/octet-stream")
+		req.Header.Set("X-CSRF-Token", c.csrf)
+		res, err := c.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var out obj
+		json.NewDecoder(res.Body).Decode(&out)
+		if res.StatusCode != want {
+			t.Fatalf("%s %s: %d %v", method, path, res.StatusCode, out)
+		}
+		seen[method+" "+strings.Split(path, "?")[0]] = true
+		return out
+	}
+	c.call("GET", at+"/plugins/search?content=data_pack&source=modrinth", nil, 200)
+	before := len(c.call("GET", packAt, nil, 200)["items"].([]any))
+	c.call("POST", packAt, vein("1.0.0"), 200)
+	c.call("PATCH", packAt, obj{"file_name": "VeinMiner-1.0.0.zip", "enabled": false}, 200)
+	l := c.call("POST", packAt, vein("1.1.0"), 200)["items"].([]any)
+	if len(l) != before+1 {
+		t.Fatal(l)
+	}
+	for _, p := range l {
+		if p := p.(obj); p["name"] == "VeinMiner" && (p["enabled"] != false || p["version_name"] != "1.1.0") {
+			t.Fatal("an update must leave a pack off", p)
+		}
+	}
+	sendFile("PUT", packAt+"?file_name=mine.zip", "PK", 200)
+	sendFile("PUT", packAt+"?file_name=mine.zip", "text", 400)
+	c.call("DELETE", packAt+"?file_name=mine.zip", nil, 200)
+	c.call("DELETE", packAt+"?file_name=mine.zip", nil, 404)
+	offer := at + "/resource-pack"
+	up := sendFile("POST", "/resource-pack-uploads?file_name=ours.zip", "PK", 201)
+	mine := obj{"source": "manual", "project_id": up["project_id"], "version_id": up["version_id"]}
+	c.wait("jobs", s(c.call("PUT", offer, obj{"pack": mine, "required": true, "prompt": "Please", "restart": true}, 202), "job", "id"), "succeeded")
+	if p := c.call("GET", offer, nil, 200)["active"].(obj); p["name"] != "ours.zip" || p["hosted"] != true || p["prompt"] != "Please" {
+		t.Fatal(p)
+	}
+	if p := c.call("DELETE", offer, nil, 200)["waiting"].(obj); p["pack"] != nil {
+		t.Fatal(p)
+	}
+	c.call("GET", "/resource-packs/"+s(up, "version_id")+".zip", nil, 404)
+	seen["GET /resource-packs/x"] = true
+	act("restart", obj{}, "succeeded")
+
 	// Plugins
 	c.call("GET", "/plugin-sources", nil, 200)
 	forge := at + "/plugins/search?q=worldedit&source=curseforge"

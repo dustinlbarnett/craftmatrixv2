@@ -35,3 +35,6 @@ var SchemaTrustedDevices string
 
 //go:embed db/0009_modpacks.sql
 var SchemaModpacks string
+
+//go:embed db/0010_packs.sql
+var SchemaPacks string

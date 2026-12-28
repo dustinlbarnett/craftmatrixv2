@@ -1866,6 +1866,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/data-packs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What is in the datapacks folder of the server's world
+         * @description Read from the host, so packs that came with an import, a modpack or the
+         *     file manager are listed too. Fails with `host_offline` if it does not answer.
+         */
+        get: operations["listDataPacks"];
+        /** Add a data pack from a .zip file of up to 250 MB. It replaces one with the same file name */
+        put: operations["uploadDataPack"];
+        /**
+         * Add a data pack from Modrinth or CurseForge, or change its version
+         * @description The file is in the world at once, and the server loads it at its next
+         *     start. Another version of the same project replaces the installed one, and
+         *     a pack that is turned off stays off. Refused with `plugin_incompatible`,
+         *     `plugin_manual_download`, `source_unavailable`, `source_key_missing`,
+         *     `source_key_rejected`, `download_mismatch` or `name_taken`.
+         */
+        post: operations["installDataPack"];
+        /** Delete a data pack. The server runs without it from its next start on */
+        delete: operations["removeDataPack"];
+        options?: never;
+        head?: never;
+        /**
+         * Turn a data pack on or off, from the next start on
+         * @description A folder cannot be turned off, which fails with `wrong_state`.
+         */
+        patch: operations["updateDataPack"];
+        trace?: never;
+    };
+    "/instances/{id}/resource-pack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** The resource pack that the server offers to players */
+        get: operations["getResourcePack"];
+        /**
+         * Choose the resource pack, or change how it is offered
+         * @description A server offers one pack. This is a change of its settings, which waits for
+         *     the next restart like any other, or is applied now with `restart`. It
+         *     builds on settings that wait already. Fails like `installDataPack`, and
+         *     with `too_large` if the game would refuse the size.
+         */
+        put: operations["saveResourcePack"];
+        post?: never;
+        /** Offer no resource pack any more, from the next restart on */
+        delete: operations["removeResourcePack"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/resource-pack-uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload a resource pack as a .zip file of up to 250 MB
+         * @description Kept for 24 hours. Choose it with `saveResourcePack`, source `manual` and the returned ids.
+         */
+        post: operations["uploadResourcePack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/resource-packs/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A resource pack that a server offers, for the games of its players
+         * @description Works without signing in, because a game has no account here. The name is
+         *     the SHA-1 of the content, so only someone who was offered the pack knows it.
+         *     Packs from Modrinth do not come from here but from Modrinth itself.
+         */
+        get: operations["downloadResourcePack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/log-sets": {
         parameters: {
             query?: never;
@@ -3625,6 +3731,122 @@ export interface components {
             } | null;
             /** @description Files that came with an import. The platform shows but never changes them. Null while the host is offline */
             other_files: string[] | null;
+        };
+        /** @enum {string} */
+        PackKind: "data_pack" | "resource_pack";
+        PackFileName: string;
+        /** @description A name from `listDataPacks` */
+        DataPackName: string;
+        PackVersion: {
+            /** @enum {string} */
+            source: "modrinth" | "curseforge";
+            project_id: string;
+            version_id: string;
+        };
+        /** @description The newest compatible release if it is newer */
+        PackUpdate: {
+            version_id: string;
+            version_name: string;
+        } | null;
+        DataPack: {
+            /** @description Without the ending that a pack has while it is off */
+            file_name: string;
+            /** @enum {string} */
+            type: "file" | "folder";
+            /**
+             * Format: int64
+             * @description Null for a folder
+             */
+            size_bytes: number | null;
+            enabled: boolean;
+            /**
+             * @description Null for a pack that was not added here
+             * @enum {string|null}
+             */
+            source: "modrinth" | "curseforge" | "manual" | null;
+            project_id: string | null;
+            /** @description The file name if nothing better is known */
+            name: string;
+            url: string | null;
+            version_id: string | null;
+            version_name: string | null;
+            update: components["schemas"]["PackUpdate"];
+            /** Format: date-time */
+            added_at: string;
+        };
+        DataPackList: {
+            /** @description Path of the folder in the data volume, such as world/datapacks */
+            folder: string;
+            items: components["schemas"]["DataPack"][];
+        };
+        DataPackUpdate: {
+            file_name: components["schemas"]["DataPackName"];
+            enabled: boolean;
+        };
+        ResourcePack: {
+            /** @description Where the games of players download it */
+            address: string;
+            /** @description The control plane serves it. Players then have to reach `address` */
+            hosted: boolean;
+            /** @description Players who refuse the pack cannot stay. Minecraft 1.17 or newer */
+            required: boolean;
+            /** @description What players read when they are asked. Minecraft 1.17 or newer */
+            prompt: string | null;
+            /**
+             * @description Null for an address that was set by hand
+             * @enum {string|null}
+             */
+            source: "modrinth" | "curseforge" | "manual" | null;
+            project_id: string | null;
+            name: string;
+            /** @description Page of the project */
+            url: string | null;
+            version_id: string | null;
+            version_name: string | null;
+            /** Format: int64 */
+            size_bytes: number | null;
+            update: components["schemas"]["PackUpdate"];
+        };
+        ResourcePackView: {
+            /** @description What the server offers now, or null without a pack */
+            active: components["schemas"]["ResourcePack"] | null;
+            /** @description A change that is not active. failed means the server did not start with it */
+            waiting: {
+                /** @enum {string} */
+                state: "pending" | "failed";
+                error: string | null;
+                pack: components["schemas"]["ResourcePack"] | null;
+            } | null;
+            /** @description Where players would download an uploaded pack from */
+            upload_address: string;
+        };
+        ResourcePackSave: {
+            /** @description Leave out to keep the pack */
+            pack?: {
+                /** @enum {string} */
+                source: "modrinth" | "curseforge" | "manual";
+                project_id: string;
+                version_id: string;
+            };
+            required: boolean;
+            prompt: string | null;
+            /**
+             * @description Apply now. This also starts a stopped server
+             * @default false
+             */
+            restart?: boolean;
+        };
+        ResourcePackSaved: {
+            resource_pack: components["schemas"]["ResourcePackView"];
+            job: components["schemas"]["Job"] | null;
+        };
+        ResourcePackUpload: {
+            /** @description The file name */
+            project_id: string;
+            /** @description The SHA-1 */
+            version_id: string;
+            /** Format: int64 */
+            size_bytes: number;
         };
         PluginChange: {
             /** @enum {string} */
@@ -6494,6 +6716,8 @@ export interface operations {
             query?: {
                 q?: string;
                 source?: components["schemas"]["PluginSourceName"];
+                /** @description Data packs or resource packs instead of plugins or mods */
+                content?: components["schemas"]["PackKind"];
                 category?: components["schemas"]["PluginCategory"];
                 /** @description By default `relevance` with `q`, and `downloads` without */
                 sort?: components["schemas"]["PluginSort"];
@@ -6525,6 +6749,8 @@ export interface operations {
             query: {
                 source: components["schemas"]["PluginSourceName"];
                 project_id: string;
+                /** @description Data packs or resource packs instead of plugins or mods */
+                content?: components["schemas"]["PackKind"];
             };
             header?: never;
             path: {
@@ -6731,6 +6957,260 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PluginUpload"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listDataPacks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Data packs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPackList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    uploadDataPack: {
+        parameters: {
+            query: {
+                file_name: components["schemas"]["PackFileName"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The list after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPackList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    installDataPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PackVersion"];
+            };
+        };
+        responses: {
+            /** @description The list after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPackList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    removeDataPack: {
+        parameters: {
+            query: {
+                file_name: components["schemas"]["DataPackName"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The list after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPackList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateDataPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DataPackUpdate"];
+            };
+        };
+        responses: {
+            /** @description The list after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPackList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getResourcePack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resource pack */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourcePackView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveResourcePack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResourcePackSave"];
+            };
+        };
+        responses: {
+            /** @description Saved. `job` is set when it is applied now */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourcePackSaved"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    removeResourcePack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourcePackView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    uploadResourcePack: {
+        parameters: {
+            query: {
+                file_name: components["schemas"]["PackFileName"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Stored */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourcePackUpload"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    downloadResourcePack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
                 };
             };
             default: components["responses"]["Error"];

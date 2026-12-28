@@ -57,6 +57,9 @@ func (s *Service) agentOf(ctx context.Context, q *httpapi.Request) (instance, *a
 	return i, c, err
 }
 
+// AgentError is for modules that call the file operations of an agent.
+func AgentError(err error) error { return agentError(err) }
+
 // agentError turns a refusal by the agent into one of the API.
 func agentError(err error) error {
 	var e *agentapi.Error

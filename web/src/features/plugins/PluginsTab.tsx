@@ -33,7 +33,7 @@ export function PluginsTab() {
           {data.modpack && <Pack pack={data.modpack} />}
           {data.staged && <Staged data={data} />}
           <Installed data={data} />
-          {admin && <FindPlugins kind={data.kind} installed={data.staged?.state === "staged" ? [...data.items, ...data.staged.items] : data.items} />}
+          {admin && <FindPlugins kind={data.kind} add={(project, onClose) => <VersionDialog project={project} onClose={onClose} />} installed={data.staged?.state === "staged" ? [...data.items, ...data.staged.items] : data.items} />}
           {admin && <ManualUpload kind={data.kind} />}
           {data.other_files && data.other_files.length > 0 && (
             <Section title="Other files" description="These came with an import. The platform shows them but never changes them."><EntryList label="Other files" entries={data.other_files.map((f) => ({ key: f, title: <Text mono>{f}</Text> }))} /></Section>

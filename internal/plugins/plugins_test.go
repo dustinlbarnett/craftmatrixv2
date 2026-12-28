@@ -64,12 +64,12 @@ func setup(t *testing.T) *fixture {
 	runner, err := jobs.New(jobs.Config{Pool: pool, Hub: hub, Agents: inventory, Auth: auth, RetryEvery: 50 * time.Millisecond, OfflineAfter: 10 * time.Second})
 	must(err)
 	f := &fixture{sites: newStandIn(t), templates: map[string]string{}}
-	f.Service, err = New(Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, Dir: t.TempDir(), UserAgent: "CraftMatrix/test"})
+	f.Service, err = New(Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, Dir: t.TempDir(), UserAgent: "CraftMatrix/test", PlayerURL: "http://panel.example"})
 	must(err)
 	f.sites.use(f.Service)
 	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, Mods: f.Service, Plugins: f.Service, Started: f.Started, CheckEvery: time.Hour,
 		Versions: fakeVersions{}, Modpacks: f.Service})
-	f.servers, f.Servers = servers, servers
+	f.servers, f.Servers, f.Settings = servers, servers, servers
 	inventory.OnRemove(runner.HostRemoved)
 	inventory.OnRemove(servers.HostRemoved)
 	inventory.Observe(servers.Observe)
@@ -80,8 +80,10 @@ func setup(t *testing.T) *fixture {
 	for _, h := range []map[string]httpapi.Handler{inventory.Handlers(), runner.Handlers(), servers.Handlers(), f.Handlers()} {
 		srv.Handle(h)
 	}
-	for op, h := range f.Streams() {
-		srv.HandleStream(op, h)
+	for _, streams := range []map[string]httpapi.Stream{f.Streams(), servers.Streams()} {
+		for op, h := range streams {
+			srv.HandleStream(op, h)
+		}
 	}
 	h, err := srv.Build()
 	must(err)

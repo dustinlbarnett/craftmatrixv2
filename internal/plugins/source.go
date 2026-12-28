@@ -10,13 +10,32 @@ import (
 	"time"
 )
 
-// target is what a plugin has to run on.
+// target is what a plugin has to run on. For packs, which run on any server,
+// the software is the kind of pack.
 type target struct {
-	Software string // paper, fabric, forge or velocity
+	Software string // paper, fabric, forge, velocity, data_pack or resource_pack
 	Version  string // Minecraft version, empty for a proxy
 }
 
+const (
+	dataPack     = "data_pack"
+	resourcePack = "resource_pack"
+)
+
 func (t target) mods() bool { return t.Software == "fabric" || t.Software == "forge" }
+func (t target) pack() bool { return t.Software == dataPack || t.Software == resourcePack }
+
+// ending is what the files have that can be installed.
+func (t target) ending() string {
+	if t.pack() {
+		return ".zip"
+	}
+	return ".jar"
+}
+
+func (t target) accepts(fileName string) bool {
+	return strings.HasSuffix(strings.ToLower(fileName), t.ending())
+}
 
 // project is a plugin or mod on a source.
 type project struct {
@@ -52,6 +71,7 @@ type release struct {
 	Size          int64
 	Hash          string // hex, the strongest one that the source publishes
 	HashKind      string // sha512, sha256, sha1 or md5
+	SHA1          string // if the source publishes it. Games check a resource pack with it
 	ManualURL     string
 }
 
@@ -81,7 +101,7 @@ type source interface {
 	// search returns a page of projects, and whether there are more. It fails
 	// with errNoCategory if the source does not know the category.
 	search(ctx context.Context, t target, key string, f query, offset int) (list []project, more bool, err error)
-	// releases returns the compatible versions that have a .jar file, newest first.
+	// releases returns the compatible versions that have a file of the right type, newest first.
 	releases(ctx context.Context, t target, key, projectID string) ([]release, error)
 	// release returns one version. fits is false if it does not run on t.
 	release(ctx context.Context, t target, key, projectID, versionID string) (p project, r release, fits bool, err error)
@@ -121,9 +141,11 @@ var badInName = regexp.MustCompile(`[^A-Za-z0-9._+-]+`)
 func isJar(name string) bool { return strings.HasSuffix(strings.ToLower(name), ".jar") }
 
 // jarName turns a published file name into one that the contract accepts.
-func jarName(name, prefix string) string {
-	name = prefix + strings.TrimLeft(badInName.ReplaceAllString(name[:len(name)-len(".jar")], "-"), "._+-")
-	return cmp.Or(name[:min(len(name), maxName)], "plugin") + ".jar"
+func jarName(name, prefix string) string { return cleanName(name, prefix, "plugin", ".jar") }
+
+func cleanName(name, prefix, fallback, ending string) string {
+	name = prefix + strings.TrimLeft(badInName.ReplaceAllString(name[:len(name)-len(ending)], "-"), "._+-")
+	return cmp.Or(name[:min(len(name), maxName)], fallback) + ending
 }
 
 var notInWord = regexp.MustCompile(`[^a-z0-9]+`)

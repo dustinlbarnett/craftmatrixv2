@@ -46,6 +46,7 @@ export async function call<T>(request: Promise<Answer<T>>): Promise<T> {
   if (response.ok) return answer.data as T;
   const body = answer.error as Partial<ErrorBody> | undefined;
   const retry = Number(response.headers.get("Retry-After"));
+  if (!body?.code && response.status === 413) throw new ApiError("too_large", "A web server in front of the console refuses files of this size. Raise its limit for uploads.", 413);
   const error = new ApiError(body?.code ?? "internal", body?.message ?? `The control plane answered with an error (${response.status}).`, response.status, retry || null);
   if ((error.code === "unauthenticated" || error.code === "mfa_required") && !new URL(response.url).pathname.includes("/auth/")) onSignedOut();
   throw error;

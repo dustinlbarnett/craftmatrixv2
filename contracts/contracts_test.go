@@ -45,7 +45,7 @@ func enum(d *openapi3.T, schema string, props ...string) (out []string) {
 }
 
 // schema is every migration in order.
-var schema = Schema + SchemaBackups + SchemaBackupStorage + SchemaAgentUpdates + SchemaVersionChanges + SchemaSharedPlayers + SchemaAlerts + SchemaTrustedDevices + SchemaModpacks
+var schema = Schema + SchemaBackups + SchemaBackupStorage + SchemaAgentUpdates + SchemaVersionChanges + SchemaSharedPlayers + SchemaAlerts + SchemaTrustedDevices + SchemaModpacks + SchemaPacks
 
 // sqlEnum reads the values of a column from the last statement that sets them.
 func sqlEnum(t *testing.T, table, column string) (out []string) {
@@ -98,8 +98,8 @@ func TestFeatureMapIsComplete(t *testing.T) {
 			}
 		}
 	}
-	if features != 37 {
-		t.Errorf("found %d features, want 37", features)
+	if features != 39 {
+		t.Errorf("found %d features, want 39", features)
 	}
 	for col, names := range known {
 		for _, n := range names {

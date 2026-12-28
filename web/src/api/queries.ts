@@ -26,6 +26,8 @@ export const queries = {
       refetchInterval: (q) => (q.state.data?.servers.some((s) => s.state === "waiting" && s.running) ? 3_000 : false),
     }),
   plugins: (id: string) => queryOptions({ queryKey: ["instance", id, "plugins"], queryFn: () => call(api.GET("/instances/{id}/plugins", at(id))) }),
+  dataPacks: (id: string) => queryOptions({ queryKey: ["instance", id, "data-packs"], queryFn: () => call(api.GET("/instances/{id}/data-packs", at(id))) }),
+  resourcePack: (id: string) => queryOptions({ queryKey: ["instance", id, "resource-pack"], queryFn: () => call(api.GET("/instances/{id}/resource-pack", at(id))) }),
   pluginSources: () => queryOptions({ queryKey: ["plugin-sources"], queryFn: () => items(call(api.GET("/plugin-sources"))) }),
   /** Changed by live events. */
   updates: () => queryOptions({ queryKey: ["updates"], queryFn: () => call(api.GET("/updates")) }),
