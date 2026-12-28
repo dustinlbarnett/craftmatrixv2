@@ -65,7 +65,7 @@ export function CurseForgeSearch({ what, name, byVersion, search: ask, to }: Cur
             </Form>
           </Filters>}
           {results.error && (needsKey
-            ? <EmptyState title={code === "source_key_rejected" ? "CurseForge no longer accepts the saved key" : "CurseForge needs an API key"} actions={<Button kind="primary" icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>You need it once, for all servers.</EmptyState>
+            ? <EmptyState title={code === "source_key_rejected" ? "CurseForge refused the saved key" : "CurseForge needs an API key"} actions={<Button kind="primary" icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>You need it once, for all servers.</EmptyState>
             : <Notice tone="bad">{messageOf(results.error)}</Notice>)}
           {results.isPending && <Loading label="Searching" />}
           {results.data && found.length === 0 && !results.hasNextPage && <EmptyState title={`No ${what} matches`}>{byVersion ? "Try a shorter name or another version." : "Try a shorter name."}</EmptyState>}
