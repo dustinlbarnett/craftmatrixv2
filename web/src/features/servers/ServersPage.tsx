@@ -20,6 +20,7 @@ export function ServersPage() {
       <LinkButton to="/import" icon="import">Import</LinkButton>
       <LinkButton to="/modpacks" icon="modpack">Browse modpacks</LinkButton>
       <LinkButton to="/worlds" icon="world">{noKey ? "Browse worlds (needs a key)" : "Browse worlds"}</LinkButton>
+      <LinkButton to="/addons" icon="addon">{noKey ? "Browse add-ons (needs a key)" : "Browse add-ons"}</LinkButton>
       <LinkButton to="/deploy" kind="primary" icon="add">New server</LinkButton>
     </>
   );

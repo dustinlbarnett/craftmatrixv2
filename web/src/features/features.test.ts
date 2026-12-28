@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Schema } from "@/api/client";
 import { fromAddress, toAddress } from "./backups/providers";
 import { restoreTargets } from "./backups/targets";
-import { fileProblem, namesOf, needBeta } from "./addons/addons";
+import { fileProblem, firstFile, namesOf, needBeta, versionLabel as addonLabel } from "./addons/addons";
 import { badGamertags, badNames, emptyPlan, gamertags, nameProblem, ownTemplate, playerNames, toRequest, withAccess, withTemplate } from "./deploy/plan";
 import { openFailure } from "./jobs/failures";
 import { consoleLines } from "./logs/lines";
@@ -69,6 +69,10 @@ describe("deploy plan", () => {
 describe("add-ons", () => {
   test("checks a file before it is sent", () => {
     expect(fileProblem({ name: "a.MCPACK", size: 1 })).toBeNull();
+    const file = { name: "A", channel: "release" as const, manual_url: null, problem: null, minecraft_versions: ["26.70"] };
+    expect(firstFile([{ ...file, problem: "too_large" }, { ...file, manual_url: "x" }, { ...file, channel: "beta" }])?.channel).toBe("beta");
+    expect(firstFile([{ ...file, problem: "too_large" }])).toBeUndefined();
+    expect(addonLabel({ ...file, channel: "beta", problem: "not_an_addon" })).toBe("A, Minecraft 26.70, beta (not an add-on file)");
     expect(fileProblem({ name: "a.jar", size: 1 })).toMatch(/Choose/);
     expect(fileProblem({ name: "a.zip", size: 300 * 1024 * 1024 })).toMatch(/over 250 MB/);
   });

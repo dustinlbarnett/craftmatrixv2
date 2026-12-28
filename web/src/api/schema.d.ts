@@ -838,6 +838,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/addon-downloads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add an add-on from CurseForge
+         * @description Downloads a file from `listAddonVersions` and then does the same as
+         *     `uploadAddon`. It answers when the add-on is in the world. Fails with
+         *     `plugin_manual_download` if its author does not let the platform download it.
+         */
+        post: operations["installAddon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instances/{id}/addons/{addon_id}": {
         parameters: {
             query?: never;
@@ -1989,6 +2013,43 @@ export interface paths {
         };
         /** Files of a world on CurseForge, newest first */
         get: operations["listWorldVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/addons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search or browse CurseForge for add-ons for Bedrock servers
+         * @description Fails with `source_key_missing` or `source_key_rejected` without a working API key.
+         */
+        get: operations["searchAddons"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/addons/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Files of an add-on on CurseForge, newest first */
+        get: operations["listAddonVersions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4213,6 +4274,49 @@ export interface components {
              */
             problem: "not_an_archive" | "too_large" | null;
         };
+        AddonSearchResult: {
+            items: components["schemas"]["AddonProject"][];
+            next_cursor: string | null;
+        };
+        AddonProject: {
+            project_id: string;
+            name: string;
+            summary: string;
+            url: string;
+            /** @description Path of `getPluginPicture`, or null without a picture */
+            picture_url: string | null;
+            /** Format: int64 */
+            downloads: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AddonVersion: {
+            version_id: string;
+            name: string;
+            file_name: string;
+            /** @enum {string} */
+            channel: "release" | "beta" | "alpha";
+            /** Format: date-time */
+            published_at: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /** @description That the author names, newest first. CurseForge writes 1.26.70 as 26.70 */
+            minecraft_versions: string[];
+            /** @description Set when its author does not let the platform download it */
+            manual_url: string | null;
+            /**
+             * @description Why it cannot be used here
+             * @enum {string|null}
+             */
+            problem: "not_an_addon" | "too_large" | null;
+        };
+        AddonVersionList: {
+            items: components["schemas"]["AddonVersion"][];
+        };
+        AddonDownload: {
+            project_id: string;
+            version_id: string;
+        };
         WorldVersionList: {
             items: components["schemas"]["WorldVersion"][];
         };
@@ -5794,6 +5898,33 @@ export interface operations {
         requestBody: {
             content: {
                 "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The list after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    installAddon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonDownload"];
             };
         };
         responses: {
@@ -7433,6 +7564,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorldVersionList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    searchAddons: {
+        parameters: {
+            query?: {
+                q?: string;
+                /** @description By default `relevance` with `q`, and `downloads` without */
+                sort?: components["schemas"]["PluginSort"];
+                /** @description next_cursor from the previous page */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Add-ons */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonSearchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAddonVersions: {
+        parameters: {
+            query: {
+                project_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonVersionList"];
                 };
             };
             default: components["responses"]["Error"];

@@ -763,6 +763,22 @@ paths:
       responses:
         '200': {description: The list after the change, content: {application/json: {schema: {$ref: '#/components/schemas/AddonList'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/addon-downloads:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: installAddon
+      tags: [addons]
+      x-module: M3
+      x-min-role: admin
+      summary: Add an add-on from CurseForge
+      description: |
+        Downloads a file from `listAddonVersions` and then does the same as
+        `uploadAddon`. It answers when the add-on is in the world. Fails with
+        `plugin_manual_download` if its author does not let the platform download it.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AddonDownload'}}}}
+      responses:
+        '200': {description: The list after the change, content: {application/json: {schema: {$ref: '#/components/schemas/AddonList'}}}}
+        default: {$ref: '#/components/responses/Error'}
   /instances/{id}/addons/{addon_id}:
     parameters: [{$ref: '#/components/parameters/Id'}, {name: addon_id, in: path, required: true, schema: {type: string, format: uuid}}]
     put:
@@ -1734,6 +1750,33 @@ paths:
         - {name: project_id, in: query, required: true, schema: {type: string, pattern: '^[0-9]{1,18}$'}}
       responses:
         '200': {description: Versions, content: {application/json: {schema: {$ref: '#/components/schemas/WorldVersionList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /addons:
+    get:
+      operationId: searchAddons
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Search or browse CurseForge for add-ons for Bedrock servers
+      description: Fails with `source_key_missing` or `source_key_rejected` without a working API key.
+      parameters:
+        - {name: q, in: query, schema: {type: string, minLength: 1, maxLength: 100}}
+        - {name: sort, in: query, description: 'By default `relevance` with `q`, and `downloads` without', schema: {$ref: '#/components/schemas/PluginSort'}}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200': {description: Add-ons, content: {application/json: {schema: {$ref: '#/components/schemas/AddonSearchResult'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /addons/versions:
+    get:
+      operationId: listAddonVersions
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Files of an add-on on CurseForge, newest first
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string, pattern: '^[0-9]{1,18}$'}}
+      responses:
+        '200': {description: Versions, content: {application/json: {schema: {$ref: '#/components/schemas/AddonVersionList'}}}}
         default: {$ref: '#/components/responses/Error'}
   /plugin-pictures:
     get:
@@ -3832,6 +3875,44 @@ components:
         minecraft_versions: {type: array, items: {type: string}, description: 'That the author names, newest first. The world itself says which one saved it, once it is here'}
         manual_url: {type: string, nullable: true, description: 'Set when its author does not let the platform download it'}
         problem: {type: string, nullable: true, enum: [not_an_archive, too_large, null], description: Why it cannot be used here}
+    AddonSearchResult:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AddonProject'}}
+        next_cursor: {type: string, nullable: true}
+    AddonProject:
+      type: object
+      required: [project_id, name, summary, url, picture_url, downloads, updated_at]
+      properties:
+        project_id: {type: string}
+        name: {type: string}
+        summary: {type: string}
+        url: {type: string}
+        picture_url: {type: string, nullable: true, description: 'Path of `getPluginPicture`, or null without a picture'}
+        downloads: {type: integer, format: int64}
+        updated_at: {type: string, format: date-time}
+    AddonVersion:
+      type: object
+      required: [version_id, name, file_name, channel, published_at, size_bytes, minecraft_versions, manual_url, problem]
+      properties:
+        version_id: {type: string}
+        name: {type: string}
+        file_name: {type: string}
+        channel: {type: string, enum: [release, beta, alpha]}
+        published_at: {type: string, format: date-time}
+        size_bytes: {type: integer, format: int64}
+        minecraft_versions: {type: array, items: {type: string}, description: 'That the author names, newest first. CurseForge writes 1.26.70 as 26.70'}
+        manual_url: {type: string, nullable: true, description: 'Set when its author does not let the platform download it'}
+        problem: {type: string, nullable: true, enum: [not_an_addon, too_large, null], description: Why it cannot be used here}
+    AddonVersionList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/AddonVersion'}}}}
+    AddonDownload:
+      type: object
+      additionalProperties: false
+      required: [project_id, version_id]
+      properties:
+        project_id: {type: string, pattern: '^[0-9]{1,18}$'}
+        version_id: {type: string, pattern: '^[0-9]{1,18}$'}
     WorldVersionList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/WorldVersion'}}}}
     ModpackMod:
       type: object

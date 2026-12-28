@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -127,9 +128,9 @@ func (s *Service) downloadFile(q *httpapi.Request) error {
 	return nil
 }
 
-// maxAddon is the largest add-on. The packs are sent to every player, so a
+// MaxAddon is the largest add-on. The packs are sent to every player, so a
 // larger one would not be usable.
-const maxAddon = 250 << 20
+const MaxAddon = 250 << 20
 
 func (s *Service) listAddons(q *httpapi.Request) (any, error) {
 	i, c, err := s.bedrockAgent(q)
@@ -161,7 +162,7 @@ func (s *Service) uploadAddon(q *httpapi.Request) (any, error) {
 	switch {
 	case q.ContentLength <= 0:
 		return nil, httpapi.Invalid("The file is empty, or its length is missing")
-	case q.ContentLength > maxAddon:
+	case q.ContentLength > MaxAddon:
 		return nil, httpapi.Fail(http.StatusRequestEntityTooLarge, "too_large", "An add-on may have at most 250 MB")
 	}
 	i, c, err := s.bedrockAgent(q)
@@ -169,19 +170,64 @@ func (s *Service) uploadAddon(q *httpapi.Request) (any, error) {
 		return nil, err
 	}
 	name := *q.Query("file_name")
-	to := url.Values{"file_name": {name}, "size_bytes": {strconv.FormatInt(q.ContentLength, 10)}}
-	res, err := c.Send(q.Context(), "POST", "/instances/"+i.ID+"/addons?"+to.Encode(), httpapi.NewPatient(q, quiet),
+	out, err := sendAddon(q.Context(), c, i.ID, name, q.ContentLength, httpapi.NewPatient(q, quiet))
+	if err != nil {
+		return nil, err
+	}
+	return out, audit.By(q, audit.Succeeded).On("instance", i.ID, i.Name).With("file_name", name).With("size_bytes", q.ContentLength).
+		Write(context.WithoutCancel(q.Context()), s.Pool)
+}
+
+// installAddon downloads an add-on from CurseForge and sends it to the host.
+func (s *Service) installAddon(q *httpapi.Request) (any, error) {
+	var in struct {
+		ProjectID string `json:"project_id"`
+		VersionID string `json:"version_id"`
+	}
+	if err := q.Bind(&in); err != nil {
+		return nil, err
+	}
+	i, c, err := s.bedrockAgent(q)
+	if err != nil {
+		return nil, err
+	}
+	if s.Addons == nil {
+		return nil, httpapi.Conflict("source_unavailable", "Add-ons cannot be downloaded here")
+	}
+	path, name, err := s.Addons.FetchAddon(q.Context(), in.ProjectID, in.VersionID)
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	out, err := sendAddon(q.Context(), c, i.ID, name, info.Size(), f)
+	if err != nil {
+		return nil, err
+	}
+	return out, audit.By(q, audit.Succeeded).On("instance", i.ID, i.Name).With("source", "curseforge").With("project_id", in.ProjectID).With("version_id", in.VersionID).
+		With("file_name", name).With("size_bytes", info.Size()).Write(context.WithoutCancel(q.Context()), s.Pool)
+}
+
+// sendAddon returns the add-ons that the server has then.
+func sendAddon(ctx context.Context, c *agentapi.Client, id, name string, size int64, body io.Reader) (json.RawMessage, error) {
+	to := url.Values{"file_name": {name}, "size_bytes": {strconv.FormatInt(size, 10)}}
+	res, err := c.Send(ctx, "POST", "/instances/"+id+"/addons?"+to.Encode(), body,
 		http.Header{"Content-Type": {"application/octet-stream"}, "Expect": {"100-continue"}})
 	if err != nil {
 		return nil, agentError(err)
 	}
 	defer res.Body.Close()
 	var out json.RawMessage
-	if err := json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&out); err != nil {
-		return nil, agentError(err)
-	}
-	return out, audit.By(q, audit.Succeeded).On("instance", i.ID, i.Name).With("file_name", name).With("size_bytes", q.ContentLength).
-		Write(context.WithoutCancel(q.Context()), s.Pool)
+	err = json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&out)
+	return out, agentError(err)
 }
 
 // changeAddons makes a change on the host and records it.

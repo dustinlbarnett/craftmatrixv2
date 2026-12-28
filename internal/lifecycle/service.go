@@ -53,6 +53,12 @@ type Modpacks interface {
 	Files(ctx context.Context, q db.Querier, volumeID string) (string, error)
 }
 
+// AddonFiles downloads add-ons from CurseForge. M9 implements it.
+type AddonFiles interface {
+	// FetchAddon downloads and checks a file, which the caller deletes.
+	FetchAddon(ctx context.Context, projectID, versionID string) (path, fileName string, err error)
+}
+
 // PluginFile has the schema of the same name in the agent API.
 type PluginFile struct {
 	FileName string `json:"file_name"`
@@ -72,6 +78,8 @@ type Config struct {
 	Mods ForwardingMods
 	// Modpacks may be nil. Servers then cannot be made from one.
 	Modpacks Modpacks
+	// Addons may be nil. Add-ons then have to be uploaded.
+	Addons AddonFiles
 	// Plugins may be nil. Backups then know nothing about plugins.
 	Plugins PluginLists
 	// Versions may be nil. The version of a server then cannot be changed.
@@ -161,6 +169,7 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 
 		"listAddons":     s.listAddons,
 		"uploadAddon":    s.uploadAddon,
+		"installAddon":   s.installAddon,
 		"updateAddon":    s.updateAddon,
 		"removeAddon":    s.removeAddon,
 		"turnOnBetaApis": s.turnOnBetaAPIs,

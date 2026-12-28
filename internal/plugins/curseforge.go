@@ -219,8 +219,11 @@ func (c *curseforge) find(ctx context.Context, key string, class int, f query, o
 	if offset+pageSize > curseMaxIndex {
 		return nil, false, nil
 	}
-	q := url.Values{"gameId": {strconv.Itoa(curseMinecraft)}, "classId": {strconv.Itoa(class)}, "searchFilter": {f.Text},
+	q := url.Values{"gameId": {strconv.Itoa(curseMinecraft)}, "classId": {strconv.Itoa(class)},
 		"sortField": {curseSort[f.Sort]}, "sortOrder": {"desc"}, "index": {strconv.Itoa(offset)}, "pageSize": {strconv.Itoa(pageSize)}}
+	if f.Text != "" {
+		q.Set("searchFilter", f.Text)
+	}
 	maps.Copy(q, more)
 	var in struct {
 		Data       []curseMod `json:"data"`

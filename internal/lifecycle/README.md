@@ -7,7 +7,7 @@ Owns `approved_images`, `templates`, `instances`, `instance_ports`, `volumes`, `
 ## Interface
 
 ```go
-servers := lifecycle.New(lifecycle.Config{Pool: ..., Runner: ..., Agents: ..., Mods: ..., Plugins: ..., Modpacks: ..., Versions: ..., ImportDone: ..., Started: ...})
+servers := lifecycle.New(lifecycle.Config{Pool: ..., Runner: ..., Agents: ..., Mods: ..., Plugins: ..., Modpacks: ..., Addons: ..., Versions: ..., ImportDone: ..., Started: ...})
 api.Handle(servers.Handlers()) // servers.Streams() has those that send files
 inventory.OnRemove(servers.HostRemoved)
 inventory.Observe(servers.Observe)
@@ -67,7 +67,7 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 
 **Placement** counts the memory limits of all instances on a host, running or not, and the larger of the current and waiting limit. 400 MB of each host are left out, for Linux, the container engine, the agent and perhaps the control plane. Direct access cannot use the port range meant for servers behind a proxy.
 
-**Bedrock servers** (`bedrock.go`) always have a port of their own, for TCP and UDP. They cannot be imported, and are left out of proxies and of the lists for all servers. A template can leave the version open. Then the newest one is looked up when a server is deployed, and the server keeps it until someone changes the version. Add-ons go straight to the agent, which keeps them in the world, so nothing about them is stored here. The address for players is the one in the settings, or the address of the host if that is an IP address.
+**Bedrock servers** (`bedrock.go`) always have a port of their own, for TCP and UDP. They cannot be imported, and are left out of proxies and of the lists for all servers. A template can leave the version open. Then the newest one is looked up when a server is deployed, and the server keeps it until someone changes the version. Add-ons go straight to the agent, from an upload or from CurseForge through M9, which keeps them in the world, so nothing about them is stored here. The address for players is the one in the settings, or the address of the host if that is an IP address.
 
 **Names on the host** are `cm-<instance id>` for containers, `cm-<volume id>` for volumes and `cm-net-<proxy id>` for the network of a proxy. Java servers listen on 25565 and proxies on 25577 inside their container, and Bedrock servers on the same port as outside.
 

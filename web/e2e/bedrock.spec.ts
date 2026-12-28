@@ -115,3 +115,49 @@ test("leaves out what a Bedrock server does not have", async ({ ui, page }) => {
   await ui.button("Add servers").click();
   await expect(ui.dialog("Add servers to this proxy")).not.toContainText("pocket");
 });
+
+async function addKey(ui: Console) {
+  await ui.button("Add key").click();
+  await ui.field("API key").fill("good-key");
+  await ui.button("Check and save").click();
+}
+
+test("adds an add-on from CurseForge", async ({ ui, page }) => {
+  await deploy(ui);
+  await ui.tab("Add-ons").click();
+  await ui.link("Browse add-ons (needs a key)").click();
+  await addKey(ui);
+  await expect(page.getByRole("list", { name: "Available add-ons" }).getByRole("heading")).toHaveText(["Better Dragons", "Tree Chopper", "Cozy Furniture"]);
+  await expect(ui.field("Minecraft version")).toBeHidden();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await ui.field("Search add-ons").fill("tree");
+  await ui.button("Search").click();
+  await ui.link("Choose Tree Chopper").click();
+  await expect(ui.field("Server").locator("option:checked")).toHaveText("pocket");
+  await expect(ui.field("Version").locator("option")).toHaveText(["Tree Chopper 1.2.0, Minecraft 26.70", "Tree Chopper 1.1.0, Minecraft 26.70", "Tree Chopper 1.0.0, Minecraft 26.70 (not an add-on file)"]);
+  await ui.field("Version").selectOption("2");
+  await expect(ui.link("Open CurseForge")).toBeVisible();
+  await expect(ui.button("Add to server")).toBeDisabled();
+  await ui.field("Version").selectOption("3");
+  await page.setViewportSize({ width: 375, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ui.button("Add to server").click();
+  await expect(page.getByRole("table", { name: "Add-ons" }).getByRole("row", { name: /^Tree Chopper/ })).toContainText("1.2.0");
+  await expect(ui.text("Changes are waiting for the next restart")).toBeVisible();
+  await expect(ui.text("Tree Chopper needs Beta APIs")).toBeVisible();
+});
+
+test("browses add-ons without a Bedrock server", async ({ ui, page }) => {
+  await ui.enter("/servers");
+  await page.setViewportSize({ width: 375, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ui.link("Browse add-ons (needs a key)").click();
+  await addKey(ui);
+  await ui.link("Choose Better Dragons").click();
+  await expect(ui.text("You have no Bedrock server yet")).toBeVisible();
+  await expect(ui.link("New server")).toBeVisible();
+});
