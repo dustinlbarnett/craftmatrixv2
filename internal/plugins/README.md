@@ -1,6 +1,6 @@
 # Plugin management (M9)
 
-Finds plugins and mods on Hangar, Modrinth and CurseForge, checks them, downloads them and sends the list of a server or proxy to its host. Also makes new servers from modpacks, finds worlds on CurseForge, and manages the data packs and the resource pack of a server.
+Finds plugins and mods on Hangar, Modrinth and CurseForge, checks them, downloads them and sends the list of a server or proxy to its host. Also makes new servers from modpacks, finds worlds and add-ons on CurseForge, and manages the data packs and the resource pack of a server.
 
 Owns `plugin_sources`, `plugin_syncs`, `volume_plugins`, `volume_modpacks`, `data_packs` and `resource_packs`.
 
@@ -10,7 +10,7 @@ Owns `plugin_sources`, `plugin_syncs`, `volume_plugins`, `volume_modpacks`, `dat
 addons, err := plugins.New(plugins.Config{Pool: ..., Box: ..., Hub: ..., Runner: ..., Agents: ..., Dir: ..., UserAgent: ..., PlayerURL: ...})
 addons.Settings = servers // the lifecycle module, for the resource pack
 api.Handle(addons.Handlers()) // and Streams
-lifecycle.Config{Mods: addons, Plugins: addons, Modpacks: addons, Started: addons.Started}
+lifecycle.Config{Mods: addons, Plugins: addons, Modpacks: addons, Addons: addons, Started: addons.Started}
 inventory.Observe(addons.Observe)
 go addons.Run(ctx) // deletes old files and pictures
 ```
@@ -91,6 +91,8 @@ The check before a change of the Minecraft version covers plugins and mods, not 
 
 `worlds.go` searches the worlds of CurseForge, and downloads one for the module of imports, which does the rest. Neither Hangar nor Modrinth has worlds. A file that is no `.zip` or `.tar.gz`, or is over 4 GB, is listed with the reason. The versions that an author names are only a hint, because the world itself says which one saved it.
 
+`addons.go` does the same with add-ons for Bedrock servers, and `installAddon` of the lifecycle module sends the file to the host. For CurseForge, Bedrock is a game of its own (78022), and add-ons are its class 4984. A search takes no version, because CurseForge names those of Bedrock in several ways, such as 26.70 for 1.26.70.
+
 ## The three sites
 
 | | Hangar | Modrinth | CurseForge |
@@ -107,4 +109,4 @@ The check before a change of the Minecraft version covers plugins and mods, not 
 
 `go test ./internal/plugins/` runs against real mock agents, the real lifecycle module and stand-ins for the three sites. It needs PostgreSQL 16 in `CRAFTMATRIX_TEST_DATABASE_URL`, and skips almost everything without it.
 
-`CRAFTMATRIX_LIVE_SITES=1 go test -v -run TestLive ./internal/plugins/` asks the real Hangar and Modrinth, downloads a few files and reads two modpacks. CurseForge needs a key and has not been tried for real, for any of them or for worlds.
+`CRAFTMATRIX_LIVE_SITES=1 go test -v -run TestLive ./internal/plugins/` asks the real Hangar and Modrinth, downloads a few files and reads two modpacks. CurseForge needs a key and has not been tried for real, for any of them, for worlds or for add-ons.

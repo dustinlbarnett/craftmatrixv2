@@ -19,33 +19,20 @@ const (
 	maxWorld    = 4 << 30
 )
 
-func (c *curseforge) searchWorlds(ctx context.Context, key, version string, f query, offset int) ([]project, bool, error) {
-	q := url.Values{}
-	if version != "" {
-		q.Set("gameVersion", version)
-	}
-	list, more, err := c.find(ctx, key, curseWorlds, f, offset, q)
-	var out []project
-	for _, m := range list {
-		out = append(out, c.convertMod(m))
-	}
-	return out, more, err
-}
-
-// worldProject returns a project if it is a world.
-func (c *curseforge) worldProject(ctx context.Context, key, id string) (project, error) {
+// ofClass returns a project if it is of this class.
+func (c *curseforge) ofClass(ctx context.Context, key string, class int, id string) (project, error) {
 	known, err := c.mods(ctx, key, []string{id})
 	if err != nil {
 		return project{}, err
 	}
 	m, ok := known[id]
-	if !ok || m.Class != nil && *m.Class != curseWorlds {
+	if !ok || m.Class != nil && *m.Class != class {
 		return project{}, c.notFound()
 	}
 	return c.convertMod(m), nil
 }
 
-// worldRelease is one file of a world.
+// worldRelease is one file of a world or an add-on.
 type worldRelease struct {
 	release
 	Minecraft []string // newest first
@@ -84,8 +71,9 @@ func archiveName(name string) string {
 	return ""
 }
 
-func (c *curseforge) worldReleases(ctx context.Context, key, projectID string) ([]worldRelease, error) {
-	p, err := c.worldProject(ctx, key, projectID)
+// filesOf lists the files of a world or an add-on, newest first.
+func (c *curseforge) filesOf(ctx context.Context, key string, class int, projectID string) ([]worldRelease, error) {
+	p, err := c.ofClass(ctx, key, class, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -105,12 +93,12 @@ func (c *curseforge) worldReleases(ctx context.Context, key, projectID string) (
 	return out, nil
 }
 
-func (c *curseforge) worldRelease(ctx context.Context, key, projectID, versionID string) (worldRelease, error) {
+func (c *curseforge) fileOf(ctx context.Context, key string, class int, projectID, versionID string) (worldRelease, error) {
 	var none worldRelease
 	if !number.MatchString(projectID) || !number.MatchString(versionID) {
 		return none, c.notFound()
 	}
-	p, err := c.worldProject(ctx, key, projectID)
+	p, err := c.ofClass(ctx, key, class, projectID)
 	if err != nil {
 		return none, err
 	}
@@ -135,6 +123,15 @@ func (s *Service) curseKey(ctx context.Context) (string, error) {
 }
 
 func (s *Service) searchWorlds(q *httpapi.Request) (any, error) {
+	only := url.Values{}
+	if v := q.Query("minecraft_version"); v != nil {
+		only.Set("gameVersion", strings.TrimSpace(*v))
+	}
+	return s.searchClass(q, curseWorlds, only)
+}
+
+// searchClass answers a search for projects that only CurseForge has.
+func (s *Service) searchClass(q *httpapi.Request, class int, only url.Values) (any, error) {
 	ctx := q.Context()
 	key, err := s.curseKey(ctx)
 	if err != nil {
@@ -159,12 +156,13 @@ func (s *Service) searchWorlds(q *httpapi.Request) (any, error) {
 		what.Sort = byDownloads // nothing to be relevant to
 	}
 	what.Sort = cmp.Or(what.Sort, byRelevance)
-	list, more, err := s.curseforge.searchWorlds(ctx, key, text("minecraft_version"), what, offset)
+	list, more, err := s.curseforge.find(ctx, key, class, what, offset, only)
 	if err != nil {
 		return nil, err
 	}
 	items := []obj{}
-	for _, p := range list {
+	for _, m := range list {
+		p := s.curseforge.convertMod(m)
 		items = append(items, obj{"project_id": p.ID, "name": p.Name, "summary": p.Summary, "url": p.URL,
 			"downloads": p.Downloads, "updated_at": p.Updated.UTC(), "picture_url": null(p.Picture)})
 	}
@@ -181,16 +179,20 @@ func (s *Service) listWorldVersions(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.curseforge.worldReleases(ctx, key, *q.Query("project_id"))
+	list, err := s.curseforge.filesOf(ctx, key, curseWorlds, *q.Query("project_id"))
 	if err != nil {
 		return nil, err
 	}
+	return viewFiles(list, worldRelease.problem), nil
+}
+
+func viewFiles(list []worldRelease, problem func(worldRelease) *string) httpapi.List[obj] {
 	items := []obj{}
 	for _, r := range list {
 		items = append(items, obj{"version_id": r.ID, "name": r.Name, "file_name": r.FileName, "channel": r.Channel, "published_at": r.Published.UTC(),
-			"size_bytes": r.Size, "minecraft_versions": r.Minecraft, "manual_url": null(r.ManualURL), "problem": r.problem()})
+			"size_bytes": r.Size, "minecraft_versions": r.Minecraft, "manual_url": null(r.ManualURL), "problem": problem(r)})
 	}
-	return httpapi.List[obj]{Items: items}, nil
+	return httpapi.List[obj]{Items: items}
 }
 
 // FindWorld looks up a file for M6, and fails if it cannot be downloaded.
@@ -203,7 +205,7 @@ func (s *Service) findWorld(ctx context.Context, projectID, versionID string) (r
 	if key, err = s.curseKey(ctx); err != nil {
 		return r, "", err
 	}
-	if r, err = s.curseforge.worldRelease(ctx, key, projectID, versionID); err != nil {
+	if r, err = s.curseforge.fileOf(ctx, key, curseWorlds, projectID, versionID); err != nil {
 		return r, "", err
 	}
 	switch why := r.problem(); {

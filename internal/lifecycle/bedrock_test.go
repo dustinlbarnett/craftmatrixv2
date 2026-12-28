@@ -3,12 +3,16 @@ package lifecycle
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"craftmatrix/internal/platform/apitest"
+	"craftmatrix/internal/platform/httpapi"
 )
 
 func addonFile(t *testing.T) []byte {
@@ -25,6 +29,24 @@ func addonFile(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return b.Bytes()
+}
+
+// fakeAddons stands in for CurseForge.
+type fakeAddons struct {
+	t    *testing.T
+	path string
+	err  error
+}
+
+func (a *fakeAddons) FetchAddon(_ context.Context, project, version string) (string, string, error) {
+	if a.err != nil {
+		return "", "", a.err
+	}
+	if project != "70" || version != "7001" {
+		a.t.Error("asked for", project, version)
+	}
+	a.path = filepath.Join(a.t.TempDir(), "file")
+	return a.path, "dragons.mcaddon", os.WriteFile(a.path, addonFile(a.t), 0o600)
 }
 
 func TestBedrock(t *testing.T) {
@@ -90,6 +112,16 @@ func TestBedrock(t *testing.T) {
 	}
 	item := out["items"].([]any)[0].(obj)
 	equal(t, "add-on", fmt.Sprint(item["name"], item["version"], item["enabled"], out["restart_needed"]), "Dragons1.2.0true true")
+	files := &fakeAddons{t: t}
+	f.Addons = files
+	pick := obj{"project_id": "70", "version_id": "7001"}
+	equal(t, "from CurseForge", len(f.Must(t, "POST", path+"/addon-downloads", pick)["items"].([]any)), 1)
+	files.err = httpapi.Conflict("plugin_manual_download", "Get it there")
+	f.Fails(t, "plugin_manual_download", "POST", path+"/addon-downloads", pick)
+	f.Fails(t, "wrong_state", "POST", "/instances/"+proxy+"/addon-downloads", pick)
+	if _, err := os.Stat(files.path); !os.IsNotExist(err) {
+		t.Error("the downloaded file is still there")
+	}
 	status, out = send("POST", path+"/addons?file_name=x.zip", []byte("not a zip"))
 	equal(t, "damaged file", fmt.Sprint(status, " ", out["code"]), "409 archive_invalid")
 	equal(t, "off", f.Must(t, "PUT", path+"/addons/"+item["id"].(string), obj{"enabled": false})["items"].([]any)[0].(obj)["enabled"], any(false))
@@ -100,7 +132,7 @@ func TestBedrock(t *testing.T) {
 	equal(t, "after the restart", fmt.Sprint(out["beta_apis"], out["restart_needed"]), "onfalse")
 	equal(t, "removed", len(f.Must(t, "DELETE", path+"/addons/"+item["id"].(string), nil)["items"].([]any)), 0)
 	f.Fails(t, "wrong_state", "GET", "/instances/"+proxy+"/addons", nil)
-	equal(t, "audit", f.sql(t, `SELECT string_agg(action, ' ' ORDER BY id) FROM audit_events WHERE action ILIKE '%addon%' OR action = 'turnOnBetaApis'`), "uploadAddon updateAddon turnOnBetaApis removeAddon")
+	equal(t, "audit", f.sql(t, `SELECT string_agg(action, ' ' ORDER BY id) FROM audit_events WHERE action ILIKE '%addon%' OR action = 'turnOnBetaApis'`), "uploadAddon installAddon updateAddon turnOnBetaApis removeAddon")
 
 	// A new version, for a server that was made with an older one.
 	f.exec(t, `UPDATE instances SET minecraft_version = '1.26.60.3' WHERE id = $1`, id)

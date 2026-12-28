@@ -8,7 +8,7 @@ export const sourceNames: Record<Schema["PluginOrigin"], string> = { hangar: "Ha
 export function KeyDialog({ rejected, onSaved, onClose }: { rejected?: boolean; onSaved?: () => void; onClose: () => void }) {
   const [key, setKey] = useState("");
   const save = useAction(() => call(api.PUT("/plugin-sources/{source}", { params: { path: { source: "curseforge" } }, body: { enabled: true, api_key: key.trim() } })), {
-    quiet: true, changes: [["plugin-sources"], ["plugin-search"], ["plugin-versions"], ["modpacks"], ["worlds"]], done: "CurseForge accepted the key", onSuccess: () => { onSaved?.(); onClose(); },
+    quiet: true, changes: [["plugin-sources"], ["plugin-search"], ["plugin-versions"], ["modpacks"], ["worlds"], ["addons"]], done: "CurseForge accepted the key", onSuccess: () => { onSaved?.(); onClose(); },
   });
   return (
     <Dialog title="CurseForge needs an API key" onClose={onClose}

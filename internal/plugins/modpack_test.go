@@ -217,6 +217,16 @@ func (x *standIn) pack(w http.ResponseWriter, r *http.Request, source string, pa
 			return send(obj{"data": []obj{curseMod(80, curseWorlds)}, "pagination": obj{"totalCount": 2}})
 		}
 		return send(obj{"data": []obj{curseMod(81, curseWorlds)}, "pagination": obj{"totalCount": 2}})
+	case path == "mods/search" && q.Get("classId") == strconv.Itoa(curseAddons):
+		if q.Get("gameId") != curseBedrock || q.Has("searchFilter") && q.Get("searchFilter") == "" {
+			return send(obj{"data": []obj{}, "pagination": obj{"totalCount": 0}})
+		}
+		return send(obj{"data": []obj{curseMod(70, curseAddons)}, "pagination": obj{"totalCount": 1}})
+	case path == "mods/70/files":
+		return send(obj{"data": []obj{x.addon(7001), x.addon(7002), x.addon(7003), x.addon(7004), x.addon(7005)}})
+	case strings.HasPrefix(path, "mods/70/files/"):
+		id, _ := strconv.Atoi(parts[3])
+		return send(obj{"data": x.addon(id)})
 	case path == "mods/80/files":
 		return send(obj{"data": []obj{x.world(8001), x.world(8002), x.world(8003), x.world(8004)}})
 	case strings.HasPrefix(path, "mods/80/files/"):
@@ -238,7 +248,9 @@ func (x *standIn) pack(w http.ResponseWriter, r *http.Request, source string, pa
 		json.NewDecoder(r.Body).Decode(&in)
 		list := []obj{}
 		for _, id := range in.Mods {
-			if id == 80 {
+			if id == 70 {
+				list = append(list, curseMod(70, curseAddons))
+			} else if id == 80 {
 				list = append(list, curseMod(80, curseWorlds))
 			} else if id == 90 {
 				list = append(list, curseMod(90, cursePacks))

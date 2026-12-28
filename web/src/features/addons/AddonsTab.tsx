@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
-import { Button, ConfirmDialog, DataTable, EmptyState, FileField, Form, FormActions, IconButton, Notice, Section, Stack, Status, SwitchField, Text, TextLink } from "@/components";
+import { Button, ConfirmDialog, DataTable, EmptyState, FileField, Form, FormActions, IconButton, LinkButton, Notice, Section, Stack, Status, SwitchField, Text } from "@/components";
 import { count } from "@/lib/format";
 import { asFile } from "../packs/files";
 import { RestartButton } from "../packs/parts";
@@ -55,11 +55,13 @@ function Installed({ data }: { data: Schema["AddonList"] }) {
   const admin = useMay("admin");
   const { turn, remove } = useAddons();
   const [removing, setRemoving] = useState<Addon | null>(null);
+  const noKey = useQuery({ ...queries.pluginSources(), enabled: admin }).data?.some((s) => s.source === "curseforge" && !s.key_set);
   const off = server.active_job_id !== null || turn.isPending || remove.isPending;
   return (
-    <Section title="Add-ons on this server" flush description="The server loads changes when it restarts.">
+    <Section title="Add-ons on this server" flush description="The server loads changes when it restarts."
+      actions={admin && <LinkButton small icon="addon" to={`/addons?server=${server.id}`}>{noKey ? "Browse add-ons (needs a key)" : "Browse add-ons"}</LinkButton>}>
       <DataTable label="Add-ons" rows={data.items} rowKey={(a) => a.id}
-        empty={<EmptyState title="No add-ons yet">{admin && "Upload a file below to add one."}</EmptyState>}
+        empty={<EmptyState title="No add-ons yet">{admin && "Browse CurseForge, or upload a file below."}</EmptyState>}
         columns={[
           {
             header: "Name",
@@ -97,7 +99,7 @@ function Upload() {
   const [file, setFile] = useState<File | null>(null);
   const problem = file && fileProblem(file);
   return (
-    <Section title="Add an add-on" description={<>Download one from a site such as <TextLink to="https://www.curseforge.com/minecraft-bedrock">CurseForge</TextLink>, and upload its file here. A newer version of an add-on replaces the old one. Only use files you trust.</>}>
+    <Section title="Upload an add-on" description="For a file from another site or one of your own. A newer version of an add-on replaces the old one. Only use files you trust.">
       <Form onSubmit={() => upload.mutate(file!, { onSuccess: () => setFile(null) })}>
         <FileField label="File" accept=".mcaddon,.mcpack,.zip" file={file} onChange={setFile} hint={`A .mcaddon, .mcpack or .zip file up to ${largest} MB. Players get what they need when they join`} />
         {(problem || upload.error) && <Notice tone="bad">{problem ?? messageOf(upload.error)}</Notice>}

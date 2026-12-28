@@ -955,6 +955,15 @@ func TestEveryOperation(t *testing.T) {
 	z.Close()
 	addPack(pack.String(), 200)
 	seen["POST "+addons] = true
+	if l := c.call("GET", "/addons?q=dragons", nil, 200)["items"].([]any); len(l) != 1 {
+		t.Fatal(l)
+	}
+	if l := c.call("GET", "/addons/versions?project_id=400001", nil, 200)["items"].([]any); len(l) != 3 {
+		t.Fatal(l)
+	}
+	for version, want := range map[string]int{"1": 409, "2": 409, "3": 200, "4": 404} {
+		c.call("POST", strings.TrimSuffix(addons, "addons")+"addon-downloads", obj{"project_id": "400001", "version_id": version}, want)
+	}
 	one := addons + "/11111111-1111-4111-8111-111111111111"
 	c.call("PUT", one, obj{"enabled": false}, 200)
 	c.call("POST", strings.TrimSuffix(addons, "addons")+"beta-apis", nil, 200)

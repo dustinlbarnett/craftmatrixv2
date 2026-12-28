@@ -125,6 +125,8 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"deployModpack":        s.deployModpack,
 		"searchWorlds":         s.searchWorlds,
 		"listWorldVersions":    s.listWorldVersions,
+		"searchAddons":         s.searchAddons,
+		"listAddonVersions":    s.listAddonVersions,
 
 		"listDataPacks":   s.listDataPacks,
 		"installDataPack": s.installDataPack,

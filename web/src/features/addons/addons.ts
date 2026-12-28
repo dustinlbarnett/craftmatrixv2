@@ -16,3 +16,18 @@ export function namesOf(items: { name: string }[]): string {
   const names = items.map((i) => i.name);
   return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
+
+type Version = Schema["AddonVersion"];
+
+const problems: Record<NonNullable<Version["problem"]>, string> = { not_an_addon: "not an add-on file", too_large: `over ${largest} MB` };
+
+export function versionLabel(v: Pick<Version, "name" | "minecraft_versions" | "channel" | "problem">): string {
+  const game = v.minecraft_versions[0];
+  return `${v.name}${game ? `, Minecraft ${game}` : ""}${v.channel === "release" ? "" : `, ${v.channel}`}${v.problem ? ` (${problems[v.problem]})` : ""}`;
+}
+
+/** The newest finished file, and rather one that needs no detour. */
+export function firstFile<T extends Pick<Version, "channel" | "manual_url" | "problem">>(versions: T[]): T | undefined {
+  const usable = versions.filter((v) => !v.problem);
+  return usable.find((v) => v.channel === "release" && !v.manual_url) ?? usable.find((v) => !v.manual_url) ?? usable[0];
+}
