@@ -323,7 +323,10 @@ type Container struct {
 		OOMKilled bool
 		StartedAt string
 	}
-	Mounts []struct{ Type, Name string }
+	Mounts          []struct{ Type, Name string }
+	NetworkSettings struct {
+		Networks map[string]struct{ IPAddress string }
+	}
 }
 
 // Up reports whether the container runs or is still on its way down.

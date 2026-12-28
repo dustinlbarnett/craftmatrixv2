@@ -41,6 +41,10 @@ type row struct {
 	UsedDisk                             *int64
 }
 
+// ReservedMemoryMB is what servers cannot get on a host. Linux, the container
+// engine and the agent need it, and the control plane if it runs there too.
+const ReservedMemoryMB = 400
+
 const selectHosts = `SELECT h.id, h.name, h.agent_address, h.agent_port, h.network_mode, h.private_address,
 	h.wireguard_public_key, h.wireguard_endpoint, h.network_revision, h.backend_port_min, h.backend_port_max,
 	h.status, h.agent_version, h.agent_arch, h.agent_update, h.checks, h.engine, h.engine_version, h.rootless,
@@ -94,7 +98,7 @@ func (s *Service) viewOf(r *row, networks map[string]networkConfig) obj {
 		v["agent_update"] = obj{"state": u.State, "version": u.Version, "message": u.Message, "started_at": u.StartedAt.UTC()}
 	}
 	if r.CPU != nil {
-		v["capacity"] = obj{"cpu_count": r.CPU, "memory_total_mb": r.MemoryTotal, "memory_free_mb": r.MemoryFree, "memory_allocated_mb": r.Allocated,
+		v["capacity"] = obj{"cpu_count": r.CPU, "memory_total_mb": r.MemoryTotal, "memory_free_mb": r.MemoryFree, "memory_allocated_mb": r.Allocated, "memory_reserved_mb": ReservedMemoryMB,
 			"disk_total_mb": r.DiskTotal, "disk_free_mb": r.DiskFree, "used_ports": r.UsedPorts}
 	}
 	if r.UsedCPU != nil {

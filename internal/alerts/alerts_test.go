@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -269,6 +270,31 @@ func TestHighUse(t *testing.T) {
 	f.after(t, 0, "High CPU use of lobby")
 	f.state(t, lobby, "stopped")
 	f.after(t, 0)
+
+	f.exec(t, `UPDATE alert_settings SET minutes = 60`) // the longest that can be set
+	f.use(t, nil, 3.9, 5000, 50)
+	f.after(t, 0)
+	f.use(t, nil, 3.9, 5000, 65)
+	f.after(t, 0, "High CPU use on host-a")
+}
+
+// Every check runs each 10 seconds, so none may read the whole history.
+func TestUseReadsOnlyNewSamples(t *testing.T) {
+	f := setup(t)
+	f.exec(t, `SELECT create_metric_partition(current_date - n) FROM generate_series(2, 20) n`)
+	for _, instance := range []string{"NULL::uuid", "h.id"} {
+		rows, err := f.pool.Query(t.Context(), `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) SELECT u.cpu FROM hosts h`+fmt.Sprintf(window, instance), 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text := strings.Join(plan, "\n"); strings.Contains(text, "metric_samples_"+time.Now().UTC().AddDate(0, 0, -10).Format("20060102")) {
+			t.Errorf("an old day is read:\n%s", text)
+		}
+	}
 }
 
 func TestFailures(t *testing.T) {

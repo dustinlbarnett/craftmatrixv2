@@ -188,6 +188,31 @@ func TestCapture(t *testing.T) {
 	})
 }
 
+// Docker needs much CPU time for a list, so without changes there is none.
+func TestListsOnlyAfterChanges(t *testing.T) {
+	each(t, func(t *testing.T, e *fakeEngine) {
+		at := begin()
+		add := func(id, instance, text string) {
+			e.change(func() {
+				e.containers[id] = &fakeContainer{id: id, instance: instance, state: "running", created: at, log: []fakeLine{{at, 1, text + "\n"}}}
+			})
+		}
+		add("c1", server, "first")
+		a := start(t, t.TempDir(), e.socket)
+		a.has(t, []string{"first"})
+		lists := func() int { e.mu.Lock(); defer e.mu.Unlock(); return e.lists }
+		time.Sleep(500 * time.Millisecond) // the looks after the last change
+		before := lists()
+		time.Sleep(time.Second)
+		if n := lists() - before; e.seconds && n < 5 || !e.seconds && n > 1 {
+			t.Errorf("%d lists in 20 looks", n)
+		}
+		e.change(func() { delete(e.containers, "c1") })
+		add("c2", server, "second")
+		a.has(t, []string{"first", "second"})
+	})
+}
+
 func TestRotatedAway(t *testing.T) {
 	each(t, func(t *testing.T, e *fakeEngine) {
 		at := begin()

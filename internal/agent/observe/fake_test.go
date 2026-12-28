@@ -25,6 +25,7 @@ type fakeEngine struct {
 	mu         sync.Mutex
 	containers map[string]*fakeContainer
 	changed    chan struct{}
+	lists      int
 }
 
 type fakeContainer struct {
@@ -55,8 +56,28 @@ func newFake(t *testing.T, seconds bool) *fakeEngine {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, `{"MinAPIVersion":"1.44"}`) })
+	mux.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
+		name := "Engine"
+		if seconds {
+			name = "Podman Engine"
+		}
+		fmt.Fprintf(w, `{"MinAPIVersion":"1.44","Components":[{"Name":%q}]}`, name)
+	})
 	mux.HandleFunc("GET /v1.44/containers/json", f.list)
+	mux.HandleFunc("GET /v1.44/events", func(w http.ResponseWriter, r *http.Request) {
+		for {
+			f.mu.Lock()
+			changed := f.changed
+			f.mu.Unlock()
+			http.NewResponseController(w).Flush()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-changed:
+				io.WriteString(w, `{"Type":"container"}`+"\n")
+			}
+		}
+	})
 	mux.HandleFunc("GET /v1.44/containers/{id}/json", f.with(func(c *fakeContainer, w http.ResponseWriter, _ *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"Id": c.id, "Created": c.created, "State": map[string]any{"StartedAt": c.started, "FinishedAt": c.state}})
 	}))
@@ -96,6 +117,7 @@ func (f *fakeEngine) with(h func(*fakeContainer, http.ResponseWriter, *http.Requ
 func (f *fakeEngine) list(w http.ResponseWriter, _ *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.lists++
 	out := []map[string]any{}
 	for _, c := range f.containers {
 		out = append(out, map[string]any{"Id": c.id, "State": c.state, "Labels": map[string]string{instanceLabel: c.instance}})

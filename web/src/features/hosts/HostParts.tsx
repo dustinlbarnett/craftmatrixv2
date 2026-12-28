@@ -16,7 +16,7 @@ export const engineText = (host: Schema["Host"]) =>
 /** How the memory of a host is given out. */
 export function MemoryUse({ host, instances }: { host: Schema["Host"]; instances: Schema["Instance"][] }) {
   if (!host.capacity) return null;
-  const total = host.capacity.memory_total_mb;
+  const total = host.capacity.memory_total_mb - host.capacity.memory_reserved_mb;
   const here = instances.filter((i) => i.host_id === host.id).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
   const free = total - here.reduce((n, i) => n + i.memory_mb, 0);
   return (

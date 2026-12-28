@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"craftmatrix/internal/observe/logstore"
@@ -29,6 +30,9 @@ const (
 	// absent is how many looks in a row must miss a container before it counts
 	// as removed.
 	absent = 3
+	// listEvery is how often containers are listed while nothing changes. A list
+	// costs Docker about 10 ms of CPU time for each container.
+	listEvery = 30 * time.Second
 )
 
 // capture copies the output of all instance containers into the store.
@@ -41,6 +45,13 @@ type capture struct {
 	watching map[string]*watch // by container id
 	missing  map[string]int    // looks without this container or instance
 	round    int
+
+	// listening is true while the engine reports changes. A list is then only
+	// needed for the next few looks after one, which fresh counts.
+	listening atomic.Bool
+	fresh     atomic.Int32
+	list      []container
+	listed    time.Time
 }
 
 // watch is what we know about one container.
@@ -60,6 +71,7 @@ func newCapture(e *engine, s *logstore.Store, every time.Duration) *capture {
 func (c *capture) run(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	wg.Go(func() { c.listen(ctx) })
 	t := time.NewTicker(c.every)
 	defer t.Stop()
 	down := false
@@ -80,14 +92,51 @@ func (c *capture) run(ctx context.Context) {
 	}
 }
 
+// listen notes changes of containers until ctx ends. Without it, every look
+// lists them.
+func (c *capture) listen(ctx context.Context) {
+	for {
+		err := c.engine.events(ctx, func() {
+			c.fresh.Store(absent + 1) // prune wants to miss a container a few times
+			c.listening.Store(true)
+		})
+		c.listening.Store(false)
+		if errors.Is(err, errNoEvents) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(c.every):
+		}
+	}
+}
+
+// containers returns the last list if nothing can have changed since.
+func (c *capture) containers(ctx context.Context) (list []container, isNew bool, err error) {
+	if c.listening.Load() && c.fresh.Load() <= 0 && time.Since(c.listed) < listEvery {
+		return c.list, false, nil
+	}
+	c.fresh.Add(-1) // before the list, so that a change meanwhile counts
+	at := time.Now()
+	if list, err = c.engine.list(ctx); err != nil {
+		c.listed = time.Time{}
+		return nil, false, err
+	}
+	c.list, c.listed = list, at
+	return list, true, nil
+}
+
 // look starts a follower for each running container, and reads those that
 // have ended since the last look.
 func (c *capture) look(ctx context.Context, wg *sync.WaitGroup) error {
-	list, err := c.engine.list(ctx)
+	list, isNew, err := c.containers(ctx)
 	if err != nil {
 		return err
 	}
-	c.prune(list)
+	if isNew {
+		c.prune(list)
+	}
 	c.round++
 	if c.store.Paused() {
 		return nil // the engine's own buffer keeps the newest lines meanwhile

@@ -22,6 +22,7 @@ type engine struct {
 
 	mu      sync.Mutex
 	version string // "/v1.41", once known
+	podman  bool
 }
 
 func newEngine(socket string) *engine {
@@ -68,13 +69,19 @@ func (e *engine) prefix(ctx context.Context) (string, error) {
 		return "", err
 	}
 	defer res.Body.Close()
-	var v struct{ MinAPIVersion string }
+	var v struct {
+		MinAPIVersion string
+		Components    []struct{ Name string }
+	}
 	if err := json.NewDecoder(res.Body).Decode(&v); err != nil {
 		return "", err
 	}
 	minor := 41
 	if n, err := strconv.Atoi(strings.TrimPrefix(v.MinAPIVersion, "1.")); err == nil {
 		minor = max(minor, n)
+	}
+	for _, c := range v.Components {
+		e.podman = e.podman || strings.Contains(strings.ToLower(c.Name), "podman")
 	}
 	e.version = fmt.Sprintf("/v1.%d", minor)
 	return e.version, nil
@@ -118,6 +125,35 @@ func (e *engine) list(ctx context.Context) (out []container, err error) {
 	defer cancel()
 	err = e.get(ctx, "/containers/json?all=1&filters="+url.QueryEscape(`{"label":["`+instanceLabel+`"]}`), &out)
 	return out, err
+}
+
+var errNoEvents = errors.New("only Docker's events are used")
+
+// events calls changed once it listens, and after each change of an
+// instance's container. It returns when the engine goes away.
+func (e *engine) events(ctx context.Context, changed func()) error {
+	if _, err := e.prefix(ctx); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	podman := e.podman
+	e.mu.Unlock()
+	if podman {
+		return errNoEvents
+	}
+	res, err := e.do(ctx, "GET", "/events?filters="+url.QueryEscape(`{"type":["container"],"label":["`+instanceLabel+`"],`+
+		`"event":["create","start","die","pause","unpause","rename","destroy"]}`))
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	changed()
+	for in := json.NewDecoder(res.Body); ; changed() {
+		var x json.RawMessage
+		if err := in.Decode(&x); err != nil {
+			return err
+		}
+	}
 }
 
 type details struct {

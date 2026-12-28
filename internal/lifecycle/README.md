@@ -63,7 +63,7 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 
 **Proxy assignment** changes the database at once and sends one batch: old proxies first, then servers that join, then the proxy, then servers that leave. The setup from before is stored in the batch. If a job fails, that setup returns to the database and is sent again to everything the batch touched, in reverse order and with unreachable hosts last. The revision still goes up, so that an old browser tab cannot save over it.
 
-**Placement** counts the memory limits of all instances on a host, running or not, and the larger of the current and waiting limit. Direct access cannot use the port range meant for servers behind a proxy.
+**Placement** counts the memory limits of all instances on a host, running or not, and the larger of the current and waiting limit. 400 MB of each host are left out, for Linux, the container engine, the agent and perhaps the control plane. Direct access cannot use the port range meant for servers behind a proxy.
 
 **Names on the host** are `cm-<instance id>` for containers, `cm-<volume id>` for volumes and `cm-net-<proxy id>` for the network of a proxy. Servers listen on 25565 and proxies on 25577 inside their container.
 

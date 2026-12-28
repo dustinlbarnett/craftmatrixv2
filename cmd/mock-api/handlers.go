@@ -105,7 +105,7 @@ func (m *mock) problems(h obj, memory int, port any, diskMB int) []string {
 		return append(out, "host_offline")
 	}
 	c := m.hostView(h)["capacity"].(obj)
-	if toInt(c["memory_total_mb"])-toInt(c["memory_allocated_mb"]) < memory {
+	if toInt(c["memory_total_mb"])-toInt(c["memory_reserved_mb"])-toInt(c["memory_allocated_mb"]) < memory {
 		out = append(out, "not_enough_memory")
 	}
 	if toInt(c["disk_free_mb"]) < diskMB {

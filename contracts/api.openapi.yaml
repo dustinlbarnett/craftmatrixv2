@@ -2319,12 +2319,13 @@ components:
         capacity:
           type: object
           nullable: true
-          required: [cpu_count, memory_total_mb, memory_free_mb, memory_allocated_mb, disk_total_mb, disk_free_mb, used_ports]
+          required: [cpu_count, memory_total_mb, memory_free_mb, memory_allocated_mb, memory_reserved_mb, disk_total_mb, disk_free_mb, used_ports]
           properties:
             cpu_count: {type: integer}
             memory_total_mb: {type: integer}
             memory_free_mb: {type: integer}
             memory_allocated_mb: {type: integer, description: 'Sum of limits of all instances here, including stopped ones'}
+            memory_reserved_mb: {type: integer, description: 'Servers cannot get this part of the total. It is for Linux, the container engine and CraftMatrix'}
             disk_total_mb: {type: integer, format: int64}
             disk_free_mb: {type: integer, format: int64}
             used_ports: {type: array, items: {type: integer}}
