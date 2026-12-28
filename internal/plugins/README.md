@@ -46,7 +46,7 @@ go addons.Run(ctx) // deletes old files and pictures
 
 ## Modpacks
 
-A modpack always becomes a new server. The pack decides the software, the version of Minecraft and the exact version of Fabric or Forge, and `lifecycle.ImageFor` picks the image with the Java that this needs. Modrinth packs (`.mrpack`) and CurseForge packs (`.zip`) are read.
+A modpack always becomes a new server. The pack decides the software, the version of Minecraft and the exact version of Fabric or Forge, and `lifecycle.ImageFor` picks the image with the Java that this needs. Modrinth packs (`.mrpack`) and CurseForge packs (`.zip`) are read. A pack from Modrinth is kept for a day, so that it is downloaded once. One from CurseForge is deleted each time after it was read or installed, because the terms do not allow keeping it.
 
 | File | What it does |
 | --- | --- |

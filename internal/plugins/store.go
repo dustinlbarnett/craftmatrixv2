@@ -25,7 +25,8 @@ import (
 const keepFiles = 24 * time.Hour
 
 // store keeps files until they are sent to a host. Uploads and forwarding mods
-// stay for a day. Every other download is deleted right after it was sent.
+// stay for a day, and so do modpacks from Modrinth. Every other download is
+// deleted right after it was used.
 type store struct{ dir string }
 
 func openStore(dir string) (*store, error) {

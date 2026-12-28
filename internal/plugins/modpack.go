@@ -128,6 +128,7 @@ func (s *Service) getModpackContents(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer p.drop()
 	image, approved, err := s.Servers.ImageFor(ctx, s.Pool, p.software, p.minecraft)
 	if err != nil {
 		return nil, err
@@ -188,6 +189,7 @@ func (s *Service) deployModpack(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer p.drop()
 
 	install := map[string]bool{}
 	for _, m := range p.mods {
