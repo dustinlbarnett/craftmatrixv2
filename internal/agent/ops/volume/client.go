@@ -73,11 +73,11 @@ const (
 )
 
 // Archive writes the whole volume to a file on the host, which must exist, and
-// returns the size of the files in it.
-func (c *Client) Archive(ctx context.Context, v Volume, file string) (int64, error) {
+// returns the size of the files in it. only can be nil.
+func (c *Client) Archive(ctx context.Context, v Volume, file string, only *Only) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, backupTime)
 	defer cancel()
-	out, err := c.run(ctx, v, Request{Op: "archive", File: backupFile}, nil, file+":"+backupFile)
+	out, err := c.run(ctx, v, Request{Op: "archive", File: backupFile, Only: only}, nil, file+":"+backupFile)
 	return out.Bytes, err
 }
 
@@ -187,7 +187,7 @@ func (c *Client) Send(ctx context.Context, v Volume, r io.Reader, size int64) (f
 	broken := make(chan error, 1)
 	go func() {
 		tw := tar.NewWriter(pw)
-		err := tw.WriteHeader(&tar.Header{Name: from, Typeflag: tar.TypeReg, Mode: 0o600, Uid: serverID, Gid: serverID, Size: size, ModTime: time.Now()})
+		err := tw.WriteHeader(&tar.Header{Name: from, Typeflag: tar.TypeReg, Mode: 0o600, Uid: ServerID, Gid: ServerID, Size: size, ModTime: time.Now()})
 		if err == nil {
 			_, err = io.CopyN(tw, r, size)
 		}

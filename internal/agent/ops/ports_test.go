@@ -9,7 +9,7 @@ import (
 )
 
 func portSpec(software, volume string, host int) Spec {
-	s := Spec{Name: volume, Kind: "server", Software: software, VolumeName: volume}
+	s := Spec{Name: volume, Kind: "server", Software: software, VolumeName: volume, MinecraftVersion: new("1.26.71.1")}
 	s.Network.Bind, s.Network.HostPort = "public", &host
 	return s
 }

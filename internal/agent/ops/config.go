@@ -338,10 +338,14 @@ var textTypes = []string{".yml", ".yaml", ".toml", ".json", ".json5", ".properti
 // notEditable are files that the list of settings files leaves out, because
 // they are managed in another way or are not settings.
 var notEditable = []string{"server.properties", velocityFile, secretFile, "eula.txt", "whitelist.json", "ops.json", "banned-players.json",
-	"banned-ips.json", ".rcon-cli.env", ".rcon-cli.yaml", "usercache.json", "usernamecache.json", "version_history.json", "help.yml"}
+	"banned-ips.json", ".rcon-cli.env", ".rcon-cli.yaml", allowlistFile, permissionsFile, "usercache.json", "usernamecache.json", "version_history.json", "help.yml"}
 
 // notSettings are folders without settings files.
 var notSettings = []string{"logs", "libraries", "versions", "cache", "crash-reports", "bundler", "plugins/.paper-remapped", "debug"}
+
+// bedrockFolders come with the server or with add-ons, or hold the world.
+var bedrockFolders = []string{"behavior_packs", "resource_packs", "development_behavior_packs", "development_resource_packs", "definitions", "treatments",
+	"structures", "world_templates", "minecraftpe", "premium_cache", "worlds", "data", "profile"}
 
 // editable reports whether a file belongs in the list of settings files.
 func editable(p string) bool {

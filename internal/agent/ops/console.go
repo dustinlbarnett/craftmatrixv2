@@ -47,10 +47,14 @@ var statusRE = regexp.MustCompile(`version=(.*?) online=(\d+) max=(\d+)`)
 
 // ping asks for the Minecraft status from inside the container, because the
 // port of a proxied server is not published. Both images have mc-monitor.
-func (o *Ops) ping(ctx context.Context, name string) (core.Players, error) {
+func (o *Ops) ping(ctx context.Context, r Record) (core.Players, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	out, err := o.engine.Exec(ctx, name, "", "mc-monitor", "status", "-host", "localhost", "-port", strconv.Itoa(gamePort), "-timeout", "10s")
+	command := []string{"mc-monitor", "status", "-host", "localhost", "-port", strconv.Itoa(gamePort), "-timeout", "10s"}
+	if r.Spec.bedrock() {
+		command = []string{"mc-monitor", "status-bedrock", "-host", "127.0.0.1", "-port", strconv.Itoa(bedrockPort)}
+	}
+	out, err := o.engine.Exec(ctx, containerName(r.ID), "", command...)
 	if err != nil {
 		return core.Players{}, err
 	}
@@ -79,7 +83,7 @@ func (o *Ops) waitHealthy(ctx context.Context, r Record, note func(string)) erro
 		return engineError(err)
 	}
 	for {
-		p, err := o.ping(ctx, name)
+		p, err := o.ping(ctx, r)
 		c, ierr := o.engine.Inspect(ctx, name)
 		switch {
 		case err == nil && ierr == nil && !crashed(c, first.State.StartedAt):
@@ -126,11 +130,11 @@ func (o *Ops) withLog(name string, e *core.OpError) *core.OpError {
 
 // warn tells players about the stop and waits. It returns early when nobody
 // is online.
-func (o *Ops) warn(ctx context.Context, name string, seconds int, message string) (string, error) {
+func (o *Ops) warn(ctx context.Context, r Record, seconds int, message string) (string, error) {
 	if seconds == 0 {
 		return "No warning was asked for", nil
 	}
-	p, err := o.ping(ctx, name)
+	p, err := o.ping(ctx, r)
 	if err == nil && p.Online == 0 {
 		return "No players were online, so there was nobody to wait for", nil
 	}
@@ -142,7 +146,7 @@ func (o *Ops) warn(ctx context.Context, name string, seconds int, message string
 		case <-time.After(time.Until(end.Add(-time.Duration(left) * time.Second))):
 		}
 		text := fmt.Sprintf("%s in %d seconds", message, left)
-		if _, err := o.rcon(ctx, name, "say "+text); err != nil && left == seconds {
+		if err := o.say(ctx, r, text); err != nil && left == seconds {
 			// Without a warning, there is no reason to wait.
 			return "Players could not be warned, because the server does not take commands", nil
 		}
@@ -153,6 +157,14 @@ func (o *Ops) warn(ctx context.Context, name string, seconds int, message string
 	case <-time.After(time.Until(end)):
 	}
 	return fmt.Sprintf("Warned %d players", p.Online), nil
+}
+
+func (o *Ops) say(ctx context.Context, r Record, text string) error {
+	if r.Spec.bedrock() {
+		return o.send(ctx, containerName(r.ID), "say "+text)
+	}
+	_, err := o.rcon(ctx, containerName(r.ID), "say "+text)
+	return err
 }
 
 func countdown(from int) (out []int) {
@@ -182,7 +194,12 @@ func (o *Ops) stop(ctx context.Context, r Record, timeout time.Duration) (string
 	}
 	how, delivered, begin := "", false, time.Now()
 	ask := func() error {
-		if !r.Spec.proxy() {
+		if r.Spec.bedrock() {
+			if err := o.send(ctx, name, "stop"); err == nil {
+				how, delivered = "the server console", true
+				return nil
+			}
+		} else if !r.Spec.proxy() {
 			if _, err := o.rcon(ctx, name, "stop"); err == nil {
 				how, delivered = "RCON", true
 				return nil

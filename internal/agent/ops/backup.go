@@ -95,8 +95,14 @@ func (o *Ops) backup(ctx context.Context, p *core.Progress, r Record, id string)
 		}
 	}
 	name := containerName(r.ID)
+	var only *volume.Only
 	err := p.Step("pause_saving", func() (string, error) {
 		if err := o.store.setPaused(r.ID, true); err != nil {
+			return "", err
+		}
+		if r.Spec.bedrock() {
+			var err error
+			only, err = o.holdSaves(ctx, name)
 			return "", err
 		}
 		for _, command := range []string{"save-off", "save-all flush"} {
@@ -112,7 +118,7 @@ func (o *Ops) backup(ctx context.Context, p *core.Progress, r Record, id string)
 	var bytes int64
 	if err == nil {
 		err = p.Step("copy_files", func() (string, error) {
-			bytes, err = o.copyFiles(ctx, r, id, func(s string) { p.Note("copy_files", s) })
+			bytes, err = o.copyFiles(ctx, r, id, only, func(s string) { p.Note("copy_files", s) })
 			return size(bytes), err
 		})
 	}
@@ -132,7 +138,7 @@ func (o *Ops) backup(ctx context.Context, p *core.Progress, r Record, id string)
 
 var errDiskFull = errors.New("the disk is almost full")
 
-func (o *Ops) copyFiles(ctx context.Context, r Record, id string, note func(string)) (int64, error) {
+func (o *Ops) copyFiles(ctx context.Context, r Record, id string, only *volume.Only, note func(string)) (int64, error) {
 	dir, partial := filepath.Dir(o.backupPath(id, "")), o.backupPath(id, partialEnd)
 	full := func() bool {
 		_, free, err := core.DiskSpace(dir)
@@ -172,7 +178,7 @@ func (o *Ops) copyFiles(ctx context.Context, r Record, id string, note func(stri
 			}
 		}
 	}()
-	unpacked, err := o.files.Archive(c, r.volume(), partial)
+	unpacked, err := o.files.Archive(c, r.volume(), partial, only)
 	if errors.Is(context.Cause(c), errDiskFull) {
 		return 0, tooFull
 	}
@@ -195,13 +201,18 @@ func (o *Ops) copyFiles(ctx context.Context, r Record, id string, note func(stri
 // listen, pingAll tries again.
 func (o *Ops) resumeSaving(ctx context.Context, id string) error {
 	name := containerName(id)
+	r, _ := o.store.get(id)
 	for {
 		c, err := o.engine.Inspect(ctx, name)
 		if engine.IsNotFound(err) || err == nil && !c.Up() {
 			break // a server saves again after each start
 		}
 		if err == nil {
-			_, err = o.rcon(ctx, name, "save-on")
+			if r.Spec.bedrock() {
+				err = o.send(ctx, name, "save resume")
+			} else {
+				_, err = o.rcon(ctx, name, "save-on")
+			}
 		}
 		if err == nil {
 			break
@@ -332,6 +343,9 @@ func (a *attempt) restoreFiles(ctx context.Context) error {
 // writeRestoredConfig puts what the platform manages into the files of the
 // backup. There is nothing to remember, because undoing drops all of them.
 func (a *attempt) writeRestoredConfig(ctx context.Context) error {
+	if a.next.Spec.bedrock() {
+		return a.ownVolume(ctx, a.rec)
+	}
 	want := managedFiles(a.next.Spec)
 	if !a.next.Spec.proxy() {
 		want = append(want[:len(want):len(want)], "server.properties")

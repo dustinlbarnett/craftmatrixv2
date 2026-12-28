@@ -49,11 +49,15 @@ type answer struct {
 // much less than the process that ping starts in the container.
 func (o *Ops) status(ctx context.Context, r Record, c engine.Container) (core.Players, error) {
 	if address := o.address(ctx, r, c); address != "" {
-		if a, err := pingAddress(ctx, address, time.Second); err == nil {
+		ask := pingAddress
+		if r.Spec.bedrock() {
+			ask = pingBedrock
+		}
+		if a, err := ask(ctx, address, time.Second); err == nil {
 			return a.players, nil
 		}
 	}
-	return o.ping(ctx, containerName(r.ID))
+	return o.ping(ctx, r)
 }
 
 // address is where the agent can reach an instance, or empty. The networks of
