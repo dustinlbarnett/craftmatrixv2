@@ -91,6 +91,7 @@ var steps = map[string][]string{
 	"backup":             {"pause_saving", "copy_files", "resume_saving"},
 	"upload_backup":      {"upload"},
 	"restore_backup":     {"unpack_backup", "warn_players", "save_world", "stop", "restore_files", "write_config", "start", "health_check"},
+	"replace_world":      {"unpack", "warn_players", "save_world", "stop", "replace_world", "start", "health_check"},
 }
 
 // failAt is the step that shows a simulated error.
@@ -391,6 +392,10 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 		code = "backup_missing"
 	case action == "sync_plugins" && !m.have(in["plugins"]):
 		code = "plugin_file_missing"
+	case action == "replace_world":
+		if u := m.uploads[in["upload_id"].(string)]; u == nil || u.view["state"] != "ready" {
+			code = "archive_invalid"
+		}
 	case action == "delete_volume":
 		vol := in["volume_name"].(string)
 		if !m.volumes[vol] {
@@ -412,10 +417,10 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 		names = append(names, "write_plugins")
 	} else if action == "sync_plugins" && in["restart"] == true {
 		names = append(names, "warn_players", "save_world", "stop", "write_plugins", "start", "health_check")
-	} else if at := slices.Index(names, "start"); at >= 0 && inst != nil && inst.Staged != nil && action != "restore_backup" {
+	} else if at := slices.Index(names, "start"); at >= 0 && inst != nil && inst.Staged != nil && action != "restore_backup" && !(stopped && action == "replace_world") {
 		names = slices.Insert(names, at, "write_plugins")
 	}
-	if at := slices.Index(names, "start"); at >= 0 && inst != nil && inst.Files.Waiting() && action != "restore_backup" {
+	if at := slices.Index(names, "start"); at >= 0 && inst != nil && inst.Files.Waiting() && action != "restore_backup" && !(stopped && action == "replace_world") {
 		names = slices.Insert(names, at, "write_files")
 	}
 	if in["download"] != nil {
@@ -425,7 +430,7 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 	isProxy := inst != nil && inst.Spec["kind"] == "proxy"
 	for i, n := range names {
 		state := "pending"
-		restored := stopped && action == "restore_backup" && (n == "start" || n == "health_check")
+		restored := stopped && (action == "restore_backup" || action == "replace_world") && (n == "start" || n == "health_check")
 		configure := action == "configure_instance" && in["start"] != true || action == "configure_proxy"
 		if (isProxy || stopped) && (n == "warn_players" || n == "save_world" || n == "pause_saving" || n == "resume_saving") || restored ||
 			configure && stopped && (n == "stop" || n == "start" || n == "health_check" || n == "write_files" || n == "write_plugins") ||
@@ -519,7 +524,7 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 					delete(m.instances, target)
 				case wasStopped:
 					inst.State = "stopped"
-				case code == "stop_timeout" || code == "config_rolled_back" || st["name"] == "check_files" || st["name"] == "unpack_backup" || action == "backup" || action == "manage_players":
+				case code == "stop_timeout" || code == "config_rolled_back" || st["name"] == "check_files" || st["name"] == "unpack_backup" || st["name"] == "unpack" || action == "backup" || action == "manage_players":
 					inst.State = "running"
 				case st["name"] == "health_check":
 					inst.State = "unhealthy"
@@ -597,6 +602,11 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 				inst.Files.Discard(path)
 			}
 			result["plugins_revision"] = inst.Revision
+			if !wasStopped {
+				inst.State = "running"
+			}
+		case "replace_world":
+			delete(m.uploads, in["upload_id"].(string))
 			if !wasStopped {
 				inst.State = "running"
 			}

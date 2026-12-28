@@ -15,7 +15,7 @@ export const actions: Record<string, string> = {
   createGroup: "Create group", replaceGroup: "Change group", deleteGroup: "Delete group", restartGroup: "Restart group",
   createSchedule: "Create schedule", replaceSchedule: "Change schedule", deleteSchedule: "Delete schedule", cancelBatch: "Cancel the rest",
   changeInstanceVersion: "Change Minecraft version",
-  createImport: "Start import", cancelImport: "Cancel import", deployImport: "Import server",
+  createImport: "Start import", cancelImport: "Cancel import", deployImport: "Import server", replaceWorld: "Replace world",
   updatePluginSource: "Change plugin source", changePlugins: "Change plugins", discardPluginChanges: "Drop plugin changes", uploadPluginFile: "Upload plugin",
   installDataPack: "Add data pack", uploadDataPack: "Upload data pack", updateDataPack: "Turn data pack on or off", removeDataPack: "Remove data pack",
   saveResourcePack: "Change resource pack", removeResourcePack: "Remove resource pack", uploadResourcePack: "Upload resource pack",

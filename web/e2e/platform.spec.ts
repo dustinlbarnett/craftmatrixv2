@@ -64,10 +64,12 @@ test("restarts a group in order, and cancels the rest", async ({ ui, page }) => 
   await expect(ui.row(/Games lobby, then survival/)).toBeVisible();
 
   await ui.button("Restart Everything").click();
+  await ui.holdJobs(true);
   await ui.button("Restart group").click();
   await expect(ui.heading("Restart group Everything")).toBeVisible();
   await ui.button("Cancel the rest").click();
   await expect(page.getByRole("list", { name: "Jobs" })).toContainText("Canceled");
+  await ui.holdJobs(false);
   await ui.link("Activity").first().click();
   await expect(ui.row(/^Restart/).first()).toBeVisible();
 });

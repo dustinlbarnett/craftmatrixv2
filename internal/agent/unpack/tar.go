@@ -15,9 +15,23 @@ type Request struct {
 	UploadID string
 	World    *string // a path from the inspection, or nil for the first one
 	Software string  // paper, fabric, forge or velocity
+	// Folder leaves out everything but the world, and gives the place in the
+	// volume where it goes. The dimensions next to a world go next to it.
+	Folder string
 }
 
 const owner = 1000 // the user that servers run as in the image
+
+// LevelName returns the folder of the world that a server.properties names.
+func LevelName(properties string) string {
+	level := "world"
+	for _, p := range readProperties(properties) {
+		if p.key == "level-name" && p.value != "" {
+			level = p.value
+		}
+	}
+	return level
+}
 
 // WriteTar writes the files of an upload as a tar stream with paths relative
 // to the new volume. The archive is checked again while it is read. It holds
@@ -51,6 +65,12 @@ func (s *Store) WriteTar(ctx context.Context, r Request, w io.Writer) error {
 	if m.to = "world"; u.Content == "server" && m.from != "" {
 		m.to = m.from // plugins may know the world by its name
 	}
+	if r.Folder != "" {
+		if m.from == "" {
+			return invalid("There is no world in the files")
+		}
+		m.to, m.content = r.Folder, "world"
+	}
 
 	src, err := s.source(u)
 	if err != nil {
@@ -65,7 +85,7 @@ func (s *Store) WriteTar(ctx context.Context, r Request, w io.Writer) error {
 		return lim.over
 	}
 
-	sink := &sink{w: w}
+	sink, found := &sink{w: w}, false
 	out := &output{w: tar.NewWriter(sink), dirs: map[string]bool{}}
 	_, _, err = walk(ctx, src, lim, false, func(e entry, body io.Reader) error {
 		if !e.dir && path.Base(e.name) == "session.lock" && isLocked(body) {
@@ -77,7 +97,7 @@ func (s *Store) WriteTar(ctx context.Context, r Request, w io.Writer) error {
 			return nil
 		case e.dir:
 			return out.dir(to, e.mod)
-		case to == "server.properties" && u.Content == "server":
+		case to == "server.properties" && m.content == "server":
 			if e.size > maxText {
 				return invalid("%q is too large for a settings file", e.name)
 			}
@@ -87,6 +107,7 @@ func (s *Store) WriteTar(ctx context.Context, r Request, w io.Writer) error {
 			}
 			return out.text(to, cleanProperties(string(b), m.to))
 		}
+		found = found || to == m.to+"/level.dat"
 		return out.file(to, e.size, e.mod, body)
 	})
 	if sink.err != nil {
@@ -95,7 +116,10 @@ func (s *Store) WriteTar(ctx context.Context, r Request, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if u.Content == "world" || (u.Content == "server" && !p.HasProperties) {
+	if r.Folder != "" && !found {
+		return invalid("The world is not in the files any more") // the import folder can change
+	}
+	if r.Folder == "" && (u.Content == "world" || u.Content == "server" && !p.HasProperties) {
 		if err := out.text("server.properties", cleanProperties("", m.to)); err != nil {
 			return err
 		}

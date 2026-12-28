@@ -15,7 +15,7 @@ import { hasCopy, mustFetch, restoreTargets } from "./targets";
 type Backup = Schema["Backup"];
 type Instance = Schema["Instance"];
 
-const reasons: Record<Backup["origin"], string> = { manual: "By hand", scheduled: "On schedule", before_restore: "Before a restore", before_version_change: "Before a version change" };
+const reasons: Record<Backup["origin"], string> = { manual: "By hand", scheduled: "On schedule", before_restore: "Before a restore", before_version_change: "Before a version change", before_world_change: "Before a new world" };
 
 /** The backups that `show` picks, with everything that can be done with them. */
 export function BackupTable({ show, named, empty }: { show: (b: Backup) => boolean; named?: boolean; empty: ReactNode }) {

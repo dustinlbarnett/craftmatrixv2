@@ -3,13 +3,12 @@ import { useState } from "react";
 import { api, call, codeOf, messageOf, type Schema } from "@/api";
 import { Button, EmptyState, FieldRow, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, Text, TextField, Tile, TileGrid, Time } from "@/components";
 import { compact } from "@/lib/format";
+import { isRelease } from "@/lib/version";
 import { KeyDialog, sourceNames } from "../plugins/sources";
 
 type Source = Schema["ModpackSource"];
 type Sort = Schema["PluginSort"];
 type Search = { q: string; source: Source | ""; version: string; sort: Sort };
-
-const isVersion = (text: string) => /^[0-9]+(\.[0-9]+){1,3}$/.test(text);
 
 /** Shows the most downloaded packs at first. A pack becomes a new server. */
 export function ModpacksPage() {
@@ -29,7 +28,7 @@ export function ModpacksPage() {
   });
   const found = results.data?.pages.flatMap((p) => p.items) ?? [];
   const unavailable = results.data?.pages[0]?.unavailable ?? [];
-  const wrongVersion = version.trim() !== "" && !isVersion(version.trim());
+  const wrongVersion = version.trim() !== "" && !isRelease(version.trim());
   // A new text starts with the best match, and no text has none.
   const send = (q: string, wanted: string) => setSearch((s) => ({ ...s, q, version: wanted, sort: q === s.q ? s.sort : q ? "relevance" : s.sort === "relevance" ? "downloads" : s.sort }));
   const sorts: { value: Sort; label: string }[] = [

@@ -1499,7 +1499,13 @@ export interface paths {
         /** Uploads in progress and waiting to be deployed */
         get: operations["listImports"];
         put?: never;
-        /** Reserve an upload after checking size and free space, or pick an item from the import folder */
+        /**
+         * Reserve an upload after checking size and free space, pick an item from the import folder, or fetch a world from CurseForge
+         * @description The control plane downloads a world from CurseForge and sends it to the
+         *     host, without the browser. A download that fails makes the import
+         *     `rejected`. Fails with `plugin_manual_download` if the author only allows
+         *     downloads on the site. The person can then upload the file.
+         */
         post: operations["createImport"];
         delete?: never;
         options?: never;
@@ -1559,9 +1565,37 @@ export interface paths {
         put?: never;
         /**
          * Create an instance from the inspected files
-         * @description For a proxy, its server list is added at once, and `forwarding_change_not_confirmed` means that it does not use modern forwarding yet. Fails with `world_upgrade_not_confirmed` if the template runs a newer version than the world and `accept_world_upgrade` is false. Fails with `world_downgrade` if it runs an older one.
+         * @description Without `template_id`, the server runs Paper in the world's own version, on an image that is approved with this request if it was not before. That fails with `unsupported_software` if the version is unknown or too old. For a proxy, its server list is added at once, and `forwarding_change_not_confirmed` means that it does not use modern forwarding yet. Fails with `world_upgrade_not_confirmed` if the template runs a newer version than the world and `accept_world_upgrade` is false. Fails with `world_downgrade` if it runs an older one.
          */
         post: operations["deployImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/{id}/replace-world": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give an existing server the world from the inspected files, after a backup
+         * @description Only the folders of the server's world change. Its settings, plugins and
+         *     other files stay. What belongs to a world goes with it, which includes data
+         *     packs, inventories and positions of players. If the server does not start
+         *     with the new world, the old one returns.
+         *
+         *     The world is checked against the server's version as in `deployImport`. A
+         *     stopped server stays stopped. If the job fails, the import is `ready` again.
+         */
+        post: operations["replaceWorld"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1818,6 +1852,43 @@ export interface paths {
          *     is neither in `uploads` nor in `leave_out`.
          */
         post: operations["deployModpack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/worlds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search or browse CurseForge for worlds, such as adventure maps
+         * @description Fails with `source_key_missing` or `source_key_rejected` without a working API key.
+         */
+        get: operations["searchWorlds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/worlds/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Files of a world on CurseForge, newest first */
+        get: operations["listWorldVersions"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2871,8 +2942,11 @@ export interface components {
         };
         ImportDeploy: {
             name: components["schemas"]["InstanceName"];
-            /** Format: uuid */
-            template_id: string;
+            /**
+             * Format: uuid
+             * @description Can only be left out for a world
+             */
+            template_id?: string;
             exposure: components["schemas"]["Exposure"];
             /** @description Required for direct exposure */
             host_port?: number | null;
@@ -2903,6 +2977,27 @@ export interface components {
              * @default false
              */
             accept_forwarding_change?: boolean;
+        };
+        ImportReplaceWorld: {
+            /**
+             * Format: uuid
+             * @description A server on the host that has the files
+             */
+            instance_id: string;
+            /** @description Must equal the name of the server whose world is replaced */
+            confirm_name: string;
+            /** @description Folder to use when inspection found more than one world */
+            world?: string | null;
+            /**
+             * @description Backs up the server before its world is replaced. Nothing is replaced if that fails
+             * @default true
+             */
+            backup_first?: boolean;
+            /** @default false */
+            accept_world_upgrade?: boolean;
+            /** @default 30 */
+            warning_seconds?: number;
+            message?: string;
         };
         Instance: {
             /** Format: uuid */
@@ -3099,7 +3194,7 @@ export interface components {
             software: components["schemas"]["Software"];
             minecraft_version: string | null;
             /** @enum {string} */
-            origin: "manual" | "scheduled" | "before_restore" | "before_version_change";
+            origin: "manual" | "scheduled" | "before_restore" | "before_version_change" | "before_world_change";
             note: string | null;
             /**
              * @description `deleting` waits for the host or the storage
@@ -3110,7 +3205,7 @@ export interface components {
             size_bytes: number | null;
             /**
              * Format: date-time
-             * @description Set for the one that a restore or a version change makes first. It is kept for 7 days
+             * @description Set for the one that a restore, a version change or a new world makes first. It is kept for 7 days
              */
             delete_after: string | null;
             /** @description User or schedule */
@@ -3530,7 +3625,7 @@ export interface components {
             }[];
         };
         /** @enum {string} */
-        JobType: "deploy" | "import" | "start" | "stop" | "restart" | "kill" | "remove" | "configure_instance" | "configure_proxy" | "sync_plugins" | "manage_players" | "delete_volume" | "backup" | "restore_backup" | "upload_backup";
+        JobType: "deploy" | "import" | "start" | "stop" | "restart" | "kill" | "remove" | "configure_instance" | "configure_proxy" | "sync_plugins" | "manage_players" | "delete_volume" | "backup" | "restore_backup" | "upload_backup" | "replace_world";
         /** @enum {string} */
         JobState: "waiting" | "queued" | "running" | "disconnected" | "succeeded" | "failed" | "canceled" | "skipped";
         JobStep: {
@@ -3582,7 +3677,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "group_restart" | "proxy_assignment" | "deploy_with_proxy" | "remove_with_proxy" | "group_backup" | "restore_backup" | "change_version";
+            kind: "group_restart" | "proxy_assignment" | "deploy_with_proxy" | "remove_with_proxy" | "group_backup" | "restore_backup" | "change_version" | "replace_world";
             label: string;
             /** @enum {string} */
             state: "running" | "succeeded" | "failed" | "canceled";
@@ -3915,6 +4010,45 @@ export interface components {
         ModpackVersionList: {
             items: components["schemas"]["ModpackVersion"][];
         };
+        WorldProject: {
+            project_id: string;
+            name: string;
+            summary: string;
+            url: string;
+            /** @description Path of `getPluginPicture`, or null without a picture */
+            picture_url: string | null;
+            /** Format: int64 */
+            downloads: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WorldSearchResult: {
+            items: components["schemas"]["WorldProject"][];
+            next_cursor: string | null;
+        };
+        WorldVersion: {
+            version_id: string;
+            name: string;
+            file_name: string;
+            /** @enum {string} */
+            channel: "release" | "beta" | "alpha";
+            /** Format: date-time */
+            published_at: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /** @description That the author names, newest first. The world itself says which one saved it, once it is here */
+            minecraft_versions: string[];
+            /** @description Set when its author does not let the platform download it */
+            manual_url: string | null;
+            /**
+             * @description Why it cannot be used here
+             * @enum {string|null}
+             */
+            problem: "not_an_archive" | "too_large" | null;
+        };
+        WorldVersionList: {
+            items: components["schemas"]["WorldVersion"][];
+        };
         ModpackMod: {
             source: components["schemas"]["PluginOrigin"];
             /** @description The file name for source `manual` */
@@ -3987,7 +4121,7 @@ export interface components {
             eula_accepted: boolean;
             proxy?: components["schemas"]["ProxyJoin"];
         };
-        /** @description Send filename and size_bytes for an upload, or folder_item for something in the host's import folder. */
+        /** @description Send filename and size_bytes for an upload, folder_item for something in the host's import folder, or curseforge for a world from `searchWorlds`, whose content is `world`. */
         ImportCreate: {
             /** Format: uuid */
             host_id: string;
@@ -3997,6 +4131,10 @@ export interface components {
             /** Format: int64 */
             size_bytes?: number;
             folder_item?: components["schemas"]["FolderItem"];
+            curseforge?: {
+                project_id: string;
+                version_id: string;
+            };
         };
         /** @description Name directly inside the import folder. The names . and .. are refused */
         FolderItem: string;
@@ -4019,7 +4157,7 @@ export interface components {
             /** @enum {string} */
             content: "world" | "server" | "proxy";
             /** @enum {string} */
-            source: "upload" | "folder";
+            source: "upload" | "folder" | "curseforge";
             /** @description Archive name or folder item */
             filename: string;
             /**
@@ -4027,11 +4165,14 @@ export interface components {
              * @description Null for a folder item until it is inspected
              */
             size_bytes: number | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description That the host has. A world from CurseForge first goes to the control plane, so it stays at 0 for a while
+             */
             received_bytes: number;
             /** @enum {string} */
             state: "uploading" | "inspecting" | "ready" | "rejected" | "consumed" | "expired";
-            /** @description Null for a folder item */
+            /** @description Null unless the browser sends the file */
             upload_url: string | null;
             inspection: components["schemas"]["ImportInspection"] | null;
             error: {
@@ -6580,6 +6721,25 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    replaceWorld: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportReplaceWorld"];
+            };
+        };
+        responses: {
+            202: components["responses"]["BatchAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
     getUploadOffset: {
         parameters: {
             query?: never;
@@ -6904,6 +7064,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstanceAccepted"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    searchWorlds: {
+        parameters: {
+            query?: {
+                q?: string;
+                minecraft_version?: string;
+                /** @description By default `relevance` with `q`, and `downloads` without */
+                sort?: components["schemas"]["PluginSort"];
+                /** @description next_cursor from the previous page */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Worlds */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorldSearchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorldVersions: {
+        parameters: {
+            query: {
+                project_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorldVersionList"];
                 };
             };
             default: components["responses"]["Error"];

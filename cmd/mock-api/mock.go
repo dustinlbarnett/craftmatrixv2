@@ -35,6 +35,7 @@ type session struct {
 type mock struct {
 	mu       sync.Mutex
 	step     time.Duration
+	held     atomic.Bool      // jobs stop before their next step
 	t        map[string][]obj // table name to rows, oldest first
 	sessions map[string]*session
 	trusted  map[string]any    // value of a trusted device's cookie to the user id
@@ -49,6 +50,8 @@ type mock struct {
 	files     map[string]mocklog.Files
 	players   map[string]*mocklog.Players
 	archived  map[string]bool           // template ids
+	worldFrom map[string]obj            // imports by the id of the job that replaces a world
+	versionOf map[string]string         // of the world in an import from CurseForge
 	temporary map[string]bool           // ids of users who must choose a new password
 	plugins   map[string][]obj          // volume id to the plugins in use
 	modpacks  map[string]obj            // volume id to the modpack it was made from
@@ -387,6 +390,7 @@ func (m *mock) controls() http.Handler {
 	handle("POST /__mock/fail-next", func(in obj, _ *http.Request) {
 		m.failNext[in["type"].(string)] = in["code"].(string)
 	})
+	handle("POST /__mock/hold-jobs", func(in obj, _ *http.Request) { m.held.Store(in["held"].(bool)) })
 	handle("POST /__mock/hosts/{id}/status", func(in obj, r *http.Request) {
 		h := m.find("hosts", r.PathValue("id"))
 		h["status"] = in["status"].(string)

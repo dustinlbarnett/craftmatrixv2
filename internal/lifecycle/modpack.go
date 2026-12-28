@@ -62,22 +62,27 @@ func (s *Service) ImageFor(ctx context.Context, q db.Querier, software, version 
 // transaction, which must be rolled back after an error, except for the audit
 // event of deployModpack. Call AfterCommit with the result once it is
 // committed. The files come from Modpacks when the job runs.
-//
-// An archived template takes the place of the one that people choose. It is
-// there for the history, as if somebody had deleted it since.
 func (s *Service) CreateModpack(q *httpapi.Request, tx pgx.Tx, in ModpackInstance) (Accepted, error) {
-	ctx := q.Context()
-	if _, err := tx.Exec(ctx, `INSERT INTO approved_images (reference, kind) VALUES ($1, 'server') ON CONFLICT DO NOTHING`, in.Image); err != nil {
-		return Accepted{}, err
-	}
-	t := template{Name: in.Pack, Kind: "server", Software: in.Software, Version: &in.Version, MemoryMB: *in.MemoryMB, StopTimeout: 120}
-	if err := tx.QueryRow(ctx, `INSERT INTO templates (name, kind, software, minecraft_version, image_id, memory_mb, stop_timeout_seconds, archived_at)
-		SELECT $1, kind, $2, $3, id, $4, $5, now() FROM approved_images WHERE reference = $6 AND kind = 'server' RETURNING id, image_id`,
-		t.Name, t.Software, t.Version, t.MemoryMB, t.StopTimeout, in.Image).Scan(&t.ID, &t.ImageID); err != nil {
+	t, err := s.ownTemplate(q.Context(), tx, in.Pack, in.Software, in.Version, in.Image, *in.MemoryMB)
+	if err != nil {
 		return Accepted{}, err
 	}
 	return s.create(q, tx, creation{CreateBody: in.CreateBody, template: &t, hostID: in.HostID, source: "new", diskMB: &in.DiskMB,
 		params: params{Whitelist: in.Whitelist, Operators: in.Operators}})
+}
+
+// ownTemplate takes the place of the template that people choose, and approves
+// the image. It is archived, so it is only there for the history, as if
+// somebody had deleted it since.
+func (s *Service) ownTemplate(ctx context.Context, tx pgx.Tx, name, software, version, image string, memoryMB int) (template, error) {
+	t := template{Name: name, Kind: "server", Software: software, Version: &version, MemoryMB: memoryMB, StopTimeout: 120}
+	if _, err := tx.Exec(ctx, `INSERT INTO approved_images (reference, kind) VALUES ($1, 'server') ON CONFLICT DO NOTHING`, image); err != nil {
+		return t, err
+	}
+	err := tx.QueryRow(ctx, `INSERT INTO templates (name, kind, software, minecraft_version, image_id, memory_mb, stop_timeout_seconds, archived_at)
+		SELECT $1, kind, $2, $3, id, $4, $5, now() FROM approved_images WHERE reference = $6 AND kind = 'server' RETURNING id, image_id`,
+		t.Name, t.Software, t.Version, t.MemoryMB, t.StopTimeout, image).Scan(&t.ID, &t.ImageID)
+	return t, err
 }
 
 // TooOld reports whether servers with this version cannot run here.

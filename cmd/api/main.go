@@ -120,6 +120,7 @@ func run(ctx context.Context) error {
 		ImportDone: uploads.ImportDone, Mods: addons, Plugins: addons, Started: addons.Started, Versions: news, Modpacks: addons})
 	addons.Servers = servers
 	uploads.Deployer = importDeployer{servers}
+	uploads.Worlds = addons
 	addons.Settings = servers
 	inventory.OnRemove(servers.HostRemoved)
 	inventory.Observe(servers.Observe)

@@ -265,27 +265,15 @@ func (m *modrinth) recognize(ctx context.Context, p *pack) error {
 const cursePacks = 4471
 
 func (c *curseforge) searchPacks(ctx context.Context, key, version string, f query, offset int) ([]project, bool, error) {
-	if offset+pageSize > curseMaxIndex {
-		return nil, false, nil
-	}
-	q := url.Values{"gameId": {strconv.Itoa(curseMinecraft)}, "classId": {strconv.Itoa(cursePacks)}, "searchFilter": {f.Text},
-		"sortField": {curseSort[f.Sort]}, "sortOrder": {"desc"}, "index": {strconv.Itoa(offset)}, "pageSize": {strconv.Itoa(pageSize)}}
+	q := url.Values{}
 	if version != "" {
 		// The site filters by loader only together with a version.
 		q.Set("gameVersion", version)
 		q.Set("modLoaderTypes", "["+strconv.Itoa(curseLoaders["forge"])+","+strconv.Itoa(curseLoaders["fabric"])+"]")
 	}
-	var in struct {
-		Data       []curseMod `json:"data"`
-		Pagination struct {
-			Total int `json:"totalCount"`
-		} `json:"pagination"`
-	}
-	if err := c.call(ctx, c.base+"/mods/search?"+q.Encode(), key, nil, &in); err != nil {
-		return nil, false, err
-	}
+	list, more, err := c.find(ctx, key, cursePacks, f, offset, q)
 	var out []project
-	for _, m := range in.Data {
+	for _, m := range list {
 		out = append(out, c.convertMod(m))
 		if len(m.Latest) == 0 {
 			continue
@@ -298,8 +286,7 @@ func (c *curseforge) searchPacks(ctx context.Context, key, version string, f que
 			out[len(out)-1].ID = "" // still counts for the place of the next page
 		}
 	}
-	next := offset + len(in.Data)
-	return out, len(in.Data) > 0 && next < in.Pagination.Total && next+pageSize <= curseMaxIndex, nil
+	return out, more, err
 }
 
 func (c *curseforge) convertPack(f curseFile, page string) packRelease {

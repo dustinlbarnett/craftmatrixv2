@@ -137,8 +137,9 @@ The rest of this page is for people who work on the code. This repository holds 
 | [contracts/db/0006_shared_players.sql](contracts/db/0006_shared_players.sql) | What bans and a whitelist for all servers add |
 | [contracts/db/0007_alerts.sql](contracts/db/0007_alerts.sql) | What alerts add |
 | [contracts/db/0008_trusted_devices.sql](contracts/db/0008_trusted_devices.sql) | What devices that skip the sign-in code add |
-| [contracts/db/0009_modpacks.sql](contracts/db/0009_modpacks.sql) | What servers from modpacks add |
+| [contracts/db/0009_modpacks.sql](contracts/db/0009_modpacks.sql) | What modpacks add |
 | [contracts/db/0010_packs.sql](contracts/db/0010_packs.sql) | What data packs and resource packs add |
+| [contracts/db/0011_worlds.sql](contracts/db/0011_worlds.sql) | What replacing worlds and worlds from CurseForge add |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](docs/decisions.md).
 
@@ -209,6 +210,7 @@ Both can simulate trouble. The mock agent's controls listen on `127.0.0.1:9444`.
 | API | `POST /__mock/fail-next {"type":"upload_backup","code":"upload_failed"}` | The next copy of a backup to a storage fails |
 | API | `POST /__mock/schedules/{id}/run` | Runs a schedule now |
 | API | `POST /__mock/reset` | Restores the sample data, ends all sessions and forgets running jobs |
+| API | `POST /__mock/hold-jobs {"held":true}` | Jobs stay where they are until `false` is sent |
 | Agent | `POST /__mock/fail-next {"action":"deploy","code":"image_pull_failed"}` | The next deployment fails |
 | Agent | `POST /__mock/offline {"seconds":10}` | Drops connections while work continues |
 | Agent | `POST /__mock/restart` | Interrupts running operations |

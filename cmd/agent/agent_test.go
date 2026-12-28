@@ -1070,3 +1070,96 @@ func TestImport(t *testing.T) {
 		return nil
 	})
 }
+
+func TestReplaceWorld(t *testing.T) {
+	a := start(t)
+	id, upload := newID(84), newID(85)
+	wipe(t, id)
+	var level bytes.Buffer
+	z := gzip.NewWriter(&level)
+	z.Write([]byte("\x0a\x00\x00\x0a\x00\x04Data\x08\x00\x09LevelName\x00\x05World\x00\x00"))
+	must(t, z.Close())
+	send := func(files map[string]string) {
+		t.Helper()
+		dir := filepath.Join(a.dir, "import", "map")
+		must(t, os.RemoveAll(dir))
+		for name, text := range files {
+			p := filepath.Join(dir, name)
+			must(t, os.MkdirAll(filepath.Dir(p), 0o755))
+			must(t, os.WriteFile(p, []byte(text), 0o644))
+		}
+		a.call(204, "DELETE", "/uploads/"+upload, nil)
+		a.call(201, "PUT", "/uploads/"+upload, obj{"content": "world", "folder_item": "map"})
+		eventually(t, 20*time.Second, func() error {
+			if u := a.call(200, "GET", "/uploads/"+upload, nil); u["state"] != "ready" {
+				return fmt.Errorf("%v", u)
+			}
+			return nil
+		})
+	}
+	replace := func(world string) obj {
+		return obj{"action": "replace_world", "instance_id": id, "upload_id": upload, "world": world, "warning_seconds": 0}
+	}
+	is := func(path, text string) {
+		t.Helper()
+		if got := file(t, id, "/data/"+path); got != text {
+			t.Errorf("%s contains %q, want %q", path, got, text)
+		}
+	}
+	const all = "unpack warn_players save_world stop replace_world start health_check"
+
+	a.ok(deploy(id, spec(id, a.port+1)))
+	a.exec(id, "sh", "-c", "mkdir -p world/region world_nether plugins && echo old > world/region/r.mca && echo old > world_nether/n && echo mine > plugins/mine.txt")
+	send(map[string]string{"Castle/level.dat": level.String(), "Castle/region/r.mca": "castle\n", "Castle/datapacks/story.zip": "z", "readme.txt": "hi"})
+	a.wantSteps(a.ok(replace("Castle")), all)
+	a.wantState(id, "running", "running")
+	is("world/region/r.mca", "castle\n")
+	is("world/datapacks/story.zip", "z")
+	is("world_nether/n", "")
+	is("plugins/mine.txt", "mine\n")
+	want(t, "server.properties", file(t, id, "/data/server.properties"), "server-port=25565")
+	for _, check := range []string{"test ! -e .craftmatrix-restore", "test ! -e readme.txt", "test ! -e Castle", "stat -c %u:%a world | grep 1000:755"} {
+		a.exec(id, "sh", "-c", check)
+	}
+	a.call(404, "GET", "/uploads/"+upload, nil) // used up
+
+	// Without the upload, the server is not even stopped.
+	before := a.logs(id)
+	a.wantSteps(a.fails("archive_invalid", replace("Castle")), "unpack (warn_players) (save_world) (stop) (replace_world) (start) (health_check)")
+	if strings.Contains(strings.TrimPrefix(a.logs(id), before), "command: stop") {
+		t.Error("the server was stopped for a world that is not there")
+	}
+
+	// The server cannot start afterwards, so the world from before returns and
+	// the upload can be used again.
+	send(map[string]string{"Tower/level.dat": level.String(), "Tower/region/r.mca": "tower\n", "Tower/stub-no-start": ""})
+	a.fails("config_rolled_back", replace("Tower"))
+	a.wantState(id, "running", "running")
+	is("world/region/r.mca", "castle\n")
+	a.call(200, "GET", "/uploads/"+upload, nil)
+
+	// The agent dies in the middle.
+	job := a.begin(replace("Tower"))
+	eventually(t, 3*time.Minute, func() error {
+		if !strings.Contains(fmt.Sprint(a.call(200, "GET", "/operations/"+job, nil)), "name:replace_world state:succeeded") {
+			return errors.New("not there yet")
+		}
+		return nil
+	})
+	a.crash()
+	eventually(t, 3*time.Minute, func() error {
+		if i := a.instance(id); i["state"] != "running" {
+			return fmt.Errorf("state %v", i["state"])
+		}
+		return nil
+	})
+	is("world/region/r.mca", "castle\n")
+	a.exec(id, "test", "!", "-e", ".craftmatrix-restore")
+
+	// A stopped server stays stopped.
+	a.ok(obj{"action": "stop", "instance_id": id, "warning_seconds": 0})
+	send(map[string]string{"level.dat": level.String(), "region/r.mca": "plain\n"})
+	a.wantSteps(a.ok(with(replace(""), func(o obj) { o["world"] = nil })), "unpack (warn_players) (save_world) (stop) replace_world (start) (health_check)")
+	a.wantState(id, "stopped", "stopped")
+	is("world/region/r.mca", "plain\n")
+}

@@ -20,6 +20,7 @@ const (
 	GroupBackup     = "group_backup"
 	RestoreBackup   = "restore_backup"
 	ChangeVersion   = "change_version"
+	ReplaceWorld    = "replace_world"
 )
 
 // Batch is a list of jobs that run one at a time.

@@ -1328,7 +1328,12 @@ paths:
       tags: [imports]
       x-module: M6
       x-min-role: admin
-      summary: Reserve an upload after checking size and free space, or pick an item from the import folder
+      summary: Reserve an upload after checking size and free space, pick an item from the import folder, or fetch a world from CurseForge
+      description: |
+        The control plane downloads a world from CurseForge and sends it to the
+        host, without the browser. A download that fails makes the import
+        `rejected`. Fails with `plugin_manual_download` if the author only allows
+        downloads on the site. The person can then upload the file.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ImportCreate'}}}}
       responses:
         '201': {description: Ready for upload, content: {application/json: {schema: {$ref: '#/components/schemas/Import'}}}}
@@ -1372,10 +1377,30 @@ paths:
       x-module: M6
       x-min-role: admin
       summary: Create an instance from the inspected files
-      description: For a proxy, its server list is added at once, and `forwarding_change_not_confirmed` means that it does not use modern forwarding yet. Fails with `world_upgrade_not_confirmed` if the template runs a newer version than the world and `accept_world_upgrade` is false. Fails with `world_downgrade` if it runs an older one.
+      description: Without `template_id`, the server runs Paper in the world's own version, on an image that is approved with this request if it was not before. That fails with `unsupported_software` if the version is unknown or too old. For a proxy, its server list is added at once, and `forwarding_change_not_confirmed` means that it does not use modern forwarding yet. Fails with `world_upgrade_not_confirmed` if the template runs a newer version than the world and `accept_world_upgrade` is false. Fails with `world_downgrade` if it runs an older one.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ImportDeploy'}}}}
       responses:
         '202': {description: Import started, content: {application/json: {schema: {$ref: '#/components/schemas/InstanceAccepted'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /imports/{id}/replace-world:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: replaceWorld
+      tags: [imports]
+      x-module: M6
+      x-min-role: admin
+      summary: Give an existing server the world from the inspected files, after a backup
+      description: |
+        Only the folders of the server's world change. Its settings, plugins and
+        other files stay. What belongs to a world goes with it, which includes data
+        packs, inventories and positions of players. If the server does not start
+        with the new world, the old one returns.
+
+        The world is checked against the server's version as in `deployImport`. A
+        stopped server stays stopped. If the job fails, the import is `ready` again.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ImportReplaceWorld'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/BatchAccepted'}
         default: {$ref: '#/components/responses/Error'}
   /uploads/{id}:
     parameters:
@@ -1594,6 +1619,34 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModpackDeploy'}}}}
       responses:
         '202': {description: Deployment started, content: {application/json: {schema: {$ref: '#/components/schemas/InstanceAccepted'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /worlds:
+    get:
+      operationId: searchWorlds
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Search or browse CurseForge for worlds, such as adventure maps
+      description: Fails with `source_key_missing` or `source_key_rejected` without a working API key.
+      parameters:
+        - {name: q, in: query, schema: {type: string, minLength: 1, maxLength: 100}}
+        - {name: minecraft_version, in: query, schema: {type: string, pattern: '^[0-9]+(\.[0-9]+){1,3}$'}}
+        - {name: sort, in: query, description: 'By default `relevance` with `q`, and `downloads` without', schema: {$ref: '#/components/schemas/PluginSort'}}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200': {description: Worlds, content: {application/json: {schema: {$ref: '#/components/schemas/WorldSearchResult'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /worlds/versions:
+    get:
+      operationId: listWorldVersions
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Files of a world on CurseForge, newest first
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string, pattern: '^[0-9]{1,18}$'}}
+      responses:
+        '200': {description: Versions, content: {application/json: {schema: {$ref: '#/components/schemas/WorldVersionList'}}}}
         default: {$ref: '#/components/responses/Error'}
   /plugin-pictures:
     get:
@@ -2621,10 +2674,10 @@ components:
     ImportDeploy:
       type: object
       additionalProperties: false
-      required: [name, template_id, exposure, eula_accepted]
+      required: [name, exposure, eula_accepted]
       properties:
         name: {$ref: '#/components/schemas/InstanceName'}
-        template_id: {type: string, format: uuid}
+        template_id: {type: string, format: uuid, description: Can only be left out for a world}
         exposure: {$ref: '#/components/schemas/Exposure'}
         host_port: {type: integer, nullable: true, minimum: 1024, maximum: 65535, description: Required for direct exposure}
         memory_mb: {type: integer, minimum: 256}
@@ -2647,6 +2700,18 @@ components:
             backend_id: {type: string, format: uuid}
             confirm_restarts: {type: boolean, enum: [true]}
         accept_forwarding_change: {type: boolean, default: false, description: For a proxy that does not use modern forwarding yet. Its servers must be switched over first}
+    ImportReplaceWorld:
+      type: object
+      additionalProperties: false
+      required: [instance_id, confirm_name]
+      properties:
+        instance_id: {type: string, format: uuid, description: A server on the host that has the files}
+        confirm_name: {type: string, description: Must equal the name of the server whose world is replaced}
+        world: {type: string, nullable: true, description: Folder to use when inspection found more than one world}
+        backup_first: {type: boolean, default: true, description: Backs up the server before its world is replaced. Nothing is replaced if that fails}
+        accept_world_upgrade: {type: boolean, default: false}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 30}
+        message: {type: string, maxLength: 200}
     Instance:
       type: object
       required: [id, name, kind, software, minecraft_version, host_id, template_id, volume_id, source, state, observed_at,
@@ -2809,11 +2874,11 @@ components:
         kind: {$ref: '#/components/schemas/InstanceKind'}
         software: {$ref: '#/components/schemas/Software'}
         minecraft_version: {type: string, nullable: true}
-        origin: {type: string, enum: [manual, scheduled, before_restore, before_version_change]}
+        origin: {type: string, enum: [manual, scheduled, before_restore, before_version_change, before_world_change]}
         note: {type: string, nullable: true}
         state: {type: string, enum: [creating, ready, deleting], description: '`deleting` waits for the host or the storage'}
         size_bytes: {type: integer, format: int64, nullable: true}
-        delete_after: {type: string, format: date-time, nullable: true, description: Set for the one that a restore or a version change makes first. It is kept for 7 days}
+        delete_after: {type: string, format: date-time, nullable: true, description: 'Set for the one that a restore, a version change or a new world makes first. It is kept for 7 days'}
         created_by: {type: string, description: User or schedule}
         created_at: {type: string, format: date-time}
         on_host: {type: boolean, description: False once the file is only in the storage}
@@ -3195,7 +3260,7 @@ components:
 
     JobType:
       type: string
-      enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume, backup, restore_backup, upload_backup]
+      enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume, backup, restore_backup, upload_backup, replace_world]
     JobState:
       type: string
       enum: [waiting, queued, running, disconnected, succeeded, failed, canceled, skipped]
@@ -3247,7 +3312,7 @@ components:
           enum: [running, succeeded, failed, null]
           description: Only for proxy_assignment and change_version after a failure. Its jobs are added to the end of `jobs`
         id: {type: string, format: uuid}
-        kind: {type: string, enum: [group_restart, proxy_assignment, deploy_with_proxy, remove_with_proxy, group_backup, restore_backup, change_version]}
+        kind: {type: string, enum: [group_restart, proxy_assignment, deploy_with_proxy, remove_with_proxy, group_backup, restore_backup, change_version, replace_world]}
         label: {type: string}
         state: {type: string, enum: [running, succeeded, failed, canceled]}
         jobs: {type: array, items: {$ref: '#/components/schemas/Job'}, description: In running order}
@@ -3579,6 +3644,37 @@ components:
         loader: {type: string, nullable: true, description: 'Such as Fabric or NeoForge. Null if the source does not say'}
         problem: {type: string, nullable: true, enum: [loader, too_old, null], description: Why it cannot run here}
     ModpackVersionList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModpackVersion'}}}}
+    WorldProject:
+      type: object
+      required: [project_id, name, summary, url, picture_url, downloads, updated_at]
+      properties:
+        project_id: {type: string}
+        name: {type: string}
+        summary: {type: string}
+        url: {type: string}
+        picture_url: {type: string, nullable: true, description: 'Path of `getPluginPicture`, or null without a picture'}
+        downloads: {type: integer, format: int64}
+        updated_at: {type: string, format: date-time}
+    WorldSearchResult:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/WorldProject'}}
+        next_cursor: {type: string, nullable: true}
+    WorldVersion:
+      type: object
+      required: [version_id, name, file_name, channel, published_at, size_bytes, minecraft_versions, manual_url, problem]
+      properties:
+        version_id: {type: string}
+        name: {type: string}
+        file_name: {type: string}
+        channel: {type: string, enum: [release, beta, alpha]}
+        published_at: {type: string, format: date-time}
+        size_bytes: {type: integer, format: int64}
+        minecraft_versions: {type: array, items: {type: string}, description: 'That the author names, newest first. The world itself says which one saved it, once it is here'}
+        manual_url: {type: string, nullable: true, description: 'Set when its author does not let the platform download it'}
+        problem: {type: string, nullable: true, enum: [not_an_archive, too_large, null], description: Why it cannot be used here}
+    WorldVersionList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/WorldVersion'}}}}
     ModpackMod:
       type: object
       required: [source, project_id, name, url, file_name, size_bytes, install, reason, manual_url]
@@ -3653,7 +3749,7 @@ components:
     ImportCreate:
       type: object
       additionalProperties: false
-      description: Send filename and size_bytes for an upload, or folder_item for something in the host's import folder.
+      description: Send filename and size_bytes for an upload, folder_item for something in the host's import folder, or curseforge for a world from `searchWorlds`, whose content is `world`.
       required: [host_id, content]
       properties:
         host_id: {type: string, format: uuid}
@@ -3661,6 +3757,11 @@ components:
         filename: {type: string, pattern: '\.(zip|tar\.gz)$'}
         size_bytes: {type: integer, format: int64, minimum: 1}
         folder_item: {$ref: '#/components/schemas/FolderItem'}
+        curseforge:
+          type: object
+          additionalProperties: false
+          required: [project_id, version_id]
+          properties: {project_id: {type: string, pattern: '^[0-9]{1,18}$'}, version_id: {type: string, pattern: '^[0-9]{1,18}$'}}
     FolderItem: {type: string, maxLength: 255, pattern: '^[^/\x00-\x1f]+$', description: 'Name directly inside the import folder. The names . and .. are refused'}
     ImportInspection:
       type: object
@@ -3684,12 +3785,12 @@ components:
         id: {type: string, format: uuid}
         host_id: {type: string, format: uuid}
         content: {type: string, enum: [world, server, proxy]}
-        source: {type: string, enum: [upload, folder]}
+        source: {type: string, enum: [upload, folder, curseforge]}
         filename: {type: string, description: Archive name or folder item}
         size_bytes: {type: integer, format: int64, nullable: true, description: Null for a folder item until it is inspected}
-        received_bytes: {type: integer, format: int64}
+        received_bytes: {type: integer, format: int64, description: 'That the host has. A world from CurseForge first goes to the control plane, so it stays at 0 for a while'}
         state: {type: string, enum: [uploading, inspecting, ready, rejected, consumed, expired]}
-        upload_url: {type: string, nullable: true, description: Null for a folder item}
+        upload_url: {type: string, nullable: true, description: Null unless the browser sends the file}
         inspection:
           type: object
           nullable: true

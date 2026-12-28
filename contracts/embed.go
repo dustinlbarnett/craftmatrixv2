@@ -38,3 +38,6 @@ var SchemaModpacks string
 
 //go:embed db/0010_packs.sql
 var SchemaPacks string
+
+//go:embed db/0011_worlds.sql
+var SchemaWorlds string

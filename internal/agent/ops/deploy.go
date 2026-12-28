@@ -116,28 +116,12 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 			return "Using the existing volume", nil
 		},
 		"unpack": func() (string, error) {
-			pr, pw := io.Pipe()
-			written := make(chan error, 1)
-			go func() {
-				var err error
+			return "", o.putFiles(ctx, r, func(w io.Writer) error {
 				if in.PackFiles != "" {
-					err = writePack(o.pluginPath(in.PackFiles), pw)
-				} else {
-					err = o.Import.WriteTar(ctx, in.UploadID, in.World, r.Spec, pw)
+					return writePack(o.pluginPath(in.PackFiles), w)
 				}
-				pw.CloseWithError(err)
-				written <- err
-			}()
-			putErr := o.files.PutTar(ctx, r.volume(), pr)
-			pr.CloseWithError(errStopped)
-			err := <-written
-			if putErr != nil && (err == nil || errors.Is(err, errStopped)) {
-				return "", engineError(putErr)
-			}
-			if e := (*core.OpError)(nil); err != nil && !errors.As(err, &e) && ctx.Err() == nil {
-				err = core.Failf("engine_error", "The files could not be unpacked: %v", err)
-			}
-			return "", err
+				return o.Import.WriteTar(ctx, in.UploadID, in.World, r.Spec, "", w)
+			})
 		},
 		"write_config": func() (string, error) {
 			files, err := o.readTexts(ctx, r.volume(), managedFiles(r.Spec))
@@ -267,4 +251,25 @@ func (o *Ops) undoDeploy(ctx context.Context, r Record) error {
 	}
 	o.dropNetwork(ctx, r.Spec)
 	return o.store.remove(r.ID)
+}
+
+// putFiles streams the tar that write makes into the volume.
+func (o *Ops) putFiles(ctx context.Context, r Record, write func(io.Writer) error) error {
+	pr, pw := io.Pipe()
+	written := make(chan error, 1)
+	go func() {
+		err := write(pw)
+		pw.CloseWithError(err)
+		written <- err
+	}()
+	putErr := o.files.PutTar(ctx, r.volume(), pr)
+	pr.CloseWithError(errStopped)
+	err := <-written
+	if putErr != nil && (err == nil || errors.Is(err, errStopped)) {
+		return engineError(putErr)
+	}
+	if e := (*core.OpError)(nil); err != nil && !errors.As(err, &e) && ctx.Err() == nil {
+		err = core.Failf("engine_error", "The files could not be unpacked: %v", err)
+	}
+	return err
 }

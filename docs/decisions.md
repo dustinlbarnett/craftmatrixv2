@@ -15,6 +15,8 @@
 - Plugin management is in the first release, with Hangar, Modrinth and CurseForge. It covers Fabric and Forge mods and Velocity plugins too, and only Admins can change them.
 - An Admin can upload a plugin by hand when a source does not allow the download. The 100 MB limit on that is a guess.
 - A modpack from Modrinth or CurseForge always becomes a new server, and only Admins can do that. Packs for NeoForge and Quilt cannot run, because neither loader is supported. The pack fixes the versions of Minecraft, the loader and its mods, and moving a server to a newer version of its pack is not built.
+- An Admin can pick a world from CurseForge, which becomes a new server or replaces the world of an existing one. A new server runs Paper in the version of the world, unless the Admin picks a template. Modrinth and Hangar have no worlds.
+- Replacing a world makes a backup first, unless the Admin turns that off. Data packs, inventories and positions of players belong to a world, so they are replaced too. Settings and plugins stay. If the server does not start, the old world returns.
 - Admins can change all server settings after deployment.
 - The agent is installed by hand with one command from the console, never over SSH. Admins update it from the console, and nothing updates it by itself. With Podman, the agent has no special rights, but updates let the control plane run programs as root on every host.
 - Adding a Velocity proxy also lists every server behind it, and Admins can assign several servers to a proxy at once.

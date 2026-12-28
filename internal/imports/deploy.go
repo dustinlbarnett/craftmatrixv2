@@ -21,7 +21,12 @@ type Deployer interface {
 	// CreateImported adds the instance and its jobs inside the transaction. It
 	// returns the answer for the API and the id of the instance.
 	CreateImported(ctx context.Context, tx pgx.Tx, q *httpapi.Request, in Imported) (answer any, instanceID string, err error)
-	// AfterCommit announces what CreateImported did.
+	// OwnImage returns the image for a new server that runs the version of its
+	// world, or fails if there is no such server.
+	OwnImage(ctx context.Context, version string) (string, error)
+	// ReplaceWorld checks the server and starts the jobs inside the transaction.
+	ReplaceWorld(ctx context.Context, tx pgx.Tx, q *httpapi.Request, in NewWorld) (answer any, err error)
+	// AfterCommit announces what CreateImported or ReplaceWorld did.
 	AfterCommit(answer any)
 }
 
@@ -35,6 +40,8 @@ type Imported struct {
 	World *string
 	// WorldVersion is the Minecraft version that last saved it, nil if unknown.
 	WorldVersion *string
+	// Image is set if the server runs exactly WorldVersion, without a template.
+	Image string
 	// DiskMB is the space that the unpacked files need.
 	DiskMB int64
 	// Proxy is the ProxyFileInfo of an imported proxy, nil for a server.
@@ -60,12 +67,14 @@ type ProxyInfo struct {
 }
 
 type inspection struct {
-	UnpackedBytes int64 `json:"unpacked_bytes"`
-	Worlds        []struct {
-		Path    string  `json:"path"`
-		Version *string `json:"minecraft_version"`
-	} `json:"worlds"`
-	Proxy *ProxyInfo `json:"proxy"`
+	UnpackedBytes int64      `json:"unpacked_bytes"`
+	Worlds        []world    `json:"worlds"`
+	Proxy         *ProxyInfo `json:"proxy"`
+}
+
+type world struct {
+	Path    string  `json:"path"`
+	Version *string `json:"minecraft_version"`
 }
 
 func (s *Service) deploy(q *httpapi.Request) (any, error) {
@@ -75,7 +84,7 @@ func (s *Service) deploy(q *httpapi.Request) (any, error) {
 	}
 	var in struct {
 		Name          string          `json:"name"`
-		TemplateID    string          `json:"template_id"`
+		TemplateID    *string         `json:"template_id"`
 		World         *string         `json:"world"`
 		AcceptUpgrade bool            `json:"accept_world_upgrade"`
 		AcceptForward bool            `json:"accept_forwarding_change"`
@@ -99,15 +108,27 @@ func (s *Service) deploy(q *httpapi.Request) (any, error) {
 	}
 	var kind string
 	var version *string
-	err = s.Pool.QueryRow(ctx, `SELECT kind, minecraft_version FROM templates WHERE id = $1 AND archived_at IS NULL`, in.TemplateID).Scan(&kind, &version)
-	if db.NotFound(err) {
+	out := Imported{UploadID: r.ID, HostID: r.HostID, Request: body, DiskMB: found.UnpackedBytes>>20 + 1, Proxy: found.Proxy}
+	if in.TemplateID == nil {
+		if r.Content != "world" {
+			return nil, httpapi.Invalid("Pick a template")
+		}
+		w, err := found.pick(r.Content, in.World)
+		if err != nil {
+			return nil, err
+		}
+		if _, known := parseVersion(w.Version); !known {
+			return nil, httpapi.Conflict("unsupported_software", "The world does not say clearly which Minecraft version it is from. Pick a template")
+		}
+		if out.Image, err = s.Deployer.OwnImage(ctx, *w.Version); err != nil {
+			return nil, err
+		}
+		kind, version = "server", w.Version
+	} else if err := s.Pool.QueryRow(ctx, `SELECT kind, minecraft_version FROM templates WHERE id = $1 AND archived_at IS NULL`, *in.TemplateID).Scan(&kind, &version); db.NotFound(err) {
 		return nil, httpapi.NotFound("template")
-	}
-	if err != nil {
+	} else if err != nil {
 		return nil, err
 	}
-
-	out := Imported{UploadID: r.ID, HostID: r.HostID, Request: body, DiskMB: found.UnpackedBytes>>20 + 1, Proxy: found.Proxy}
 	if (r.Content == "proxy") != (kind == "proxy") {
 		return nil, httpapi.Conflict("wrong_state", "The template does not fit the imported files")
 	}
@@ -121,8 +142,15 @@ func (s *Service) deploy(q *httpapi.Request) (any, error) {
 		if out.Secret, err = s.secret(ctx, r, found.Proxy, in.AcceptForward); err != nil {
 			return nil, err
 		}
-	} else if err := out.pick(&found, r.Content, in.World, version, in.AcceptUpgrade); err != nil {
-		return nil, err
+	} else if in.World != nil || len(found.Worlds) > 0 {
+		w, err := found.pick(r.Content, in.World)
+		if err == nil {
+			err = w.loads(version, in.AcceptUpgrade, "the template. Pick a newer template")
+		}
+		if err != nil {
+			return nil, err
+		}
+		out.World, out.WorldVersion = &w.Path, w.Version
 	}
 
 	var answer any
@@ -156,37 +184,30 @@ func notReady() error {
 	return httpapi.Conflict("wrong_state", "The import is not ready to be deployed")
 }
 
-// pick chooses the world and compares its version with the template.
-func (out *Imported) pick(found *inspection, content string, want, target *string, accepted bool) error {
-	if len(found.Worlds) == 0 {
-		if want != nil {
-			return httpapi.Invalid("There is no such world in the files")
-		}
-		return nil
-	}
-	i := 0
+// pick chooses the world.
+func (found *inspection) pick(content string, want *string) (world, error) {
 	if want != nil {
-		if i = slices.IndexFunc(found.Worlds, func(w struct {
-			Path    string  `json:"path"`
-			Version *string `json:"minecraft_version"`
-		}) bool {
-			return w.Path == *want
-		}); i < 0 {
-			return httpapi.Invalid("There is no such world in the files")
+		if i := slices.IndexFunc(found.Worlds, func(w world) bool { return w.Path == *want }); i >= 0 {
+			return found.Worlds[i], nil
 		}
-	} else if content == "world" && len(found.Worlds) > 1 {
-		return httpapi.Invalid("The archive has more than one world. Pick one")
+		return world{}, httpapi.Invalid("There is no such world in the files")
 	}
-	w := found.Worlds[i]
-	out.World, out.WorldVersion = &w.Path, w.Version
+	if content == "world" && len(found.Worlds) > 1 {
+		return world{}, httpapi.Invalid("The archive has more than one world. Pick one")
+	}
+	return found.Worlds[0], nil
+}
 
+// loads fails if a server with this version must not load the world. what is
+// the thing that has the version.
+func (w world) loads(target *string, accepted bool, what string) error {
 	has, known := parseVersion(w.Version)
 	runs, ok := parseVersion(target)
 	switch c := slices.Compare(has, runs); {
 	case known && ok && c == 0:
 		return nil
 	case known && ok && c > 0:
-		return httpapi.Conflict("world_downgrade", "The world was saved by Minecraft "+*w.Version+", which is newer than the template. Pick a newer template")
+		return httpapi.Conflict("world_downgrade", "The world was saved by Minecraft "+*w.Version+", which is newer than "+what)
 	case accepted:
 		return nil
 	case known:

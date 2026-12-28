@@ -3,19 +3,22 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import {
-  Button, CheckboxField, ChoiceField, EmptyState, EntryList, Facts, FileField, Form, FormActions, LinkButton, List, Loading, Notice, Page, Progress, Row, Section, SelectField, Stack, Text, Time, WizardSteps,
+  Button, CheckboxField, ChoiceField, ConfirmDialog, EmptyState, EntryList, Facts, FileField, Form, FormActions, LinkButton, List, Loading, Notice, Page, Progress, Row, Section, SelectField, Stack, Text, Time, WizardSteps,
 } from "@/components";
 import { bytes, count } from "@/lib/format";
 import { worldFit } from "@/lib/version";
 import { QueryView } from "../QueryView";
-import { whoIsOn } from "../servers/ServerActions";
+import { canBackUp } from "../backups/targets";
+import { whoIsOn, WarningFields } from "../servers/ServerActions";
+import { software } from "../words";
 import { Summary } from "./DeployPage";
-import { emptyPlan, nameProblem, toRequest, type Plan } from "./plan";
+import { emptyPlan, nameProblem, ownId, ownTemplate, toRequest, withTemplate, type Plan } from "./plan";
 import { EulaField, JoinFields, ResourceFields, TemplateFields, usePlacement, WorldVersion } from "./PlanFields";
 import { useUpload } from "./upload";
 
 type Import = Schema["Import"];
 type Content = Import["content"];
+type World = NonNullable<Import["inspection"]>["worlds"][number];
 
 const steps = ["What to import", "Files", "Server"];
 const contents: Record<Content, { label: string; description: string; limit: number }> = {
@@ -23,14 +26,18 @@ const contents: Record<Content, { label: string; description: string; limit: num
   server: { label: "A whole server", description: "World, plugins and settings. Up to 20 GB.", limit: 20 },
   proxy: { label: "A Velocity proxy", description: "Its settings and plugins. Every server behind it is listed too, and you import those after it.", limit: 20 },
 };
+/** The same for a server that exists already, which only takes the world. */
+const targeted: Partial<Record<Content, string>> = { world: "Only the world folder. Up to 4 GB.", server: "Only its world is used. Up to 20 GB." };
 const parent = { to: "/servers", label: "Servers" };
 
 export function ImportPage() {
   const [search, setSearch] = useSearchParams();
   const id = search.get("id");
+  const server = useQuery({ ...queries.instance(search.get("server") ?? ""), enabled: search.has("server") }).data;
   return (
-    <Page title="Import" parent={parent} description="Bring in a world or server that you already have. The original is not changed.">
-      {id ? <Running id={id} /> : <Start onCreated={(created) => setSearch((s) => { s.set("id", created.id); return s; }, { replace: true })} />}
+    <Page title={server ? `Replace the world of ${server.name}` : "Import"} parent={server ? { to: `/servers/${server.id}`, label: server.name } : parent}
+      description={server ? "Its settings and plugins stay. Nothing changes until the last step." : "Bring in a world or server that you already have. The original is not changed."}>
+      {id ? <Running id={id} /> : search.has("server") && !server ? <Loading /> : <Start key={server?.id} server={server} onCreated={(created) => setSearch((s) => { s.set("id", created.id); return s; }, { replace: true })} />}
     </Page>
   );
 }
@@ -38,13 +45,13 @@ export function ImportPage() {
 /** Kept outside React, because a file cannot be stored in the address. */
 let chosen: { importId: string; file: File } | null = null;
 
-function Start({ onCreated }: { onCreated: (i: Import) => void }) {
+function Start({ server, onCreated }: { /** Gets the world, instead of a new server. */ server?: Schema["Instance"]; onCreated: (i: Import) => void }) {
   const [search] = useSearchParams();
   const wanted = search.get("content") as Content | null;
   const hosts = useQuery(queries.hosts());
   const imports = useQuery(queries.imports());
   const [content, setContent] = useState<Content>(wanted && wanted in contents ? wanted : "world");
-  const [hostId, setHostId] = useState(search.get("host") ?? "");
+  const [hostId, setHostId] = useState(server?.host_id ?? search.get("host") ?? "");
   const [from, setFrom] = useState<"upload" | "folder">("upload");
   const [file, setFile] = useState<File | null>(null);
   const [item, setItem] = useState("");
@@ -71,8 +78,9 @@ function Start({ onCreated }: { onCreated: (i: Import) => void }) {
       )}
       <Section>
         <Form onSubmit={() => create.mutate()}>
-          <ChoiceField label="What do you have?" value={content} onChange={setContent} options={(Object.keys(contents) as Content[]).map((c) => ({ value: c, label: contents[c].label, description: contents[c].description }))} />
-          <SelectField label="Host" value={hostId} onChange={(h) => { setHostId(h); setItem(""); }} placeholder="Choose a host" hint="The files go straight to it, and the server runs there" required
+          {server && content === "world" && <Notice actions={<LinkButton small icon="world" to={`/worlds?server=${server.id}`}>Browse worlds</LinkButton>}>Do you want a new one? CurseForge has adventure maps and finished worlds.</Notice>}
+          <ChoiceField label="What do you have?" value={content} onChange={setContent} options={(Object.keys(contents) as Content[]).filter((c) => !server || c !== "proxy").map((c) => ({ value: c, label: contents[c].label, description: server ? targeted[c] : contents[c].description }))} />
+          <SelectField label="Host" value={hostId} onChange={(h) => { setHostId(h); setItem(""); }} placeholder="Choose a host" hint={server ? `${server.name} runs there` : "The files go straight to it, and the server runs there"} required disabled={server !== undefined}
             options={(hosts.data ?? []).map((h) => ({ value: h.id, label: h.status === "online" ? h.name : `${h.name} (not connected)`, disabled: h.status !== "online" }))} />
           <ChoiceField inline label="Where are the files?" value={from} onChange={setFrom} options={[
             { value: "upload", label: "On this computer", description: "Upload one archive" },
@@ -88,7 +96,7 @@ function Start({ onCreated }: { onCreated: (i: Import) => void }) {
               </QueryView>
             )}
           {create.error && <Notice tone="bad">{messageOf(create.error)}</Notice>}
-          <FormActions><LinkButton to="/servers">Cancel</LinkButton><Button submit kind="primary" busy={create.isPending} disabled={!hostId || (from === "upload" ? !file || problem !== null : !item)}>Continue</Button></FormActions>
+          <FormActions><LinkButton to={server ? `/servers/${server.id}` : "/servers"}>Cancel</LinkButton><Button submit kind="primary" busy={create.isPending} disabled={!hostId || (from === "upload" ? !file || problem !== null : !item)}>Continue</Button></FormActions>
         </Form>
       </Section>
     </>
@@ -103,6 +111,7 @@ function Running({ id }: { id: string }) {
         <>
           <WizardSteps steps={steps} current={i.state === "ready" ? 2 : 1} />
           {i.state === "uploading" && i.source === "upload" && <Sending item={i} />}
+          {i.state === "uploading" && i.source === "curseforge" && <Fetching item={i} />}
           {(i.state === "inspecting" || (i.state === "uploading" && i.source === "folder")) && <Section><Loading label="Checking the files" /></Section>}
           {i.state === "rejected" && <Ended item={i} title="These files cannot be used">{i.error?.message}</Ended>}
           {i.state === "expired" && <Ended item={i} title="This import has expired">Unfinished imports are deleted after 24 hours.</Ended>}
@@ -151,45 +160,33 @@ function Sending({ item }: { item: Import }) {
   );
 }
 
+/** The control plane downloads a world and sends it to the host, so nobody has to wait here. */
+function Fetching({ item }: { item: Import }) {
+  const cancel = useCancel(item.id);
+  const size = item.size_bytes ?? 1;
+  return (
+    <Section title={`Download ${item.filename}`}>
+      <Stack>
+        {item.received_bytes === 0
+          ? <Loading label={`Downloading ${bytes(size)} from CurseForge`} />
+          : <Progress label={`${bytes(item.received_bytes)} of ${bytes(size)} is on the host`} value={(item.received_bytes / size) * 100} />}
+        <Text tone="muted">You can leave this page. The download goes on, and waits for you under Import for 24 hours.</Text>
+        <Row><Button kind="quiet" onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel import</Button></Row>
+      </Stack>
+    </Section>
+  );
+}
+
 const modes = { modern: "Modern", legacy: "Legacy", bungeeguard: "BungeeGuard", none: "None" };
 
 function Configure({ item }: { item: Import }) {
-  const navigate = useNavigate();
   const [search] = useSearchParams();
-  const cancel = useCancel(item.id);
-  const hosts = useQuery(queries.hosts());
-  const instances = useQuery(queries.instances());
-  const templates = useQuery(queries.templates());
-  const proxyId = item.content === "proxy" ? null : search.get("proxy");
-  const target = useQuery({ ...queries.proxy(proxyId ?? ""), enabled: proxyId !== null });
-  // The entry of an imported proxy that this server takes over.
-  const entry = target.data?.backends.find((b) => b.id === search.get("backend") && !b.server_id);
-  const oldProxy = instances.data?.find((i) => i.id === proxyId);
-  const [plan, setPlan] = useState<Plan>(emptyPlan);
-  const [world, setWorld] = useState("");
-  const template = templates.data?.find((t) => t.id === plan.templateId);
-  const kind = item.content === "proxy" ? ("proxy" as const) : ("server" as const);
   const found = item.inspection!;
+  const [into, setInto] = useState<"new" | "existing">(search.has("server") ? "existing" : "new");
+  const [world, setWorld] = useState("");
   const used = found.worlds.find((w) => w.path === world) ?? found.worlds[0];
-  const placement = usePlacement(plan);
-  const place = placement.data?.items.find((r) => r.host_id === item.host_id);
-  const oldForwarding = found.proxy !== null && found.proxy?.forwarding_mode !== "modern";
-  const deploy = useAction(() => {
-    const { proxy, ...request } = toRequest(entry ? { ...plan, exposure: "proxy_only" } : plan, template!);
-    return call(api.POST("/imports/{id}/deploy", {
-      params: { path: { id: item.id } },
-      body: {
-        ...request, world: found.worlds.length > 1 ? used!.path : null, accept_forwarding_change: plan.forwarding,
-        ...(entry ? { replaces_backend: { proxy_id: proxyId!, backend_id: entry.id, confirm_restarts: true as const } } : proxy ? { proxy } : {}),
-      },
-    }));
-  }, {
-    quiet: true, changes: [["instances"], ["hosts"], ["imports"], ["instance"]],
-    onSuccess: (out) => void navigate(out.batch ? `/activity/batches/${out.batch.id}` : `/servers/${out.instance.id}`),
-  });
-  if (proxyId && target.isPending) return <Loading />;
-  const fields = { plan, onChange: setPlan };
-  const ready = template && plan.name && !nameProblem(plan.name, instances.data?.map((i) => i.name) ?? []) && place?.fits && worldFit(used?.minecraft_version, template.minecraft_version) !== "downgrade";
+  // An entry of a proxy that is taken over always gets a new server.
+  const choice = item.content !== "proxy" && used && !search.has("proxy");
   return (
     <Stack gap="loose">
       <Section title="What was found">
@@ -202,15 +199,116 @@ function Configure({ item }: { item: Import }) {
           ]} />
           {found.proxy && <EntryList label="Servers behind this proxy" entries={found.proxy.backends.map((b) => ({ key: b.alias, title: b.alias, note: `${b.address}:${b.port}`, end: found.proxy!.landing[0] === b.alias && <Text tone="muted">Players land here first</Text> }))} />}
           {found.warnings.length > 0 && <Notice tone="warn" title="Check these"><List items={found.warnings} /></Notice>}
+          {found.worlds.length > 1 && <SelectField label="World to use" value={used!.path} onChange={setWorld} options={found.worlds.map((w) => ({ value: w.path, label: `${w.path}${w.minecraft_version ? `, Minecraft ${w.minecraft_version}` : ""}` }))} />}
+          {choice && <ChoiceField inline label="Where should it go?" value={into} onChange={setInto} options={[
+            { value: "new", label: "A new server", description: "Nothing else changes" },
+            { value: "existing", label: "A server you have", description: item.content === "server" ? "Only the world. It replaces the one that is there" : "It replaces the world that is there" },
+          ]} />}
         </Stack>
       </Section>
+      {choice && into === "existing" ? <ReplaceWorld item={item} world={used} /> : <NewServer key={used?.path} item={item} used={used} />}
+    </Stack>
+  );
+}
+
+/** Replaces the world of a server on the host that has the files. */
+function ReplaceWorld({ item, world }: { item: Import; world: World }) {
+  const navigate = useNavigate();
+  const [search] = useSearchParams();
+  const cancel = useCancel(item.id);
+  const instances = useQuery(queries.instances());
+  const [picked, setPicked] = useState(search.get("server") ?? "");
+  const [first, setFirst] = useState(true);
+  const [upgrade, setUpgrade] = useState(false);
+  const [seconds, setSeconds] = useState<number | null>(30);
+  const [message, setMessage] = useState("");
+  const [asking, setAsking] = useState(false);
+  const targets = instances.data?.filter((i) => i.kind === "server" && i.host_id === item.host_id) ?? [];
+  const target = targets.find((i) => i.id === picked);
+  const fit = worldFit(world.minecraft_version, target?.minecraft_version);
+  const run = useAction((into: Schema["Instance"]) => call(api.POST("/imports/{id}/replace-world", {
+    params: { path: { id: item.id } },
+    body: {
+      instance_id: into.id, confirm_name: into.name, world: item.inspection!.worlds.length > 1 ? world.path : null,
+      backup_first: first, accept_world_upgrade: upgrade, warning_seconds: seconds ?? 0, ...(message ? { message } : {}),
+    },
+  })), { quiet: true, changes: [["imports"], ["instances"], ["jobs"], ["backups"]], onSuccess: (batch) => void navigate(`/activity/batches/${batch.id}`) });
+  const stopped = target?.state === "stopped" || target?.state === "crashed";
+  if (instances.isPending) return <Loading />;
+  if (targets.length === 0) return <Section><EmptyState title="No server on this host">The files are on one host, so only a server there can take them. Make a new server, or start again with another host.</EmptyState></Section>;
+  return (
+    <Section title="The server that gets it">
+      <Form onSubmit={() => setAsking(true)}>
+        <SelectField label="Server" value={target?.id ?? ""} placeholder="Choose a server" onChange={(id) => { setPicked(id); setUpgrade(false); }} hint="Only those on the host that has the files" required
+          options={targets.map((i) => ({ value: i.id, label: `${i.name}, ${software(i)}${canBackUp(i) ? "" : i.active_job_id ? " (busy)" : " (not ready)"}`, disabled: !canBackUp(i) }))} />
+        {target && (
+          <>
+            {fit === "downgrade" && <Notice tone="bad" title={`This world is from Minecraft ${world.minecraft_version}`}>{`${target.name} runs ${target.minecraft_version}, which is older and cannot open it. Change its version first, or make a new server.`}</Notice>}
+            {fit === "upgrade" && <CheckboxField label={`Upgrade the world to Minecraft ${target.minecraft_version}`} hint={`It is from ${world.minecraft_version}. Adventure maps can break in another version, and then a new server is the better choice.`} checked={upgrade} onChange={setUpgrade} required />}
+            {fit === "unknown" && <CheckboxField label="Open the world anyway" hint={`It is not certain that ${target.name} can open it, because ${world.minecraft_version ? `it is from ${world.minecraft_version}, which is not a full version of Minecraft` : "it does not say which Minecraft version saved it"}.`} checked={upgrade} onChange={setUpgrade} required />}
+            <CheckboxField label={`Back up ${target.name} first`} hint="Kept for 7 days" checked={first} onChange={setFirst} />
+            {!stopped && <WarningFields seconds={seconds} onSeconds={setSeconds} message={message} onMessage={setMessage} />}
+          </>
+        )}
+        <FormActions><Button onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel import</Button><Button submit kind="primary" disabled={!target || !canBackUp(target) || fit === "downgrade" || (fit !== "same" && !upgrade)}>Replace world</Button></FormActions>
+      </Form>
+      {asking && target && (
+        <ConfirmDialog title={`Replace the world of ${target.name}?`} danger action="Replace the world" typeName={target.name} busy={run.isPending} error={messageOf(run.error)} onClose={() => setAsking(false)} onConfirm={() => run.mutate(target)}
+          description={`The world from ${item.filename} takes the place of the one that ${target.name} has now.`}>
+          <Notice tone="warn" title="What belongs to the old world goes with it">
+            {`That is everything built there, inventories, positions of players and data packs. Settings, plugins and their files stay. ${stopped ? "The server stays stopped." : whoIsOn(target, "restarts")}`}
+          </Notice>
+          {!first && <Notice tone="bad">There will be no backup, so the old world cannot be brought back.</Notice>}
+          <Text tone="muted" size="small">{stopped ? "The world is opened the next time that the server starts." : "If the server does not start with the new world, it gets the old one back."}</Text>
+        </ConfirmDialog>
+      )}
+    </Section>
+  );
+}
+
+function NewServer({ item, used }: { item: Import; used?: World }) {
+  const navigate = useNavigate();
+  const [search] = useSearchParams();
+  const cancel = useCancel(item.id);
+  const hosts = useQuery(queries.hosts());
+  const instances = useQuery(queries.instances());
+  const templates = useQuery(queries.templates());
+  const proxyId = item.content === "proxy" ? null : search.get("proxy");
+  const target = useQuery({ ...queries.proxy(proxyId ?? ""), enabled: proxyId !== null });
+  // The entry of an imported proxy that this server takes over.
+  const entry = target.data?.backends.find((b) => b.id === search.get("backend") && !b.server_id);
+  const oldProxy = instances.data?.find((i) => i.id === proxyId);
+  const own = item.content === "world" ? ownTemplate(used?.minecraft_version) : null;
+  const [plan, setPlan] = useState<Plan>(() => (own ? withTemplate(emptyPlan, own) : emptyPlan));
+  const template = own && plan.templateId === own.id ? own : templates.data?.find((t) => t.id === plan.templateId);
+  const kind = item.content === "proxy" ? ("proxy" as const) : ("server" as const);
+  const found = item.inspection!;
+  const placement = usePlacement(plan);
+  const place = placement.data?.items.find((r) => r.host_id === item.host_id);
+  const oldForwarding = found.proxy !== null && found.proxy?.forwarding_mode !== "modern";
+  const deploy = useAction(() => {
+    const { proxy, template_id, ...request } = toRequest(entry ? { ...plan, exposure: "proxy_only" } : plan, template!);
+    return call(api.POST("/imports/{id}/deploy", {
+      params: { path: { id: item.id } },
+      body: {
+        ...request, ...(template_id === ownId ? {} : { template_id }), world: found.worlds.length > 1 ? used!.path : null, accept_forwarding_change: plan.forwarding,
+        ...(entry ? { replaces_backend: { proxy_id: proxyId!, backend_id: entry.id, confirm_restarts: true as const } } : proxy ? { proxy } : {}),
+      },
+    }));
+  }, {
+    quiet: true, changes: [["instances"], ["hosts"], ["imports"], ["instance"]],
+    onSuccess: (out) => void navigate(out.batch ? `/activity/batches/${out.batch.id}` : `/servers/${out.instance.id}`),
+  });
+  if (proxyId && target.isPending) return <Loading />;
+  const fields = { plan, onChange: setPlan };
+  const ready = template && plan.name && !nameProblem(plan.name, instances.data?.map((i) => i.name) ?? []) && place?.fits && worldFit(used?.minecraft_version, template.minecraft_version) !== "downgrade";
+  return (
       <Section title={kind === "proxy" ? "The new proxy" : "The new server"}>
         <Form onSubmit={() => deploy.mutate()}>
-          {found.worlds.length > 1 && <SelectField label="World to use" value={used!.path} onChange={setWorld} options={found.worlds.map((w) => ({ value: w.path, label: `${w.path}${w.minecraft_version ? `, Minecraft ${w.minecraft_version}` : ""}` }))} />}
-          <TemplateFields {...fields} kind={kind} />
+          <TemplateFields {...fields} kind={kind} own={own} />
           {template && (
             <>
-              <WorldVersion {...fields} world={used?.minecraft_version} template={template} />
+              <WorldVersion {...fields} world={used && (used.minecraft_version ?? null)} template={template} />
               <ResourceFields {...fields} />
               {entry ? (
                 <CheckboxField required label={`Restart ${oldProxy?.name ?? "the proxy"} when the server is ready`} checked={plan.proxyRestart} onChange={(proxyRestart) => setPlan({ ...plan, proxyRestart })}
@@ -231,6 +329,5 @@ function Configure({ item }: { item: Import }) {
           <FormActions><Button onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel import</Button><Button submit kind="primary" busy={deploy.isPending} disabled={!ready}>Import</Button></FormActions>
         </Form>
       </Section>
-    </Stack>
   );
 }

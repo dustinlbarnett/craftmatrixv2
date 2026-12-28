@@ -50,6 +50,10 @@ type ImportedInstance struct {
 	// uses modern forwarding.
 	ProxyFile *ProxyFile
 	Secret    *string
+
+	// Without a template: the version of the world, and the image from OwnImage.
+	Version string `json:"-"`
+	Image   string `json:"-"`
 }
 
 // ProxyFile is the ProxyFileInfo schema.
@@ -134,7 +138,15 @@ func (s *Service) deployInstance(q *httpapi.Request) (any, error) {
 // the audit event of deployImport. Call AfterCommit with the result once it is
 // committed.
 func (s *Service) CreateImported(q *httpapi.Request, tx pgx.Tx, in ImportedInstance) (Accepted, error) {
-	c := creation{CreateBody: in.CreateBody, hostID: in.HostID, source: "imported", diskMB: &in.DiskMB, file: in.ProxyFile, secret: in.Secret,
+	var own *template
+	if in.Image != "" {
+		t, err := s.ownTemplate(q.Context(), tx, "Paper "+in.Version, "paper", in.Version, in.Image, worldMemoryMB)
+		if err != nil {
+			return Accepted{}, err
+		}
+		own = &t
+	}
+	c := creation{CreateBody: in.CreateBody, template: own, hostID: in.HostID, source: "imported", diskMB: &in.DiskMB, file: in.ProxyFile, secret: in.Secret,
 		params: params{UploadID: in.UploadID, World: in.World}}
 	if in.Replaces != nil {
 		if in.Proxy != nil {

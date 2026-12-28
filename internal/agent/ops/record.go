@@ -27,7 +27,7 @@ type Record struct {
 	// SavesPaused is set while a backup copies a running server.
 	SavesPaused bool `json:"saves_paused,omitempty"`
 	// Replaced is set while the volume still has the files from before a
-	// restore that worked.
+	// restore or a new world that worked.
 	Replaced bool `json:"replaced,omitempty"`
 }
 
@@ -42,6 +42,7 @@ type Trial struct {
 	Plugins  *PluginState `json:"plugins,omitempty"` // the list before the change
 	Texts    []string     `json:"texts,omitempty"`   // waiting files that were written
 	Restore  *Restore     `json:"restore,omitempty"` // a backup was at least partly unpacked
+	World    bool         `json:"world,omitempty"`   // the same for a new world
 }
 
 // Undo is the content of a file before a change, or nil if it did not exist.
@@ -51,8 +52,12 @@ type Undo struct {
 }
 
 func (t *Trial) changed() bool {
-	return t.Replaced || len(t.Files) > 0 || t.Plugins != nil || t.Restore != nil
+	return t.Replaced || len(t.Files) > 0 || t.Plugins != nil || t.replaces()
 }
+
+// replaces reports whether undoing the change also brings files back that it
+// moved aside.
+func (t *Trial) replaces() bool { return t.Restore != nil || t.World }
 
 // PluginState is kept by volume, because it stays true when the instance is
 // removed and its volume is used again.

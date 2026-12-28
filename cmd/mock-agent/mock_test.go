@@ -205,6 +205,15 @@ func TestOperations(t *testing.T) {
 	call(t, c, "GET", s.URL+"/v1/backups/"+opID(700)+"/content", nil, 200)
 	call(t, c, "DELETE", s.URL+"/v1/backups/"+opID(700), nil, 204)
 	call(t, c, "GET", s.URL+"/v1/backups/"+opID(700)+"/content", nil, 404)
+	replace := obj{"action": "replace_world", "instance_id": inst, "upload_id": opID(701), "world": "world", "warning_seconds": 0}
+	run(replace, "failed")
+	call(t, c, "PUT", s.URL+"/v1/uploads/"+opID(701), obj{"content": "world", "folder_item": "world.zip"}, 201)
+	time.Sleep(20 * time.Millisecond)
+	run(replace, "succeeded")
+	run(replace, "failed") // the upload is used up
+	if m.instances[inst].State != "running" {
+		t.Fatal(m.instances[inst].State)
+	}
 	run(obj{"action": "delete_volume", "volume_name": "v1"}, "failed")
 	run(stop("remove"), "succeeded")
 	if l := call(t, c, "GET", s.URL+"/v1/log-sets/"+inst+"/lines?limit=5", nil, 200); len(l["items"].([]any)) != 5 {

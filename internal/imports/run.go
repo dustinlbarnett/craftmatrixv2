@@ -11,15 +11,16 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Run follows inspections and deletes expired imports until ctx ends.
+// Run follows inspections, brings worlds from CurseForge and deletes expired imports until ctx ends.
 func (s *Service) Run(ctx context.Context) {
+	defer s.work.Wait()
 	var swept time.Time
 	for {
 		all := time.Since(swept) > 30*time.Second
 		if all {
 			swept = time.Now()
 		}
-		open, err := s.work(ctx, all)
+		open, err := s.due(ctx, all)
 		if err != nil && ctx.Err() == nil {
 			slog.Error("following imports", "error", err)
 		}
@@ -36,13 +37,16 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// work does what is due. It reports whether an inspection is still running.
-func (s *Service) work(ctx context.Context, all bool) (open bool, err error) {
+// due does what is due. It reports whether an inspection is still running.
+func (s *Service) due(ctx context.Context, all bool) (open bool, err error) {
 	if all {
 		if _, err := s.Pool.Exec(ctx, `UPDATE imports SET state = 'expired', error_code = NULL, error_message = NULL
 			WHERE expires_at < now() AND state NOT IN ('consumed', 'expired')`); err != nil {
 			return false, err
 		}
+	}
+	if err := s.startFetches(ctx); err != nil {
+		return false, err
 	}
 	due, err := query(ctx, s.Pool, `WHERE state IN ('inspecting', 'expired')
 		AND host_id IN (SELECT id FROM hosts WHERE status = 'online' AND removed_at IS NULL)`)
@@ -62,7 +66,7 @@ func (s *Service) work(ctx context.Context, all bool) (open bool, err error) {
 	return open, nil
 }
 
-// ImportDone is called for every outcome of an import job, in the transaction
+// ImportDone is called for every outcome of a job that takes the files, in the transaction
 // that stores it. After a failure the archive is still on the host, so the
 // Admin can try again without another upload.
 func (s *Service) ImportDone(ctx context.Context, tx pgx.Tx, uploadID string, succeeded bool) error {

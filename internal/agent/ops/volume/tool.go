@@ -36,7 +36,7 @@ const (
 type Request struct {
 	// read, texts, jars, apply, size, list, stat, change, place, archive, unpack, swap, unswap or clean
 	Op     string   `json:"op"`
-	Paths  []string `json:"paths,omitempty"`
+	Paths  []string `json:"paths,omitempty"` // for `swap`, the only folders that are replaced
 	Dir    string   `json:"dir,omitempty"`
 	Skip   []string `json:"skip,omitempty"`
 	Ext    []string `json:"ext,omitempty"`
@@ -192,7 +192,7 @@ func Perform(dir, job string, in Request) (out Response, err error) {
 	case "unpack":
 		err = unpack(root, in.File)
 	case "swap":
-		err = swap(root)
+		err = swap(root, in.Paths)
 	case "unswap":
 		err = unswap(root)
 	case "clean":

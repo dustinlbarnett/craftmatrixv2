@@ -52,6 +52,7 @@ export const jobNames: Record<S["JobType"], string> = {
   backup: "Back up",
   restore_backup: "Restore a backup",
   upload_backup: "Copy a backup",
+  replace_world: "Replace the world",
 };
 
 /** The same, while it is happening. */
@@ -71,6 +72,7 @@ export const jobDoing: Record<S["JobType"], string> = {
   backup: "Backing up",
   restore_backup: "Restoring a backup",
   upload_backup: "Copying a backup",
+  replace_world: "Replacing the world",
 };
 
 const steps: Record<string, string> = {
@@ -99,6 +101,7 @@ const steps: Record<string, string> = {
   fetch_backup: "Download the backup from the cloud storage",
   unpack_backup: "Unpack the backup",
   restore_files: "Replace the files",
+  replace_world: "Replace the world",
 };
 
 const sentence = (name: string) => {

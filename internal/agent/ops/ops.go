@@ -42,9 +42,12 @@ type Options struct {
 // Importer turns an upload into the files of a new volume.
 type Importer interface {
 	// WriteTar writes a checked tar stream with paths relative to the volume.
-	// An error can be a *core.OpError, such as archive_invalid.
-	WriteTar(ctx context.Context, uploadID string, world *string, s Spec, w io.Writer) error
-	// Delete is called once the imported instance runs.
+	// With a folder, it writes only the world, to that place. An error can be a
+	// *core.OpError, such as archive_invalid.
+	WriteTar(ctx context.Context, uploadID string, world *string, s Spec, folder string, w io.Writer) error
+	// LevelName returns the folder of the world that a server.properties names.
+	LevelName(properties string) string
+	// Delete is called once the files are in use.
 	Delete(uploadID string) error
 }
 
@@ -301,6 +304,15 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 			plan.Steps = append([]string{"fetch_backup"}, plan.Steps...)
 		}
 		// A server that crashed should run, so it gets another try.
+		goal = running || r.Desired == "running"
+	case "replace_world":
+		if r.Spec.proxy() {
+			return nil, core.Refusef(400, "invalid_request", "A proxy has no world")
+		}
+		if o.Import == nil || !core.ValidID(in.UploadID) {
+			return nil, core.Refusef(400, "invalid_request", "upload_id must be a lower case UUID")
+		}
+		plan.Steps = slices.Concat([]string{"unpack"}, stopSteps, []string{"replace_world"}, end)
 		goal = running || r.Desired == "running"
 	default:
 		return nil, core.Refusef(400, "invalid_request", "Unknown action %q", in.Action)

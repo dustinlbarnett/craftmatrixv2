@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -18,7 +19,8 @@ import (
 // A restore first unpacks next to the files in use, in newDir. The swap then
 // only renames, so the server is down for a moment, and the files from before
 // wait in oldDir until the server has started with the new ones. If swapMark
-// exists, everything outside restoreDir is from the backup.
+// exists, everything outside restoreDir is new. A new world replaces only a few
+// folders, and swapMark then has their names.
 const (
 	restoreDir = ".craftmatrix-restore"
 	newDir     = restoreDir + "/new"
@@ -218,14 +220,24 @@ func unpackOne(to *os.Root, t *tar.Reader, h *tar.Header) (err error) {
 	return to.Chtimes(name, time.Now(), h.ModTime)
 }
 
-// move renames everything in one folder into another.
-func move(root *os.Root, from, to string) error {
+// NewFiles is the folder in the volume that a replacement is unpacked to.
+const NewFiles = newDir
+
+// takes reports whether a replacement of the folders in only, or of everything
+// if that is empty, covers the entry at the top of the volume.
+func takes(only []string, name string) bool {
+	return !Aside(name) && (len(only) == 0 || slices.Contains(only, name))
+}
+
+// move renames everything in one folder into another. Of the volume itself, it
+// takes only what is replaced.
+func move(root *os.Root, from, to string, only []string) error {
 	list, err := entries(root, from)
 	if err != nil {
 		return err
 	}
 	for _, e := range list {
-		if from == "." && Aside(e.Name()) {
+		if from == "." && !takes(only, e.Name()) {
 			continue
 		}
 		if err := root.Rename(path.Join(from, e.Name()), path.Join(to, e.Name())); err != nil {
@@ -235,20 +247,27 @@ func move(root *os.Root, from, to string) error {
 	return nil
 }
 
-// swap puts the unpacked files in place of those in use.
-func swap(root *os.Root) error {
-	if _, err := root.Stat(newDir); err != nil {
+// swap puts the unpacked files in place of those in use: of everything, or only
+// of the named folders.
+func swap(root *os.Root, only []string) error {
+	list, err := entries(root, newDir)
+	if err != nil {
 		return err
 	}
-	if err := errors.Join(root.Mkdir(oldDir, 0o700), move(root, ".", oldDir)); err != nil {
+	for _, e := range list {
+		if !takes(only, e.Name()) {
+			return fmt.Errorf("%s is not part of what is replaced", e.Name())
+		}
+	}
+	if err := errors.Join(root.Mkdir(oldDir, 0o700), move(root, ".", oldDir, only)); err != nil {
 		return err
 	}
 	syscall.Sync()
-	if err := root.WriteFile(swapMark, nil, 0o600); err != nil {
+	if err := root.WriteFile(swapMark, []byte(strings.Join(only, "\n")), 0o600); err != nil {
 		return err
 	}
 	syscall.Sync()
-	err := move(root, newDir, ".")
+	err = move(root, newDir, ".", nil)
 	syscall.Sync()
 	return err
 }
@@ -256,13 +275,17 @@ func swap(root *os.Root) error {
 // unswap brings the files from before back, from any point that unpack or swap
 // got to, and also after it was interrupted itself.
 func unswap(root *os.Root) error {
-	if _, err := root.Lstat(swapMark); err == nil {
+	if mark, err := root.ReadFile(swapMark); err == nil {
+		var only []string
+		if len(mark) > 0 {
+			only = strings.Split(string(mark), "\n")
+		}
 		list, err := entries(root, ".")
 		if err != nil {
 			return err
 		}
 		for _, e := range list {
-			if !Aside(e.Name()) {
+			if takes(only, e.Name()) {
 				if err := root.RemoveAll(e.Name()); err != nil {
 					return err
 				}
@@ -276,7 +299,7 @@ func unswap(root *os.Root) error {
 	} else if !gone(err) {
 		return err
 	}
-	if err := move(root, oldDir, "."); err != nil && !gone(err) {
+	if err := move(root, oldDir, ".", nil); err != nil && !gone(err) {
 		return err
 	}
 	syscall.Sync()

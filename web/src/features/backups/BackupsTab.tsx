@@ -6,13 +6,14 @@ import { Button, EmptyState, LinkButton, Section } from "@/components";
 import { useServer } from "../servers/ServerPage";
 import { BackupDialog, BackupTable } from "./Backups";
 import { OnlyOnHost } from "./Copies";
+import { canBackUp } from "./targets";
 
 export function BackupsTab() {
   const i = useServer();
   const operator = useMay("operator");
   const host = useQuery(queries.host(i.host_id));
   const [asking, setAsking] = useState(false);
-  const ready = ["running", "unhealthy", "stopped", "crashed"].includes(i.state) && !i.active_job_id && host.data?.status === "online";
+  const ready = canBackUp(i) && host.data?.status === "online";
   const own = (b: Schema["Backup"]) => b.instance_id === i.id || b.volume_id === i.volume_id;
   return (
     <>

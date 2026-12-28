@@ -51,6 +51,11 @@ export class Console {
     await this.page.request.post("/__mock/fail-next", { data: { type, code } });
   }
 
+  /** Keeps jobs where they are, to look at something that would soon be over. */
+  async holdJobs(held: boolean) {
+    await this.page.request.post("/__mock/hold-jobs", { data: { held } });
+  }
+
   async hostStatus(host: string, status: string) {
     await this.page.request.post(`/__mock/hosts/${host}/status`, { data: { status } });
   }

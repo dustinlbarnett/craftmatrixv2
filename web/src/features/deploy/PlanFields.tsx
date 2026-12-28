@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, call, queries, type Schema } from "@/api";
-import { CheckboxField, ChoiceField, EmptyState, FieldRow, LinkButton, Loading, Notice, NumberField, SelectField, Stack, Text, TextAreaField, TextField, TextLink } from "@/components";
+import { CheckboxField, ChoiceField, EmptyState, FieldRow, LinkButton, Loading, Notice, NumberField, SelectField, Stack, TextAreaField, TextField, TextLink } from "@/components";
 import { megabytes } from "@/lib/format";
 import { worldFit } from "@/lib/version";
 import { AccessFields } from "../servers/SettingsTab";
@@ -11,17 +11,17 @@ import { badNames, nameProblem, playerNames, withTemplate, type Plan } from "./p
 type Props = { plan: Plan; onChange: (plan: Plan) => void };
 type Template = Schema["Template"];
 
-export function TemplateFields({ plan, onChange, kind }: Props & { kind?: Schema["InstanceKind"] }) {
+export function TemplateFields({ plan, onChange, kind, own }: Props & { kind?: Schema["InstanceKind"]; /** Offered above the templates, for a world. */ own?: Template | null }) {
   const templates = useQuery(queries.templates());
   const instances = useQuery(queries.instances());
-  const list = templates.data?.filter((t) => !kind || t.kind === kind) ?? [];
+  const list = [...(own ? [own] : []), ...(templates.data?.filter((t) => !kind || t.kind === kind) ?? [])];
   const problem = nameProblem(plan.name, instances.data?.map((i) => i.name) ?? []);
   if (templates.isPending) return <Loading />;
   if (list.length === 0) return <EmptyState title="No template fits" actions={<LinkButton to="/templates" kind="primary">Go to templates</LinkButton>}>A template sets the server type and Minecraft version.</EmptyState>;
   return (
     <Stack>
       <ChoiceField label="Template" value={plan.templateId || null} onChange={(id) => onChange(withTemplate(plan, list.find((t) => t.id === id)!))}
-        options={list.map((t) => ({ value: t.id, label: t.name, description: [t.kind === "proxy" ? "Proxy that leads players to your servers" : `${softwareNames[t.software]} server`, megabytes(t.memory_mb), t.software === "paper" ? "recommended" : null].filter(Boolean).join(", ") }))} />
+        options={list.map((t) => ({ value: t.id, label: t.name, description: [t.kind === "proxy" ? "Proxy that leads players to your servers" : `${softwareNames[t.software]} server`, megabytes(t.memory_mb), t === own ? "the version that the world is from" : null, (own ? t === own : t.software === "paper") ? "recommended" : null].filter(Boolean).join(", ") }))} />
       <TextField label="Name" value={plan.name} onChange={(name) => onChange({ ...plan, name })} error={problem} hint="Small letters, digits and dashes, such as survival" maxLength={40} required />
     </Stack>
   );
@@ -108,7 +108,8 @@ export function EulaField({ plan, onChange }: Props) {
 export function WorldVersion({ world, template, plan, onChange }: Props & { world: string | null | undefined; template: Template }) {
   const fit = worldFit(world, template.minecraft_version);
   if (template.kind === "proxy" || fit === "same") return null;
-  if (fit === "unknown") return <Text tone="muted">The world does not say which Minecraft version saved it. Keep the original until you have checked it here.</Text>;
+  if (world === undefined) return null;
+  if (fit === "unknown") return <CheckboxField label="Open the world anyway" hint={`${world ? `It is from ${world}, which is not a full version of Minecraft.` : "It does not say which Minecraft version saved it."} Keep the original until you have checked it here.`} checked={plan.upgrade} onChange={(upgrade) => onChange({ ...plan, upgrade })} required />;
   if (fit === "downgrade") return <Notice tone="bad" title={`This world is from Minecraft ${world}`}>It cannot be loaded on the older {template.minecraft_version}. Choose a template with {world} or newer.</Notice>;
   return (
     <Stack gap="tight">

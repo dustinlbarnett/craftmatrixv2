@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Schema } from "@/api/client";
 import { fromAddress, toAddress } from "./backups/providers";
 import { restoreTargets } from "./backups/targets";
-import { badNames, emptyPlan, nameProblem, playerNames, toRequest, withTemplate } from "./deploy/plan";
+import { badNames, emptyPlan, nameProblem, ownTemplate, playerNames, toRequest, withTemplate } from "./deploy/plan";
 import { consoleLines } from "./logs/lines";
 import { firstVersion, isOn, modsRequest, needsFile, noChoices, versionLabel, type Mod } from "./modpacks/choices";
 import { hostOf, isPrivateAddress, largestPack, packName } from "./packs/files";
@@ -208,4 +208,9 @@ describe("packs", () => {
     for (const a of ["https://panel.example.com", "http://203.0.113.9:8080", "http://172.32.1.1", "http://[2001:db8::1]", "not an address"]) expect(isPrivateAddress(a), a).toBe(false);
     expect([hostOf("https://a.example/x.zip"), hostOf("odd")]).toEqual(["a.example", "odd"]);
   });
+});
+
+test("a world gets a server of its own version, if that can run here", () => {
+  expect(ownTemplate("1.20.4")).toMatchObject({ name: "Paper 1.20.4", minecraft_version: "1.20.4" });
+  for (const v of ["1.12.2", "24w14a", null, undefined]) expect(ownTemplate(v), String(v)).toBeNull();
 });

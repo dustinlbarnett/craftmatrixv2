@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -39,6 +40,7 @@ type attempt struct {
 	result map[string]any
 	old    map[string]string // texts before the change, by path
 	backup backupInfo        // restore_backup
+	level  string            // replace_world: the folder of the server's world
 }
 
 func (a *attempt) save() error { return a.store.put(a.rec) }
@@ -117,6 +119,10 @@ func (a *attempt) step(ctx context.Context, p *core.Progress, name string) (stri
 		return a.unpackBackup(ctx)
 	case "restore_files":
 		return "", a.restoreFiles(ctx)
+	case "unpack":
+		return "", a.unpackWorld(ctx)
+	case "replace_world":
+		return "", a.replaceWorld(ctx)
 	case "write_config":
 		if t.Restore != nil {
 			return "", a.writeRestoredConfig(ctx)
@@ -170,7 +176,10 @@ func (a *attempt) commit(ctx context.Context) error {
 			return err
 		}
 		a.result["plugins_revision"] = plugins.Revision
-		a.next.Staged, a.next.Replaced = nil, true
+		a.next.Staged = nil
+	}
+	if t.replaces() {
+		a.next.Replaced = true
 	}
 	a.rec = a.next
 	if err := a.save(); err != nil {
@@ -180,9 +189,16 @@ func (a *attempt) commit(ctx context.Context) error {
 		if err := a.store.setTexts(a.rec.ID, map[string]texts{}); err != nil {
 			return err
 		}
+	}
+	if t.replaces() {
 		var err error
 		if a.rec, err = a.dropReplaced(ctx, a.rec); err != nil {
 			return err
+		}
+	}
+	if t.World {
+		if err := a.Import.Delete(a.change.in.UploadID); err != nil {
+			slog.Warn("the archive of a world could not be deleted. It goes when it expires", "upload", a.change.in.UploadID, "error", err)
 		}
 	}
 	if t.Replaced {
@@ -199,7 +215,7 @@ func (a *attempt) commit(ctx context.Context) error {
 
 func (a *attempt) rollBack(ctx context.Context, cause error) error {
 	t, before := *a.rec.Trial, "previous settings"
-	if t.Restore != nil {
+	if t.replaces() {
 		before = "files from before"
 	}
 	why := (*core.OpError)(nil)
@@ -255,7 +271,7 @@ func (o *Ops) undo(ctx context.Context, r Record) (Record, error) {
 			return r, err
 		}
 	}
-	if t.Restore != nil {
+	if t.replaces() {
 		if err := o.undoRestore(ctx, r); err != nil {
 			return r, err
 		}

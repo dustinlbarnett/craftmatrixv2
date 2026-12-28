@@ -144,7 +144,7 @@ func (s *Service) doneBackup(ctx context.Context, tx pgx.Tx, j jobs.Job, p param
 		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE backups SET state = 'ready', size_bytes = $2, plugins = $3,
-		delete_after = CASE WHEN origin IN ('before_restore', 'before_version_change') THEN now() + $4::interval END WHERE id = $1`, p.BackupID, result.Size, plugins, s.UndoFor); err != nil {
+		delete_after = CASE WHEN origin IN ('before_restore', 'before_version_change', 'before_world_change') THEN now() + $4::interval END WHERE id = $1`, p.BackupID, result.Size, plugins, s.UndoFor); err != nil {
 		return err
 	}
 	s.wakeCopies()

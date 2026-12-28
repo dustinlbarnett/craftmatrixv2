@@ -17,7 +17,7 @@ func (m *mock) newBackup(inst obj, by, state, origin string, note, scheduleID an
 	id := b["id"].(string)
 	j := m.newJob("backup", inst, nil, by, state, func() {
 		b["state"], b["size_bytes"] = "ready", 412<<20
-		if origin == "before_restore" || origin == "before_version_change" {
+		if origin == "before_restore" || origin == "before_version_change" || origin == "before_world_change" {
 			b["delete_after"] = ts(time.Now().AddDate(0, 0, 7))
 		}
 		m.backedUp[id] = slices.Clone(m.plugins[inst["volume_id"].(string)])

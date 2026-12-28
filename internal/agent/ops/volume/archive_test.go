@@ -178,3 +178,65 @@ func TestUploadDuringRestore(t *testing.T) {
 		}
 	}
 }
+
+// A new world replaces only its own folders.
+func TestSwapFolders(t *testing.T) {
+	dir := t.TempDir()
+	do := func(op string) error {
+		_, err := Perform(dir, "", Request{Op: op, Paths: map[string][]string{"swap": {"world", "world_nether"}}[op]})
+		return err
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	put := func(name, text string) {
+		t.Helper()
+		must(os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755))
+		must(os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644))
+	}
+	put("world/level.dat", "old")
+	put("world_nether/level.dat", "old")
+	put("world_other/level.dat", "keep")
+	put("plugins/a.jar", "keep")
+	before := tree(t, dir)
+
+	put(newDir+"/world/level.dat", "new")
+	must(do("swap"))
+	put("plugins/b.jar", "written meanwhile")
+	put("world/region", "written meanwhile")
+	must(do("unswap"))
+	must(os.Remove(dir + "/plugins/b.jar"))
+	if got := tree(t, dir); got != before {
+		t.Errorf("got\n%s\nwant\n%s", got, before)
+	}
+
+	// Interrupted after only one of the folders was moved aside.
+	put(newDir+"/world/level.dat", "new")
+	must(os.Mkdir(dir+"/"+oldDir, 0o700))
+	must(os.Rename(dir+"/world", dir+"/"+oldDir+"/world"))
+	must(do("unswap"))
+	if got := tree(t, dir); got != before {
+		t.Errorf("got\n%s\nwant\n%s", got, before)
+	}
+
+	put(newDir+"/plugins/bad.jar", "not a world")
+	if do("swap") == nil {
+		t.Error("files outside the world were replaced")
+	}
+	must(do("unswap"))
+
+	put(newDir+"/world/level.dat", "new")
+	must(do("swap"))
+	must(do("clean"))
+	if _, err := os.Stat(dir + "/world_nether"); err == nil {
+		t.Error("the Nether of the old world is still there")
+	}
+	for name, want := range map[string]string{"world/level.dat": "new", "world_other/level.dat": "keep", "plugins/a.jar": "keep"} {
+		if b, _ := os.ReadFile(filepath.Join(dir, name)); string(b) != want {
+			t.Errorf("%s has %q", name, b)
+		}
+	}
+}
