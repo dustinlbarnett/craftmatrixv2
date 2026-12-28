@@ -58,13 +58,12 @@ function Installed({ data }: { data: Schema["AddonList"] }) {
   const admin = useMay("admin");
   const { turn, remove } = useAddons();
   const [removing, setRemoving] = useState<Addon | null>(null);
-  const noKey = useQuery({ ...queries.pluginSources(), enabled: admin }).data?.some((s) => s.source === "curseforge" && !s.key_set);
   const off = server.active_job_id !== null || turn.isPending || remove.isPending;
   return (
     <Section title="Add-ons on this server" flush description="The server loads changes when it restarts."
-      actions={admin && <LinkButton small icon="addon" to={`/addons?server=${server.id}`}>{noKey ? "Browse add-ons (needs a key)" : "Browse add-ons"}</LinkButton>}>
+      actions={admin && <LinkButton small icon="addon" to={`/addons?server=${server.id}`}>Browse add-ons</LinkButton>}>
       <DataTable label="Add-ons" rows={data.items} rowKey={(a) => a.id}
-        empty={<EmptyState title="No add-ons yet">{admin && "Browse CurseForge, or upload a file below."}</EmptyState>}
+        empty={<EmptyState title="No add-ons yet">{admin && "Browse for one, or upload a file below."}</EmptyState>}
         columns={[
           {
             header: "Name",
@@ -118,7 +117,7 @@ function FromLink() {
   const [link, setLink] = useState("");
   const problem = linkProblem(link);
   return (
-    <Section title="Add from a link" description="CraftMatrix downloads the file for you. The page of an add-on on CurseForge works too, if your API key can search there.">
+    <Section title="Add from a link" description="CraftMatrix downloads the file for you.">
       <Form onSubmit={() => fetch.mutate(link.trim(), { onSuccess: () => setLink("") })}>
         <TextField label="Link" value={link} onChange={setLink} error={problem} hint={linkHint} placeholder="https://" maxLength={2000} disabled={fetch.isPending} required />
         {fetch.error && <Notice tone="bad">{messageOf(fetch.error)}</Notice>}

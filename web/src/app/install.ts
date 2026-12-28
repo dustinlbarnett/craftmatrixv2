@@ -1,7 +1,11 @@
 import { useSyncExternalStore } from "react";
+import { hand } from "@/lib/handed";
 
 /** The service worker, or nothing if the browser refused it. */
 export let worker: Promise<ServiceWorkerRegistration | undefined> = Promise.resolve(undefined);
+
+/** Opens files that the person opened with the installed app. Only Chrome and Edge on a computer have this. The manifest says which files. */
+type Launches = { setConsumer: (use: (launch: { files?: readonly { getFile: () => Promise<File> }[] }) => void) => void };
 
 const reloadedKey = "craftmatrix.reloaded";
 
@@ -20,6 +24,10 @@ export function startApp() {
       return; // without storage, this could go on forever
     }
     location.reload();
+  });
+
+  (window as { launchQueue?: Launches }).launchQueue?.setConsumer(({ files = [] }) => {
+    void Promise.all(files.map((f) => f.getFile())).then(hand, () => undefined); // gone, or not allowed
   });
 
   addEventListener("beforeinstallprompt", (e) => {

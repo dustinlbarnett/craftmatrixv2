@@ -1,6 +1,6 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { codeOf, messageOf, type Schema } from "@/api";
+import { codeOf, messageOf, queries, type Schema } from "@/api";
 import { Button, EmptyState, FieldRow, Filters, Form, FormActions, LinkButton, Loading, Notice, Section, SelectField, Stack, TextField, Tile, TileGrid, Time } from "@/components";
 import { compact } from "@/lib/format";
 import { isRelease } from "@/lib/version";
@@ -25,8 +25,22 @@ interface CurseForgeSearchProps {
   to: (id: string) => string;
 }
 
-/** Search and results for what only CurseForge has. The most downloaded come first. */
-export function CurseForgeSearch({ what, name, byVersion, search: ask, to }: CurseForgeSearchProps) {
+/** A search on CurseForge for whoever has a key. Everyone else gets by without one, so it is only offered. */
+export function CurseForgeSearch(props: CurseForgeSearchProps) {
+  const source = useQuery(queries.pluginSources()).data?.find((s) => s.source === "curseforge");
+  const [askKey, setAskKey] = useState(false);
+  if (!source) return null;
+  if (source.key_set) return <Search {...props} />;
+  return (
+    <Section title="Search from here" description={`Optional. With an API key from CurseForge, you can search its ${props.what}s here and add them without a download.`}>
+      <FormActions><Button icon="key" onClick={() => setAskKey(true)}>Add key</Button></FormActions>
+      {askKey && <KeyDialog onClose={() => setAskKey(false)} />}
+    </Section>
+  );
+}
+
+/** Search and results. The most downloaded come first. */
+function Search({ what, name, byVersion, search: ask, to }: CurseForgeSearchProps) {
   const [text, setText] = useState("");
   const [version, setVersion] = useState("");
   const [search, setSearch] = useState<{ q: string; version: string; sort: Sort }>({ q: "", version: "", sort: "downloads" });
@@ -52,7 +66,7 @@ export function CurseForgeSearch({ what, name, byVersion, search: ask, to }: Cur
   const needsKey = code === "source_key_missing" || code === "source_key_rejected";
   return (
     <>
-      <Section>
+      <Section title="Search CurseForge from here">
         <Stack>
           {!needsKey && <Filters on={search.q !== "" || search.version !== ""}>
             <Form onSubmit={() => send(text.trim(), version.trim())}>
@@ -65,7 +79,7 @@ export function CurseForgeSearch({ what, name, byVersion, search: ask, to }: Cur
             </Form>
           </Filters>}
           {results.error && (needsKey
-            ? <EmptyState title={code === "source_key_rejected" ? "CurseForge refused the saved key" : "CurseForge needs an API key"} actions={<Button kind="primary" icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>You need it once, for all servers.</EmptyState>
+            ? <EmptyState title={code === "source_key_rejected" ? "CurseForge refused the saved key" : "There is no API key any more"} actions={<Button kind="primary" icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>You can go on without one, as shown above.</EmptyState>
             : <Notice tone="bad">{messageOf(results.error)}</Notice>)}
           {results.isPending && <Loading label="Searching" />}
           {results.data && found.length === 0 && !results.hasNextPage && <EmptyState title={`No ${what} matches`}>{byVersion ? "Try a shorter name or another version." : "Try a shorter name."}</EmptyState>}

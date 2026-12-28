@@ -36,7 +36,7 @@ export function ModpacksPage() {
   ];
   const needsKey = codeOf(results.error) === "source_key_missing" || codeOf(results.error) === "source_key_rejected";
   // Whoever does not want CurseForge should not get a warning on every visit.
-  const quiet = !search.q && unavailable.some((u) => u.reason === "key_missing");
+  const quiet = unavailable.some((u) => u.reason === "key_missing");
   const rejected = codeOf(results.error) === "source_key_rejected" || unavailable.some((u) => u.reason === "key_rejected");
 
   return (
@@ -55,7 +55,7 @@ export function ModpacksPage() {
             </Form>
           </Filters>
           <Text tone="muted" size="small">
-            {`Packs for Fabric and Forge can run here. Those that only exist for NeoForge or Quilt are not listed.${quiet ? " CurseForge is not included yet. Choose it as the source to add its API key." : ""}`}
+            {`Packs for Fabric and Forge can run here. Those that only exist for NeoForge or Quilt are not listed.${quiet ? " CurseForge is not included, because it needs an API key. To add one, choose it as the source." : ""}`}
           </Text>
           {unavailable.filter((u) => !(quiet && u.reason === "key_missing")).map((u) => (
             <Notice key={u.source} tone="warn" title={`${sourceNames[u.source]} is not included`} actions={u.reason.startsWith("key") && <Button small icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>
@@ -63,7 +63,7 @@ export function ModpacksPage() {
             </Notice>
           ))}
           {results.error && (needsKey
-            ? <EmptyState title="CurseForge needs an API key" actions={<Button kind="primary" icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>You need it once, for all servers.</EmptyState>
+            ? <EmptyState title="CurseForge needs an API key" actions={<Button kind="primary" icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>It is optional. Modrinth needs none, so choose that source to go on without a key.</EmptyState>
             : <Notice tone="bad">{messageOf(results.error)}</Notice>)}
           {results.isPending && <Loading label="Searching" />}
           {results.data && found.length === 0 && !results.hasNextPage && <EmptyState title="No modpack matches">Try a shorter name, or another version or source.</EmptyState>}

@@ -16,7 +16,7 @@ import { useSteps } from "./useSteps";
 const steps = ["Template", "Access and host", "Settings", "Review"];
 
 /**
- * Deploys a new server or proxy, also with the add-on that a page hands over in the history entry, or one on data that was kept from a
+ * Deploys a new server or proxy, also with the add-ons that a page hands over in the history entry, or one on data that was kept from a
  * removed server.
  */
 export function DeployPage() {
@@ -38,8 +38,8 @@ function Wizard({ volume, host, software, templates }: { volume: Schema["Volume"
   const [hostId, setHostId] = useState(host);
   const [whitelist, setWhitelist] = useState("");
   const [operators, setOperators] = useState("");
-  const given = (useLocation().state as { addon?: Schema["AddonFile"] } | null)?.addon;
-  const [addons, setAddons] = useState(given ? [given] : []);
+  const given = (useLocation().state as { addons?: Schema["AddonFile"][] } | null)?.addons;
+  const [addons, setAddons] = useState(given ?? []);
   const [link, setLink] = useState("");
   const [wantsBeta, setBeta] = useState<boolean | null>(null);
   const beta = addons.length > 0 && (wantsBeta ?? addons.some((a) => a.needs_beta_apis));

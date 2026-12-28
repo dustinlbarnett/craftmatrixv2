@@ -42,7 +42,7 @@ test("browses without a search, by category and order", async ({ ui, page }) => 
   await expect.poll(() => tiles.locator("img").evaluateAll((all) => all.every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
   await expect(tiles.getByRole("listitem").filter({ hasText: "ExternalOnly" }).getByText("E", { exact: true })).toBeVisible();
   await expect(names).toHaveText(["LuckPerms", "ViaVersion", "ViaBackwards", "ExternalOnly"]);
-  await expect(ui.text("CurseForge is not included yet")).toBeVisible();
+  await expect(ui.text("CurseForge is not included, because")).toBeVisible();
   await ui.field("Sort by").selectOption("Last updated");
   await expect(names).toHaveText(["ViaVersion", "ViaBackwards", "ExternalOnly", "LuckPerms"]);
   await ui.field("Category").selectOption("Gameplay");
@@ -69,11 +69,12 @@ test("asks for the CurseForge key and goes on where it was", async ({ ui }) => {
   await ui.field("Search plugins").fill("world");
   await ui.field("Source").selectOption("CurseForge");
   await ui.button("Search").click();
+  await expect(ui.link("Browse CurseForge")).toHaveAttribute("href", /class=bukkit-plugins$/);
   await ui.button("Add key").click();
   await ui.field("API key").fill("bad-key");
   await expect(ui.text(/60 characters. This has 7/)).toBeVisible();
   await ui.button("Check and save").click();
-  await expect(ui.dialog(/CurseForge needs/).getByRole("alert")).toBeVisible();
+  await expect(ui.dialog(/^Search CurseForge/).getByRole("alert")).toBeVisible();
   await ui.field("API key").fill("good-key");
   await ui.button("Check and save").click();
   await expect(ui.link("WorldEdit")).toBeVisible();

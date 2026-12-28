@@ -50,3 +50,8 @@ export function linkProblem(link: string): string | null {
 
 /** The form for a new Bedrock server. */
 export const newBedrock = "/deploy?software=bedrock";
+
+/** Stands for a server that is made with the add-on, where a server is chosen. */
+export const fresh = "new";
+
+export const onBedrock = (all: Schema["Instance"][]) => all.filter((i) => i.software === "bedrock" && i.state !== "removed");

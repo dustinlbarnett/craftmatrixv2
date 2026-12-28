@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { api, call, messageOf, useAction, type Schema } from "@/api";
-import { Button, CheckboxField, DataTable, FileField, FormActions, IconButton, Notice, Stack, Text, TextField, TextLink } from "@/components";
+import { Button, CheckboxField, DataTable, FileField, FormActions, IconButton, Notice, SelectField, Stack, Text, TextField, TextLink } from "@/components";
 import { bytes } from "@/lib/format";
 import { asFile } from "../packs/files";
-import { curseforge, fileProblem, largest, linkProblem, mcpedl, namesOf } from "./addons";
+import { curseforge, fileProblem, fresh, largest, linkProblem, mcpedl, namesOf } from "./addons";
 
 type AddonFile = Schema["AddonFile"];
 
@@ -11,6 +11,12 @@ export const linkHint = "A direct link to the file, not to a page about it";
 
 /** The sites that have add-ons but do not let programs take them. */
 export const Sites = () => <><TextLink to={curseforge}>CurseForge</TextLink> or <TextLink to={mcpedl}>MCPEDL</TextLink></>;
+
+/** Asks which Bedrock server gets an add-on. */
+export function ServerField({ servers, value, onChange }: { servers: Schema["Instance"][]; value: string; onChange: (id: string) => void }) {
+  const options = [...servers.map((s) => ({ value: s.id, label: s.name })), { value: fresh, label: "A new Bedrock server" }];
+  return <SelectField label="Server" value={options.some((o) => o.value === value) ? value : ""} onChange={onChange} placeholder="Choose a Bedrock server" required options={options} />;
+}
 
 /** Add-ons for a server that does not exist yet. The control plane keeps the files until then. */
 export function AddonFields({ files, onFiles, beta, onBeta, link, onLink }: {
