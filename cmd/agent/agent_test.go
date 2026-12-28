@@ -656,6 +656,24 @@ func TestSettingsAndRollback(t *testing.T) {
 		t.Error("the old container is still there")
 	}
 
+	// A stopped server that does not start with new settings gets its old ones back.
+	stop := obj{"action": "stop", "instance_id": id, "warning_seconds": 0}
+	bad := configure(func(o obj) { settings(o)["properties"] = obj{"stub-fail": "true"} })
+	bad["start"] = true
+	a.ok(stop)
+	a.wantSteps(a.fails("config_rolled_back", bad), "(warn_players) (save_world) (stop) write_config create_container start health_check")
+	a.wantState(id, "running", "running")
+	if strings.Contains(file(t, id, "/data/server.properties"), "stub-fail") {
+		t.Error("the refused entry is still in server.properties")
+	}
+	// A change that fails before the start leaves it stopped.
+	a.ok(stop)
+	bad = configure(func(o obj) { o["image"] = "localhost/cm-test-none" })
+	bad["start"] = true
+	a.fails("image_pull_failed", bad)
+	a.wantState(id, "stopped", "stopped")
+	a.ok(obj{"action": "start", "instance_id": id})
+
 	// Settings files wait for a start, and come back if it fails.
 	a.exec(id, "sh", "-c", "mkdir -p plugins/Demo && echo 'a: 1' > plugins/Demo/config.yml && ln -s /etc/hostname plugins/Demo/link.yml && echo 'settings: {}' > bukkit.yml")
 	list := fmt.Sprint(a.call(200, "GET", "/instances/"+id+"/config-files", nil))
@@ -948,6 +966,20 @@ func TestPlugins(t *testing.T) {
 	in("Off.jar.disabled", "")
 	in("Forward.jar", "")
 	a.wantState(id, "stopped", "stopped")
+
+	// A start with a waiting change that the server cannot take.
+	a.ok(obj{"action": "start", "instance_id": id})
+	good = rev
+	a.ok(sync(false, jar("Off.jar", one, true), jar("bad.jar", two, true)))
+	a.ok(obj{"action": "stop", "instance_id": id, "warning_seconds": 0})
+	start := obj{"action": "start", "instance_id": id}
+	a.wantSteps(a.fails("config_rolled_back", start), "write_plugins start health_check")
+	a.wantState(id, "running", "running")
+	in("Off.jar", "one")
+	in("bad.jar", "")
+	if a.instance(id)["plugins_revision"] != float64(good) {
+		t.Error("revision after rollback", a.instance(id)["plugins_revision"])
+	}
 }
 
 func TestProxy(t *testing.T) {

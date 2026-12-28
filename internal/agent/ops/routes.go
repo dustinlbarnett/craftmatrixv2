@@ -287,27 +287,31 @@ func (o *Ops) receive(w http.ResponseWriter, r *http.Request, most int64) {
 		w.WriteHeader(204)
 		return
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".new-*")
-	if err != nil {
+	if err := o.keepFile(r.Body, want, most); err != nil {
 		core.WriteError(w, err)
 		return
 	}
+	w.WriteHeader(204)
+}
+
+// keepFile stores a file under its hash, or refuses it.
+func (o *Ops) keepFile(in io.Reader, want string, most int64) error {
+	path := o.pluginPath(want)
+	f, err := os.CreateTemp(filepath.Dir(path), ".new-*")
+	if err != nil {
+		return err
+	}
 	defer os.Remove(f.Name())
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(r.Body, most+1))
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(in, most+1))
 	err = errors.Join(err, f.Sync(), f.Close())
 	switch {
 	case err != nil:
-		core.WriteError(w, err)
+		return err
 	case n > most:
-		core.WriteError(w, core.Refusef(413, "too_large", "The file is larger than %d MB", most>>20))
+		return core.Refusef(413, "too_large", "The file is larger than %d MB", most>>20)
 	case hex.EncodeToString(h.Sum(nil)) != want:
-		core.WriteError(w, core.Refusef(400, "hash_mismatch", "The content does not match the hash"))
-	default:
-		if err := os.Rename(f.Name(), path); err != nil {
-			core.WriteError(w, err)
-			return
-		}
-		w.WriteHeader(204)
+		return core.Refusef(400, "hash_mismatch", "The content does not match the hash")
 	}
+	return os.Rename(f.Name(), path)
 }

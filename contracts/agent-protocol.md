@@ -92,6 +92,8 @@ Step names are stable, so the UI can translate them.
 | `upload_backup` | `upload` | Sends a backup to a cloud storage in parts. It has no instance, and other operations can run meanwhile. See Copies of backups |
 | `delete_volume` | `delete_volume` | Refuses a volume that a container uses |
 
+If a stopped instance is started with a change and does not come up, the previous state is restored and started too, and the operation fails with `config_rolled_back`. If the change already fails before the step `start`, the instance stays stopped, and the error is that of the step.
+
 For a stopped instance, `configure_proxy` and `configure_instance` with `start: false` skip the stop, start and health check steps, and the instance stays stopped. So do `restore_backup` and `replace_world`. A backup of a stopped instance or a proxy only has the step `copy_files`, and the other two are skipped. Proxies skip `warn_players` and `save_world`, because the console warns the person first.
 
 ### Clean stop and wanted state
@@ -220,7 +222,7 @@ Paper and Velocity load files from `plugins`. Fabric and Forge load them from `m
 
 1. The control plane finds the exact file on Hangar, Modrinth or CurseForge and downloads it. It checks the size and the strongest hash the source publishes, then computes a SHA-256. A file that does not match, or has no published hash, is refused with `download_mismatch`. Files an Admin uploads have only the SHA-256.
 2. The control plane sends the file with `storePluginFile`. The agent checks the SHA-256 again.
-3. The control plane starts `sync_plugins` with the complete list. A missing file fails with `plugin_file_missing`, before anything else happens.
+3. The control plane starts `sync_plugins` with the complete list. If the agent lacks a file that is already installed, as after a restore of a backup from another host, it takes the file from the volume and checks its SHA-256. A file that is needed and still missing fails with `plugin_file_missing`, before anything else happens.
 4. The agent stages the files and never replaces files under a running server. With `restart: true` it restarts the server now. A stopped server gets the files at once and stays stopped.
 5. Otherwise the files wait for the next start from any cause: `start`, `restart`, `configure_instance`, `configure_proxy` or a host reboot. That operation gains a `write_plugins` step before `start`.
 6. If the health check then fails, the agent restores the previous files, starts the server with them and fails the operation with `config_rolled_back`. The staged list is dropped on the host, and the control plane shows it as failed.

@@ -406,7 +406,8 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 		if p.Version != "" && err == nil {
 			err = doneVersion(ctx, tx, j, p, worked)
 		}
-		if worked && (p.Start || j.Type != "configure_instance") {
+		// After a rollback, the server runs with what it had before.
+		if worked && (p.Start || j.Type != "configure_instance") || o.Code == "config_rolled_back" {
 			exec(`UPDATE instances SET desired_state = 'running', updated_at = now() WHERE id = $1`, j.InstanceID)
 		}
 		if !worked && p.Previous != nil && err == nil {
