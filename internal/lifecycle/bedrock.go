@@ -86,11 +86,15 @@ func (s *Service) requireAgent(ctx context.Context, q db.Querier, hostID string)
 	return nil
 }
 
+// shownAddress is the address of a host h, or nothing if it is behind a
+// firewall and only has the one in the WireGuard network, which no player has.
+const shownAddress = `CASE WHEN h.behind_firewall AND h.agent_address = host(h.private_address) THEN '' ELSE h.agent_address END`
+
 // playerAddress is the address of a host as its admin wrote it, if it is one
 // that players could use too. Otherwise the host itself knows best.
 func playerAddress(ctx context.Context, q db.Querier, hostID string) (*string, error) {
 	var address string
-	if err := q.QueryRow(ctx, `SELECT agent_address FROM hosts WHERE id = $1`, hostID).Scan(&address); err != nil {
+	if err := q.QueryRow(ctx, `SELECT `+shownAddress+` FROM hosts h WHERE h.id = $1`, hostID).Scan(&address); err != nil {
 		return nil, err
 	}
 	if a, err := netip.ParseAddr(address); err != nil || a.IsLoopback() || a.Zone() != "" {

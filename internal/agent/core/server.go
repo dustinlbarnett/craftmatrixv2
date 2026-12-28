@@ -337,7 +337,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, 200, map[string]any{
 		"host_id": s.id.HostID(), "agent_version": Version, "update": s.updateStatus(r.Context()), "checks": s.checks.results(engineErr),
-		"network_revision": s.Network.Revision(), "engine": engine,
+		"network_revision": s.Network.Revision(), "passive_peers": true, "engine": engine,
 		"cpu_count": h.cpus, "memory_total_mb": h.memTotal, "memory_free_mb": h.memFree,
 		"disk_total_mb": h.diskTotal, "disk_free_mb": h.diskFree,
 		"used_ports":             usedPorts(s.Backend.UsedPorts()),

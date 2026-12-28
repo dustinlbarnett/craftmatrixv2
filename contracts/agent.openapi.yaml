@@ -184,6 +184,7 @@ paths:
       description: |
         Repeating it is safe. The agent passes the list to the root helper and
         answers when it is applied. Hosts missing from the list lose access.
+        Connections to hosts that stay in it are not interrupted.
         Fails with `wrong_network_mode` on a shared private network.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NetworkConfig'}}}}
       responses:
@@ -538,8 +539,22 @@ components:
             properties:
               host_id: {type: string, format: uuid}
               public_key: {type: string, pattern: '^[A-Za-z0-9+/]{43}=$'}
-              endpoint: {type: string}
+              endpoint: {type: string, nullable: true, description: Null for a host behind a firewall. It connects to this one. Only sent if the status has `passive_peers`}
               address: {type: string, format: ipv4, description: The only address accepted from this host}
+        control_plane:
+          type: object
+          additionalProperties: false
+          description: Only for a host behind a firewall. It keeps a connection to this WireGuard port, and the control plane uses that to reach the agent
+          required: [public_key, endpoint, address, relay]
+          properties:
+            public_key: {type: string, pattern: '^[A-Za-z0-9+/]{43}=$'}
+            endpoint: {type: string}
+            address: {type: string, format: ipv4, description: The control plane's own address in the network}
+            relay:
+              type: array
+              maxItems: 50
+              description: Other hosts behind a firewall. Neither can connect to the other, so the control plane passes their packets on
+              items: {type: string, format: ipv4}
     Arch: {type: string, enum: [amd64, arm64]}
     Status:
       type: object
@@ -566,6 +581,7 @@ components:
                 message: {type: string, nullable: true, description: Why it failed}
         checks: {type: array, items: {$ref: '#/components/schemas/HostCheck'}}
         network_revision: {type: string, nullable: true, description: Null until a list was applied}
+        passive_peers: {type: boolean, description: Whether `configureNetwork` accepts hosts without an endpoint. Missing on older agents}
         engine:
           type: object
           required: [name, version, rootless]

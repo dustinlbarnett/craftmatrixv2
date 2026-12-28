@@ -4,7 +4,7 @@ Draft 0.1. The exact requests and responses are in [agent.openapi.yaml](agent.op
 
 ## Connection
 
-- The control plane always connects to the agent. The agent never connects to the control plane.
+- The control plane always connects to the agent. The agent never connects to the control plane. If the host is [behind a firewall](#hosts-behind-a-firewall), these connections go through a WireGuard tunnel that the host opened.
 - Transport is HTTPS with JSON over TLS 1.3, on port 9443 by default.
 - Both sides present certificates signed by the platform's own certificate authority (CA). They check the identity inside the certificate, not the host name.
 
@@ -57,6 +57,18 @@ Used unless the hosts share a private network.
 - The control plane gives each host an address, and sends the complete list with `configureNetwork` whenever a host is enrolled, changed or deleted. A host that was offline has an old `network_revision` in its status, and gets the list then.
 - A small root helper applies the list, only to the interface `craftmatrix0`. It checks every key and address, and accepts from each host only that host's single address inside `subnet`. It takes requests only from the agent's user.
 - The firewall rule for the backend range matches the interface `craftmatrix0`. On a shared network, it matches the subnet that the installer asks for.
+- Applying a list does not interrupt connections with hosts that stay in it.
+
+### Hosts behind a firewall
+
+For a host with `behind_firewall`, which nobody can open a connection to. The control plane then has a WireGuard end of its own. It only listens, by default on UDP port 51821, and never has an address of the host to connect to.
+
+- **Address.** The control plane has the last address of the range, such as 10.213.0.254. Its key is derived from the key of the CA, so it survives a restore.
+- **Before the enrollment.** The install command holds the control plane's WireGuard address and key and the host's own address. The control plane accepts no unknown key, so the installer first sends the host's public key to `registerWireguardKey`, with a proof made from the secret in the token. Then the enrollment runs as usual, through the tunnel.
+- **Afterwards.** `control_plane` in the list tells the host where to connect. A changed address reaches connected hosts by itself.
+- **Other hosts.** A host behind a firewall connects to every host that is not. That one gets it without an endpoint, and learns the address from the first packet. Agents from before do not accept such a list, so without `passive_peers` in the status, the list leaves these hosts out until the agent is updated.
+- **Two hosts behind firewalls** cannot connect to each other. Each reaches the other through the control plane, which passes the packets on. `relay` names them.
+- **Coming back.** The control plane cannot reconnect after a restart. So the root helper sends a packet every 5 seconds. Without an answer, WireGuard connects again after 15 seconds, and after two minutes the helper looks up the name again.
 
 ## Operations
 

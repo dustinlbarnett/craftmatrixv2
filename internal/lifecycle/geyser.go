@@ -75,7 +75,7 @@ func bedrockFor(ctx context.Context, q db.Querier, id string) (*bedrockNetwork, 
 	}
 	out := &bedrockNetwork{Port: b.Port, Addresses: []string{b.Address}}
 	var host string
-	if err := q.QueryRow(ctx, `SELECT h.agent_address FROM hosts h JOIN instances i ON i.host_id = h.id WHERE i.id = $1`, id).Scan(&host); err != nil {
+	if err := q.QueryRow(ctx, `SELECT `+shownAddress+` FROM hosts h JOIN instances i ON i.host_id = h.id WHERE i.id = $1`, id).Scan(&host); err != nil {
 		return nil, err
 	}
 	if a, err := netip.ParseAddr(host); err == nil && a.Is4() && a.IsPrivate() && host != b.Address {

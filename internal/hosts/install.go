@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/netip"
+	"strings"
 
 	"craftmatrix/internal/platform/db"
 	"craftmatrix/internal/platform/httpapi"
@@ -47,11 +48,13 @@ func hashInstallFiles(files fs.FS) (map[string]string, error) {
 // person at the terminal does not have to enter it again.
 func (s *Service) commandFor(q *httpapi.Request, tx db.Querier, hostID string) (obj, error) {
 	var mode string
+	var firewalled bool
+	var endpoint *string
 	var subnet netip.Prefix
 	var private *netip.Addr
 	var port, first, last int
-	err := tx.QueryRow(q.Context(), `SELECT network_mode, subnet, private_address, agent_port, backend_port_min, backend_port_max
-		FROM hosts, wireguard_settings WHERE id = $1 AND removed_at IS NULL`, hostID).Scan(&mode, &subnet, &private, &port, &first, &last)
+	err := tx.QueryRow(q.Context(), `SELECT network_mode, behind_firewall, panel_endpoint, subnet, private_address, agent_port, backend_port_min, backend_port_max
+		FROM hosts, wireguard_settings WHERE id = $1 AND removed_at IS NULL`, hostID).Scan(&mode, &firewalled, &endpoint, &subnet, &private, &port, &first, &last)
 	if db.NotFound(err) {
 		return nil, httpapi.NotFound("host")
 	}
@@ -61,6 +64,13 @@ func (s *Service) commandFor(q *httpapi.Request, tx db.Querier, hostID string) (
 	options := "--control-plane-ca " + enroll.Fingerprint(s.CA.Cert) + " --network " + mode
 	if mode == "wireguard" {
 		options += " --subnet " + subnet.String()
+		if firewalled {
+			to := s.panelEndpoint(endpoint)
+			if strings.Contains(to, "[") {
+				to = "'" + to + "'" // a pattern to some shells
+			}
+			options += fmt.Sprintf(" --address %s --control-plane-wireguard %s --control-plane-wireguard-key %s", private, to, s.tunnel.PublicKey())
+		}
 	} else if private != nil {
 		options += " --address " + private.String()
 	}

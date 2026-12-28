@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { queries, type Schema } from "@/api";
 import { Columns, EmptyState, EntryList, Facts, Meter, Section, Split, Stack, Text, TextLink, Time } from "@/components";
 import { megabytes, num, ofMegabytes } from "@/lib/format";
+import { hasPublicAddress } from "../hosts/HostParts";
 import { ActiveJob, LastFailure, RecentJobs } from "../jobs/JobProgress";
 import { UpdateNotice } from "../updates/UpdateNotice";
 import { useServer } from "./ServerPage";
@@ -78,7 +79,7 @@ function HowToJoin({ instance: i }: { instance: Instance }) {
       <Section title="How players join">
         <Stack gap="tight">
           <Text>In the game, players open Play, then Servers, and add a server with this address and port:</Text>
-          <Text mono strong>{`${i.settings.player_address || (host.data?.agent_address ?? "")} ${i.host_port}`}</Text>
+          <Text mono strong>{`${i.settings.player_address || (host.data && hasPublicAddress(host.data) ? host.data.agent_address : "")} ${i.host_port}`}</Text>
           {!i.settings.player_address && <Text tone="muted" size="small">For players from the internet, fill in the address for players under Settings.</Text>}
         </Stack>
       </Section>
@@ -86,7 +87,8 @@ function HowToJoin({ instance: i }: { instance: Instance }) {
   }
   return (
     <Section title="How players join">
-      {i.exposure === "direct" && host.data && <Stack gap="tight"><Text>Players connect straight to this server:</Text><Text mono strong>{`${host.data.agent_address}:${i.host_port}`}</Text></Stack>}
+      {i.exposure === "direct" && host.data && !hasPublicAddress(host.data) && <Text>{`The host is behind a firewall, so players on the internet cannot join directly. Put this server behind a proxy on another host, or forward port ${i.host_port} to the host and enter its address for players there.`}</Text>}
+      {i.exposure === "direct" && host.data && hasPublicAddress(host.data) && <Stack gap="tight"><Text>Players connect straight to this server:</Text><Text mono strong>{`${host.data.agent_address}:${i.host_port}`}</Text></Stack>}
       {i.exposure === "proxy_only" && !i.proxy_id && <Text>Nobody can join yet. The server accepts players only through a proxy, and it has none.</Text>}
       {i.proxy_id && (
         <Text>

@@ -20,11 +20,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"craftmatrix/internal/agent/core"
+	"craftmatrix/pkg/enroll"
 
 	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/wgctrl"
@@ -69,6 +71,7 @@ type Helper struct {
 	mu      sync.Mutex
 	status  core.HelperStatus
 	applied string // nft's own text of the rules
+	panel   string // address of the control plane, if this host connects to it
 
 	updates updates
 }
@@ -88,6 +91,7 @@ func (h *Helper) Run(ctx context.Context, l net.Listener, ready func()) error {
 	})
 	mux.HandleFunc("PUT /update", h.update)
 	mux.HandleFunc("PUT /network", h.put)
+	go h.watchPanel(ctx)
 	srv := &http.Server{Handler: mux, ReadTimeout: 10 * time.Second}
 	go func() {
 		t := time.NewTicker(time.Minute)
@@ -206,6 +210,61 @@ func (h *Helper) refresh(ctx context.Context) {
 	h.status.NetworkError = text(err)
 }
 
+// The control plane cannot open the connection again, for example after its own
+// restart. This host only notices that it is gone by sending something, and
+// WireGuard then connects again after 15 seconds without an answer. If that
+// does not help, the name may lead to another address by now.
+const (
+	panelEvery = 5 * time.Second
+	panelLost  = 2 * time.Minute
+)
+
+func (h *Helper) watchPanel(ctx context.Context) {
+	t := time.NewTicker(panelEvery)
+	defer t.Stop()
+	seen := time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		h.mu.Lock()
+		panel := h.panel
+		h.mu.Unlock()
+		if panel == "" || PanelAnswers(ctx, panel) {
+			seen = time.Now()
+		} else if time.Since(seen) > panelLost {
+			seen = time.Now()
+			slog.Warn("the control plane does not answer through WireGuard, so its address is looked up again")
+			h.mu.Lock()
+			h.status.Revision = "" // makes refresh apply the list
+			h.mu.Unlock()
+			h.refresh(ctx)
+		}
+	}
+}
+
+// PanelAnswers reports whether packets reach the control plane's end of the
+// connection and come back. Nothing listens there, and a refusal is an answer.
+func PanelAnswers(ctx context.Context, address string) bool {
+	d := net.Dialer{Timeout: panelEvery}
+	c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(address, "9"))
+	if err == nil {
+		c.Close()
+	}
+	return err == nil || errors.Is(err, unix.ECONNREFUSED)
+}
+
+// StoredNetwork is the last list that was applied, or an empty one.
+func StoredNetwork(stateDir string) (c core.NetworkConfig, err error) {
+	err = core.ReadJSONFile(filepath.Join(stateDir, "network.json"), &c)
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	return c, err
+}
+
 func text(err error) string {
 	if err == nil {
 		return ""
@@ -285,6 +344,14 @@ func Rules(c core.Config) (string, error) {
 		}
 	}
 	if len(c.ControlPlane) > 0 {
+		if c.Network == core.NetworkWireGuard {
+			p, err := netip.ParsePrefix(c.Subnet)
+			if err != nil || !p.Addr().Is4() {
+				return "", fmt.Errorf("subnet %q is not an IPv4 range", c.Subnet)
+			}
+			// Behind a firewall, the control plane comes through the tunnel.
+			fmt.Fprintf(&b, "\t\ttcp dport %s iifname \"%s\" ip saddr %s accept\n", agentPort, Interface, enroll.PanelAddress(p))
+		}
 		for _, f := range []struct {
 			proto, saddr string
 			list         []string
@@ -319,14 +386,16 @@ func (h *Helper) firewall(ctx context.Context) error {
 	return err
 }
 
-// wireguard makes craftmatrix0 match the list. Hosts missing from it lose access.
+// wireguard makes craftmatrix0 match the list. Hosts missing from it lose
+// access. Connections of the others go on, because this request may come through
+// one of them, and because some hosts cannot be connected to again from here.
 func (h *Helper) wireguard(ctx context.Context, in core.NetworkConfig) error {
 	key, err := loadKey(h.StateDir)
 	if err != nil {
 		return fmt.Errorf("WireGuard key: %w", err)
 	}
 	port, keepalive := ListenPort, 25*time.Second
-	cfg := wgtypes.Config{PrivateKey: &key, ListenPort: &port, ReplacePeers: true}
+	cfg := wgtypes.Config{PrivateKey: &key, ListenPort: &port}
 	var late []error
 	for _, p := range in.Peers {
 		pub, err := wgtypes.ParseKey(p.PublicKey)
@@ -339,12 +408,28 @@ func (h *Helper) wireguard(ctx context.Context, in core.NetworkConfig) error {
 		if p.Address == in.OwnAddress {
 			return fmt.Errorf("host %s has the address of this host but another key", p.HostID)
 		}
-		ip := net.ParseIP(p.Address)
 		peer := wgtypes.PeerConfig{PublicKey: pub, ReplaceAllowedIPs: true, PersistentKeepaliveInterval: &keepalive,
-			AllowedIPs: []net.IPNet{{IP: ip.To4(), Mask: net.CIDRMask(32, 32)}}}
+			AllowedIPs: []net.IPNet{single(p.Address)}}
+		if p.Endpoint != nil {
+			if peer.Endpoint, err = net.ResolveUDPAddr("udp", *p.Endpoint); err != nil {
+				// The others must still work. This host can still connect to us.
+				late = append(late, fmt.Errorf("address of host %s: %w", p.HostID, err))
+				peer.Endpoint = nil
+			}
+		}
+		cfg.Peers = append(cfg.Peers, peer)
+	}
+	if p := in.ControlPlane; p != nil {
+		pub, err := wgtypes.ParseKey(p.PublicKey)
+		if err != nil {
+			return fmt.Errorf("key of the control plane: %w", err)
+		}
+		peer := wgtypes.PeerConfig{PublicKey: pub, ReplaceAllowedIPs: true, PersistentKeepaliveInterval: &keepalive}
+		for _, a := range append([]string{p.Address}, p.Relay...) {
+			peer.AllowedIPs = append(peer.AllowedIPs, single(a))
+		}
 		if peer.Endpoint, err = net.ResolveUDPAddr("udp", p.Endpoint); err != nil {
-			// The others must still work. This host can still connect to us.
-			late = append(late, fmt.Errorf("address of host %s: %w", p.HostID, err))
+			late = append(late, fmt.Errorf("address of the control plane: %w", err))
 			peer.Endpoint = nil
 		}
 		cfg.Peers = append(cfg.Peers, peer)
@@ -359,6 +444,17 @@ func (h *Helper) wireguard(ctx context.Context, in core.NetworkConfig) error {
 		return err
 	}
 	defer c.Close()
+	now, err := c.Device(Interface)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", Interface, err)
+	}
+	var gone []wgtypes.PeerConfig
+	for _, p := range now.Peers {
+		if !slices.ContainsFunc(cfg.Peers, func(w wgtypes.PeerConfig) bool { return w.PublicKey == p.PublicKey }) {
+			gone = append(gone, wgtypes.PeerConfig{PublicKey: p.PublicKey, Remove: true})
+		}
+	}
+	cfg.Peers = append(gone, cfg.Peers...)
 	if err := c.ConfigureDevice(Interface, cfg); err != nil {
 		return fmt.Errorf("configure %s: %w", Interface, err)
 	}
@@ -380,5 +476,14 @@ func (h *Helper) wireguard(ctx context.Context, in core.NetworkConfig) error {
 	if _, err := run(ctx, "", "ip", "link", "set", Interface, "mtu", "1420", "up"); err != nil {
 		return err
 	}
+	h.panel = ""
+	if in.ControlPlane != nil {
+		h.panel = in.ControlPlane.Address
+	}
 	return errors.Join(late...)
+}
+
+// single is the range of one IPv4 address, which Validate has checked.
+func single(address string) net.IPNet {
+	return net.IPNet{IP: net.ParseIP(address).To4(), Mask: net.CIDRMask(32, 32)}
 }

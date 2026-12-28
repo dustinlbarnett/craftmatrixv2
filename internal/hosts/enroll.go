@@ -140,11 +140,12 @@ func (s *Service) tryEnroll(ctx context.Context, hostID string, by audit.Event) 
 
 	var address, tokenID, status string
 	var port int
+	var firewalled bool
 	var secret []byte
 	var expires time.Time
-	err := s.Pool.QueryRow(ctx, `SELECT h.agent_address, h.agent_port, h.status, t.id, t.secret_enc, t.expires_at
+	err := s.Pool.QueryRow(ctx, `SELECT `+agentAt+`, h.agent_port, h.behind_firewall, h.status, t.id, t.secret_enc, t.expires_at
 		FROM hosts h JOIN host_enrollment_tokens t ON t.host_id = h.id
-		WHERE h.id = $1 AND h.removed_at IS NULL AND t.used_at IS NULL`, hostID).Scan(&address, &port, &status, &tokenID, &secret, &expires)
+		WHERE h.id = $1 AND h.removed_at IS NULL AND t.used_at IS NULL`, hostID).Scan(&address, &port, &firewalled, &status, &tokenID, &secret, &expires)
 	if db.NotFound(err) {
 		return httpapi.Conflict("enrollment_failed", "This host has no enrollment token. Create a new one")
 	}
@@ -169,7 +170,7 @@ func (s *Service) tryEnroll(ctx context.Context, hostID string, by audit.Event) 
 	try, cancel := context.WithTimeout(ctx, enrollTimeout)
 	defer cancel()
 	var internal error // our own fault, not the agent's
-	_, err = enroll.Enroll(try, s.CA, own, addr, enroll.Token{HostID: hostID, Secret: secret, CASHA256: ca[:]}, func(der []byte, key string) error {
+	_, err = enroll.EnrollThrough(try, s.conns.dialer(firewalled), s.CA, own, addr, enroll.Token{HostID: hostID, Secret: secret, CASHA256: ca[:]}, func(der []byte, key string) error {
 		internal = s.signed(ctx, hostID, tokenID, der, key)
 		return internal
 	})
@@ -189,6 +190,9 @@ func (s *Service) tryEnroll(ctx context.Context, hostID string, by audit.Event) 
 	if err != nil {
 		var message *string
 		out := httpapi.Conflict("agent_unreachable", "Nothing answers at "+addr+" yet")
+		if firewalled {
+			out = httpapi.Conflict("agent_unreachable", "The host has not connected to the control plane through WireGuard yet")
+		}
 		if !unreachable {
 			text := fmt.Sprintf("Something answered at %s but did not pass the checks: %s", addr, shorten(err.Error(), 300))
 			message = &text
@@ -228,7 +232,9 @@ func (s *Service) signed(ctx context.Context, hostID, tokenID string, der []byte
 			if key == "" {
 				return s.refuse(ctx, tokenID, "The host was installed without WireGuard. Run the install command from the console again")
 			}
-			_, err := tx.Exec(ctx, `UPDATE hosts SET wireguard_public_key = $2 WHERE id = $1`, hostID, key)
+			// A host behind a firewall named its key before, and this answer came
+			// through the connection that uses it.
+			_, err := tx.Exec(ctx, `UPDATE hosts SET wireguard_public_key = $2 WHERE id = $1 AND NOT behind_firewall`, hostID, key)
 			if db.IsUnique(err, "hosts_wireguard_key") {
 				return s.refuse(ctx, tokenID, "Another host already uses this WireGuard key. Was the machine copied?")
 			}

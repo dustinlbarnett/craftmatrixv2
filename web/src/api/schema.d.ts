@@ -351,16 +351,45 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Address range of the private network between hosts */
+        /** Private network between hosts, and where hosts behind a firewall connect to */
         get: operations["getWireguardSettings"];
         /**
-         * Change the range before the first WireGuard host is enrolled
-         * @description For a range that a host already uses. Fails with `in_use` once a
-         *     WireGuard host is enrolled. Hosts that still wait get new addresses, and
-         *     their install command changes, so it must be copied again.
+         * Change the range, or where hosts behind a firewall connect to
+         * @description A field that is missing stays as it is. The range is for the case that a
+         *     host already uses it. Changing it fails with `in_use` once a WireGuard
+         *     host is enrolled. Hosts that still wait get new addresses, and their
+         *     install command changes, so it must be copied again.
+         *
+         *     `panel_endpoint` is sent to the hosts behind a firewall that are
+         *     connected. One that is offline needs its install command again.
          */
         put: operations["updateWireguardSettings"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/install/wireguard-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tell the control plane the WireGuard key of a host behind a firewall
+         * @description The installer calls this, because the control plane cannot connect to such
+         *     a host before it knows the key. The proof is HMAC-SHA256, keyed with the
+         *     secret in the host's one-time token, over the text
+         *     `craftmatrix wireguard key`, the host id and the key, each followed by a
+         *     line break. So it also works over plain HTTP. It does not use up the
+         *     token. Fails with `enrollment_failed` if the token or proof is wrong.
+         */
+        post: operations["registerWireguardKey"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2761,7 +2790,9 @@ export interface components {
         };
         HostCreate: {
             name: string;
-            agent_address: string;
+            /** @description Required unless `behind_firewall` is true. Then it is only shown to players and defaults to the private address */
+            agent_address?: string;
+            behind_firewall?: components["schemas"]["BehindFirewall"];
             /** @default 9443 */
             agent_port?: number;
             network_mode: components["schemas"]["NetworkMode"];
@@ -2776,6 +2807,7 @@ export interface components {
         HostUpdate: {
             name?: string;
             agent_address?: string;
+            behind_firewall?: components["schemas"]["BehindFirewall"];
             agent_port?: number;
             /** @description For shared only */
             private_address?: string | null;
@@ -2784,6 +2816,13 @@ export interface components {
             backend_port_max?: number;
         };
         /**
+         * @description The control plane cannot open connections to this host, so the host connects
+         *     to the control plane's WireGuard port and everything goes through that. For
+         *     `wireguard` only, and without a `wireguard_endpoint`. After changing it for
+         *     an existing host, run its install command again.
+         */
+        BehindFirewall: boolean;
+        /**
          * @description shared means that the hosts already have a private network. wireguard means that the platform sets one up
          * @enum {string}
          */
@@ -2791,12 +2830,25 @@ export interface components {
         /** @description A private range that ends in .0/24 */
         WireguardSubnet: string;
         WireguardSettings: {
+            /** @description Address and port where hosts behind a firewall reach the control plane over UDP */
+            panel_endpoint: string;
+            /** @description Used unless an Admin sets another one */
+            default_panel_endpoint: string;
             subnet: components["schemas"]["WireguardSubnet"];
             /** @description True once a WireGuard host is enrolled */
             locked: boolean;
         };
         WireguardSettingsUpdate: {
-            subnet: components["schemas"]["WireguardSubnet"];
+            subnet?: components["schemas"]["WireguardSubnet"];
+            /** @description Null for the default */
+            panel_endpoint?: string | null;
+        };
+        WireguardKey: {
+            /** Format: uuid */
+            host_id: string;
+            public_key: string;
+            /** Format: byte */
+            proof: string;
         };
         /** @description Address and port that the other hosts reach. Defaults to the agent address and port 51820 */
         WireguardEndpoint: string;
@@ -2865,6 +2917,8 @@ export interface components {
                 last_tried_at: string | null;
             } | null;
             network: {
+                /** @description The host connects to the control plane and not the other way around */
+                behind_firewall: boolean;
                 mode: components["schemas"]["NetworkMode"];
                 /** @description WireGuard public key. Null for shared or before enrollment */
                 public_key: string | null;
@@ -5447,6 +5501,29 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WireguardSettings"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    registerWireguardKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WireguardKey"];
+            };
+        };
+        responses: {
+            /** @description The control plane now accepts this key */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

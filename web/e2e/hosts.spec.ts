@@ -29,6 +29,30 @@ test("adds a host on an existing private network", async ({ ui }) => {
   await expect(ui.text("host-c is connected")).toBeVisible();
 });
 
+test("adds a host behind a firewall and opens it later", async ({ ui, page }) => {
+  await ui.enter("/settings");
+  await ui.field("Where they reach the control plane (optional)").fill("direct.example:4000");
+  await ui.button("Save").last().click();
+  await expect(ui.text("Saved")).toBeVisible();
+  await ui.open("/hosts/new");
+  await ui.field("Name").fill("basement");
+  await ui.check(/behind a firewall or router/).check();
+  await expect(ui.text("direct.example:4000")).toBeVisible();
+  await expect(ui.choice(/Yes, use it/)).toBeHidden();
+  await ui.button("Continue").click();
+  await expect(page.getByRole("figure", { name: "Install command" })).toContainText("--control-plane-wireguard direct.example:4000");
+  await ui.link("Open host").click();
+  await expect(ui.text("Behind a firewall. It connects to the control plane")).toBeVisible();
+
+  await ui.menu("More actions for basement", "Edit");
+  await ui.check(/Behind a firewall or router/).uncheck();
+  await ui.field("Address").fill("192.0.2.12");
+  await ui.button("Save").click();
+  await expect(page.getByRole("figure", { name: "Install command" })).not.toContainText("--control-plane-wireguard ");
+  await ui.button("Close").click();
+  await expect(ui.text("192.0.2.12:9443")).toBeVisible();
+});
+
 test("edits, repairs and enrolls a host again", async ({ ui, page }) => {
   await ui.enter(`/hosts/${ids.hostB}`);
   await ui.menu("More actions for host-b", "Edit");

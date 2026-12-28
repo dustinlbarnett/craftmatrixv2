@@ -369,8 +369,17 @@ var ErrUnreachable = errors.New("the agent is not reachable yet")
 // stops the enrollment, and the agent keeps waiting. It is called again with a
 // new certificate on every try, so an earlier one may never have been installed.
 func Enroll(ctx context.Context, ca *CA, client tls.Certificate, addr string, t Token, signed func(certDER []byte, wireguardKey string) error) (string, error) {
+	return EnrollThrough(ctx, (&net.Dialer{}).DialContext, ca, client, addr, t, signed)
+}
+
+// Dial opens a connection, like net.Dialer.DialContext. A failure is a
+// net.OpError with the operation "dial".
+type Dial = func(ctx context.Context, network, addr string) (net.Conn, error)
+
+// EnrollThrough is Enroll with another way to connect.
+func EnrollThrough(ctx context.Context, dial Dial, ca *CA, client tls.Certificate, addr string, t Token, signed func(certDER []byte, wireguardKey string) error) (string, error) {
 	var seen []byte
-	tr := &http.Transport{MaxConnsPerHost: 1, TLSClientConfig: &tls.Config{
+	tr := &http.Transport{MaxConnsPerHost: 1, DialContext: dial, TLSClientConfig: &tls.Config{
 		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{client},
 		// The agent has no signed certificate yet. The proof below covers the
 		// exact certificate seen here instead.

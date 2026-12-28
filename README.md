@@ -51,6 +51,8 @@ services:
       CRAFTMATRIX_PUBLIC_URL: https://${CRAFTMATRIX_HOST}
       # Only Caddy can reach the API, from whatever private address Docker gave it.
       CRAFTMATRIX_TRUSTED_PROXIES: 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+    ports:
+      - "51821:51821/udp" # hosts behind a firewall connect to it
     volumes:
       - data:/var/lib/craftmatrix
     read_only: true

@@ -297,7 +297,7 @@ func (m *mock) status(w http.ResponseWriter, r *http.Request) {
 		}
 		list = append(list, s)
 	}
-	speccheck.WriteJSON(w, 200, obj{"host_id": m.hostID, "agent_version": m.version, "update": obj{"arch": "amd64", "last": m.update}, "network_revision": m.network,
+	speccheck.WriteJSON(w, 200, obj{"host_id": m.hostID, "agent_version": m.version, "update": obj{"arch": "amd64", "last": m.update}, "network_revision": m.network, "passive_peers": true,
 		"checks":    []obj{{"name": "engine", "result": "pass", "message": nil}, {"name": "memory_limits", "result": "pass", "message": nil}},
 		"engine":    obj{"name": "podman", "version": "4.9.3", "rootless": true},
 		"cpu_count": 8, "memory_total_mb": 32768, "memory_free_mb": 30000 - used,

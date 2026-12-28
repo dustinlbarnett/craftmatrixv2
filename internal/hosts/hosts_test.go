@@ -388,7 +388,7 @@ func TestWireguardNetwork(t *testing.T) {
 	f.Fails(t, "in_use", "PUT", "/wireguard-settings", obj{"subnet": "10.1.2.0/24"})
 
 	f.Must(t, "PATCH", "/hosts/"+b, obj{"wireguard_endpoint": "beta.example:4000"})
-	if p := peers(a); p[0].Endpoint != "beta.example:4000" || p[0].HostID != b {
+	if p := peers(a); *p[0].Endpoint != "beta.example:4000" || p[0].HostID != b {
 		t.Errorf("got %v", p)
 	}
 	hoststest.Eventually(t, "the new endpoint", func() bool { return current(a) })

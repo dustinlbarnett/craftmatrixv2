@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import { Button, CheckboxField, Dialog, Form, FormActions, LinkButton, Loading, Notice, NumberField, Row, Section, Stack, Text, TextField } from "@/components";
+import { hasPublicAddress } from "../hosts/HostParts";
 import { useServer } from "../servers/ServerPage";
 import { searches, signIn } from "./consoles";
 
@@ -84,7 +85,7 @@ function Edit({ bedrock, onClose }: { bedrock: Bedrock | null; onClose: () => vo
   const [consoles, setConsoles] = useState(bedrock?.console_players ?? false);
   const [sure, setSure] = useState(false);
   const save = useChange();
-  const address = typed ?? host?.agent_address ?? "";
+  const address = typed ?? (host && hasPublicAddress(host) ? host.agent_address : "");
   const stopped = proxy.state === "stopped";
   return (
     <Dialog title={bedrock ? "Change how Bedrock players join" : `Let Bedrock players join ${proxy.name}?`} onClose={onClose}

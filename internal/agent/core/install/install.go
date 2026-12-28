@@ -4,14 +4,17 @@
 package install
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -25,6 +28,8 @@ import (
 	"craftmatrix/internal/agent/core"
 	"craftmatrix/internal/agent/core/netd"
 	"craftmatrix/pkg/enroll"
+
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
 // User runs the agent. ShutdownTime is how long servers get to stop when the
@@ -47,6 +52,7 @@ const (
 
 type options struct {
 	from, network, subnet, engine, address, port, backend, controlPlane, ca string
+	panel, panelKey                                                         string
 	yes, again                                                              bool
 }
 
@@ -63,9 +69,10 @@ type installer struct {
 	old     *core.Config // what an earlier run decided
 	c       core.Config
 	release map[string]string
-	install bool   // the engine is missing
-	record  record // of earlier runs and this one
-	waiting bool   // the agent has no certificate yet
+	install bool               // the engine is missing
+	record  record             // of earlier runs and this one
+	waiting bool               // the agent has no certificate yet
+	tunnel  *core.ControlPlane // set on a host behind a firewall
 }
 
 func Install(args []string) error {
@@ -74,12 +81,14 @@ func Install(args []string) error {
 	f.StringVar(&i.from, "from", "", "address of the control plane")
 	f.StringVar(&i.network, "network", "", "wireguard, or shared if the hosts already share a private network")
 	f.StringVar(&i.subnet, "subnet", "", "range of the private network, such as 10.213.0.0/24")
-	f.StringVar(&i.address, "address", "", "with a shared network: this host's address in it")
+	f.StringVar(&i.address, "address", "", "this host's address in the private network")
 	f.StringVar(&i.engine, "engine", "", "docker or podman")
 	f.StringVar(&i.port, "port", "", "port of the agent (default "+guidePort+")")
 	f.StringVar(&i.backend, "backend-ports", "", "ports for servers behind a proxy on another host (default 25600-25699)")
 	f.StringVar(&i.controlPlane, "control-plane", "", "only accept the agent port from these addresses, separated by commas, or any")
 	f.StringVar(&i.ca, "control-plane-ca", "", "SHA-256 of the control plane's own certificate authority. Updates from the console need it")
+	f.StringVar(&i.panel, "control-plane-wireguard", "", "for a host behind a firewall: address and UDP port of the control plane, which this host connects to")
+	f.StringVar(&i.panelKey, "control-plane-wireguard-key", "", "with it: the control plane's WireGuard key")
 	f.BoolVar(&i.yes, "yes", false, "do not ask for confirmation")
 	f.BoolVar(&i.again, "enroll-again", false, "drop the certificate and ask for a new token")
 	if err := f.Parse(args); errors.Is(err, flag.ErrHelp) {
@@ -197,7 +206,13 @@ func (i *installer) decideNetwork() error {
 		if err != nil || !p.Addr().Is4() || !p.Addr().IsPrivate() || p.Bits() < 16 || p != p.Masked() {
 			return fmt.Errorf("%q is not a private IPv4 range such as 10.213.0.0/24", c.Subnet)
 		}
+		if err := i.behindFirewall(p); err != nil {
+			return err
+		}
 	case core.NetworkShared:
+		if i.panel != "" {
+			return errors.New("a host behind a firewall needs --network wireguard")
+		}
 		if err := i.shared(&c); err != nil {
 			return err
 		}
@@ -208,6 +223,43 @@ func (i *installer) decideNetwork() error {
 	}
 	i.c = c
 	return nil
+}
+
+// behindFirewall reads where this host connects to. Without the options, a host
+// keeps what it has.
+func (i *installer) behindFirewall(subnet netip.Prefix) error {
+	if i.panel == "" {
+		now, err := netd.StoredNetwork(netd.StateDir)
+		if err == nil && now.Subnet == subnet.String() {
+			i.tunnel = now.ControlPlane
+		}
+		return err
+	}
+	if i.address == "" || i.panelKey == "" {
+		return errors.New("a host behind a firewall also needs --address and --control-plane-wireguard-key. Copy the whole command from the console again")
+	}
+	if i.waiting && i.from == "" {
+		return errors.New("a host behind a firewall has to tell the control plane its WireGuard key. Add --from with the address of the console")
+	}
+	i.tunnel = &core.ControlPlane{PublicKey: i.panelKey, Endpoint: i.panel, Address: enroll.PanelAddress(subnet).String(), Relay: []string{}}
+	if _, err := wgtypes.ParseKey(i.panelKey); err != nil {
+		return errors.New("--control-plane-wireguard-key is not a WireGuard key. Copy the whole command from the console again")
+	}
+	return i.withPanel(core.NetworkConfig{}, subnet).Validate()
+}
+
+// withPanel is the list with only the control plane, until that sends the real
+// one. If there is one already, only the control plane changes in it.
+func (i *installer) withPanel(now core.NetworkConfig, subnet netip.Prefix) core.NetworkConfig {
+	if now.Subnet != subnet.String() || now.OwnAddress != i.address {
+		now = core.NetworkConfig{Revision: "installer", OwnAddress: i.address, Subnet: subnet.String(), Peers: []core.Peer{}}
+	}
+	to := *i.tunnel
+	if now.ControlPlane != nil {
+		to.Relay = now.ControlPlane.Relay
+	}
+	now.ControlPlane = &to
+	return now
 }
 
 // shared finds the private network that the hosts already have.
@@ -391,6 +443,9 @@ func (i *installer) plan() (out []string) {
 	}
 	if i.c.Network == core.NetworkWireGuard {
 		add("Create a WireGuard key and the connection %s on UDP port %d, in the range %s", netd.Interface, netd.ListenPort, i.c.Subnet)
+		if i.tunnel != nil {
+			add("Keep a WireGuard connection open to the control plane at UDP %s. The firewall in front of this host can stay closed", i.tunnel.Endpoint)
+		}
 		add("Block the ports %d-%d for everything outside that connection", i.c.BackendPortMin, i.c.BackendPortMax)
 	} else {
 		add("Use the address %s for servers behind a proxy on another host", i.c.PrivateAddress)
@@ -430,6 +485,15 @@ func (i *installer) files() error {
 		if i.old != nil && i.old.Subnet != i.c.Subnet {
 			// The old list is for another range. The control plane sends a new one.
 			os.Remove(filepath.Join(netd.StateDir, "network.json"))
+		}
+		if i.panel != "" {
+			now, err := netd.StoredNetwork(netd.StateDir)
+			if err != nil {
+				return err
+			}
+			if err := core.WriteJSONFile(filepath.Join(netd.StateDir, "network.json"), i.withPanel(now, netip.MustParsePrefix(i.c.Subnet))); err != nil {
+				return err
+			}
 		}
 	}
 	if err := os.MkdirAll(filepath.Dir(core.ConfigPath), 0o755); err != nil {
@@ -542,7 +606,9 @@ func (i *installer) enroll() error {
 	}
 	_, port, _ := net.SplitHostPort(i.c.Listen)
 	begin, hinted := time.Now(), false
-	if i.waiting {
+	if i.waiting && i.tunnel != nil {
+		i.say("Connecting to the control plane at %s", i.tunnel.Endpoint)
+	} else if i.waiting {
 		i.say("Waiting for the control plane to connect to port %s", port)
 	}
 	for up := 0; ; {
@@ -557,6 +623,10 @@ func (i *installer) enroll() error {
 		}
 		if i.waiting && !hinted && time.Since(begin) > time.Minute {
 			hinted = true
+			if i.tunnel != nil {
+				i.say("%s", i.tunnelHint())
+				continue
+			}
 			i.say("The control plane has not connected yet. Check that:\n"+
 				"  - the address in the console is one of this host, and its agent port is %s\n"+
 				"  - no firewall in front of this host blocks TCP port %s, for example at the hosting provider\n"+
@@ -575,7 +645,40 @@ func (i *installer) enroll() error {
 	if i.waiting {
 		i.say("\nConnected. This host is ready, and the console now shows its state")
 	} else {
+		if i.panel != "" && !netd.PanelAnswers(i.ctx, i.tunnel.Address) && !netd.PanelAnswers(i.ctx, i.tunnel.Address) {
+			i.warn("%s", i.tunnelHint())
+		}
 		i.say("\nThe agent is up to date and runs version %s", core.Version)
+	}
+	return nil
+}
+
+func (i *installer) tunnelHint() string {
+	if netd.PanelAnswers(i.ctx, i.tunnel.Address) {
+		return "WireGuard is connected, but the control plane has not reached the agent yet. The console says why. This keeps trying on its own"
+	}
+	return fmt.Sprintf("The control plane does not answer at UDP %s yet. Check that:\n"+
+		"  - this address leads to the control plane itself. Cloudflare's proxy does not pass it on. The console has it under Settings\n"+
+		"  - that UDP port is open at the control plane, for example at its router or hosting provider\n"+
+		"  - the firewall in front of this host allows outgoing UDP to it\n"+
+		"The agent keeps trying on its own, so you can also press Ctrl+C", i.tunnel.Endpoint)
+}
+
+// register tells the control plane the WireGuard key of this host. It accepts
+// no connection with an unknown key, and cannot ask for it either.
+func (i *installer) register(t enroll.Token) error {
+	i.say("Telling the control plane the WireGuard key of this host")
+	b, _ := json.Marshal(map[string]any{"host_id": t.HostID, "public_key": i.c.PublicKey, "proof": enroll.WireGuardProof(t.Secret, t.HostID, i.c.PublicKey)})
+	c := http.Client{Timeout: 20 * time.Second}
+	res, err := c.Post(strings.TrimSuffix(i.from, "/")+"/api/v1/install/wireguard-key", "application/json", bytes.NewReader(b))
+	if err != nil {
+		return fmt.Errorf("the control plane does not answer: %w\nRun the same command again", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		var e struct{ Message string }
+		json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&e)
+		return fmt.Errorf("the control plane refused the WireGuard key (%s): %s", res.Status, e.Message)
 	}
 	return nil
 }
@@ -602,8 +705,10 @@ func (i *installer) token() error {
 			}
 			// The agent's own user writes the file, so root never follows a
 			// link in a folder that belongs to someone else.
-			_, err = i.shIn(text, "runuser", "-u", User, "--", binary, "enroll")
-			return err
+			if _, err = i.shIn(text, "runuser", "-u", User, "--", binary, "enroll"); err != nil || i.panel == "" {
+				return err
+			}
+			return i.register(t)
 		}
 		if tries == 2 || !i.terminal {
 			return fmt.Errorf("the token is not valid: %w", err)

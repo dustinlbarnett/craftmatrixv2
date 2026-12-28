@@ -23,7 +23,8 @@ Options of `sudo sh install.sh`:
 | `--from URL` | Where to download the agent. Not needed in an unpacked bundle |
 | `--network wireguard` or `shared` | How the hosts reach each other |
 | `--subnet RANGE` | The WireGuard range, or the private network that the hosts share |
-| `--address IP` | Shared network only: this host's address, if it has several |
+| `--address IP` | This host's address in the private network. Needed on a shared network if it has several, and behind a firewall |
+| `--control-plane-wireguard HOST:PORT`, `--control-plane-wireguard-key KEY` | For a host behind a firewall: where it connects to, and the control plane's public key. Needs `--from` |
 | `--engine docker` or `podman` | Default: the one that is installed. On a host with neither, Docker on Ubuntu and Debian, Podman on Rocky Linux |
 | `--control-plane IP,...` | Accept the agent port only from there. `any` removes the limit, which is also the default |
 | `--control-plane-ca SHA256` | Whose updates to accept. Without it, the console cannot update this agent |
@@ -59,4 +60,4 @@ CM_TEST_HOST_IMAGE=cm-host-debian13 CM_TEST_HOST_ENGINE=podman go test -run Test
 
 `TestInstaller` uses a container that boots systemd as its clean host, so it shares the kernel of the test machine. It cannot test WireGuard, SELinux or memory limits.
 
-`TestWireGuard` installs the agent over SSH on a machine with its own kernel, connects a second WireGuard host in a network namespace, and restarts the machine. Use an empty virtual machine, because it changes and removes things there. Its variables are described in `wireguard_test.go`.
+`TestWireGuard` installs the agent over SSH on a machine with its own kernel, connects a second WireGuard host in a network namespace, and restarts the machine. Use an empty virtual machine, because it changes and removes things there. Its variables are described in `wireguard_test.go`. Hosts behind a firewall are tested in `internal/hosts` with WireGuard as an ordinary program.

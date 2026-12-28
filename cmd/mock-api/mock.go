@@ -47,6 +47,7 @@ type mock struct {
 	// All by instance id.
 	revisions map[string][]obj
 	subnet    string // WireGuard range
+	panel     string // where hosts behind a firewall connect to, empty for the default
 	files     map[string]mocklog.Files
 	players   map[string]*mocklog.Players
 	addons    map[string]*mocklog.Addons

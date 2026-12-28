@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"craftmatrix/internal/hosts/agentapi"
+	"craftmatrix/internal/hosts/tunnel"
 	"craftmatrix/internal/platform/db"
 	"craftmatrix/internal/platform/httpapi"
 	"craftmatrix/internal/platform/secrets"
@@ -68,6 +69,8 @@ type connections struct {
 	pool db.Querier
 	ca   *enroll.CA
 
+	tunnel *tunnel.Tunnel // to hosts behind a firewall
+
 	mu      sync.Mutex
 	cert    tls.Certificate // the control plane's own
 	issued  time.Time
@@ -76,9 +79,10 @@ type connections struct {
 
 type connection struct {
 	*agentapi.Client
-	addr string
-	mu   sync.Mutex
-	leaf *x509.Certificate // the agent's certificate, once connected
+	addr    string
+	through bool // the tunnel
+	mu      sync.Mutex
+	leaf    *x509.Certificate // the agent's certificate, once connected
 }
 
 func (c *connection) peer() *x509.Certificate {
@@ -102,11 +106,28 @@ func (c *connections) ownCert() (tls.Certificate, error) {
 	return cert, err
 }
 
+// agentAt is where the control plane connects to a host h.
+const agentAt = `CASE WHEN h.behind_firewall THEN host(h.private_address) ELSE h.agent_address END`
+
+// dialer connects directly, or through the connection that a host behind a
+// firewall made to us.
+func (c *connections) dialer(firewalled bool) enroll.Dial {
+	if !firewalled {
+		return agentapi.Direct
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		ctx, cancel := context.WithTimeout(ctx, agentapi.DialTimeout)
+		defer cancel()
+		return c.tunnel.DialContext(ctx, network, addr)
+	}
+}
+
 // get returns the client for a host at its current address.
 func (c *connections) get(ctx context.Context, hostID string) (*connection, error) {
 	var address string
 	var port int
-	err := c.pool.QueryRow(ctx, `SELECT agent_address, agent_port FROM hosts WHERE id = $1 AND removed_at IS NULL`, hostID).Scan(&address, &port)
+	var firewalled bool
+	err := c.pool.QueryRow(ctx, `SELECT `+agentAt+`, h.agent_port, h.behind_firewall FROM hosts h WHERE h.id = $1 AND h.removed_at IS NULL`, hostID).Scan(&address, &port, &firewalled)
 	if db.NotFound(err) {
 		return nil, httpapi.NotFound("host")
 	}
@@ -117,13 +138,13 @@ func (c *connections) get(ctx context.Context, hostID string) (*connection, erro
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	old := c.clients[hostID]
-	if old != nil && old.addr == addr {
+	if old != nil && old.addr == addr && old.through == firewalled {
 		return old, nil
 	}
 	if old != nil {
 		old.Close()
 	}
-	n := &connection{addr: addr}
+	n := &connection{addr: addr, through: firewalled}
 	cfg := enroll.ClientTLS(c.ca.Cert, tls.Certificate{}, hostID)
 	cfg.Certificates = nil
 	cfg.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
@@ -144,7 +165,7 @@ func (c *connections) get(ctx context.Context, hostID string) (*connection, erro
 		n.mu.Unlock()
 		return nil
 	}
-	n.Client = agentapi.New(addr, cfg)
+	n.Client = agentapi.NewThrough(c.dialer(firewalled), addr, cfg)
 	c.clients[hostID] = n
 	return n, nil
 }

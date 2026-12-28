@@ -13,6 +13,9 @@ export function HostStatus({ host }: { host: Schema["Host"] }) {
 export const engineText = (host: Schema["Host"]) =>
   host.engine ? `${host.engine.name === "docker" ? "Docker" : "Podman"} ${host.engine.version}${host.engine.rootless ? ", rootless" : ""}` : "No agent yet";
 
+/** Whether a host has an address that others can use. Behind a firewall, it may only have the one inside WireGuard. */
+export const hasPublicAddress = (host: Schema["Host"]) => !host.network.behind_firewall || host.agent_address !== host.private_address;
+
 /** How the memory of a host is given out. */
 export function MemoryUse({ host, instances }: { host: Schema["Host"]; instances: Schema["Instance"][] }) {
   if (!host.capacity) return null;

@@ -19,6 +19,7 @@ import (
 const (
 	statusTimeout = 10 * time.Second
 	renewRetry    = 10 * time.Minute
+	reconnectTime = 30 * time.Second
 )
 
 // poll makes sure that a host is asked by one goroutine at a time.
@@ -57,6 +58,7 @@ func (s *Service) Kick(hostID string) {
 // pollAll asks every enrolled host, and marks those offline that have not
 // answered for a while.
 func (s *Service) pollAll(ctx context.Context) {
+	s.syncTunnel(ctx)
 	if err := s.endLostUpdates(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("looking for updates that never ended", "error", err)
 	}
@@ -82,10 +84,12 @@ func (s *Service) markOffline(ctx context.Context) error {
 	if limit.Before(s.started) {
 		return nil
 	}
+	// Hosts behind a firewall first have to notice it, and connect again.
+	connecting := time.Since(s.started) < s.OfflineAfter+reconnectTime
 	var hosts, instances []string
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `UPDATE hosts SET status = 'offline', updated_at = now()
-			WHERE status = 'online' AND removed_at IS NULL AND last_seen_at < $1 RETURNING id::text`, limit)
+			WHERE status = 'online' AND removed_at IS NULL AND last_seen_at < $1 AND NOT (behind_firewall AND $2) RETURNING id::text`, limit, connecting)
 		if err != nil {
 			return err
 		}
@@ -150,9 +154,9 @@ func (s *Service) pollNow(ctx context.Context, hostID string, by *audit.Event) e
 			st.UsedPorts = []int{}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE hosts SET status = 'online', last_seen_at = now(), agent_version = $2, checks = $3, engine = $4, engine_version = $5,
-			rootless = $6, cpu_count = $7, memory_total_mb = $8, memory_free_mb = $9, disk_total_mb = $10, disk_free_mb = $11, used_ports = $12, network_revision = $13
+			rootless = $6, cpu_count = $7, memory_total_mb = $8, memory_free_mb = $9, disk_total_mb = $10, disk_free_mb = $11, used_ports = $12, network_revision = $13, passive_peers = $14
 			WHERE id = $1`, hostID, st.AgentVersion, st.Checks, st.Engine.Name, st.Engine.Version, st.Engine.Rootless,
-			st.CPUCount, st.MemoryTotalMB, st.MemoryFreeMB, st.DiskTotalMB, st.DiskFreeMB, st.UsedPorts, st.NetworkRevision); err != nil {
+			st.CPUCount, st.MemoryTotalMB, st.MemoryFreeMB, st.DiskTotalMB, st.DiskFreeMB, st.UsedPorts, st.NetworkRevision, st.PassivePeers); err != nil {
 			return err
 		}
 		if err := s.storeUpdate(ctx, tx, hostID, name, &st, asked); err != nil {

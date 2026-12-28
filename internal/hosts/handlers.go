@@ -61,6 +61,7 @@ func (s *Service) createHost(q *httpapi.Request) (any, error) {
 		Address  string  `json:"agent_address"`
 		Port     int     `json:"agent_port"`
 		Mode     string  `json:"network_mode"`
+		Firewall bool    `json:"behind_firewall"`
 		Private  *string `json:"private_address"`
 		Endpoint *string `json:"wireguard_endpoint"`
 		PortMin  int     `json:"backend_port_min"`
@@ -73,8 +74,10 @@ func (s *Service) createHost(q *httpapi.Request) (any, error) {
 	if in.Name == "" {
 		return nil, httpapi.Invalid("The host needs a name")
 	}
-	if err := checkAddress(in.Address); err != nil {
-		return nil, err
+	if in.Address != "" || !in.Firewall {
+		if err := checkAddress(in.Address); err != nil {
+			return nil, err
+		}
 	}
 	if err := checkPorts(in.PortMin, in.PortMax); err != nil {
 		return nil, err
@@ -83,7 +86,7 @@ func (s *Service) createHost(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkMode(in.Mode, in.Private != nil, in.Endpoint != nil); err != nil {
+	if err := checkMode(in.Mode, in.Private != nil, in.Endpoint != nil, in.Firewall); err != nil {
 		return nil, err
 	}
 	ctx := q.Context()
@@ -99,14 +102,17 @@ func (s *Service) createHost(q *httpapi.Request) (any, error) {
 				return err
 			}
 			private = &a
+			if in.Address == "" {
+				in.Address = a.String()
+			}
 		}
 		var id string
-		if err := tx.QueryRow(ctx, `INSERT INTO hosts (name, agent_address, agent_port, network_mode, private_address, wireguard_endpoint, backend_port_min, backend_port_max)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-			in.Name, in.Address, in.Port, in.Mode, private, in.Endpoint, in.PortMin, in.PortMax).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO hosts (name, agent_address, agent_port, network_mode, private_address, wireguard_endpoint, backend_port_min, backend_port_max, behind_firewall)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+			in.Name, in.Address, in.Port, in.Mode, private, in.Endpoint, in.PortMin, in.PortMax, in.Firewall).Scan(&id); err != nil {
 			return hostError(err)
 		}
-		if err := audit.By(q, audit.Succeeded).On("host", id, in.Name).With("agent_address", in.Address).With("network_mode", in.Mode).Write(ctx, tx); err != nil {
+		if err := audit.By(q, audit.Succeeded).On("host", id, in.Name).With("agent_address", in.Address).With("network_mode", in.Mode).With("behind_firewall", in.Firewall).Write(ctx, tx); err != nil {
 			return err
 		}
 		out, err = s.newToken(q, tx, id)
@@ -119,7 +125,13 @@ func (s *Service) createHost(q *httpapi.Request) (any, error) {
 	return out, nil
 }
 
-func checkMode(mode string, private, endpoint bool) error {
+func checkMode(mode string, private, endpoint, firewalled bool) error {
+	if mode == "shared" && firewalled {
+		return httpapi.Invalid("A host behind a firewall needs WireGuard, because it connects to the control plane through it")
+	}
+	if firewalled && endpoint {
+		return httpapi.Invalid("Other hosts cannot connect to a host behind a firewall, so it has no WireGuard endpoint")
+	}
 	if mode == "wireguard" && private {
 		return httpapi.Invalid("The platform picks the private address for WireGuard")
 	}
@@ -140,9 +152,9 @@ func (s *Service) updateHost(q *httpapi.Request) (any, error) {
 	var out obj
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var r row
-		err := tx.QueryRow(ctx, `SELECT name, agent_address, agent_port, network_mode, private_address, wireguard_endpoint, backend_port_min, backend_port_max
+		err := tx.QueryRow(ctx, `SELECT name, agent_address, agent_port, network_mode, private_address, wireguard_endpoint, backend_port_min, backend_port_max, behind_firewall
 			FROM hosts WHERE id = $1 AND removed_at IS NULL FOR NO KEY UPDATE`, id).
-			Scan(&r.Name, &r.Address, &r.Port, &r.Mode, &r.Private, &r.Endpoint, &r.PortMin, &r.PortMax)
+			Scan(&r.Name, &r.Address, &r.Port, &r.Mode, &r.Private, &r.Endpoint, &r.PortMin, &r.PortMax, &r.Firewalled)
 		if db.NotFound(err) {
 			return httpapi.NotFound("host")
 		}
@@ -152,7 +164,11 @@ func (s *Service) updateHost(q *httpapi.Request) (any, error) {
 		oldEndpoint := r.endpoint()
 		_, private := in["private_address"]
 		_, endpoint := in["wireguard_endpoint"]
-		if err := checkMode(r.Mode, private, endpoint); err != nil {
+		wasFirewalled := r.Firewalled
+		if v, ok := in["behind_firewall"].(bool); ok {
+			r.Firewalled = v
+		}
+		if err := checkMode(r.Mode, private, endpoint, r.Firewalled); err != nil {
 			return err
 		}
 		if v, ok := in["name"].(string); ok {
@@ -168,6 +184,11 @@ func (s *Service) updateHost(q *httpapi.Request) (any, error) {
 		}
 		if v, ok := in["wireguard_endpoint"].(string); ok {
 			r.Endpoint = &v
+		}
+		if r.Firewalled {
+			r.Endpoint = nil
+		} else if wasFirewalled && r.Private != nil && r.Address == r.Private.String() {
+			return httpapi.Invalid("Enter the address where the control plane reaches this host")
 		}
 		if private {
 			var p *string
@@ -186,10 +207,10 @@ func (s *Service) updateHost(q *httpapi.Request) (any, error) {
 		if err := checkPorts(r.PortMin, r.PortMax); err != nil {
 			return err
 		}
-		moved = r.Mode == "wireguard" && r.endpoint() != oldEndpoint
+		moved = r.Mode == "wireguard" && (r.Firewalled != wasFirewalled || !r.Firewalled && *r.endpoint() != *oldEndpoint)
 		if _, err := tx.Exec(ctx, `UPDATE hosts SET name = $2, agent_address = $3, agent_port = $4, private_address = $5, wireguard_endpoint = $6,
-			backend_port_min = $7, backend_port_max = $8, updated_at = now() WHERE id = $1`,
-			id, r.Name, r.Address, r.Port, r.Private, r.Endpoint, r.PortMin, r.PortMax); err != nil {
+			backend_port_min = $7, backend_port_max = $8, behind_firewall = $9, updated_at = now() WHERE id = $1`,
+			id, r.Name, r.Address, r.Port, r.Private, r.Endpoint, r.PortMin, r.PortMax, r.Firewalled); err != nil {
 			return hostError(err)
 		}
 		if out, err = s.view(ctx, tx, id); err != nil {

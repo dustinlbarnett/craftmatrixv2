@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"craftmatrix/internal/hosts/agentapi"
+	"craftmatrix/internal/hosts/tunnel"
 	"craftmatrix/internal/platform/events"
 	"craftmatrix/internal/platform/httpapi"
 	"craftmatrix/internal/platform/secrets"
@@ -30,6 +31,9 @@ type Config struct {
 	// PublicURL is where hosts download the installer, such as https://panel.example.
 	// Plain HTTP is fine, because the install command has the checksum.
 	PublicURL string
+	// WireguardListen is the UDP port for hosts behind a firewall, and
+	// WireguardPort the one that they see from outside. Zero uses tunnel.Port.
+	WireguardListen, WireguardPort int
 	// Version of the control plane, compared with the agents.
 	Version string
 	// Install holds the files of downloadInstallFile.
@@ -56,6 +60,8 @@ type RemoveHook func(ctx context.Context, tx pgx.Tx, hostID string, abandon bool
 type Service struct {
 	Config
 	conns   connections
+	tunnel  *tunnel.Tunnel
+	syncing sync.Mutex
 	install map[string]string // file name to SHA-256
 	started time.Time
 
@@ -83,6 +89,12 @@ func New(cfg Config) (*Service, error) {
 	set(&cfg.EnrollEvery, 5*time.Second)
 	set(&cfg.OfflineAfter, 30*time.Second)
 	set(&cfg.RenewBefore, 30*24*time.Hour)
+	if cfg.WireguardListen == 0 {
+		cfg.WireguardListen = tunnel.Port
+	}
+	if cfg.WireguardPort == 0 {
+		cfg.WireguardPort = tunnel.Port
+	}
 	cfg.PublicURL = strings.TrimSuffix(cfg.PublicURL, "/")
 	// The URL ends up in a command that an Admin runs as root.
 	u, err := url.Parse(cfg.PublicURL)
@@ -90,7 +102,12 @@ func New(cfg Config) (*Service, error) {
 		return nil, errors.New("the public URL must look like https://panel.example")
 	}
 	s := &Service{Config: cfg, started: time.Now(), polls: map[string]*poll{}, enrolls: map[string]*sync.Mutex{}, renewed: map[string]time.Time{}}
-	s.conns = connections{pool: cfg.Pool, ca: cfg.CA, clients: map[string]*connection{}}
+	key, err := cfg.CA.WireGuardKey()
+	if err != nil {
+		return nil, err
+	}
+	s.tunnel = tunnel.New(key, uint16(cfg.WireguardListen))
+	s.conns = connections{pool: cfg.Pool, ca: cfg.CA, tunnel: s.tunnel, clients: map[string]*connection{}}
 	if s.install, err = hashInstallFiles(cfg.Install); err != nil {
 		return nil, err
 	}
@@ -143,6 +160,7 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"updateAgent":             s.updateAgent,
 		"getWireguardSettings":    s.getWireguardSettings,
 		"updateWireguardSettings": s.updateWireguardSettings,
+		"registerWireguardKey":    s.registerWireguardKey,
 	}
 }
 
@@ -157,6 +175,8 @@ func (s *Service) Run(ctx context.Context) {
 	s.mu.Lock()
 	s.running, s.ctx = true, ctx
 	s.mu.Unlock()
+	s.syncTunnel(ctx)
+	defer s.tunnel.Close()
 	var loops sync.WaitGroup
 	loops.Go(func() { every(ctx, s.PollEvery, s.pollAll) })
 	loops.Go(func() { every(ctx, s.EnrollEvery, s.enrollAll) })

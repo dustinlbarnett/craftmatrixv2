@@ -111,22 +111,28 @@ func TestParseListeners(t *testing.T) {
 }
 
 func TestNetworkConfig(t *testing.T) {
+	at := func(s string) *string { return &s }
 	good := func() NetworkConfig {
-		return NetworkConfig{"r", "10.213.0.1", "10.213.0.0/24", []Peer{{"b", "k2", "b.example:51820", "10.213.0.2"}, {"c", "k3", "[fd00::1]:51820", "10.213.0.3"}}}
+		return NetworkConfig{"r", "10.213.0.1", "10.213.0.0/24", []Peer{{"b", "k2", at("b.example:51820"), "10.213.0.2"}, {"c", "k3", at("[fd00::1]:51820"), "10.213.0.3"}, {"d", "k4", nil, "10.213.0.4"}},
+			&ControlPlane{"k5", "panel.example:51821", "10.213.0.254", []string{"10.213.0.5"}}}
 	}
 	if err := good().Validate(); err != nil {
 		t.Error(err)
 	}
 	for name, change := range map[string]func(*NetworkConfig){
-		"a public range":       func(c *NetworkConfig) { c.Subnet = "8.8.8.0/24" },
-		"a huge range":         func(c *NetworkConfig) { c.Subnet = "10.0.0.0/8" },
-		"an own address away":  func(c *NetworkConfig) { c.OwnAddress = "10.0.0.1" },
-		"a peer away":          func(c *NetworkConfig) { c.Peers[0].Address = "192.168.0.1" },
-		"a peer with a range":  func(c *NetworkConfig) { c.Peers[0].Address = "10.213.0.0/25" },
-		"an address twice":     func(c *NetworkConfig) { c.Peers[1].Address = "10.213.0.2" },
-		"a key twice":          func(c *NetworkConfig) { c.Peers[1].PublicKey = "k2" },
-		"an endpoint, no port": func(c *NetworkConfig) { c.Peers[0].Endpoint = "b.example" },
-		"no revision":          func(c *NetworkConfig) { c.Revision = "" },
+		"a public range":            func(c *NetworkConfig) { c.Subnet = "8.8.8.0/24" },
+		"a huge range":              func(c *NetworkConfig) { c.Subnet = "10.0.0.0/8" },
+		"an own address away":       func(c *NetworkConfig) { c.OwnAddress = "10.0.0.1" },
+		"a peer away":               func(c *NetworkConfig) { c.Peers[0].Address = "192.168.0.1" },
+		"a peer with a range":       func(c *NetworkConfig) { c.Peers[0].Address = "10.213.0.0/25" },
+		"an address twice":          func(c *NetworkConfig) { c.Peers[1].Address = "10.213.0.2" },
+		"a key twice":               func(c *NetworkConfig) { c.Peers[1].PublicKey = "k2" },
+		"an endpoint, no port":      func(c *NetworkConfig) { c.Peers[0].Endpoint = at("b.example") },
+		"a control plane, no port":  func(c *NetworkConfig) { c.ControlPlane.Endpoint = "panel.example" },
+		"a control plane as a host": func(c *NetworkConfig) { c.ControlPlane.PublicKey = "k2" },
+		"a relayed host twice":      func(c *NetworkConfig) { c.ControlPlane.Relay[0] = "10.213.0.4" },
+		"a relayed host away":       func(c *NetworkConfig) { c.ControlPlane.Relay[0] = "10.0.0.1" },
+		"no revision":               func(c *NetworkConfig) { c.Revision = "" },
 	} {
 		c := good()
 		change(&c)

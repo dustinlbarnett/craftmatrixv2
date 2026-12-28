@@ -20,6 +20,7 @@ type row struct {
 	Port                                 int
 	Mode                                 string
 	Private                              *netip.Addr
+	Firewalled                           bool
 	PublicKey, Endpoint, NetworkRevision *string
 	PortMin, PortMax                     int
 	Status                               string
@@ -45,7 +46,7 @@ type row struct {
 // engine and the agent need it, and the control plane if it runs there too.
 const ReservedMemoryMB = 400
 
-const selectHosts = `SELECT h.id, h.name, h.agent_address, h.agent_port, h.network_mode, h.private_address,
+const selectHosts = `SELECT h.id, h.name, h.agent_address, h.agent_port, h.network_mode, h.private_address, h.behind_firewall,
 	h.wireguard_public_key, h.wireguard_endpoint, h.network_revision, h.backend_port_min, h.backend_port_max,
 	h.status, h.agent_version, h.agent_arch, h.agent_update, h.checks, h.engine, h.engine_version, h.rootless,
 	h.cpu_count, h.memory_total_mb, h.memory_free_mb, h.disk_total_mb, h.disk_free_mb, h.used_ports, h.last_seen_at,
@@ -70,11 +71,13 @@ func queryRows(ctx context.Context, q db.Querier, sql string, args ...any) ([]ro
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[row])
 }
 
-func (r *row) endpoint() string {
-	if r.Endpoint != nil {
-		return *r.Endpoint
+// endpoint is where other hosts connect to, or nil if they cannot.
+func (r *row) endpoint() *string {
+	if r.Endpoint != nil || r.Firewalled {
+		return r.Endpoint
 	}
-	return net.JoinHostPort(r.Address, "51820")
+	e := net.JoinHostPort(r.Address, "51820")
+	return &e
 }
 
 // view builds the Host schema.
@@ -84,7 +87,7 @@ func (s *Service) viewOf(r *row, networks map[string]networkConfig) obj {
 		"agent_version": r.AgentVersion, "agent_outdated": Outdated(r.AgentVersion, s.Version), "checks": r.Checks,
 		"agent_updatable": r.AgentArch != nil, "agent_update": nil,
 		"enrollment": r.enrollment(time.Now()), "engine": nil, "capacity": nil, "usage": nil}
-	network := obj{"mode": r.Mode, "public_key": r.PublicKey, "endpoint": nil, "up_to_date": true}
+	network := obj{"mode": r.Mode, "public_key": r.PublicKey, "endpoint": nil, "behind_firewall": r.Firewalled, "up_to_date": true}
 	if r.Mode == "wireguard" {
 		network["endpoint"] = r.endpoint()
 		n, enrolled := networks[r.ID]

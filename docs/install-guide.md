@@ -33,7 +33,8 @@ These connections must be possible. Everything else can stay closed.
 | Your browser | Control plane | 443 TCP | The console |
 | Game hosts | Control plane | 443 TCP, or 80 TCP with a private certificate | Downloading the agent, only when you run the install command |
 | The internet | Control plane | 80 and 443 TCP | Only for a public certificate |
-| Control plane | Game host | 9443 TCP | Managing the host |
+| Control plane | Game host | 9443 TCP | Managing the host, unless it is [behind a firewall](#a-host-behind-a-firewall) |
+| Game host | Control plane | 51821 UDP | Only for hosts [behind a firewall](#a-host-behind-a-firewall) |
 | Game host | Game host | 51820 UDP | WireGuard, only if a proxy and its servers are on different hosts |
 | Players | Game host | 25565 TCP, or the port you choose | Playing |
 | Players | Game host | 19132 TCP and UDP, or the port you choose | Playing on a Bedrock server |
@@ -113,6 +114,7 @@ The console works behind Cloudflare's proxy, the orange cloud, and needs no sett
 3. Set the console's DNS record to **Proxied**.
 
 - **Ports:** keep 80 and 443 open. Cloudflare and the renewal of the certificate need them.
+- **Hosts behind a firewall:** the proxy does not carry WireGuard. Add a second name such as `direct.example.com` that stays **DNS only**, and enter it with the port under **Settings**, **Hosts behind a firewall**: `direct.example.com:51821`.
 - **Players:** the address that players join with must stay **DNS only**, because this proxy does not carry Minecraft. Also give each game host its IP address in the console, and not a proxied name.
 - **Large files:** Cloudflare refuses [uploads over 100 MB](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/) with the Free and Pro plans. This affects single files in the file manager and uploaded packs. Worlds and servers that you import are sent in smaller pieces, so they can be larger.
 
@@ -172,6 +174,19 @@ Connected. This host is ready, and the console now shows its state
 
 You can run the same command again at any time. It continues where it stopped, repairs what is missing and leaves servers alone.
 
+### A host behind a firewall
+
+For a host that nothing from outside can connect to, such as one behind a home router or a company firewall. It opens the connection to the control plane by itself, through WireGuard, and needs no open port.
+
+1. Open **UDP port 51821** at the control plane, for example at its router or hosting provider. The control plane only listens there. It never connects to the host.
+2. In the console, choose **Add host** and tick **This host is behind a firewall or router that blocks incoming connections**. The page shows which address the host will connect to. If it is not right, for example because the name goes through [Cloudflare's proxy](#use-cloudflares-proxy), change it under **Settings**, **Hosts behind a firewall**.
+3. Go on as usual with the command and the token. The host must allow outgoing UDP to that port.
+
+- **Players** cannot join servers on such a host directly. Put them behind a proxy on a host that players can reach. That proxy's host needs UDP port 51820 open.
+- **A proxy and its servers behind different firewalls** work too. Their traffic then goes through the control plane, so it needs the bandwidth, and players are cut off while it is down.
+- **A host that you already have** can be switched: choose **Edit** on its page, tick or untick the option, and run the command that the console shows on the host once more. If you only want to connect it to a proxy on another host, update the agent there, too.
+- **Another port:** `sudo ./craftmatrix install --wireguard-port 4000`.
+
 ### Docker or Podman
 
 The installer uses the one that the host already has. If there is none, it asks.
@@ -191,7 +206,7 @@ tar -xzf craftmatrix-install-amd64.tar.gz
 sudo sh install.sh --control-plane-ca 9b1f... --network wireguard --subnet 10.213.0.0/24
 ```
 
-Use the options from the end of the command in the console, without `--from`.
+Use the options from the end of the command in the console, without `--from`. A host [behind a firewall](#a-host-behind-a-firewall) still needs `--from`, because the installer has to send its WireGuard key there.
 
 ### Accept only the control plane on the agent port
 
@@ -428,6 +443,7 @@ A host that was added before the console had this button needs the command one l
 | `CurseForge does not accept this API key` | [Apply to CurseForge for a key](https://support.curseforge.com/support/solutions/articles/9000208346-about-the-curseforge-api-and-how-to-apply-for-a-key) and paste it into the console as it is, without quotes or doubled dollar signs. It usually starts with `$2a$10$` and has 60 characters. A token from the site for authors does not work |
 | `CurseForge refused the saved key`, or it `refuses to search with it` | The key is replaced or turned off, or CurseForge does not let it search. Keys that anyone can make in its console for game studios may not search, and making a new one there does not help. [Apply to CurseForge for a key](https://support.curseforge.com/support/solutions/articles/9000208346-about-the-curseforge-api-and-how-to-apply-for-a-key) instead. The reason that CurseForge gives is in the log: `sudo ./craftmatrix logs api` |
 | `a database of an earlier installation is still here` | The settings in `deploy/.env` are gone. Restore a backup, or delete the old data as the message says |
+| `another program uses port 51821`, or `address already in use` for it | Choose another one with `--wireguard-port`. Hosts behind a firewall that are not connected then need their install command again |
 | The browser does not reach the console | Check the address, and that no firewall blocks port 443. `sudo ./craftmatrix status` shows whether everything runs |
 | The browser says that the domain's certificate is wrong | The domain must point to this machine, and ports 80 and 443 must be open to the internet. `sudo ./craftmatrix logs caddy` names the reason |
 | The browser reports too many redirects behind Cloudflare | Set Cloudflare's encryption mode to [Full (strict)](#use-cloudflares-proxy) |
@@ -474,6 +490,8 @@ The last line keeps it after a restart.
 | `rootless Podman cannot enforce memory limits` | Only a warning. To fix it, start the host with cgroups v2, which current systems do by default |
 | `docker does not answer` or `podman does not answer` | `systemctl status docker` shows why. For Podman, restart the host and run the command again |
 | `That is not a complete token` | Copy the token with the button in the console |
+| `The control plane does not answer at UDP` | The host is set up as [behind a firewall](#a-host-behind-a-firewall), but does not reach the control plane. Open that UDP port at the control plane, allow outgoing UDP to it at the host, and check that the address does not go through Cloudflare's proxy |
+| `the control plane refused the WireGuard key` | The token has expired or belongs to another host. Choose **Get a new token** in the console and run the command again |
 | `The control plane has not connected yet` | The control plane cannot reach the host. Check the address and port in the console, and open TCP port 9443 in every firewall in front of the host, also the one of your hosting provider |
 | `the token has expired` | Choose **Get a new token** in the console and run the command again |
 | `the agent does not run` | Its last messages are below the error. `sudo journalctl -u craftmatrix-agent` shows more |
@@ -482,7 +500,7 @@ The last line keeps it after a restart.
 
 | Problem | Fix |
 | --- | --- |
-| A host is offline | On the host: `systemctl status craftmatrix-agent`. From the control plane's machine, `nc -zv <host> 9443` shows whether the port is open. Servers keep running while the host is offline |
+| A host is offline | On the host: `systemctl status craftmatrix-agent`. Behind a firewall, also `sudo journalctl -u craftmatrix-net`, and check UDP port 51821 at the control plane. Otherwise: From the control plane's machine, `nc -zv <host> 9443` shows whether the port is open. Servers keep running while the host is offline |
 | A server does not start | Open its last job in the console. It shows the step that failed and the last log lines |
 | Players cannot join | Open the port of the proxy, 25565 by default, at your router or hosting provider |
 | Only Bedrock players cannot join | Open their port, 19132 by default, for TCP and UDP. Check on the proxy's **Servers** page that the address is the public one of the host |

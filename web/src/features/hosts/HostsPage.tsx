@@ -5,7 +5,7 @@ import { Card, Columns, EmptyState, LinkButton, Notice, Page, Section, Stack, Te
 import { count } from "@/lib/format";
 import { QueryView } from "../QueryView";
 import { AgentNotice } from "./AgentUpdate";
-import { engineText, HostMeters, HostStatus, lowDisk, MemoryUse } from "./HostParts";
+import { engineText, hasPublicAddress, HostMeters, HostStatus, lowDisk, MemoryUse } from "./HostParts";
 
 export function HostsPage() {
   const hosts = useQuery(queries.hosts());
@@ -26,7 +26,7 @@ export function HostsPage() {
 function HostCard({ host, instances }: { host: Schema["Host"]; instances: Schema["Instance"][] }) {
   const running = instances.filter((i) => i.host_id === host.id);
   return (
-    <Card title={host.name} to={`/hosts/${host.id}`} status={<HostStatus host={host} />} subtitle={`${host.agent_address}, ${engineText(host)}`}>
+    <Card title={host.name} to={`/hosts/${host.id}`} status={<HostStatus host={host} />} subtitle={`${hasPublicAddress(host) ? host.agent_address : "Behind a firewall"}, ${engineText(host)}`}>
       {host.capacity ? (
         <>
           <Stack gap="tight">

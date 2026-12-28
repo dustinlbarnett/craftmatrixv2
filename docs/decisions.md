@@ -7,6 +7,9 @@
 - Velocity is the only proxy type.
 - Every account needs an authenticator app. A person can trust a browser for 30 days, which then asks only for the password. Signing in again does not extend that.
 - Hosts connect through WireGuard unless they already share a private network.
+- A host behind a firewall that blocks incoming connections opens the connection by itself, to a WireGuard port that the control plane only listens on. Everything between the two then goes through it. An Admin says so when adding the host. Other hosts are still reached directly, so nothing changes for them.
+- A host behind a firewall connects directly to hosts that are not. Two hosts that are both behind one exchange their packets through the control plane, so players on such a server are cut off while the control plane is down.
+- The control plane listens on UDP port 51821, because a game host on the same machine already uses 51820. It runs WireGuard inside the API and needs no rights for it.
 - Deleted data can be restored for 7 days.
 - Servers and proxies are backed up on demand and on a schedule, while they run. They are kept on the host of the server, and an Admin can download them.
 - Backups can be copied to cloud storage, with any provider that speaks the S3 protocol. Only Admins can add a storage, and Operators can choose one for a backup or schedule. A host never sees the keys of a storage, only links that work for 3 days. The copies are not encrypted by CraftMatrix.

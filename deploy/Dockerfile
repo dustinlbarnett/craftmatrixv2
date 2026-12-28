@@ -36,7 +36,7 @@ ARG VERSION=0.0.0
 LABEL org.opencontainers.image.title=CraftMatrix org.opencontainers.image.licenses=AGPL-3.0-only org.opencontainers.image.source=https://github.com/dustinlbarnett/craftmatrixv2 org.opencontainers.image.version=$VERSION
 USER 10001:10001
 VOLUME /var/lib/craftmatrix
-EXPOSE 8080
+EXPOSE 8080 51821/udp
 # --start-interval would need Docker 25 or newer.
 HEALTHCHECK --interval=5s --timeout=5s --start-period=5m CMD wget -q -O /dev/null http://127.0.0.1:8080/api/v1/setup
 ENTRYPOINT ["/usr/local/bin/craftmatrix-api"]
