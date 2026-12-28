@@ -35,6 +35,7 @@ type session struct {
 type mock struct {
 	mu       sync.Mutex
 	step     time.Duration
+	held     atomic.Bool      // jobs stop before their next step
 	t        map[string][]obj // table name to rows, oldest first
 	sessions map[string]*session
 	trusted  map[string]any    // value of a trusted device's cookie to the user id
@@ -389,6 +390,7 @@ func (m *mock) controls() http.Handler {
 	handle("POST /__mock/fail-next", func(in obj, _ *http.Request) {
 		m.failNext[in["type"].(string)] = in["code"].(string)
 	})
+	handle("POST /__mock/hold-jobs", func(in obj, _ *http.Request) { m.held.Store(in["held"].(bool)) })
 	handle("POST /__mock/hosts/{id}/status", func(in obj, r *http.Request) {
 		h := m.find("hosts", r.PathValue("id"))
 		h["status"] = in["status"].(string)

@@ -6,8 +6,10 @@ test("backs up a server, restores it and deletes the backup", async ({ ui, page 
   await ui.enter(tab);
   await ui.button("Back up now").click();
   await ui.field(/^Note/).fill("Before the event");
+  await ui.holdJobs(true);
   await ui.button("Back up").click();
   await expect(ui.button("Back up now")).toBeDisabled();
+  await ui.holdJobs(false);
   const row = ui.row(/By hand, admin Before the event Paper 1.21.4 412 MB host-a/);
   await expect(row).toBeVisible();
   const [file] = await Promise.all([page.waitForEvent("download"), row.getByRole("link", { name: "Download" }).click()]);

@@ -210,6 +210,7 @@ Both can simulate trouble. The mock agent's controls listen on `127.0.0.1:9444`.
 | API | `POST /__mock/fail-next {"type":"upload_backup","code":"upload_failed"}` | The next copy of a backup to a storage fails |
 | API | `POST /__mock/schedules/{id}/run` | Runs a schedule now |
 | API | `POST /__mock/reset` | Restores the sample data, ends all sessions and forgets running jobs |
+| API | `POST /__mock/hold-jobs {"held":true}` | Jobs stay where they are until `false` is sent |
 | Agent | `POST /__mock/fail-next {"action":"deploy","code":"image_pull_failed"}` | The next deployment fails |
 | Agent | `POST /__mock/offline {"seconds":10}` | Drops connections while work continues |
 | Agent | `POST /__mock/restart` | Interrupts running operations |

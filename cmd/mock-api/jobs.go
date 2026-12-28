@@ -140,6 +140,9 @@ func (m *mock) runJob(j obj) bool {
 		m.publish("job", j)
 		m.mu.Unlock()
 		time.Sleep(m.step)
+		for m.held.Load() {
+			time.Sleep(5 * time.Millisecond)
+		}
 		m.mu.Lock()
 		if code != "" && (s["name"] == target || !found) {
 			s["state"] = "failed"
