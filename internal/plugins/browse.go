@@ -329,7 +329,7 @@ func (s *Service) news(ctx context.Context, t target, all map[string]access, lis
 	var wg sync.WaitGroup
 	for n, list := range lists {
 		out[n] = map[string]news{}
-		for _, name := range sourceNames {
+		for _, name := range updateSources {
 			mine := slices.DeleteFunc(slices.Clone(list), func(i item) bool {
 				// Nothing new is offered for a modpack, and Modrinth takes a request for each mod.
 				return i.Source != name || i.FromModpack && name == "modrinth"

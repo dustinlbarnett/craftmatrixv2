@@ -58,7 +58,7 @@ func (s *Service) updateAgent(q *httpapi.Request) (any, error) {
 			return httpapi.Conflict("wrong_state", "The agent on this host is already being updated")
 		case status != "online":
 			return httpapi.Conflict("host_offline", "The host does not answer, so its agent cannot be updated from here")
-		case !outdated(version, s.Version):
+		case !Outdated(version, s.Version):
 			return httpapi.Conflict("wrong_state", "The agent on this host is up to date")
 		case runsOn == nil:
 			return httpapi.Conflict("agent_outdated", "This agent cannot be updated from the console yet. Run the install command on the host once more")
@@ -180,7 +180,7 @@ func (s *Service) storeUpdate(ctx context.Context, tx pgx.Tx, hostID, name strin
 	known := last != nil && last.ID == u.ID
 	switch {
 	case u.State == "failed":
-		if !outdated(&st.AgentVersion, u.Version) {
+		if !Outdated(&st.AgentVersion, u.Version) {
 			return drop() // somebody ran the install command since
 		}
 	case known && last.State == "succeeded":

@@ -339,7 +339,7 @@ func (m *mock) batch(kind, label, by string, jobs []obj) obj {
 				ok = m.runJob(j)
 			}
 		}
-		if !ok && (kind == "proxy_assignment" || kind == "change_version") {
+		if !ok && (kind == "proxy_assignment" || kind == "change_version" || kind == "bedrock_players") {
 			m.undo(b, jobs)
 		}
 		m.mu.Lock()

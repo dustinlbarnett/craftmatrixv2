@@ -29,10 +29,20 @@ type Spec struct {
 		Bind         string  `json:"bind"` // public, private or none
 		HostPort     *int    `json:"host_port"`
 		ProxyNetwork *string `json:"proxy_network"`
+		// Bedrock lets Bedrock players join a proxy through its Geyser plugin.
+		Bedrock *BedrockAccess `json:"bedrock,omitempty"`
 	} `json:"network"`
 	ForwardingSecret *string `json:"forwarding_secret"`
 	// LoaderVersion pins Fabric or Forge to what a modpack was made with.
 	LoaderVersion string `json:"loader_version,omitempty"`
+}
+
+// BedrockAccess is where Geyser waits for players.
+type BedrockAccess struct {
+	Port int `json:"port"` // on the host and in the container, because Geyser tells it to players
+	// Addresses lead players to the host. Geyser cannot know them, because it
+	// only sees the network of its container.
+	Addresses []string `json:"addresses"`
 }
 
 type Settings struct {
@@ -103,10 +113,15 @@ func (s Spec) ports() []port {
 	if s.Network.Bind == "none" || s.Network.HostPort == nil {
 		return nil
 	}
-	return []port{{Container: s.listens(), Host: *s.Network.HostPort, UDP: s.bedrock()}}
+	out := []port{{Container: s.listens(), Host: *s.Network.HostPort, UDP: s.bedrock()}}
+	if b := s.Network.Bedrock; b != nil {
+		out = append(out, port{Container: b.Port, Host: b.Port, UDP: true})
+	}
+	return out
 }
 
 var (
+	addressRE  = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
 	volumeRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,200}$`)
 	imageRE    = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9._/:@-]{0,300}$`)
 	versionRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$`)
@@ -145,6 +160,16 @@ func (s Spec) validate() error {
 		return bad("spec.network.host_port is needed to publish a port")
 	case s.ForwardingSecret != nil && (len(*s.ForwardingSecret) < 16 || strings.ContainsFunc(*s.ForwardingSecret, func(r rune) bool { return r <= ' ' || r > '~' })):
 		return bad("spec.forwarding_secret needs at least 16 printable characters")
+	}
+	if b := s.Network.Bedrock; b != nil {
+		switch {
+		case !s.proxy() || s.Network.Bind != "public":
+			return bad("spec.network.bedrock is only for a proxy that players can reach")
+		case b.Port < 1024 || b.Port > 65535 || b.Port == gamePort || b.Port == *s.Network.HostPort:
+			return bad("spec.network.bedrock.port cannot be used")
+		case len(b.Addresses) == 0 || slices.ContainsFunc(b.Addresses, func(a string) bool { return !addressRE.MatchString(a) }):
+			return bad("spec.network.bedrock.addresses needs IPv4 addresses or domain names")
+		}
 	}
 	if set := s.Settings; s.proxy() && (set.Difficulty != nil || set.Gamemode != nil || set.PVP != nil || set.Hardcore != nil ||
 		set.WhitelistEnabled != nil || set.Seed != nil || set.ViewDistance != nil || len(set.Properties) > 0) {

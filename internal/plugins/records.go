@@ -340,21 +340,40 @@ func fromSnapshot(raw json.RawMessage) ([]item, error) {
 	return decode[[]item](raw)
 }
 
-// Fits is for the forwarding mod of a Fabric or Forge server.
-func (s *Service) Fits(software string, snapshot json.RawMessage, behindProxy bool) error {
-	project, needed := forwardingMods[software]
-	if !needed {
+// needed reports whether a plugin has to stay while a server is behind a proxy,
+// or while a proxy lets Bedrock players join.
+func needed(software string, i item) bool {
+	if software == "velocity" {
+		return i.Source == geyserMC && slices.Contains(bedrockPlugins, i.ProjectID)
+	}
+	return i.Source == "modrinth" && i.ProjectID == forwardingMods[software]
+}
+
+func (s *Service) Fits(software string, snapshot json.RawMessage, on bool) error {
+	want := 1
+	if software == "velocity" {
+		want = len(bedrockPlugins)
+	} else if forwardingMods[software] == "" {
 		return nil
 	}
 	list, err := fromSnapshot(snapshot)
 	if err != nil {
 		return err
 	}
-	at := find(list, "modrinth", project)
-	switch has := at >= 0 && list[at].Enabled; {
-	case behindProxy && !has:
+	has := 0
+	for _, i := range list {
+		if i.Enabled && needed(software, i) {
+			has++
+		}
+	}
+	switch {
+	case software == "velocity" && on && has < want:
+		return httpapi.Conflict("missing_dependency", "The backup is from before Bedrock players could join, and lacks the plugins for it. Turn that off for this proxy, restore, and then turn it on again")
+	case software == "velocity":
+		return nil // without a port, the plugins do no harm
+	case on && has < want:
 		return httpapi.Conflict("missing_dependency", "The backup is from before the server was behind a proxy, and lacks the mod for it. Take the server out from behind its proxy, restore, and then put it back")
-	case !behindProxy && has:
+	case !on && has > 0:
 		return httpapi.Conflict("wrong_state", "The backup is from when the server was behind a proxy, and nobody could join without one. Put the server behind a proxy first")
 	}
 	return nil
@@ -365,13 +384,13 @@ func (s *Service) NextRevision(ctx context.Context, q db.Querier, volumeID strin
 	return r.Revision + 1, err
 }
 
-func (s *Service) Restored(ctx context.Context, tx pgx.Tx, volumeID, software string, snapshot json.RawMessage, behindProxy bool, revision int) error {
+func (s *Service) Restored(ctx context.Context, tx pgx.Tx, volumeID, software string, snapshot json.RawMessage, on bool, revision int) error {
 	list, err := fromSnapshot(snapshot)
 	if err != nil {
 		return err
 	}
 	for i := range list {
-		list[i].Locked = behindProxy && list[i].Source == "modrinth" && list[i].ProjectID == forwardingMods[software]
+		list[i].Locked = on && list[i].Enabled && needed(software, list[i])
 	}
 	return record{Revision: revision, Applied: revision, State: "applied", Active: list}.store(ctx, tx, volumeID)
 }

@@ -77,7 +77,7 @@ func (m *mock) proxyView(p obj) obj {
 		}
 		list = append(list, v)
 	}
-	return obj{"proxy_id": p["id"], "revision": p["revision"], "applied_revision": p["applied_revision"], "backends": list, "forced_hosts": p["forced_hosts"]}
+	return obj{"proxy_id": p["id"], "revision": p["revision"], "applied_revision": p["applied_revision"], "backends": list, "forced_hosts": p["forced_hosts"], "bedrock": p["bedrock"]}
 }
 
 // change is a checked assignment.
@@ -266,6 +266,47 @@ func (m *mock) proxyHandlers(h map[string]handlerFunc) {
 		m.audit("user", q.user, q.op, "instance", c.instance, "accepted")
 		return m.batch("proxy_assignment", c.instance["name"].(string), by, jobs)
 	}
+	h["setProxyBedrock"] = func(q *req) any {
+		p, inst := m.find("proxies", q.id()), m.find("instances", q.id())
+		m.available(inst)
+		want, on := q.in["bedrock"].(obj)
+		if !on && p["bedrock"] == nil {
+			stop(409, "wrong_state", "Bedrock players cannot join now")
+		}
+		if q.in["confirm_restart"] != true && inst["state"] != "stopped" {
+			stop(409, "confirmation_mismatch", "The proxy restarts, so confirm_restart is needed")
+		}
+		if old, _ := p["bedrock"].(obj); on && (old == nil || toInt(old["port"]) != toInt(want["port"])) &&
+			slices.Contains(m.problems(m.find("hosts", inst["host_id"].(string)), 0, want["port"], 0), "port_used") {
+			stop(409, "port_unavailable", "That port is used")
+		}
+		by, vol, jobs := nameOf(q.user), inst["volume_id"].(string), []obj{}
+		if on != (p["bedrock"] != nil) {
+			next := slices.DeleteFunc(slices.Clone(m.plugins[vol]), func(o obj) bool { return o["source"] == "geysermc" })
+			for _, name := range []string{"Geyser", "Floodgate"} {
+				if on {
+					next = append(next, obj{"source": "geysermc", "project_id": strings.ToLower(name), "name": name, "url": "https://geysermc.org/", "version_id": "2.13.0-b1358", "version_name": "2.13.0-b1358",
+						"file_name": strings.ToLower(name) + ".jar", "enabled": true, "locked": true, "required_by": []string{}, "update": nil, "from_modpack": false, "installed_at": now()})
+				}
+			}
+			jobs = append(jobs, m.newJob("sync_plugins", inst, nil, by, "waiting", func() { m.plugins[vol] = next }))
+		}
+		jobs = append(jobs, m.newJob("configure_instance", inst, nil, by, "waiting", func() {
+			if p["bedrock"] = q.in["bedrock"]; on {
+				inst["memory_mb"] = max(toInt(inst["memory_mb"]), 768)
+			}
+			m.publish("instance", inst)
+		}))
+		m.audit("user", q.user, q.op, "instance", inst, "accepted")
+		b, was := m.batch("bedrock_players", inst["name"].(string), by, jobs), m.plugins[vol]
+		m.undoVersion[b["id"].(string)] = func() []obj {
+			if len(jobs) < 2 || jobs[0]["state"] != "succeeded" {
+				return nil
+			}
+			return []obj{m.newJob("sync_plugins", inst, nil, "system", "waiting", func() { m.plugins[vol] = was })}
+		}
+		return b
+	}
 	h["setProxyAddressHost"] = func(q *req) any {
 		p, found := m.find("proxies", q.id()), false
 		if id, ok := q.in["host_id"].(string); ok {
@@ -283,4 +324,15 @@ func (m *mock) proxyHandlers(h map[string]handlerFunc) {
 		m.audit("user", q.user, q.op, "instance", m.find("instances", q.id()), "succeeded")
 		return m.proxyView(p)
 	}
+}
+
+// proxyBedrock is how Bedrock players join, if inst is a proxy that lets them.
+func (m *mock) proxyBedrock(inst obj) (obj, bool) {
+	for _, p := range m.t["proxies"] {
+		if p["id"] == inst["id"] {
+			b, ok := p["bedrock"].(obj)
+			return b, ok
+		}
+	}
+	return nil, false
 }

@@ -116,6 +116,9 @@ func (m *mock) problems(h obj, memory int, port any, diskMB int) []string {
 			if i["host_id"] == h["id"] && i["host_port"] != nil && toInt(i["host_port"]) == toInt(port) {
 				return append(out, "port_used")
 			}
+			if b, ok := m.proxyBedrock(i); ok && i["host_id"] == h["id"] && toInt(b["port"]) == toInt(port) {
+				return append(out, "port_used")
+			}
 		}
 	}
 	return out

@@ -141,6 +141,7 @@ The rest of this page is for people who work on the code. This repository holds 
 | [contracts/db/0010_packs.sql](contracts/db/0010_packs.sql) | What data packs and resource packs add |
 | [contracts/db/0011_worlds.sql](contracts/db/0011_worlds.sql) | What replacing worlds and worlds from CurseForge add |
 | [contracts/db/0012_backup_modpacks.sql](contracts/db/0012_backup_modpacks.sql) | What backups of modpack servers add |
+| [contracts/db/0014_bedrock_players.sql](contracts/db/0014_bedrock_players.sql) | What Bedrock players on a proxy add |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](docs/decisions.md).
 

@@ -1,0 +1,88 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useNavigate } from "react-router";
+import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
+import { useMay } from "@/app/session";
+import { Button, CheckboxField, Dialog, Form, FormActions, Notice, NumberField, Row, Section, Stack, Text, TextField } from "@/components";
+import { useServer } from "../servers/ServerPage";
+
+type Bedrock = Schema["BedrockAccess"];
+
+// What the game uses if a player does not type a port.
+const defaultPort = 19132;
+// The API raises the memory of a smaller proxy to this.
+const neededMemory = 768;
+
+/** Lets people with the Bedrock edition join through this proxy. */
+export function BedrockPlayers({ bedrock }: { bedrock: Bedrock | null }) {
+  const proxy = useServer();
+  const admin = useMay("admin");
+  const [open, setOpen] = useState<"edit" | "off" | null>(null);
+  const busy = proxy.active_job_id !== null;
+  if (!admin && !bedrock) return null;
+  return (
+    <Section title="Bedrock players" description="People who play the Bedrock edition on a phone, tablet or Windows PC can join the same servers as Java players."
+      actions={admin && bedrock && <><Button onClick={() => setOpen("edit")} disabled={busy}>Change</Button><Button onClick={() => setOpen("off")} disabled={busy}>Turn off</Button></>}>
+      {bedrock ? (
+        <Stack gap="tight">
+          <Text>They add a server with this address and port:</Text>
+          <Text mono strong>{`${bedrock.address}, port ${bedrock.port}`}</Text>
+          <Text tone="muted" size="small">{`They need no Java account. A dot in front of a name, as in .Steve, marks a Bedrock player. If nobody can join, check that your router and firewall let TCP and UDP port ${bedrock.port} through.`}</Text>
+        </Stack>
+      ) : (
+        <Row spread>
+          <Text tone="muted">They cannot join now.</Text>
+          <Button onClick={() => setOpen("edit")} disabled={busy}>Let them join</Button>
+        </Row>
+      )}
+      {open === "edit" && <Edit bedrock={bedrock} onClose={() => setOpen(null)} />}
+      {open === "off" && <TurnOff onClose={() => setOpen(null)} />}
+    </Section>
+  );
+}
+
+function useChange() {
+  const proxy = useServer();
+  const navigate = useNavigate();
+  return useAction((bedrock: Bedrock | null) => call(api.PUT("/instances/{id}/proxy/bedrock", { params: { path: { id: proxy.id } }, body: { bedrock, confirm_restart: true } })), {
+    quiet: true, changes: [["instance"], ["instances"]], onSuccess: (batch) => void navigate(`/activity/batches/${batch.id}`),
+  });
+}
+
+function Edit({ bedrock, onClose }: { bedrock: Bedrock | null; onClose: () => void }) {
+  const proxy = useServer();
+  const host = useQuery(queries.host(proxy.host_id)).data;
+  const [typed, setTyped] = useState<string | null>(bedrock?.address ?? null);
+  const [port, setPort] = useState<number | null>(bedrock?.port ?? defaultPort);
+  const [sure, setSure] = useState(false);
+  const save = useChange();
+  const address = typed ?? host?.agent_address ?? "";
+  const stopped = proxy.state === "stopped";
+  return (
+    <Dialog title={bedrock ? "Change how Bedrock players join" : `Let Bedrock players join ${proxy.name}?`} onClose={onClose}
+      description={bedrock ? undefined : "This installs Geyser and Floodgate on the proxy and connects them. Your servers need no plugins. If something fails, everything goes back to how it was."}>
+      <Form onSubmit={() => save.mutate({ address: address.trim(), port: port! })}>
+        <TextField label="Address for players" value={address} onChange={setTyped} maxLength={253} mono required hint="The public IP address or domain name of the host. The game connects to exactly this address, so players on the internet cannot join with a private one." />
+        <NumberField label="Port" value={port} onChange={setPort} min={1024} max={65535} required hint={`Open it for TCP and UDP in your router and firewall. With ${defaultPort}, players do not have to type a port.`} />
+        <Notice>iPhones and iPads may not be able to join. Their game can ask for a domain name with a certificate, which is not set up here.</Notice>
+        {!bedrock && proxy.memory_mb < neededMemory && <Notice>{`Geyser needs more memory, so ${proxy.name} gets ${neededMemory} MB instead of ${proxy.memory_mb} MB.`}</Notice>}
+        {!stopped && <CheckboxField label={`Restart ${proxy.name} now. This disconnects everyone who plays through it`} checked={sure} onChange={setSure} />}
+        {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending} disabled={!stopped && !sure}>{bedrock ? "Save" : "Let them join"}</Button></FormActions>
+      </Form>
+    </Dialog>
+  );
+}
+
+function TurnOff({ onClose }: { onClose: () => void }) {
+  const proxy = useServer();
+  const save = useChange();
+  return (
+    <Dialog title="Stop letting Bedrock players join?" onClose={onClose} description={`This removes Geyser and Floodgate and closes the port. Their settings files and the memory of the proxy stay as they are.${proxy.state === "stopped" ? "" : ` ${proxy.name} restarts, which disconnects everyone who plays through it.`}`}>
+      <Form onSubmit={() => save.mutate(null)}>
+        {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="danger" busy={save.isPending}>{proxy.state === "stopped" ? "Turn off" : "Turn off and restart"}</Button></FormActions>
+      </Form>
+    </Dialog>
+  );
+}

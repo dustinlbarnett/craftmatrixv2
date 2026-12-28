@@ -585,6 +585,22 @@ components:
               description: private uses the address set by the agent installer. none publishes nothing.
             host_port: {type: integer, nullable: true}
             proxy_network: {type: string, nullable: true, description: Container network shared by a proxy and its servers on this host}
+            bedrock:
+              type: object
+              additionalProperties: false
+              description: |
+                Only for a proxy with the Geyser and Floodgate plugins. The port is
+                published for TCP and UDP and written to Geyser's settings. A change
+                of it fails if Geyser does not answer after the start.
+              required: [port, addresses]
+              properties:
+                port: {type: integer, minimum: 1024, maximum: 65535}
+                addresses:
+                  type: array
+                  minItems: 1
+                  maxItems: 4
+                  description: IPv4 addresses or domain names that lead players to this host
+                  items: {type: string, maxLength: 253, pattern: '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'}
         forwarding_secret: {type: string, nullable: true, description: Set for a proxy and for servers behind one. The agent then turns account checks off on the server}
         loader_version: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$', description: 'Exact version of Fabric or Forge, for a modpack. Without it, every start installs the newest'}
     PlayerName: {type: string, pattern: '^[A-Za-z0-9_]{3,16}$'}

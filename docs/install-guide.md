@@ -36,6 +36,7 @@ These connections must be possible. Everything else can stay closed.
 | Control plane | Game host | 9443 TCP | Managing the host |
 | Game host | Game host | 51820 UDP | WireGuard, only if a proxy and its servers are on different hosts |
 | Players | Game host | 25565 TCP, or the port you choose | Playing |
+| Bedrock players | Game host | 19132 TCP and UDP, or the port you choose | [Joining through a proxy](#let-bedrock-players-join), if you want that |
 | Control plane | The internet | 443 TCP | Sending [alerts](#get-alerts), if you turn them on |
 | Both | The internet | 443 TCP | Downloading images, Minecraft, plugins and packages |
 
@@ -202,6 +203,19 @@ Certificates already keep everyone else out. To close the port for them as well,
 3. The first start takes a few minutes, because the host downloads Minecraft. Then connect in the game to the address of the host.
 
 One server without a proxy works, too: choose **Directly** and a port for it.
+
+## Let Bedrock players join
+
+People with the Bedrock edition, the one for phones, tablets and the Microsoft Store, can play on your Java servers through a proxy. Open the proxy, choose **Servers**, then **Let them join**. This installs [Geyser and Floodgate](https://geysermc.org/) and sets them up. Your servers need no plugins for it.
+
+- **Give the public address of the host.** The game connects to exactly this address or domain name, so a private address only works in your own network.
+- **Open the port for TCP and UDP**, 19132 by default, at your router or hosting provider. The game needs both.
+- **Players need no Java account.** Their names start with a dot, such as `.Steve`. The pages for bans and whitelists do not take such names yet. Use the server's **Console** for them, with `ban .Steve`, once they have joined.
+- **The proxy needs 768 MB of memory**, because Geyser uses about 350 MB. A smaller proxy gets that much by itself, if the host has it. A machine with 1 GB of memory is too small.
+- **iPhones and iPads may not be able to join.** Their game can ask for a domain name with a certificate, which the console does not set up.
+- **Geyser follows the game.** After an update of the Bedrock edition, players may have to wait for a new Geyser. Update it on the **Plugins** page of the proxy.
+
+If the proxy does not start with it, everything goes back to how it was.
 
 ## Ban or whitelist players on all servers
 
@@ -414,6 +428,7 @@ The last line keeps it after a restart.
 | A host is offline | On the host: `systemctl status craftmatrix-agent`. From the control plane's machine, `nc -zv <host> 9443` shows whether the port is open. Servers keep running while the host is offline |
 | A server does not start | Open its last job in the console. It shows the step that failed and the last log lines |
 | Players cannot join | Open the port of the proxy, 25565 by default, at your router or hosting provider |
+| Only Bedrock players cannot join | Open their port, 19132 by default, for TCP and UDP. Check on the proxy's **Servers** page that the address is the public one of the host |
 
 ## What the installers change
 
@@ -445,6 +460,6 @@ CRAFTMATRIX_DATABASE_PASSWORD=
 | The services `craftmatrix-agent` and `craftmatrix-net`. The second has root rights. It handles the firewall rule and WireGuard, and installs updates of the agent that your control plane has signed | The files are in `/etc/systemd/system` |
 | Settings in `/etc/craftmatrix`, data in `/var/lib/craftmatrix`, the WireGuard key in `/var/lib/craftmatrix-net` | |
 | An nftables rule that blocks ports 25600 to 25699 from outside the private network | `sudo nft list table inet craftmatrix` shows it |
-| Open ports in ufw or firewalld, if one is active: 9443 TCP, with WireGuard 51820 UDP, and with Podman 25565 to 25599 and 25600 to 25699 TCP, and 19132 to 19199 TCP and UDP for Bedrock servers | `ufw allow 9443/tcp` or `firewall-cmd --permanent --add-port=9443/tcp` |
+| Open ports in ufw or firewalld, if one is active: 9443 TCP, with WireGuard 51820 UDP, and with Podman 25565 to 25599 and 25600 to 25699 TCP, and 19132 to 19199 TCP and UDP for Bedrock players | `ufw allow 9443/tcp` or `firewall-cmd --permanent --add-port=9443/tcp` |
 
 The installer adds no firewall rules at your hosting provider or router. Open the ports there yourself.

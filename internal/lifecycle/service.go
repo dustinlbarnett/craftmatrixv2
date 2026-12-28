@@ -75,6 +75,8 @@ type Config struct {
 	Plugins PluginLists
 	// Versions may be nil. The version of a server then cannot be changed.
 	Versions Versions
+	// Version is that of the control plane, to recognize older agents.
+	Version string
 	// ImportDone may be nil. It runs with the outcome of every job that takes
 	// an uploaded archive.
 	ImportDone func(ctx context.Context, tx pgx.Tx, uploadID string, succeeded bool) error
@@ -175,6 +177,7 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"previewProxyServers": s.previewProxyServers,
 		"assignProxyServers":  s.assignProxyServers,
 		"setProxyAddressHost": s.setProxyAddressHost,
+		"setProxyBedrock":     s.setProxyBedrock,
 
 		"listGroups":       s.listGroups,
 		"createGroup":      s.createGroup,

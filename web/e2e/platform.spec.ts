@@ -2,6 +2,36 @@ import { expect, ids, test } from "./console";
 
 const proxy = `/servers/${ids.proxy}/proxy`;
 
+test("lets Bedrock players join, and stops that", async ({ ui, page }) => {
+  await ui.enter(proxy);
+  await ui.button("Let them join").click();
+  await ui.field("Address for players").fill("play.example.com");
+  await expect(ui.field("Port")).toHaveValue("19132");
+  const join = page.getByRole("dialog").getByRole("button", { name: "Let them join" });
+  await expect(join).toBeDisabled();
+  await ui.check(/^Restart main-proxy now/).check();
+  await ui.failNext("configure_instance", "health_check_failed");
+  await join.click();
+  await expect(ui.text("A step failed, so nothing has changed")).toBeVisible();
+
+  await ui.open(proxy);
+  await ui.button("Let them join").click();
+  await ui.field("Address for players").fill("play.example.com");
+  await ui.check(/^Restart main-proxy now/).check();
+  await join.click();
+  await expect(ui.text("Everything is done.")).toBeVisible();
+  await ui.open(`/servers/${ids.proxy}/plugins`);
+  await expect(ui.row(/^Geyser Bedrock players need it/)).toBeVisible();
+  await ui.open(proxy);
+  await expect(ui.text("play.example.com, port 19132")).toBeVisible();
+
+  await ui.button("Turn off").click();
+  await ui.button("Turn off and restart").click();
+  await expect(ui.text("Everything is done.")).toBeVisible();
+  await ui.open(proxy);
+  await expect(ui.text("They cannot join now.")).toBeVisible();
+});
+
 test("renames, reorders and takes out servers behind a proxy", async ({ ui, page }) => {
   await ui.enter(proxy);
   await ui.field("Name for players").first().fill("hub");

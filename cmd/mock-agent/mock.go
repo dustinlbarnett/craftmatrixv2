@@ -258,6 +258,9 @@ func (m *mock) usedPorts() []int {
 		if p, ok := i.Spec["network"].(obj)["host_port"].(float64); ok {
 			ports = append(ports, int(p))
 		}
+		if b, ok := i.Spec["network"].(obj)["bedrock"].(obj); ok {
+			ports = append(ports, int(b["port"].(float64)))
+		}
 	}
 	return ports
 }

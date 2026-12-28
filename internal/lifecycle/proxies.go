@@ -37,6 +37,7 @@ type proxyConfig struct {
 	AppliedRevision int          `json:"applied_revision"`
 	Backends        []backend    `json:"backends"`
 	ForcedHosts     []forcedHost `json:"forced_hosts"`
+	Bedrock         *bedrock     `json:"bedrock"`
 }
 
 func (s *Service) proxyView(ctx context.Context, q db.Querier, id string) (proxyConfig, error) {
@@ -46,6 +47,9 @@ func (s *Service) proxyView(ctx context.Context, q db.Querier, id string) (proxy
 		return v, httpapi.NotFound("proxy")
 	}
 	if err != nil {
+		return v, err
+	}
+	if v.Bedrock, err = bedrockOf(ctx, q, id); err != nil {
 		return v, err
 	}
 	// An address is matched again each time, because its host may have been
@@ -605,6 +609,9 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, p *plan, by jobs.Request
 func (s *Service) rollback(ctx context.Context, tx pgx.Tx, b jobs.Batch, done []jobs.Job) ([]jobs.NewJob, error) {
 	if b.Kind == jobs.ChangeVersion {
 		return rollbackVersion(b, done)
+	}
+	if b.Kind == jobs.BedrockPlayers {
+		return s.rollbackBedrock(ctx, tx, b, done)
 	}
 	return s.rollbackProxies(ctx, tx, b, done)
 }

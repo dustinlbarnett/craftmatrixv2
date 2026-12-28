@@ -44,6 +44,7 @@ SELECT pg_temp.must_fail('pending deletion without a date', $$UPDATE volumes SET
 INSERT INTO plugin_syncs (volume_id) VALUES ('00000000-0000-4000-8000-000000000031');
 INSERT INTO volume_plugins (volume_id, list, source, project_id, version_id, file_name, size_bytes, sha256) VALUES ('00000000-0000-4000-8000-000000000031', 'active', 'curseforge', '1', '1', 'x.jar', 1, repeat('a', 64));
 SELECT pg_temp.must_fail('a key for a source that needs none', $$UPDATE plugin_sources SET api_key_enc = 'x' WHERE source = 'hangar'$$);
+SELECT pg_temp.must_fail('undoable change without what was before', $$INSERT INTO job_batches (kind, label, requester_name) VALUES ('bedrock_players', 'x', 'x')$$);
 SELECT pg_temp.must_fail('plugin file outside its folder', $$INSERT INTO volume_plugins (volume_id, list, source, project_id, version_id, file_name, size_bytes, sha256) VALUES ('00000000-0000-4000-8000-000000000031', 'active', 'hangar', 'x', '1', '../x.jar', 1, repeat('a', 64))$$);
 INSERT INTO volume_modpacks (volume_id, source, project_id, version_id, loader_version) VALUES ('00000000-0000-4000-8000-000000000031', 'curseforge', '1', '1', '47.4.10');
 SELECT pg_temp.must_fail('stored name of a CurseForge modpack', $$UPDATE volume_modpacks SET project_name = 'x'$$);

@@ -136,7 +136,9 @@ const takenPorts = `SELECT host_port FROM instance_ports WHERE host_id = $1 AND 
 		WHERE j.host_id = $1 AND j.type = 'configure_instance' AND j.finished_at IS NULL AND j.instance_id IS DISTINCT FROM $2::uuid
 	UNION ALL SELECT (x ->> 'host_port')::integer FROM job_batches b CROSS JOIN LATERAL jsonb_array_elements(b.previous -> 'servers') x
 		JOIN instances i ON i.id = (x ->> 'id')::uuid
-		WHERE b.kind = 'proxy_assignment' AND b.state = 'running' AND i.host_id = $1 AND i.id IS DISTINCT FROM $2::uuid`
+		WHERE b.kind = 'proxy_assignment' AND b.state = 'running' AND i.host_id = $1 AND i.id IS DISTINCT FROM $2::uuid
+	UNION ALL SELECT (b.previous #>> '{bedrock,port}')::integer FROM job_batches b JOIN instances i ON i.id = (b.previous ->> 'id')::uuid
+		WHERE b.kind = 'bedrock_players' AND b.state = 'running' AND i.host_id = $1 AND i.id IS DISTINCT FROM $2::uuid`
 
 func nullID(id string) *string {
 	if id == "" {

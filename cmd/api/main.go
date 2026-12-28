@@ -117,7 +117,7 @@ func run(ctx context.Context) error {
 	}
 	news := updates.New(updates.Config{Pool: pool, Hub: hub, Agents: inventory, Plugins: addons, Version: version, UserAgent: "CraftMatrix/" + version})
 	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory,
-		ImportDone: uploads.ImportDone, Mods: addons, Plugins: addons, Started: addons.Started, Versions: news, Modpacks: addons})
+		ImportDone: uploads.ImportDone, Mods: addons, Plugins: addons, Started: addons.Started, Versions: news, Modpacks: addons, Version: version})
 	addons.Servers = servers
 	uploads.Deployer = importDeployer{servers}
 	uploads.Worlds = addons

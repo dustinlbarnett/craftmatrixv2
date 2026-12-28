@@ -67,7 +67,7 @@ export function JobPage() {
   );
 }
 
-const batchNames: Record<Schema["Batch"]["kind"], string> = { group_restart: "Restart group", proxy_assignment: "Change servers behind", deploy_with_proxy: "Deploy", remove_with_proxy: "Remove", group_backup: "Back up group", restore_backup: "Restore a backup to", change_version: "Change the version of", replace_world: "Replace the world of" };
+const batchNames: Record<Schema["Batch"]["kind"], string> = { group_restart: "Restart group", proxy_assignment: "Change servers behind", deploy_with_proxy: "Deploy", remove_with_proxy: "Remove", group_backup: "Back up group", restore_backup: "Restore a backup to", change_version: "Change the version of", replace_world: "Replace the world of", bedrock_players: "Change access for Bedrock players on" };
 const batchStates: Record<Schema["Batch"]["state"], [Tone, string]> = { running: ["busy", "Running"], succeeded: ["good", "Done"], failed: ["bad", "Failed"], canceled: ["idle", "Canceled"] };
 
 export function BatchPage() {

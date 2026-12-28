@@ -175,7 +175,7 @@ func (s *Service) plan(ctx context.Context, x server, base []item, changes []lif
 			return nil, nil, nil, httpapi.Conflict("wrong_state", "This plugin is not installed")
 		}
 		if (c.Action == "remove" || c.Action == "disable") && next[at].Locked {
-			return nil, nil, nil, httpapi.Conflict("plugin_locked", next[at].name()+" is needed while the server is behind a proxy")
+			return nil, nil, nil, httpapi.Conflict("plugin_locked", next[at].name()+" "+whyLocked(x.Software))
 		}
 		switch c.Action {
 		case "remove":
@@ -238,6 +238,13 @@ func (s *Service) plan(ctx context.Context, x server, base []item, changes []lif
 		}
 	}
 	return next, fetches, names, nil
+}
+
+func whyLocked(software string) string {
+	if software == "velocity" {
+		return "is needed while Bedrock players can join"
+	}
+	return "is needed while the server is behind a proxy"
 }
 
 var sha256Text = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -378,7 +385,7 @@ func (s *Service) discardPluginChanges(q *httpapi.Request) (any, error) {
 		for _, i := range r.Staged {
 			at := find(r.Active, i.Source, i.ProjectID)
 			if r.State == "staged" && i.Locked && (at < 0 || !r.Active[at].Enabled) {
-				return jobs.NewJob{}, httpapi.Conflict("plugin_locked", i.name()+" is needed while the server is behind a proxy")
+				return jobs.NewJob{}, httpapi.Conflict("plugin_locked", i.name()+" "+whyLocked(x.Software))
 			}
 		}
 		return r.job(x, r.Active), nil

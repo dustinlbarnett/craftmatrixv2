@@ -21,6 +21,7 @@ const (
 	RestoreBackup   = "restore_backup"
 	ChangeVersion   = "change_version"
 	ReplaceWorld    = "replace_world"
+	BedrockPlayers  = "bedrock_players"
 )
 
 // Batch is a list of jobs that run one at a time.
@@ -40,9 +41,8 @@ type NewBatch struct {
 	Kind    string
 	GroupID string // for a group restart or backup
 	Label   string // name of the group, server or proxy
-	// Previous is what a Rollback restores. Required for a proxy_assignment or
-	// change_version,
-	// and never holds secrets.
+	// Previous is what a Rollback restores. Required if the batch is
+	// undoable, and never holds secrets.
 	Previous any
 	Jobs     []NewJob
 }
@@ -92,7 +92,9 @@ func (r *Runner) StartBatch(ctx context.Context, tx pgx.Tx, n NewBatch, by Reque
 
 // undoable batches are put back as a whole if a job fails, and cannot be
 // stopped halfway.
-func undoable(kind string) bool { return kind == ProxyAssignment || kind == ChangeVersion }
+func undoable(kind string) bool {
+	return kind == ProxyAssignment || kind == ChangeVersion || kind == BedrockPlayers
+}
 
 func lockBatch(ctx context.Context, tx pgx.Tx, id string) (Batch, error) {
 	var b Batch
