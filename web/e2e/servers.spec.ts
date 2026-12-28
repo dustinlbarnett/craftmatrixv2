@@ -47,7 +47,7 @@ test("says so when a host is offline", async ({ ui, page }) => {
   await expect(ui.text(/host-a.*offline|does not answer/i).first()).toBeVisible();
 });
 
-test("removes a server, keeps its data and deploys it again", async ({ ui, page }) => {
+test("removes a server, keeps its data and deploys it again", async ({ ui }) => {
   await ui.enter(`/servers/${ids.survival}`);
   await ui.menu("More actions for survival", "Remove server");
   const remove = ui.button("Remove server");
@@ -64,11 +64,14 @@ test("removes a server, keeps its data and deploys it again", async ({ ui, page 
   await ui.button("Continue").click();
   await expect(ui.choice(/host-b/)).toBeChecked();
   await expect(ui.choice(/host-a/)).toBeHidden();
+  await ui.check(/Restart main-proxy when the server is ready/).check();
   await ui.button("Continue").click();
   await ui.button("Continue").click();
   await ui.check(/Minecraft EULA/).check();
   await ui.button("Deploy").click();
-  await expect(page).toHaveURL(/\/servers\/(?!.*303)/);
+  await expect(ui.text("Everything is done.")).toBeVisible();
+  await ui.open("/servers");
+  await ui.link("survival").click();
   await expect(ui.heading("survival")).toBeVisible();
   await expect(ui.button("Restart")).toBeEnabled();
 });
@@ -114,7 +117,7 @@ test("edits settings, now or at the next restart", async ({ ui, page }) => {
   await ui.field("Entry").fill("spawn-protection");
   await ui.field("Value").fill("0");
   await ui.button("Add entry").click();
-  await ui.button("Save and restart").click();
+  await ui.button("Save and restart now").click();
   await ui.dialog(/Restart lobby/).getByRole("button", { name: "Restart" }).click();
   await expect(ui.button("Restart")).toBeEnabled();
   await expect(ui.text("spawn-protection=0")).toBeVisible();
@@ -122,11 +125,75 @@ test("edits settings, now or at the next restart", async ({ ui, page }) => {
   await expect(ui.row(/In use admin.*spawn-protection/)).toBeVisible();
 });
 
+test("keeps unsaved changes while the person looks at other tabs", async ({ ui, page }) => {
+  const tab = (name: string) => page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name }).click();
+  await ui.enter(`${lobby}/settings`);
+  await ui.field("Memory").fill("5120");
+  await tab("Plugins");
+  await expect(ui.heading("Browse plugins")).toBeVisible();
+  await tab("Settings");
+  await expect(ui.field("Memory")).toHaveValue("5120");
+  await ui.button("Save for next restart").click();
+  await expect(ui.text("A change is waiting for the next restart")).toBeVisible();
+  await expect(ui.text("Not saved yet")).toBeHidden();
+  await tab("Plugins");
+  await tab("Settings");
+  await expect(ui.text("Your unsaved changes were dropped")).toBeHidden();
+});
+
+test("drops unsaved changes to old settings, and says so", async ({ ui, page }) => {
+  const csrf = await ui.enter(`${lobby}/settings`);
+  await ui.field("Memory").fill("5120");
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Overview" }).click();
+  const at = `/api/v1/instances/${ids.lobby}/settings`;
+  const view = await (await page.request.get(at)).json();
+  const saved = await page.request.put(at, { data: { based_on: view.latest, config: { ...view.active.config, memory_mb: 3072 }, restart: false }, headers: { "X-CSRF-Token": csrf } });
+  expect(saved.ok()).toBe(true);
+  await expect(async () => {
+    await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Overview" }).click();
+    await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Settings" }).click();
+    await expect(ui.text("Your unsaved changes were dropped")).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  await expect(ui.field("Memory")).toHaveValue("3072");
+});
+
+test("tells about a failure on any page until it is dismissed", async ({ ui, page }) => {
+  await ui.enter("/servers");
+  await ui.failNext("restart", "stop_timeout");
+  await ui.button("Restart lobby").click();
+  await ui.dialog("Restart lobby?").getByRole("button", { name: "Restart" }).click();
+  await expect(ui.text("lobby: Restart failed")).toBeVisible();
+  await ui.row(/^lobby/).getByRole("link", { name: "Restart failed" }).click();
+  const notice = page.getByRole("main").getByRole("alert").filter({ hasText: "Restart failed" });
+  await expect(notice).toBeVisible();
+
+  // The platform changes the player lists by itself, which does not make up for it.
+  await ui.link("Players").click();
+  const bans = page.getByRole("region", { name: "Bans" });
+  await bans.getByLabel("Player name").fill("Griefer");
+  await bans.getByRole("button", { name: "Ban" }).click();
+  await expect(bans.getByRole("listitem")).toContainText("Griefer");
+  await ui.link("Overview").click();
+  await expect(page.getByRole("list", { name: "Recent activity" })).toContainText("Change player lists");
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice).toBeHidden();
+  await ui.link("Servers").first().click();
+  await expect(ui.row(/^lobby/)).toBeVisible();
+  await expect(ui.row(/^lobby/).getByRole("link", { name: "Restart failed" })).toBeHidden();
+});
+
+test("scrolls to the open tab on a phone", async ({ ui, page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await ui.enter(`${lobby}/backups`);
+  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Backups" })).toBeInViewport({ ratio: 1 });
+});
+
 test("shows a settings change that was rolled back", async ({ ui }) => {
   await ui.enter(`${lobby}/settings`);
   await ui.field("Memory").fill("5120");
   await ui.failNext("configure_instance", "config_rolled_back");
-  await ui.button("Save and restart").click();
+  await ui.button("Save and restart now").click();
   await ui.dialog(/Restart lobby/).getByRole("button", { name: "Restart" }).click();
   await expect(ui.text("The last change did not work, so the settings before it are back")).toBeVisible();
   await expect(ui.field("Memory")).toHaveValue("4096");

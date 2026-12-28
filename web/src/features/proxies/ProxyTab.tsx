@@ -7,6 +7,7 @@ import {
   Button, CheckboxField, ChoiceField, Dialog, EmptyState, EntryList, FieldRow, FormActions, Form, LinkButton, Loading, Notice, NumberField, OrderedEditor, Row, Section, SelectField, Stack, Status, Text, TextField, TextLink,
 } from "@/components";
 import { count } from "@/lib/format";
+import { useDraft } from "../drafts";
 import { QueryView } from "../QueryView";
 import { useServer } from "../servers/ServerPage";
 import { ServerStatus } from "../servers/ServerTable";
@@ -27,7 +28,7 @@ function Editor({ config }: { config: Config }) {
   const proxy = useServer();
   const admin = useMay("admin");
   const instances = useQuery(queries.instances());
-  const [draft, setDraft] = useState<Draft>(() => toDraft(config));
+  const { value: draft, set: setDraft, forget, notice } = useDraft<Draft>(`proxy ${proxy.id}`, String(config.revision), toDraft(config), (d) => !differs(config, d));
   const [open, setOpen] = useState<"add" | "review" | null>(null);
   const changed = differs(config, draft);
   const setEntries = (entries: Entry[]) => setDraft({ ...draft, entries });
@@ -44,6 +45,7 @@ function Editor({ config }: { config: Config }) {
   }
   return (
     <Stack gap="loose">
+      {notice}
       {config.applied_revision < config.revision && <Notice>A change to this list is not in use yet. It applies when the proxy restarts from the console.</Notice>}
       {outside.length > 0 && <Outside entries={outside} onUse={(b) => patch(b.id, { serverId: b.known_server_id })} />}
       <Section title="Servers behind this proxy" description="Players land on the first ticked server that is up. They reach the others with /server and the name."
@@ -78,7 +80,7 @@ function Editor({ config }: { config: Config }) {
         </Stack>
       </Section>
       {open === "add" && <AddServers draft={draft} onClose={() => setOpen(null)} onAdd={(entries) => { setEntries([...draft.entries, ...entries]); setOpen(null); }} />}
-      {open === "review" && <Review config={config} draft={draft} onClose={() => setOpen(null)} />}
+      {open === "review" && <Review config={config} draft={draft} onApplied={forget} onClose={() => setOpen(null)} />}
     </Stack>
   );
 }
@@ -144,7 +146,7 @@ function AddServers({ draft, onAdd, onClose }: { draft: Draft; onAdd: (entries: 
   );
 }
 
-function Review({ config, draft, onClose }: { config: Config; draft: Draft; onClose: () => void }) {
+function Review({ config, draft, onApplied, onClose }: { config: Config; draft: Draft; onApplied: () => void; onClose: () => void }) {
   const proxy = useServer();
   const navigate = useNavigate();
   const instances = useQuery(queries.instances());
@@ -155,7 +157,7 @@ function Review({ config, draft, onClose }: { config: Config; draft: Draft; onCl
   const at = { params: { path: { id: proxy.id } } };
   const body = toAssignment(config, draft, leave, { moves: true, restarts: true });
   const preview = useQuery({ queryKey: ["instance", proxy.id, "preview", body], queryFn: () => call(api.POST("/instances/{id}/proxy/preview", { ...at, body })), gcTime: 0, staleTime: 0 });
-  const apply = useAction(() => call(api.PUT("/instances/{id}/proxy", { ...at, body })), { quiet: true, changes: [["instance"], ["instances"]], onSuccess: (batch) => void navigate(`/activity/batches/${batch.id}`) });
+  const apply = useAction(() => call(api.PUT("/instances/{id}/proxy", { ...at, body })), { quiet: true, changes: [["instance"], ["instances"]], onSuccess: (batch) => { onApplied(); void navigate(`/activity/batches/${batch.id}`); } });
   const online = preview.data?.restarts.reduce((n, r) => n + r.players_online, 0) ?? 0;
   const error = apply.error ?? preview.error;
   return (

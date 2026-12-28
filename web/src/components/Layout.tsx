@@ -1,6 +1,6 @@
 import { ChevronLeft } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
-import { Link, NavLink } from "react-router";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, NavLink, useLocation } from "react-router";
 import css from "./Layout.module.css";
 
 type PageProps = {
@@ -31,13 +31,39 @@ export function Page({ title, parent, status, description, actions, tabs, childr
         </div>
         {actions && <div className={css.actions}>{actions}</div>}
       </header>
-      {tabs && (
-        <nav aria-label="Sections" className={css.tabs}>
-          {tabs.map((t) => <NavLink key={t.to} to={t.to} end={t.end} className={css.tab}>{t.label}</NavLink>)}
-        </nav>
-      )}
+      {tabs && <Tabs tabs={tabs} />}
       {children}
     </div>
+  );
+}
+
+/** On a narrow screen this scrolls to the open tab, and fades where there are more. */
+function Tabs({ tabs }: { tabs: NonNullable<PageProps["tabs"]> }) {
+  const bar = useRef<HTMLElement>(null);
+  const [more, setMore] = useState({ before: false, after: false });
+  const { pathname } = useLocation();
+  function look() {
+    const el = bar.current!;
+    const before = el.scrollLeft > 1;
+    const after = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setMore((m) => (m.before === before && m.after === after ? m : { before, after }));
+  }
+  useEffect(() => {
+    const el = bar.current!;
+    const open = el.querySelector("[aria-current=page]")?.getBoundingClientRect();
+    if (open) {
+      const box = el.getBoundingClientRect();
+      el.scrollLeft += open.left + open.width / 2 - (box.left + box.width / 2);
+    }
+    look();
+    const sizes = new ResizeObserver(look);
+    sizes.observe(el);
+    return () => sizes.disconnect();
+  }, [pathname, tabs.length]);
+  return (
+    <nav ref={bar} aria-label="Sections" className={`${css.tabs} ${more.before ? css.moreBefore : ""} ${more.after ? css.moreAfter : ""}`} onScroll={look}>
+      {tabs.map((t) => <NavLink key={t.to} to={t.to} end={t.end} className={css.tab}>{t.label}</NavLink>)}
+    </nav>
   );
 }
 

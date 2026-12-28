@@ -7,7 +7,7 @@ import { bytes, count } from "@/lib/format";
 import { QueryView } from "../QueryView";
 import { Summary } from "../deploy/DeployPage";
 import { EulaField, HostField, JoinFields, PlayerFields, ResourceFields, usePlacement } from "../deploy/PlanFields";
-import { badNames, emptyPlan, nameProblem, playerNames, toServer, type Plan } from "../deploy/plan";
+import { badNames, emptyPlan, nameProblem, playerNames, toServer, withAccess, type Plan } from "../deploy/plan";
 import { KeyDialog } from "../plugins/sources";
 import { GameFields } from "../servers/GameFields";
 import { softwareNames } from "../words";
@@ -56,7 +56,8 @@ function Wizard({ source, id, versions }: { source: Source; id: string; versions
   const hosts = useQuery(queries.hosts());
   const [step, setStep] = useState(0);
   const [versionId, setVersionId] = useState(firstVersion(versions)!.version_id);
-  const [plan, setPlan] = useState<Plan>(emptyPlan);
+  const [filled, setPlan] = useState<Plan>(emptyPlan);
+  const plan = withAccess(filled, instances.data);
   const [choices, setChoices] = useState<Choices>(noChoices);
   const [hostId, setHostId] = useState("");
   const [whitelist, setWhitelist] = useState("");

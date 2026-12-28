@@ -29,9 +29,12 @@ test("makes a server from a world on CurseForge", async ({ ui, page }) => {
   await expect(ui.choice(/^Paper 1.20.4/)).toBeChecked();
   await expect(ui.check("Upgrade the world")).toBeHidden();
   await ui.field("Name").fill("skyline");
+  await ui.check(/Restart main-proxy when the server is ready/).check();
   await ui.check(/Minecraft EULA/).check();
   await ui.button("Import").click();
-  await expect(ui.heading("skyline")).toBeVisible();
+  await expect(ui.text("Everything is done.")).toBeVisible();
+  await ui.open("/servers");
+  await ui.link("skyline").click();
   await expect(ui.text(/^Paper 1.20.4 on host-b$/)).toBeVisible();
   await expect(ui.button("Restart")).toBeEnabled();
 });

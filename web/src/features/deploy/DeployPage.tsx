@@ -6,7 +6,7 @@ import { Button, Facts, Form, FormActions, LinkButton, Loading, Notice, Page, Se
 import { megabytes, num } from "@/lib/format";
 import { worldFit } from "@/lib/version";
 import { GameFields } from "../servers/GameFields";
-import { badNames, emptyPlan, nameProblem, playerNames, toRequest, withTemplate, type Plan } from "./plan";
+import { badNames, emptyPlan, nameProblem, playerNames, toRequest, withAccess, withTemplate, type Plan } from "./plan";
 import { EulaField, HostField, JoinFields, PlayerFields, ResourceFields, TemplateFields, usePlacement, WorldVersion } from "./PlanFields";
 
 const steps = ["Template", "Access and host", "Settings", "Review"];
@@ -31,12 +31,13 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
   const [hostId, setHostId] = useState(host);
   const [whitelist, setWhitelist] = useState("");
   const [operators, setOperators] = useState("");
-  const [plan, setPlan] = useState<Plan>(() => {
+  const [filled, setPlan] = useState<Plan>(() => {
     const original = templates.find((t) => t.id === volume?.template_id);
     const start = { ...emptyPlan, name: volume?.label ?? "" };
     return original ? withTemplate(start, original) : start;
   });
-  const template = templates.find((t) => t.id === plan.templateId);
+  const template = templates.find((t) => t.id === filled.templateId);
+  const plan = template?.kind === "proxy" ? filled : withAccess(filled, instances.data);
   const placement = usePlacement(plan);
   const fits = placement.data?.items.find((r) => r.host_id === hostId)?.fits ?? false;
   const taken = instances.data?.map((i) => i.name) ?? [];

@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
-import { ApiError, api, call, codeOf, messageOf, queries, setCsrf, useAction, useLiveUpdates, whenSignedOut } from "@/api";
-import { AppShell, Button, EmptyState, GateLayout, LinkButton, Loading, Menu, NavChoice, Notice, Page, ToastProvider } from "@/components";
+import { ApiError, api, call, codeOf, messageOf, queries, setCsrf, useAction, useLiveUpdates, whenSignedOut, type Schema } from "@/api";
+import { AppShell, Button, EmptyState, GateLayout, LinkButton, Loading, Menu, NavChoice, Notice, Page, ToastProvider, useToast } from "@/components";
 import { setMode, useLook } from "@/theme";
 import { SignIn } from "@/features/auth/SignIn";
+import { jobNames } from "@/features/words";
 import { useUpdateCount } from "@/features/updates/news";
+import { drafts } from "@/lib/drafts";
 import { InstallNotice } from "./InstallNotice";
 import { forgetDevice, renewDevice } from "./push";
 import { navigation, screens } from "./screens";
@@ -23,8 +25,8 @@ const client = new QueryClient({
 export function App() {
   return (
     <QueryClientProvider client={client}>
-      <ToastProvider>
-        <BrowserRouter>
+      <BrowserRouter>
+        <ToastProvider>
           <Routes>
             <Route path="/sign-in" element={<SignIn />} />
             <Route element={<SignedIn />}>
@@ -33,8 +35,8 @@ export function App() {
               <Route path="*" element={<NotFound />} />
             </Route>
           </Routes>
-        </BrowserRouter>
-      </ToastProvider>
+        </ToastProvider>
+      </BrowserRouter>
     </QueryClientProvider>
   );
 }
@@ -64,7 +66,7 @@ function SignedIn() {
 
 function Frame() {
   const user = useUser();
-  const connected = useLiveUpdates();
+  const connected = useLiveUpdates(useFailureNews());
   const updates = useUpdateCount();
   const version = useQuery(queries.updates()).data?.control_plane.version;
   useEffect(() => void renewDevice().catch(() => {}), []); // the next start tries again
@@ -87,6 +89,22 @@ function Frame() {
       <Suspense fallback={<Loading />}><Outlet /></Suspense>
     </AppShell>
   );
+}
+
+/** Says on any page that something this person started has failed, unless the page they look at says so itself. */
+function useFailureNews() {
+  const user = useUser();
+  const say = useToast();
+  const client = useQueryClient();
+  const { pathname } = useLocation();
+  const told = useRef(new Set<string>());
+  return (job: Schema["Job"]) => {
+    if (job.state !== "failed" || job.requested_by !== user.username || told.current.has(job.id)) return;
+    told.current.add(job.id);
+    if (pathname === `/servers/${job.instance_id}` || pathname === `/activity/jobs/${job.id}` || pathname === `/activity/batches/${job.batch_id}`) return;
+    const server = client.getQueryData(queries.instances().queryKey)?.find((i) => i.id === job.instance_id)?.name;
+    say("bad", `${server ? `${server}: ` : ""}${jobNames[job.type]} failed`, `/activity/jobs/${job.id}`);
+  };
 }
 
 function ModeChoice() {
@@ -119,6 +137,7 @@ function AccountMenu() {
   }, {
     onSuccess: () => {
       queryClient.clear();
+      drafts.clear();
       void navigate("/sign-in");
     },
   });

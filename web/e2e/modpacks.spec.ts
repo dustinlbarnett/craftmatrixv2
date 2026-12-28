@@ -25,6 +25,7 @@ test("makes a server from a modpack", async ({ ui, page }) => {
 
   await expect(ui.field("Memory")).toHaveValue("6144");
   await ui.field("Memory").fill("2048");
+  await ui.check(/Restart main-proxy when the server is ready/).check();
   await ui.choice(/host-b/).check();
   await ui.button("Continue").click();
   await ui.field("Operators (optional)").fill("Steve");
@@ -32,14 +33,17 @@ test("makes a server from a modpack", async ({ ui, page }) => {
   await expect(ui.text("Players need the same pack")).toBeVisible();
   await ui.check(/Minecraft EULA/).check();
   await ui.button("Deploy").click();
-  await expect(ui.heading("valley")).toBeVisible();
+  await expect(ui.text("Everything is done.")).toBeVisible();
+  await ui.open("/servers");
+  await ui.link("valley").click();
   await expect(ui.button("Restart")).toBeEnabled();
 
   await ui.link("Mods").click();
   await expect(ui.text("Made from Cobble Valley 2.0")).toBeVisible();
   const table = page.getByRole("table", { name: "Installed mods" });
   await expect(table.getByRole("row", { name: /^Creatures Part of the modpack/ })).toContainText("Fixed by the modpack");
-  await expect(table.getByRole("row")).toHaveCount(3);
+  // Two from the pack, and the one that a Fabric server needs behind a proxy.
+  await expect(table.getByRole("row")).toHaveCount(4);
   await ui.link("Settings").last().click();
   await expect(ui.text("Fabric 1.21.4 with version 0.20.1 of the loader")).toBeVisible();
   await expect(ui.button("Change version")).toBeHidden();

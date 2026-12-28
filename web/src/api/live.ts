@@ -1,5 +1,5 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { Schema } from "./client";
 import { isDone } from "./queries";
 
@@ -53,11 +53,12 @@ function onJob(client: QueryClient, job: Schema["Job"]) {
 
 /** A finished job can change settings, plugins, proxies, volumes, backups, player lists and free memory. */
 function refresh(client: QueryClient) {
-  for (const key of ["instances", "instance", "hosts", "host", "volumes", "backups", "backup-storage", "groups", "schedules", "updates", "shared-players"]) void client.invalidateQueries({ queryKey: [key] });
+  for (const key of ["failed-jobs", "instances", "instance", "hosts", "host", "volumes", "backups", "backup-storage", "groups", "schedules", "updates", "shared-players"]) void client.invalidateQueries({ queryKey: [key] });
 }
 
-/** Follows the event stream while the console is open. Returns whether it is connected. */
-export function useLiveUpdates(): boolean {
+/** Follows the event stream while the console is open, and passes on news of jobs. Returns whether it is connected. */
+export function useLiveUpdates(onNews: (job: Schema["Job"]) => void): boolean {
+  const tell = useEffectEvent(onNews);
   const client = useQueryClient();
   const [connected, setConnected] = useState(true);
   useEffect(() => {
@@ -79,7 +80,11 @@ export function useLiveUpdates(): boolean {
         if (source.readyState === EventSource.CLOSED) retry = setTimeout(open, 5_000);
       };
       for (const name of ["job", "batch", "instance", "host", "import", "updates", "alert"]) {
-        source.addEventListener(name, (e) => applyEvent(client, name, JSON.parse((e as MessageEvent<string>).data)));
+        source.addEventListener(name, (e) => {
+          const data: unknown = JSON.parse((e as MessageEvent<string>).data);
+          applyEvent(client, name, data);
+          if (name === "job") tell(data as Schema["Job"]);
+        });
       }
     }
     open();

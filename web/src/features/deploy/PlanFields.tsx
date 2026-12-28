@@ -82,10 +82,10 @@ export function JoinFields({ plan, onChange, kind }: Props & { kind: Schema["Ins
   const proxy = proxies.find((p) => p.id === plan.proxyId);
   return (
     <Stack>
-      <AccessFields proxy={kind === "proxy"} exposure={plan.exposure} onExposure={(exposure) => onChange({ ...plan, exposure })} port={plan.port} onPort={(port) => onChange({ ...plan, port })} />
+      <AccessFields proxy={kind === "proxy"} exposure={plan.exposure} onExposure={(exposure) => onChange({ ...plan, exposure, accessChosen: true })} port={plan.port} onPort={(port) => onChange({ ...plan, port })} />
       {kind === "server" && plan.exposure === "proxy_only" && (
         <>
-          <SelectField label="Proxy" value={plan.proxyId} onChange={(proxyId) => onChange({ ...plan, proxyId, proxyRestart: false })} placeholder="None for now" options={proxies.map((p) => ({ value: p.id, label: p.name }))}
+          <SelectField label="Proxy" value={plan.proxyId} onChange={(proxyId) => onChange({ ...plan, proxyId, proxyRestart: false, accessChosen: true })} placeholder="None for now" options={proxies.map((p) => ({ value: p.id, label: p.name }))}
             hint={!plan.proxyId && "Players cannot join until the server has a proxy. You can add it later"} />
           {proxy && (
             <>

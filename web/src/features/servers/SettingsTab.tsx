@@ -5,6 +5,7 @@ import {
   Button, ChoiceField, ConfirmDialog, DataTable, Dialog, EntryList, FieldRow, Form, FormActions, NumberField, Notice, Section, Stack, Status, Text, TextLink, Time,
 } from "@/components";
 import { changesBetween, tidy, type Change } from "@/lib/settings";
+import { useDraft } from "../drafts";
 import { QueryView } from "../QueryView";
 import { VersionDialog } from "../updates/VersionDialog";
 import { software, softwareNames } from "../words";
@@ -22,12 +23,15 @@ export function SettingsTab() {
   const query = useQuery(queries.settings(server.id));
   return (
     <Stack gap="loose">
-      <QueryView query={query}>{(view) => <Editor key={`${view.latest} ${view.waiting?.state === "failed"}`} view={view} />}</QueryView>
+      <QueryView query={query}>{(view) => <Editor key={versionOf(view)} view={view} />}</QueryView>
       {server.kind === "server" && <Version />}
       {server.kind === "server" && <Access />}
     </Stack>
   );
 }
+
+const versionOf = (view: Schema["SettingsView"]) => `${view.latest} ${view.waiting?.state === "failed"}`;
+const tidied = (config: Config): Config => ({ ...config, settings: tidy(config.settings) });
 
 function Editor({ view }: { view: Schema["SettingsView"] }) {
   const server = useServer();
@@ -35,14 +39,14 @@ function Editor({ view }: { view: Schema["SettingsView"] }) {
   const failed = view.waiting?.state === "failed" ? view.waiting : null;
   // Saving replaces a waiting change, so the form starts from it.
   const start = (pending ?? view.active).config;
-  const [draft, setDraft] = useState<Config>(start);
+  const { value: draft, set: setDraft, forget, notice } = useDraft<Config>(`settings ${server.id}`, versionOf(view), start, (c) => changesBetween(start, tidied(c)).length === 0);
   const [ask, setAsk] = useState<"restart" | "history" | null>(null);
   const [seconds, setSeconds] = useState<number | null>(30);
-  const config = { ...draft, settings: tidy(draft.settings) };
+  const config = tidied(draft);
   const edits = changesBetween(start, config);
   const changes = [["instance", server.id]];
   const save = useAction((restart: boolean) => call(api.PUT("/instances/{id}/settings", { ...at(server.id), body: { based_on: view.latest, config, restart, warning_seconds: seconds ?? 0 } })), {
-    quiet: true, changes, done: (out) => (out.job ? "Saved. Applying the settings now" : "Saved for the next restart"), onSuccess: () => setAsk(null),
+    quiet: true, changes, done: (out) => (out.job ? "Saved. Applying the settings now" : "Saved for the next restart"), onSuccess: () => { forget(); setAsk(null); },
   });
   const discard = useAction(() => call(api.DELETE("/instances/{id}/settings", at(server.id))), { changes, done: "The waiting change was dropped" });
   const stale = codeOf(save.error) === "stale_revision";
@@ -50,6 +54,7 @@ function Editor({ view }: { view: Schema["SettingsView"] }) {
   return (
     <Section title="Settings" description="Changes apply at the next restart. The world is always kept." actions={<Button small onClick={() => setAsk("history")}>Earlier settings</Button>}>
       <Form onSubmit={() => save.mutate(false)}>
+        {notice}
         {pending && (
           <Notice title="A change is waiting for the next restart" actions={<><Button small onClick={() => setAsk("restart")}>Restart now</Button><Button small kind="quiet" onClick={() => discard.mutate()} busy={discard.isPending}>Drop it</Button></>}>
             <ChangeList changes={changesBetween(view.active.config, pending.config)} />
@@ -75,8 +80,8 @@ function Editor({ view }: { view: Schema["SettingsView"] }) {
         )}
         <FormActions>
           <Button onClick={() => setDraft(start)} disabled={edits.length === 0}>Reset</Button>
-          <Button submit disabled={edits.length === 0} busy={save.isPending && !ask}>Save for next restart</Button>
-          <Button kind="primary" disabled={edits.length === 0} onClick={() => setAsk("restart")}>Save and restart</Button>
+          <Button disabled={edits.length === 0} onClick={() => setAsk("restart")}>Save and restart now</Button>
+          <Button submit kind="primary" disabled={edits.length === 0} busy={save.isPending && !ask}>Save for next restart</Button>
         </FormActions>
       </Form>
       {ask === "restart" && (
