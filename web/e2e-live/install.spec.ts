@@ -139,7 +139,8 @@ test("deploys a proxy, a server beside it and one on the other host", async () =
 });
 
 test("updates an outdated agent, and leaves its servers alone", async () => {
-  const started = () => onHost("one", "docker inspect -f '{{.State.StartedAt}}' $(docker ps -q)");
+  // The agent also runs short-lived containers of its own, which have another label.
+  const started = () => onHost("one", "docker inspect -f '{{.State.StartedAt}}' $(docker ps -q --filter label=craftmatrix.instance)");
   const before = await started();
   // The same program under an older version of the same length, as if it was installed a while ago.
   const version = (await onHost("one", "craftmatrix-agent version")).trim();
