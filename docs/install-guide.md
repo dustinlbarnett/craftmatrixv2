@@ -445,6 +445,6 @@ CRAFTMATRIX_DATABASE_PASSWORD=
 | The services `craftmatrix-agent` and `craftmatrix-net`. The second has root rights. It handles the firewall rule and WireGuard, and installs updates of the agent that your control plane has signed | The files are in `/etc/systemd/system` |
 | Settings in `/etc/craftmatrix`, data in `/var/lib/craftmatrix`, the WireGuard key in `/var/lib/craftmatrix-net` | |
 | An nftables rule that blocks ports 25600 to 25699 from outside the private network | `sudo nft list table inet craftmatrix` shows it |
-| Open ports in ufw or firewalld, if one is active: 9443 TCP, with WireGuard 51820 UDP, and with Podman 25565 to 25599 and 25600 to 25699 TCP | `ufw allow 9443/tcp` or `firewall-cmd --permanent --add-port=9443/tcp` |
+| Open ports in ufw or firewalld, if one is active: 9443 TCP, with WireGuard 51820 UDP, and with Podman 25565 to 25599 and 25600 to 25699 TCP, and 19132 to 19199 TCP and UDP for Bedrock servers | `ufw allow 9443/tcp` or `firewall-cmd --permanent --add-port=9443/tcp` |
 
 The installer adds no firewall rules at your hosting provider or router. Open the ports there yourself.

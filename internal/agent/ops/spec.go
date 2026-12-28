@@ -65,8 +65,46 @@ func (s Spec) pluginDir() string {
 	return "plugins"
 }
 
-// Inside the container, servers and proxies always listen on this port.
-const gamePort = 25565
+// Inside the container, Java servers and proxies always listen on gamePort, and
+// Bedrock servers on bedrockPort.
+const (
+	gamePort    = 25565
+	bedrockPort = 19132
+)
+
+func (s Spec) bedrock() bool { return s.Software == "bedrock" }
+
+// port is a port of the container that is published on the host.
+type port struct {
+	Container, Host int
+	// Bedrock connects through TCP and then plays through UDP. Both have the
+	// same number, so one number is all that people have to open.
+	UDP bool
+}
+
+func (p port) protocols() []string {
+	if p.UDP {
+		return []string{"tcp", "udp"}
+	}
+	return []string{"tcp"}
+}
+
+// listens is the port inside the container that players connect to.
+func (s Spec) listens() int {
+	if s.bedrock() {
+		return bedrockPort
+	}
+	return gamePort
+}
+
+// ports returns what the instance publishes. A number belongs to one instance
+// on a host, whatever the protocols.
+func (s Spec) ports() []port {
+	if s.Network.Bind == "none" || s.Network.HostPort == nil {
+		return nil
+	}
+	return []port{{Container: s.listens(), Host: *s.Network.HostPort, UDP: s.bedrock()}}
+}
 
 var (
 	volumeRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,200}$`)
@@ -236,7 +274,7 @@ func (s Spec) container(id, privateAddress string, e engine.Info) map[string]any
 	if s.Network.ProxyNetwork != nil {
 		network = *s.Network.ProxyNetwork
 	}
-	port := fmt.Sprintf("%d/tcp", gamePort)
+	exposed := map[string]any{fmt.Sprintf("%d/tcp", s.listens()): map[string]any{}}
 	host := map[string]any{
 		"Binds":       []string{s.VolumeName + ":" + data},
 		"NetworkMode": network,
@@ -246,12 +284,19 @@ func (s Spec) container(id, privateAddress string, e engine.Info) map[string]any
 		"CapDrop":       []string{"NET_RAW", "MKNOD", "AUDIT_WRITE", "SETFCAP", "SETPCAP", "NET_BIND_SERVICE", "SYS_CHROOT"},
 		"LogConfig":     map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "20m", "max-file": "3"}},
 	}
-	if s.Network.Bind != "none" {
-		b := map[string]string{"HostPort": strconv.Itoa(*s.Network.HostPort)}
+	bindings := map[string]any{}
+	for _, p := range s.ports() {
+		b := map[string]string{"HostPort": strconv.Itoa(p.Host)}
 		if s.Network.Bind == "private" {
 			b["HostIp"] = privateAddress
 		}
-		host["PortBindings"] = map[string]any{port: []map[string]string{b}}
+		for _, protocol := range p.protocols() {
+			name := fmt.Sprintf("%d/%s", p.Container, protocol)
+			exposed[name], bindings[name] = map[string]any{}, []map[string]string{b}
+		}
+	}
+	if len(bindings) > 0 {
+		host["PortBindings"] = bindings
 	}
 	if e.MemoryLimit {
 		host["Memory"] = int64(s.MemoryMB) << 20
@@ -262,7 +307,7 @@ func (s Spec) container(id, privateAddress string, e engine.Info) map[string]any
 	return map[string]any{
 		"Image": s.Image, "Env": s.env(),
 		"Labels":       map[string]string{ownedLabel: "1", instanceLabel: id},
-		"ExposedPorts": map[string]any{port: map[string]any{}},
+		"ExposedPorts": exposed,
 		// Used only when the engine itself shuts down.
 		"StopTimeout": s.StopTimeout,
 		"HostConfig":  host,

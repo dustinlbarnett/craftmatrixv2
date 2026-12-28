@@ -66,7 +66,7 @@ func (o *Ops) address(ctx context.Context, r Record, c engine.Container) string 
 	if !i.Rootless {
 		for _, name := range slices.Sorted(maps.Keys(c.NetworkSettings.Networks)) {
 			if ip := c.NetworkSettings.Networks[name].IPAddress; ip != "" {
-				return net.JoinHostPort(ip, strconv.Itoa(gamePort))
+				return net.JoinHostPort(ip, strconv.Itoa(r.Spec.listens()))
 			}
 		}
 		return ""

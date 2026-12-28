@@ -263,12 +263,15 @@ func (s *Service) create(q *httpapi.Request, tx pgx.Tx, in creation) (out Accept
 			return out, err
 		}
 	}
-	inside := serverPort
-	if t.Kind == "proxy" {
+	inside, protocols := serverPort, []string{"tcp"}
+	switch {
+	case t.Kind == "proxy":
 		inside = proxyPort
+	case t.Software == "bedrock": // both have the same number
+		inside, protocols = bedrockPort, []string{"tcp", "udp"}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO instance_ports (instance_id, host_id, purpose, container_port, host_port, bind) VALUES ($1, $2, 'game', $3, $4, $5)`,
-		id, in.hostID, inside, port, bind); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO instance_ports (instance_id, host_id, purpose, container_port, host_port, bind, protocol) SELECT $1, $2, 'game', $3, $4, $5, unnest($6::text[])`,
+		id, in.hostID, inside, port, bind, protocols); err != nil {
 		return out, portError(err, port)
 	}
 	if t.Kind == "proxy" {

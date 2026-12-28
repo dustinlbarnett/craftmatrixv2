@@ -114,8 +114,8 @@ func (o *Ops) Engine(ctx context.Context) (core.EngineInfo, error) {
 // UsedPorts returns the host ports of all instances, also stopped ones.
 func (o *Ops) UsedPorts() (out []int) {
 	for _, r := range o.store.all() {
-		if p := r.Spec.Network.HostPort; p != nil && r.Spec.Network.Bind != "none" {
-			out = append(out, *p)
+		for _, p := range r.Spec.ports() {
+			out = append(out, p.Host)
 		}
 	}
 	return out
@@ -535,28 +535,42 @@ func (o *Ops) unused(ctx context.Context, name string) error {
 	return nil
 }
 
-// portFree tries to listen on the port, as the container is about to do.
+// portFree tries to listen on the ports, as the container is about to do.
 func (o *Ops) portFree(s Spec, own *Spec, address string) error {
-	if s.Network.Bind == "none" {
-		return nil
-	}
-	port := *s.Network.HostPort
-	for _, r := range o.store.all() {
-		if n := r.Spec.Network; n.HostPort != nil && n.Bind != "none" && *n.HostPort == port && (own == nil || r.Spec.VolumeName != own.VolumeName) {
-			return core.Failf("port_unavailable", "Port %d belongs to %s on this host", port, r.Spec.Name)
-		}
-	}
-	if own != nil && own.Network.Bind != "none" && own.Network.HostPort != nil && *own.Network.HostPort == port {
-		return nil // the old container, which is stopped, had it
-	}
 	if s.Network.Bind == "public" {
 		address = ""
 	}
-	l, err := net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(port)))
-	if errors.Is(err, os.ErrPermission) {
-		return core.Failf("port_unavailable", "This host does not let the agent use port %d. Choose a port above 1023", port)
-	} else if err != nil {
-		return core.Failf("port_unavailable", "Port %d cannot be used on this host: %v", port, err)
+	for _, p := range s.ports() {
+		for _, r := range o.store.all() {
+			if (own == nil || r.Spec.VolumeName != own.VolumeName) && slices.ContainsFunc(r.Spec.ports(), func(x port) bool { return x.Host == p.Host }) {
+				return core.Failf("port_unavailable", "Port %d belongs to %s on this host", p.Host, r.Spec.Name)
+			}
+		}
+		if own != nil && slices.ContainsFunc(own.ports(), func(x port) bool { return x.Host == p.Host }) {
+			continue // the old container, which is stopped, had it
+		}
+		for _, protocol := range p.protocols() {
+			if err := listen(protocol, net.JoinHostPort(address, strconv.Itoa(p.Host))); errors.Is(err, os.ErrPermission) {
+				return core.Failf("port_unavailable", "This host does not let the agent use port %d. Choose a port above 1023", p.Host)
+			} else if err != nil {
+				return core.Failf("port_unavailable", "Port %d cannot be used on this host: %v", p.Host, err)
+			}
+		}
+	}
+	return nil
+}
+
+func listen(protocol, address string) error {
+	if protocol == "udp" {
+		c, err := net.ListenPacket("udp", address)
+		if err != nil {
+			return err
+		}
+		return c.Close()
+	}
+	l, err := net.Listen("tcp", address)
+	if err != nil {
+		return err
 	}
 	return l.Close()
 }
