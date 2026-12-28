@@ -49,6 +49,7 @@ func (s *Service) prepare(ctx context.Context, j jobs.Job, x *installed, note fu
 	if err != nil {
 		return err
 	}
+	defer p.drop()
 	all, err := s.access(ctx, s.Pool)
 	if err != nil {
 		return err

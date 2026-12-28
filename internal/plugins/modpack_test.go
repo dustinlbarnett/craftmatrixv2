@@ -274,6 +274,22 @@ func (f *fixture) packs(t *testing.T) {
 	f.sites.set(f.sites.addPacks)
 }
 
+// packFilesLeft names the files that were not deleted, except for modpacks from
+// Modrinth, which may be kept.
+func (f *fixture) packFilesLeft(t *testing.T) string {
+	all, err := os.ReadDir(f.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := []string{}
+	for _, x := range all {
+		if n := x.Name(); strings.HasPrefix(n, "new-") || strings.HasPrefix(n, "pack-") && !strings.HasPrefix(n, "pack-modrinth-") {
+			left = append(left, x.Name())
+		}
+	}
+	return strings.Join(left, ", ")
+}
+
 // contents shows the mods of a pack, with - for those that are left out and !
 // for those that have to be uploaded.
 func contents(o obj) string {
@@ -330,6 +346,14 @@ func TestBrowseModpacks(t *testing.T) {
 		"fabric 1.21.4 0.16.9 docker.io/itzg/minecraft-server:java21 true")
 	out = f.Must(t, "GET", "/modpacks/contents?source=curseforge&project_id=90&version_id=9001", nil)
 	check(t, "contents on CurseForge", contents(out), "!Handmade, JEI, -Minimap, !Project 35")
+	check(t, "kept files", f.packFilesLeft(t), "")
+	f.sites.set(func() {
+		p := f.sites.packs["curseforge 9001"]
+		p.content = []byte("no archive")
+		f.sites.packs["curseforge 9001"] = p
+	})
+	f.Fails(t, "archive_invalid", "GET", "/modpacks/contents?source=curseforge&project_id=90&version_id=9001", nil)
+	check(t, "kept files after a damaged pack", f.packFilesLeft(t), "")
 }
 
 func TestDeployModpack(t *testing.T) {
@@ -400,6 +424,7 @@ func TestDeployCurseForgePack(t *testing.T) {
 	check(t, "deployed", f.job(t, out["job"]), "succeeded")
 	check(t, "mods", f.sql(t, `SELECT string_agg(concat_ws(' ', project_id, project_name, file_name), ', ' ORDER BY project_id) FROM volume_plugins`), "31 JEI.jar, 32 Handmade.jar")
 	check(t, "nothing of their data is kept", f.sql(t, `SELECT concat_ws(' ', project_id, project_name, version_name) FROM volume_modpacks`), "90")
+	check(t, "kept files", f.packFilesLeft(t), "")
 	if p := f.Must(t, "GET", "/instances/"+id+"/plugins", nil)["modpack"].(obj); p["version_name"] != "Pack 9001" {
 		t.Error(p)
 	}

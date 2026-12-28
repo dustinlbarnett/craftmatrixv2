@@ -47,6 +47,7 @@ type pack struct {
 	mods      []packMod
 
 	path   string            // of the downloaded file
+	once   bool              // the file must not be kept
 	inside map[string]string // files of the server by path, and their names in the pack
 	extra  map[string]release
 	bytes  int64 // of both, unpacked
@@ -66,8 +67,17 @@ type packMod struct {
 
 func (m packMod) label() string { return cmp.Or(m.name, m.item.name()) }
 
-// readPack downloads a pack unless that was done today, and reads it.
-func (s *Service) readPack(ctx context.Context, source, projectID, versionID string) (*pack, error) {
+// drop deletes the file of a pack that must not be kept.
+func (p *pack) drop() {
+	if p.once {
+		os.Remove(p.path)
+	}
+}
+
+// readPack downloads a pack and reads it. The file is kept for a day, so that
+// it is not downloaded again, but not from CurseForge, whose terms forbid that.
+// The caller drops the pack when it no longer needs the file.
+func (s *Service) readPack(ctx context.Context, source, projectID, versionID string) (_ *pack, err error) {
 	all, err := s.access(ctx, s.Pool)
 	if err != nil {
 		return nil, err
@@ -78,6 +88,7 @@ func (s *Service) readPack(ctx context.Context, source, projectID, versionID str
 	}
 	src := s.packSource(source)
 	p := &pack{path: s.files.pack(source, versionID)}
+	keep := source != "curseforge"
 	if p.project, p.release, err = src.packRelease(ctx, key, projectID, versionID); err != nil {
 		return nil, err
 	}
@@ -85,17 +96,24 @@ func (s *Service) readPack(ctx context.Context, source, projectID, versionID str
 		return nil, wrongLoader(p.release.Loader)
 	}
 	now := time.Now()
-	if os.Chtimes(p.path, now, now) != nil { // it is not there yet
+	if !keep || os.Chtimes(p.path, now, now) != nil { // it is not there yet
 		if p.release.ManualURL != "" {
 			e := httpapi.Conflict("plugin_manual_download", "The author of "+p.project.Name+" does not let other programs download it, so it cannot be installed here")
 			e.Details = obj{"url": p.release.ManualURL}
 			return nil, e
 		}
-		got, err := s.files.download(ctx, s.packFiles[source], key, p.release.release, maxPack)
-		if err != nil {
+		var got received // the deferred function needs the err of the whole function
+		if got, err = s.files.download(ctx, s.packFiles[source], key, p.release.release, maxPack); err != nil {
 			return nil, err
 		}
-		if err := os.Rename(got.path, p.path); err != nil {
+		if !keep {
+			p.path, p.once = got.path, true
+			defer func() {
+				if err != nil {
+					p.drop()
+				}
+			}()
+		} else if err := os.Rename(got.path, p.path); err != nil {
 			got.drop()
 			return nil, err
 		}
