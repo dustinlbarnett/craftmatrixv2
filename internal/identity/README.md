@@ -5,7 +5,7 @@ Local accounts, multi-factor authentication, roles, sessions and the audit log. 
 ## Interface
 
 - `identity.Service` implements `httpapi.Auth`, `Handlers()` and `Run(ctx)`, which removes expired sessions and trusted devices.
-- `audit.Event` is how every module writes to the audit log. Nothing else inserts into `audit_events`.
+- `audit.Event` is how every module writes to the audit log. Nothing else inserts into `audit_events`. The log only grows. What came of an `accepted` event is looked up when it is read, see `acceptedResult`. A new kind of work that is no job needs a case there.
 
 ## Rules
 

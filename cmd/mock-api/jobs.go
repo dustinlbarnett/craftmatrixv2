@@ -448,3 +448,29 @@ func (m *mock) undo(b obj, jobs []obj) {
 	b["rollback"] = result
 	m.mu.Unlock()
 }
+
+// auditResults looks up what came of accepted requests that started a job. It
+// is the job of the same server that was made at about the same time.
+func (m *mock) auditResults() {
+	at := func(o obj, field string) time.Time {
+		t, _ := time.Parse(time.RFC3339Nano, o[field].(string))
+		return t
+	}
+	for _, e := range m.t["audit"] {
+		if e["outcome"] != "accepted" || e["target_type"] != "instance" {
+			continue
+		}
+		for _, j := range m.t["jobs"] {
+			if j["instance_id"] != e["target_id"] || at(e, "occurred_at").Sub(at(j, "created_at")).Abs() > 100*time.Millisecond {
+				continue
+			}
+			e["result"] = "running"
+			switch s := j["state"]; s {
+			case "succeeded", "failed", "canceled":
+				e["result"] = s
+			case "skipped":
+				e["result"] = "canceled"
+			}
+		}
+	}
+}

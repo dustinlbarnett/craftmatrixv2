@@ -145,11 +145,11 @@ func (m *mock) publish(event string, o obj) {
 	}
 }
 
-func (m *mock) audit(actorType string, user obj, action, targetType string, target obj, outcome string) {
+func (m *mock) audit(actorType string, user obj, action, targetType string, target obj, outcome string) obj {
 	m.auditSeq++
 	e := obj{"id": m.auditSeq, "occurred_at": now(), "actor_type": actorType, "actor_id": nil, "actor_name": actorType,
 		"source_ip": nil, "action": action, "target_type": nil, "target_id": nil, "target_name": nil,
-		"outcome": outcome, "job_id": nil, "details": obj{}}
+		"outcome": outcome, "result": nil, "job_id": nil, "details": obj{}}
 	if user != nil {
 		e["actor_id"], e["actor_name"], e["source_ip"] = user["id"], user["username"], "127.0.0.1"
 	}
@@ -162,6 +162,7 @@ func (m *mock) audit(actorType string, user obj, action, targetType string, targ
 		}
 	}
 	m.add("audit", e)
+	return e
 }
 
 // req is what a handler receives. Its result is sent as JSON.

@@ -89,18 +89,21 @@ func (m *mock) updateAgent(q *req) any {
 	delete(m.failNext, q.op)
 	update = obj{"state": "running", "version": "0.2.0-mock", "message": nil, "started_at": now()}
 	host["agent_update"] = update
+	event := m.audit("user", q.user, q.op, "host", host, "accepted")
+	event["result"] = "running"
 	go func() {
 		time.Sleep(10 * m.step)
 		m.mu.Lock()
 		defer m.mu.Unlock()
+		event["result"] = "succeeded"
 		if code != "" {
+			event["result"] = "failed"
 			update["state"], update["message"] = "failed", "The update failed, so version 0.1.0-mock runs again. Simulated failure: "+code
 		} else {
 			host["agent_update"], host["agent_outdated"], host["agent_version"] = nil, false, update["version"]
 		}
 		m.publish("host", host)
 	}()
-	m.audit("user", q.user, q.op, "host", host, "accepted")
 	m.publish("host", host)
 	return m.hostView(host)
 }

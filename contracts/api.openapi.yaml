@@ -2440,6 +2440,11 @@ components:
         target_id: {type: string, nullable: true}
         target_name: {type: string, nullable: true}
         outcome: {type: string, enum: [accepted, succeeded, failed, denied]}
+        result:
+          type: string
+          nullable: true
+          enum: [running, succeeded, failed, canceled, null]
+          description: What came of an accepted action so far. Null for other outcomes, or if it is not known any more
         job_id: {type: string, format: uuid, nullable: true}
         details: {type: object, additionalProperties: true}
     AuditEventList:

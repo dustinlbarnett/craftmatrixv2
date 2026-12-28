@@ -5,7 +5,14 @@ import { Button, DataTable, EmptyState, Page, Section, SelectField, Stack, Statu
 import { QueryView } from "../QueryView";
 import { actionName, actions } from "./actions";
 
-const outcomes: Record<Schema["AuditEvent"]["outcome"], [Tone, string]> = { accepted: ["busy", "Started"], succeeded: ["good", "Done"], failed: ["bad", "Failed"], denied: ["warn", "Not allowed"] };
+const outcomes: Record<Schema["AuditEvent"]["outcome"], [Tone, string]> = { accepted: ["unknown", "Started"], succeeded: ["good", "Done"], failed: ["bad", "Failed"], denied: ["warn", "Not allowed"] };
+const results: Record<NonNullable<Schema["AuditEvent"]["result"]>, [Tone, string]> = { running: ["busy", "Running"], succeeded: outcomes.succeeded, failed: outcomes.failed, canceled: ["idle", "Canceled"] };
+
+function Result({ event: e }: { event: Schema["AuditEvent"] }) {
+  const [tone, text] = e.result ? results[e.result] : outcomes[e.outcome];
+  return <Status tone={tone}>{text}</Status>;
+}
+
 const iso = (local: string) => (local ? new Date(local).toISOString() : undefined);
 
 export function AuditPage() {
@@ -21,6 +28,7 @@ export function AuditPage() {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     staleTime: 0,
+    refetchInterval: (q) => (q.state.data?.pages.some((p) => p.items.some((e) => e.result === "running")) ? 5_000 : false),
   });
   return (
     <Page title="Audit log" description="Who did what, newest first.">
@@ -37,7 +45,7 @@ export function AuditPage() {
               { header: "Action", cell: (e) => <Text strong>{actionName(e.action)}</Text> },
               { header: "On", cell: (e) => e.target_name ?? "-" },
               { header: "By", cell: (e) => <Stack gap="none"><Text>{e.actor_type === "system" ? "The platform" : e.actor_name}</Text>{e.source_ip && <Text tone="muted" size="small">{e.source_ip}</Text>}</Stack> },
-              { header: "Result", cell: (e) => <Status tone={outcomes[e.outcome][0]}>{outcomes[e.outcome][1]}</Status> },
+              { header: "Result", cell: (e) => <Result event={e} /> },
               { header: "When", cell: (e) => <Time value={e.occurred_at} exact /> },
               { header: "Actions", actions: true, cell: (e) => e.job_id && <TextLink to={`/activity/jobs/${e.job_id}`}>Details</TextLink> },
             ]} />

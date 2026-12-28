@@ -412,6 +412,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 	}
 	h["listAuditEvents"] = func(q *req) any {
 		from, to := q.URL.Query().Get("from"), q.URL.Query().Get("to")
+		m.auditResults()
 		return m.page(q, "audit", func(o obj) bool {
 			at, _ := time.Parse(time.RFC3339Nano, o["occurred_at"].(string))
 			if t, err := time.Parse(time.RFC3339, from); err == nil && at.Before(t) {
