@@ -83,7 +83,7 @@ export function FindPlugins({ kind, content, installed, add }: FindProps) {
         {quiet && <Text tone="muted" size="small">CurseForge is not included yet. Choose it as the source to add its API key.</Text>}
         {unavailable.filter((u) => sources.includes(u.source) && !(quiet && u.reason === "key_missing")).map((u) => (
           <Notice key={u.source} tone={u.reason === "no_category" ? "info" : "warn"} title={`${sourceNames[u.source]} is not included`} actions={u.reason.startsWith("key") && <Button small icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>
-            {{ key_missing: "It needs an API key first.", key_rejected: "It no longer accepts the saved key.", no_answer: "It did not answer. Try again later.", no_category: "It has no category like this one." }[u.reason]}
+            {{ key_missing: "It needs an API key first.", key_rejected: "It refused the saved key.", no_answer: "It did not answer. Try again later.", no_category: "It has no category like this one." }[u.reason]}
           </Notice>
         ))}
         {results.error && (needsKey(results.error)

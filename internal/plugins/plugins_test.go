@@ -419,13 +419,33 @@ func TestSourcesAndSearch(t *testing.T) {
 	f.Fails(t, "source_key_rejected", "PUT", "/plugin-sources/curseforge", obj{"enabled": true, "api_key": "a\nb"})
 	f.Fails(t, "invalid_request", "PUT", "/plugin-sources/hangar", obj{"enabled": true, "api_key": "x"})
 	check(t, "key", fmt.Sprint(f.list(t, "/plugin-sources")[2]["key_set"]), "false")
+	for key, want := range map[string]string{
+		"12345678-aaaa-4bbb-8ccc-123456789012":          "site for authors",
+		"$2a$10$short":                                  "this one has 12",
+		"$2a$10$" + strings.Repeat("aB3./", 10) + "xyz": "looks complete",
+	} {
+		out := f.Fails(t, "source_key_rejected", "PUT", "/plugin-sources/curseforge", obj{"enabled": true, "api_key": key}).Body
+		if text := fmt.Sprint(out); !strings.Contains(text, want) || strings.Contains(text, key) {
+			t.Errorf("%s: %v", key, out)
+		}
+	}
+	for _, key := range []string{"\"" + goodKey + "\"", " '" + goodKey + "'\n", strings.ReplaceAll(goodKey, "$", "$$"), strings.ReplaceAll(goodKey, "$", `\$`)} {
+		f.Must(t, "PUT", "/plugin-sources/curseforge", obj{"enabled": true, "api_key": key})
+	}
+	// CurseForge can know a key and still refuse to search with it.
+	f.sites.set(func() { f.sites.noSearch = true })
+	if out := f.Fails(t, "source_key_rejected", "PUT", "/plugin-sources/curseforge", obj{"enabled": true, "api_key": goodKey}).Body; !strings.Contains(fmt.Sprint(out), "refuses to search") {
+		t.Error("a key that may not search:", out)
+	}
+	f.sites.set(func() { f.sites.noSearch = false })
 	f.key(t)
 	check(t, "key", fmt.Sprint(f.list(t, "/plugin-sources")[2]["key_set"]), "true")
 	check(t, "key in clear text", f.sql(t, `SELECT (SELECT count(*) FROM plugin_sources WHERE position($1::bytea IN api_key_enc) > 0) + (SELECT count(*) FROM audit_events WHERE details::text LIKE '%' || $2 || '%')`,
 		[]byte(goodKey), goodKey), "0")
+	tried := f.sites.count("curseforge /mods/search")
 	check(t, "found", names(f.Must(t, "GET", search+"world&source=curseforge", nil)["items"]), "WorldEdit WorldGuard")
 	f.Must(t, "GET", search+"world&source=curseforge", nil)
-	if n := f.sites.count("curseforge /mods/search"); n != 2 {
+	if n := f.sites.count("curseforge /mods/search") - tried; n != 2 {
 		t.Error("CurseForge answers must not be cached, but there were requests:", n)
 	}
 	f.Must(t, "GET", search+"luck&source=modrinth", nil)

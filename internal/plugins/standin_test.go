@@ -23,6 +23,7 @@ type standIn struct {
 	*httptest.Server
 	mu       sync.Mutex
 	key      string            // what CurseForge accepts
+	noSearch bool              // CurseForge refuses searches with the key
 	files    map[string][]byte // by path
 	damaged  map[string]bool   // files that arrive with other content
 	down     map[string]int    // status for every request to a source
@@ -261,7 +262,7 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if source == "curseforge" && key != x.key {
+	if source == "curseforge" && (key != x.key || x.noSearch && path == "mods/search") {
 		fail(403)
 		return
 	}

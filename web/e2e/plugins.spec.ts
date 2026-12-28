@@ -71,6 +71,7 @@ test("asks for the CurseForge key and goes on where it was", async ({ ui }) => {
   await ui.button("Search").click();
   await ui.button("Add key").click();
   await ui.field("API key").fill("bad-key");
+  await expect(ui.text(/60 characters. This has 7/)).toBeVisible();
   await ui.button("Check and save").click();
   await expect(ui.dialog(/CurseForge needs/).getByRole("alert")).toBeVisible();
   await ui.field("API key").fill("good-key");

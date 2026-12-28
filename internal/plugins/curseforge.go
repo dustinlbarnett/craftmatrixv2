@@ -4,12 +4,16 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"craftmatrix/internal/platform/httpapi"
 )
 
 // curseforge uses https://docs.curseforge.com/rest-api/. Its terms forbid
@@ -52,10 +56,43 @@ func (c *curseforge) class(t target) int {
 	return cursePlugins
 }
 
-// checkKey tries a key that is not saved yet.
+// cleanKey undoes what people do to a key for a shell or a Compose file: quotes
+// around it, and dollar signs that are doubled or have a backslash. No key has
+// any of these itself.
+func cleanKey(key string) string {
+	key = strings.Trim(strings.TrimSpace(key), "\"'` ")
+	return strings.NewReplacer("$$", "$", `\$`, "$").Replace(key)
+}
+
+// keyLength is that of a bcrypt hash, which every known key is.
+const keyLength = 60
+
+// keyAdvice says what is probably wrong with a key that CurseForge refuses. It
+// does not repeat any of it.
+func keyAdvice(key string) string {
+	switch {
+	case !strings.HasPrefix(key, "$2"):
+		return "Its keys usually start with $2a$10$, and this one does not. Copy all of it from console.curseforge.com. A token from the site for authors is only for uploads and does not work here"
+	case len(key) != keyLength:
+		return fmt.Sprintf("Its keys usually have %d characters, and this one has %d. A double-click selects only a part, so copy all of it again", keyLength, len(key))
+	}
+	return "It looks complete, so it may have been replaced or turned off. Check it at console.curseforge.com, or make a new one there"
+}
+
+// checkKey tries a key that is not saved yet, with a search. CurseForge can
+// accept a key for its list of games and still refuse every search with it, so
+// the list of games only tells the two apart.
 func (c *curseforge) checkKey(ctx context.Context, key string) error {
+	_, _, err := c.find(ctx, key, cursePlugins, query{Sort: byDownloads}, 0, url.Values{"pageSize": {"1"}})
+	var e *httpapi.Error
+	if !errors.As(err, &e) || e.Code != "source_key_rejected" {
+		return err
+	}
 	var any struct{}
-	return c.call(ctx, c.base+"/games/"+strconv.Itoa(curseMinecraft), key, nil, &any)
+	if c.call(ctx, c.base+"/games", key, nil, &any) == nil {
+		return httpapi.Conflict(e.Code, "CurseForge knows this API key, but refuses to search with it. You copied it correctly. Make a new key at console.curseforge.com. If that one is refused too, ask CurseForge for a key that can search")
+	}
+	return httpapi.Conflict(e.Code, "CurseForge does not accept this API key. "+keyAdvice(key))
 }
 
 type curseMod struct {

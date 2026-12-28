@@ -106,7 +106,7 @@ func (w *web) busy(wait time.Duration) error {
 }
 
 func (w *web) rejected() error {
-	return httpapi.Conflict("source_key_rejected", w.name+" does not accept the saved API key")
+	return httpapi.Conflict("source_key_rejected", w.name+" refused the saved API key")
 }
 
 func (w *web) notFound() error { return httpapi.NotFound("project or version on " + w.name) }
@@ -197,6 +197,7 @@ func (w *web) send(ctx context.Context, method, address, key string, body []byte
 	if res.StatusCode == http.StatusOK {
 		return res, nil
 	}
+	said, _ := io.ReadAll(io.LimitReader(res.Body, 200))
 	res.Body.Close()
 	switch {
 	case res.StatusCode == http.StatusTooManyRequests:
@@ -206,6 +207,8 @@ func (w *web) send(ctx context.Context, method, address, key string, body []byte
 	case res.StatusCode == http.StatusNotFound:
 		return nil, w.notFound()
 	case key != "" && (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden):
+		// The same key can be good for one address and not for another.
+		slog.Warn("a plugin source refused the API key", "source", w.name, "status", res.Status, "path", req.URL.Path, "answer", string(said))
 		return nil, w.rejected()
 	}
 	slog.Warn("a plugin source refused a request", "source", w.name, "status", res.Status, "path", req.URL.Path)

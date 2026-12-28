@@ -231,15 +231,11 @@ func (s *Service) updatePluginSource(q *httpapi.Request) (any, error) {
 		if name != "curseforge" {
 			return nil, httpapi.Invalid("This source needs no key")
 		}
-		key := strings.TrimSpace(*in.Key)
+		key := cleanKey(*in.Key)
 		if key == "" || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r > '~' }) {
-			return nil, httpapi.Conflict("source_key_rejected", "This is not a CurseForge API key")
+			return nil, httpapi.Conflict("source_key_rejected", "This is not a CurseForge API key. It has a space, a line break or another character that no key has. Copy it again")
 		}
 		if err := s.curseforge.checkKey(ctx, key); err != nil {
-			var e *httpapi.Error
-			if errors.As(err, &e) && e.Code == "source_key_rejected" {
-				return nil, httpapi.Conflict(e.Code, "CurseForge does not accept this API key")
-			}
 			return nil, err
 		}
 		sealed = s.Box.Seal(keyPlace(name), []byte(key))

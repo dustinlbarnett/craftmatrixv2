@@ -59,7 +59,7 @@ export function ModpacksPage() {
           </Text>
           {unavailable.filter((u) => !(quiet && u.reason === "key_missing")).map((u) => (
             <Notice key={u.source} tone="warn" title={`${sourceNames[u.source]} is not included`} actions={u.reason.startsWith("key") && <Button small icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>
-              {{ key_missing: "It needs an API key first.", key_rejected: "It no longer accepts the saved key.", no_answer: "It did not answer. Try again later." }[u.reason]}
+              {{ key_missing: "It needs an API key first.", key_rejected: "It refused the saved key.", no_answer: "It did not answer. Try again later." }[u.reason]}
             </Notice>
           ))}
           {results.error && (needsKey
