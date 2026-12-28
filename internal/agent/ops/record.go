@@ -37,6 +37,7 @@ type Trial struct {
 	Start    bool         `json:"start"`    // the action ends with a running server
 	Stopping bool         `json:"stopping"` // the old server was asked to end
 	Stopped  bool         `json:"stopped"`  // the old server has ended
+	Started  bool         `json:"started"`  // the server may have run with the change
 	Replaced bool         `json:"replaced"` // the old container was renamed
 	Files    []Undo       `json:"files,omitempty"`
 	Plugins  *PluginState `json:"plugins,omitempty"` // the list before the change

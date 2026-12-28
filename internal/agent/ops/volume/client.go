@@ -231,6 +231,35 @@ func (c *Client) Open(ctx context.Context, v Volume, path string) (io.ReadCloser
 	return &opened{body, func() { c.remove(name) }}, nil
 }
 
+// Each reads regular files one after the other, for which the caller must have
+// checked the same as for Open.
+func (c *Client) Each(ctx context.Context, v Volume, paths []string, read func(path string, r io.Reader) error) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	name, err := c.container(ctx, v) // never started
+	if err != nil {
+		return err
+	}
+	defer c.remove(name)
+	for _, p := range paths {
+		body, err := c.Engine.GetTar(ctx, name, dataDir+"/"+p)
+		if err != nil {
+			return err
+		}
+		tr := tar.NewReader(body)
+		h, err := tr.Next()
+		if err == nil && h.Typeflag == tar.TypeReg {
+			err = read(p, tr)
+		}
+		body.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 type opened struct {
 	io.ReadCloser
 	remove func()

@@ -398,11 +398,21 @@ func TestSettings(t *testing.T) {
 	f.Must(t, "DELETE", path+"/settings", nil)
 	f.Fails(t, "wrong_state", "DELETE", path+"/settings", nil)
 
-	// Now it works, and also starts a stopped server.
-	f.waitState(t, id, "running")
+	// The same when a stopped server is started. It then runs with the old ones.
 	f.do(t, "succeeded", "POST", path+"/stop", obj{})
 	f.waitState(t, id, "stopped")
-	body := save(3, config(3072, obj{"motd": "four"}))
+	f.Must(t, "PUT", path+"/settings", save(3, config(3072, obj{"motd": "bad"})))
+	agent.Control(t, "fail-next", obj{"action": "configure_instance", "code": "config_rolled_back"})
+	f.do(t, "failed config_rolled_back", "POST", path+"/start", nil)
+	f.waitState(t, id, "running")
+	_, now, waiting = f.settings(t, id)
+	equal(t, "after a rollback of a start", fmt.Sprint(now["number"], waiting["state"]), "1failed")
+	equal(t, "wanted state", f.sql(t, `SELECT desired_state FROM instances WHERE id = $1`, id), "running")
+
+	// Now it works, and also starts a stopped server.
+	f.do(t, "succeeded", "POST", path+"/stop", obj{})
+	f.waitState(t, id, "stopped")
+	body := save(4, config(3072, obj{"motd": "four"}))
 	body["restart"] = true
 	equal(t, "apply", f.job(t, f.Must(t, "PUT", path+"/settings", body)["job"]), "succeeded")
 	f.waitState(t, id, "running")
@@ -412,19 +422,19 @@ func TestSettings(t *testing.T) {
 	for _, r := range f.list(t, path+"/settings/revisions") {
 		states += r["state"].(string) + " "
 	}
-	equal(t, "history", states, "active replaced replaced replaced ")
+	equal(t, "history", states, "active failed replaced replaced replaced ")
 
 	// A newer change saved during a restart does not get lost.
-	f.Must(t, "PUT", path+"/settings", save(4, config(3072, obj{"motd": "five"})))
+	f.Must(t, "PUT", path+"/settings", save(5, config(3072, obj{"motd": "five"})))
 	job := f.Must(t, "POST", path+"/restart", obj{})
 	hoststest.Eventually(t, "the request", func() bool {
-		return f.sql(t, `SELECT coalesce(params ->> 'revision', '') FROM jobs WHERE id = $1`, job["id"]) == "5"
+		return f.sql(t, `SELECT coalesce(params ->> 'revision', '') FROM jobs WHERE id = $1`, job["id"]) == "6"
 	})
 	f.Fails(t, "instance_busy", "DELETE", path+"/settings", nil)
-	f.Must(t, "PUT", path+"/settings", save(5, config(3072, obj{"motd": "six"})))
+	f.Must(t, "PUT", path+"/settings", save(6, config(3072, obj{"motd": "six"})))
 	equal(t, "restart", f.job(t, job), "succeeded")
 	_, now, waiting = f.settings(t, id)
-	equal(t, "settings", fmt.Sprint(now["number"], waiting["number"]), "5 6")
+	equal(t, "settings", fmt.Sprint(now["number"], waiting["number"]), "6 7")
 }
 
 func TestPlayersAndFiles(t *testing.T) {

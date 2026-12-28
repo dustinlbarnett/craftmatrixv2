@@ -522,6 +522,8 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 				case action == "deploy" || action == "import":
 					// The volume is recorded only on success, so nothing is left behind.
 					delete(m.instances, target)
+				case wasStopped && code == "config_rolled_back":
+					inst.State, inst.Desired = "running", "running"
 				case wasStopped:
 					inst.State = "stopped"
 				case code == "stop_timeout" || code == "config_rolled_back" || st["name"] == "check_files" || st["name"] == "unpack_backup" || st["name"] == "unpack" || action == "backup" || action == "manage_players":

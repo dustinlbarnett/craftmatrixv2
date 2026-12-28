@@ -317,3 +317,58 @@ func TestBackupStorage(t *testing.T) {
 		t.Error("the download was not deleted:", got)
 	}
 }
+
+// A host that gets a backup from elsewhere has the plugins only in the volume.
+func TestPluginsAfterRestoreOnNewHost(t *testing.T) {
+	first, srv := start(t), s3test.Start(t)
+	from, to := newID(93), newID(94)
+	wipe(t, from, to)
+	store := func(a *agent, text string) string {
+		h := sha256.Sum256([]byte(text))
+		sum := hex.EncodeToString(h[:])
+		a.call(204, "PUT", "/plugin-files/"+sum, []byte(text))
+		return sum
+	}
+	jar := func(name, sum string, on bool) obj { return obj{"file_name": name, "sha256": sum, "enabled": on} }
+	good, off, changed := store(first, "good"), store(first, "off"), store(first, "changed")
+	installed := []obj{jar("Good.jar", good, true), jar("Off.jar", off, false), jar("Changed.jar", changed, true)}
+	first.ok(with(deploy(from, spec(from, first.port+1)), func(o obj) { o["plugins"] = installed }))
+	first.exec(from, "sh", "-c", "echo updated itself > plugins/Changed.jar")
+
+	b, ctx := backupID(93), t.Context()
+	total := int64(first.ok(obj{"action": "backup", "instance_id": from, "backup_id": b})["result"].(obj)["size_bytes"].(float64))
+	key := "lobby/" + b + ".tar.gz"
+	upload, err := srv.Bucket.Begin(ctx, key)
+	must(t, err)
+	sent := first.ok(obj{"action": "upload_backup", "backup_id": b, "part_bytes": 5 << 20, "limit_mbit": nil,
+		"urls": srv.Bucket.PartLinks(key, upload, 1, time.Hour)})["result"].(obj)
+	copied, err := srv.Bucket.Finish(ctx, key, upload, []string{sent["parts"].([]any)[0].(string)}, total)
+	must(t, err)
+
+	a := start(t)
+	a.ok(deploy(to, spec(to, a.port+1)))
+	a.ok(obj{"action": "restore_backup", "instance_id": to, "backup_id": b, "revision": 1, "warning_seconds": 0,
+		"download": obj{"url": srv.Bucket.GetLink(copied, time.Hour), "size_bytes": total, "sha256": sent["sha256"], "info": sent["info"]}})
+	sync := func(revision int, list ...obj) obj {
+		return obj{"action": "sync_plugins", "instance_id": to, "revision": revision, "plugins": list, "restart": true, "warning_seconds": 0}
+	}
+	in := func(name, text string) {
+		t.Helper()
+		if got := file(t, to, "/data/plugins/"+name); got != text {
+			t.Errorf("%s contains %q, want %q", name, got, text)
+		}
+	}
+
+	// Removing files is undone, although the control plane never sent them here.
+	a.fails("config_rolled_back", sync(2, jar("Changed.jar", changed, true), jar("bad.jar", store(a, "new"), true)))
+	in("Good.jar", "good")
+	in("Off.jar.disabled", "off")
+
+	a.ok(sync(3, jar("Good.jar", good, false), jar("Off.jar", off, true), jar("Changed.jar", changed, true), jar("New.jar", store(a, "new"), true)))
+	in("Good.jar.disabled", "good")
+	in("Off.jar", "off")
+	in("New.jar", "new")
+	in("Changed.jar", "updated itself\n")
+	// This would write a file that nobody has any more.
+	a.fails("plugin_file_missing", sync(4, jar("Changed.jar", changed, false)))
+}

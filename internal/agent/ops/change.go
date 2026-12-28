@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -138,6 +140,7 @@ func (a *attempt) step(ctx context.Context, p *core.Progress, name string) (stri
 		return a.replaceContainer(ctx)
 	case "start":
 		a.rec.Desired, a.next.Desired = "running", "running"
+		t.Started = true
 		if err := a.save(); err != nil {
 			return "", err
 		}
@@ -227,11 +230,8 @@ func (a *attempt) rollBack(ctx context.Context, cause error) error {
 		return &core.OpError{Code: why.Code, LogTail: why.LogTail,
 			Message: fmt.Sprintf("%s. The %s could not be put back: %v", why.Message, before, err)}
 	}
-	if !t.Start || !t.Stopping {
-		return why // nothing was interrupted, so the reason itself is the answer
-	}
-	if t.Stopping && !t.Stopped {
-		return why // still running with the old settings
+	if !t.Stopped && !t.Started {
+		return why // it still runs, or is still stopped, so the reason itself is the answer
 	}
 	r.Desired = "running"
 	if err := a.store.put(r); err != nil {
@@ -314,7 +314,7 @@ func (o *Ops) undo(ctx context.Context, r Record) (Record, error) {
 // endFailed ends the server that did not pass its health check. It first asks
 // nicely, because the world may already be loaded.
 func (o *Ops) endFailed(ctx context.Context, r Record, t *Trial) error {
-	if !t.Stopped || !t.changed() {
+	if !t.Stopped && !t.Started || !t.changed() {
 		return nil
 	}
 	name := containerName(r.ID)
@@ -522,16 +522,65 @@ func (o *Ops) havePlugins(list []PluginFile) error {
 	return nil
 }
 
+// haveWrites checks that the agent has every plugin file that a request writes.
+func (o *Ops) haveWrites(req volume.Request) error {
+	var list []PluginFile
+	for _, w := range req.Writes {
+		list = append(list, PluginFile{FileName: path.Base(w.Path), SHA256: w.Blob})
+	}
+	return o.havePlugins(list)
+}
+
+// recoverPlugins stores the installed files that the agent does not have, such
+// as those that came with a backup from another host. They are needed to
+// change the list, and to undo that. A file whose content has changed since it
+// was installed is left out.
+func (o *Ops) recoverPlugins(ctx context.Context, r Record, now PluginState) error {
+	var missing []string
+	sums := map[string]string{}
+	for _, p := range now.Files {
+		if _, err := os.Stat(o.pluginPath(p.SHA256)); err != nil {
+			missing = append(missing, p.onDisk())
+			sums[p.onDisk()] = p.SHA256
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	dir := r.Spec.pluginDir()
+	res, err := o.files.Do(ctx, r.volume(), volume.Request{Op: "jars", Dir: dir}, nil)
+	if err != nil {
+		return engineError(err)
+	}
+	var paths []string
+	for _, f := range res.Files {
+		if slices.Contains(missing, f.Path) && f.Size <= maxPlugin {
+			paths = append(paths, dir+"/"+f.Path)
+		}
+	}
+	return engineError(o.files.Each(ctx, r.volume(), paths, func(p string, in io.Reader) error {
+		err := o.keepFile(in, sums[path.Base(p)], maxPlugin)
+		if refused := (*core.RequestError)(nil); errors.As(err, &refused) {
+			return nil // not the file that was installed
+		}
+		return err
+	}))
+}
+
 func (a *attempt) checkPlugins(ctx context.Context) (string, error) {
 	list := a.change.in.Plugins
-	if err := a.havePlugins(list); err != nil {
-		return "", err
-	}
 	now, err := a.store.plugins(a.rec.Spec.VolumeName)
 	if err != nil {
 		return "", err
 	}
-	if _, err := a.pluginRequest(ctx, a.rec, now, PluginState{Files: list}); err != nil {
+	if err := a.recoverPlugins(ctx, a.rec, now); err != nil {
+		return "", err
+	}
+	req, err := a.pluginRequest(ctx, a.rec, now, PluginState{Files: list})
+	if err != nil {
+		return "", err
+	}
+	if err := a.haveWrites(req); err != nil {
 		return "", err
 	}
 	a.rec.Staged = &Staged{Revision: a.change.in.Revision, Plugins: list}
@@ -548,9 +597,6 @@ func (a *attempt) writePlugins(ctx context.Context) error {
 	}
 	a.rec.Trial.Plugins = &before
 	if err := a.save(); err != nil {
-		return err
-	}
-	if err := a.havePlugins(a.rec.Staged.Plugins); err != nil {
 		return err
 	}
 	after := PluginState{Revision: a.rec.Staged.Revision, Files: a.rec.Staged.Plugins}
@@ -623,6 +669,9 @@ func (o *Ops) syncPlugins(ctx context.Context, r Record, want PluginState) error
 			q.SHA256 = "" // not known to be complete
 			both.Files = append(both.Files, q)
 		}
+	}
+	if err := o.haveWrites(req); err != nil {
+		return err
 	}
 	if len(req.Writes)+len(req.Delete) > 0 {
 		if err := o.store.setPlugins(r.Spec.VolumeName, both); err != nil {
