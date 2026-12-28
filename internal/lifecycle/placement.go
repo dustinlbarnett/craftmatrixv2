@@ -3,7 +3,9 @@ package lifecycle
 import (
 	"context"
 	"fmt"
+	"strconv"
 
+	"craftmatrix/internal/hosts"
 	"craftmatrix/internal/platform/db"
 	"craftmatrix/internal/platform/httpapi"
 
@@ -31,13 +33,13 @@ func (s *Service) lockHost(ctx context.Context, tx pgx.Tx, id string) error {
 type hostRoom struct {
 	ID       string
 	Online   bool
-	MemoryMB int // left after the limits of all instances
+	MemoryMB int // left after the limits of all instances and what is reserved
 	DiskMB   int64
 }
 
 // Memory counts the limits of all instances, also of stopped ones, and the
 // larger one if a change is waiting. except is left out.
-const selectRoom = `SELECT h.id, h.status = 'online' AND h.memory_total_mb IS NOT NULL, coalesce(h.memory_total_mb, 0) - coalesce((SELECT sum(m.mb) FROM instances i
+var selectRoom = `SELECT h.id, h.status = 'online' AND h.memory_total_mb IS NOT NULL, coalesce(h.memory_total_mb, 0) - ` + strconv.Itoa(hosts.ReservedMemoryMB) + ` - coalesce((SELECT sum(m.mb) FROM instances i
 		CROSS JOIN LATERAL (SELECT max(memory_mb) AS mb FROM settings_revisions WHERE instance_id = i.id AND state IN ('active', 'pending')) m
 		WHERE i.host_id = h.id AND i.removed_at IS NULL AND i.id IS DISTINCT FROM $1::uuid), 0)::integer, coalesce(h.disk_free_mb, 0)
 	FROM hosts h WHERE h.removed_at IS NULL`
@@ -82,9 +84,9 @@ func (s *Service) checkPlacement(q *httpapi.Request) (any, error) {
 		return nil, err
 	}
 	ctx := q.Context()
-	hosts, err := collect[hostRoom](ctx, s.Pool, selectRoom+` ORDER BY lower(h.name)`, nil)
+	rooms, err := collect[hostRoom](ctx, s.Pool, selectRoom+` ORDER BY lower(h.name)`, nil)
 	list := []obj{}
-	for _, h := range hosts {
+	for _, h := range rooms {
 		p, err := s.problems(ctx, s.Pool, h, in)
 		if err != nil {
 			return nil, err
@@ -111,7 +113,7 @@ func (s *Service) requireRoom(ctx context.Context, tx pgx.Tx, hostID string, n n
 	case "port_used":
 		return errPort(*n.HostPort)
 	case "not_enough_memory":
-		return httpapi.Conflict("insufficient_capacity", fmt.Sprintf("The host has only %d MB of memory left", max(h.MemoryMB, 0)))
+		return httpapi.Conflict("insufficient_capacity", fmt.Sprintf("The host has only %d MB of memory left for servers", max(h.MemoryMB, 0)))
 	}
 	return httpapi.Conflict("insufficient_capacity", "The host does not have enough free disk space")
 }

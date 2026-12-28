@@ -2598,6 +2598,8 @@ export interface components {
                 memory_free_mb: number;
                 /** @description Sum of limits of all instances here, including stopped ones */
                 memory_allocated_mb: number;
+                /** @description Servers cannot get this part of the total. It is for Linux, the container engine and CraftMatrix */
+                memory_reserved_mb: number;
                 /** Format: int64 */
                 disk_total_mb: number;
                 /** Format: int64 */

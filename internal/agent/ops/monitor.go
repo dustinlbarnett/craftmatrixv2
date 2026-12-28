@@ -185,7 +185,7 @@ func (o *Ops) pingAll(ctx context.Context) {
 			if err != nil || !c.State.Running {
 				return
 			}
-			p, err := o.ping(ctx, name)
+			p, err := o.status(ctx, r, c)
 			o.seen.saw(r.ID, c, p, err)
 		})
 	}
@@ -209,8 +209,8 @@ func (o *Ops) pingOutside(ctx context.Context) {
 		for i, b := range list {
 			wg.Go(func() {
 				seen[i].Alias = b.Alias
-				if v, err := pingAddress(ctx, net.JoinHostPort(b.Address, strconv.Itoa(b.Port))); err == nil {
-					seen[i].Online, seen[i].Version = true, &v
+				if a, err := pingAddress(ctx, net.JoinHostPort(b.Address, strconv.Itoa(b.Port)), 5*time.Second); err == nil {
+					seen[i].Online, seen[i].Version = true, &a.version
 				}
 			})
 		}

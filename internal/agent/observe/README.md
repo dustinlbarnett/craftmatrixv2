@@ -16,7 +16,7 @@ It finds containers by the label `craftmatrix.instance`, and talks to the engine
 
 ## How logs are captured
 
-- **Following:** every 2 seconds it looks for containers, follows the running ones, and reads those that have ended to their end.
+- **Following:** every 2 seconds it looks for containers (Docker tells when they change, so it is asked for a list only then, or after 30 seconds), follows the running ones, and reads those that have ended to their end.
 - **After an interruption** it continues where it stopped, without lost or repeated lines. The place is saved together with the lines, so this also holds after a crash of the agent.
 - **Gaps:** if the engine has deleted lines before they were read, the log gets a gap. A pause because of low disk leaves no gap if the engine still has the lines afterwards.
 - **Docker** delivers everything through its API. **Podman's** API leaves out lines each time its log file is full and replaced, so the agent reads that file directly. The agent must run as the user who owns the containers.

@@ -284,6 +284,11 @@ func TestDeployAndControl(t *testing.T) {
 	f.Fails(t, "invalid_request", "POST", "/instances", f.body("a1", f.paper, host, obj{"exposure": "direct"}))
 	f.Fails(t, "wrong_state", "POST", "/instances", f.body("a1", f.velocity, host, nil))
 	f.Fails(t, "insufficient_capacity", "POST", "/instances", f.body("a1", f.paper, host, obj{"memory_mb": 900000}))
+	for mb, fits := range map[int]bool{32768 - 400: true, 32768 - 399: false} { // some is kept for the host itself
+		for _, r := range f.Must(t, "POST", "/placement-checks", obj{"memory_mb": mb})["items"].([]any) {
+			equal(t, fmt.Sprint(mb, " MB fit"), r.(obj)["fits"], any(fits))
+		}
+	}
 	f.Fails(t, "locked_setting", "POST", "/instances", f.body("a1", f.paper, host, obj{"settings": obj{"properties": obj{"online-mode": "false"}}}))
 	f.Fails(t, "port_unavailable", "POST", "/instances", f.body("a1", f.paper, host, direct(25650))) // backend range
 

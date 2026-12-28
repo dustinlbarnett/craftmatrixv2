@@ -140,10 +140,13 @@ func level(used float64, limit, slack int) state {
 }
 
 // window selects the latest minutes of samples, if they are complete and new.
+// The first limit on m.minute says nothing new, but only a limit that does not
+// depend on another table keeps PostgreSQL from reading the whole history.
 const window = ` LEFT JOIN LATERAL (
 		SELECT avg(cpu_avg)::float8 AS cpu, avg(memory_avg_mb)::float8 AS memory FROM metric_samples m,
 			(SELECT max(minute) AS last FROM metric_samples WHERE host_id = h.id AND minute > now() - interval '5 minutes' AND minute <= now()) l
-		WHERE m.host_id = h.id AND m.instance_id IS NOT DISTINCT FROM %s AND m.minute > l.last - $1::int * interval '1 minute' AND m.minute <= l.last
+		WHERE m.host_id = h.id AND m.instance_id IS NOT DISTINCT FROM %s AND m.minute > now() - ($1::int + 5) * interval '1 minute'
+			AND m.minute > l.last - $1::int * interval '1 minute' AND m.minute <= l.last
 		HAVING count(*) >= $1::int - 1 - $1::int / 10) u ON true `
 
 func checkHostUse(ctx context.Context, q db.Querier, set settings) ([]finding, error) {

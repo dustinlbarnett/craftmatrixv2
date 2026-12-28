@@ -58,7 +58,7 @@ export function HostField({ plan, hostId, onHost, only, diskMb }: { plan: Plan; 
       return {
         value: h.id, label: h.name, disabled: !result?.fits,
         description: result && !result.fits ? result.problems.map((p) => problems[p]).join(". ")
-          : c && `${megabytes(c.memory_total_mb - c.memory_allocated_mb)} memory and ${megabytes(c.disk_free_mb)} disk free`,
+          : c && `${megabytes(Math.max(0, c.memory_total_mb - c.memory_reserved_mb - c.memory_allocated_mb))} memory and ${megabytes(c.disk_free_mb)} disk free`,
       };
     })} />
   );
