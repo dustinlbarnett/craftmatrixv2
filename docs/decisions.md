@@ -40,6 +40,7 @@
 - Hosts run Ubuntu LTS, Debian or Rocky Linux.
 - One list of bans and one whitelist cover all servers, and each server can have more entries of its own. The list for all servers wins over an unban in the game, from the next start on. Operators stay per server.
 - Data packs and the resource pack of a server are managed on its **Data and resource packs** page. A server offers one resource pack. Players download it from Modrinth, or from the control plane if it was uploaded or comes from CurseForge.
+- Bedrock servers run Mojang's own server software, with add-ons in their world. Each host downloads it from Mojang after someone has accepted the EULA, so CraftMatrix passes nothing of it on. They have one port of their own and no proxy. Worlds and servers cannot be imported into them yet.
 - CraftMatrix is open source under AGPL-3.0. Everything it passes on is listed with its license in the console.
 
 ## Assumptions to check

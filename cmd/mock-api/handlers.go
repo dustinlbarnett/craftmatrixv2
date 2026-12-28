@@ -143,6 +143,22 @@ func (m *mock) create(q *req, hostID, kind, source string, vol obj) obj {
 			stop(409, "wrong_state", "A proxy needs direct exposure")
 		}
 	}
+	version := tpl["minecraft_version"]
+	if tpl["software"] == "bedrock" {
+		if version == nil {
+			version = newestBedrock
+		}
+		if !direct || source == "imported" {
+			stop(409, "unsupported_software", "A Bedrock server needs direct exposure, and cannot be imported")
+		}
+		if host["agent_outdated"] == true {
+			stop(409, "agent_outdated", "The agent on this host has to be updated before it can run Bedrock servers. Do that on the host's page")
+		}
+		if ops, _ := in["initial_operators"].([]any); len(ops) > 0 {
+			stop(400, "invalid_request", "A Bedrock player has to join once before they can become an operator")
+		}
+		checkBedrock(orDefault(in, "settings", tpl["settings"]).(obj))
+	}
 	join, _ := in["proxy"].(obj)
 	if join != nil && direct {
 		stop(409, "wrong_state", "A server behind a proxy must be proxy_only")
@@ -164,20 +180,22 @@ func (m *mock) create(q *req, hostID, kind, source string, vol obj) obj {
 		}
 	}
 	inst := obj{"id": newID(), "name": in["name"], "kind": tpl["kind"], "software": tpl["software"],
-		"minecraft_version": tpl["minecraft_version"], "host_id": hostID, "template_id": tpl["id"], "volume_id": nil,
+		"minecraft_version": version, "host_id": hostID, "template_id": tpl["id"], "volume_id": nil,
 		"source": source, "state": "creating", "observed_at": nil, "memory_mb": memory,
 		"cpu_limit": orDefault(in, "cpu_limit", tpl["cpu_limit"]), "settings": orDefault(in, "settings", tpl["settings"]),
 		"exposure": in["exposure"], "host_port": port, "proxy_id": nil, "players": nil, "usage": nil, "active_job_id": nil, "created_at": now()}
 	if vol == nil {
 		vol = m.add("volumes", obj{"id": newID(), "host_id": hostID, "label": in["name"], "created_at": now(),
-			"template_id": tpl["id"], "minecraft_version": tpl["minecraft_version"], "size_mb": 850, "delete_after": nil})
+			"template_id": tpl["id"], "minecraft_version": version, "size_mb": 850, "delete_after": nil})
 	}
 	vol["state"], vol["instance_id"], inst["volume_id"] = "attached", inst["id"], vol["id"]
 	checkSettings(inst["settings"].(obj), tpl["kind"], nil)
 	m.add("instances", inst)
 	m.newConfig(inst, nameOf(q.user), tpl["stop_timeout_seconds"])
 	m.players[inst["id"].(string)] = &mocklog.Players{Whitelist: mocklog.Strings(in["initial_whitelist"]), Operators: mocklog.Strings(in["initial_operators"])}
-	if tpl["kind"] == "server" {
+	if tpl["software"] == "bedrock" {
+		m.addons[inst["id"].(string)] = &mocklog.Addons{}
+	} else if tpl["kind"] == "server" {
 		m.shared[inst["id"].(string)] = m.shareAll()
 	}
 	if tpl["kind"] == "proxy" {
@@ -215,7 +233,9 @@ func forwardingMod(software any) any {
 
 func (m *mock) template(in obj) obj {
 	m.find("images", in["image_id"].(string))
-	if in["kind"] == "server" && orDefault(in, "minecraft_version", nil) == nil {
+	if in["software"] == "bedrock" {
+		checkBedrock(orDefault(in, "settings", obj{}).(obj))
+	} else if in["kind"] == "server" && orDefault(in, "minecraft_version", nil) == nil {
 		stop(400, "invalid_request", "Servers need minecraft_version")
 	}
 	if (in["kind"] == "proxy") != (in["software"] == "velocity") {
@@ -585,6 +605,8 @@ func (m *mock) handlers() map[string]handlerFunc {
 		switch {
 		case inst["kind"] != "server":
 			stop(409, "wrong_state", "Only servers have this setting")
+		case inst["software"] == "bedrock" && !direct:
+			stop(409, "unsupported_software", "A Bedrock server cannot be behind a proxy, so players have to reach it directly")
 		case direct && inst["proxy_id"] != nil:
 			stop(409, "already_behind_proxy", "Take the server out from behind its proxy first")
 		case direct && q.in["host_port"] == nil:
@@ -706,6 +728,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 	m.pluginHandlers(h)
 	m.modpackHandlers(h)
 	m.packHandlers(h)
+	m.addonHandlers(h)
 	m.worldHandlers(h)
 	m.updateHandlers(h)
 	m.logHandlers(h)

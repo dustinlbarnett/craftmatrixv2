@@ -174,6 +174,20 @@ The agent runs `rcon-cli` inside the container through the engine's exec call. I
 
 No request mentions RCON. The image creates a random password at each start, and `rcon-cli` finds it inside the container, so the control plane never holds one.
 
+### Bedrock servers
+
+Bedrock servers run Mojang's own program. The host downloads it from Mojang when the server starts. The same actions and steps work, with these differences.
+
+- **Ports.** The game needs one port number for TCP and for UDP, and the same number inside and outside the container. The spec has it once, and the agent publishes both.
+- **Address.** The server tells the games of players where to send their UDP traffic. That is `player_address`, or else the address that the host uses for its own connections. It has to be an IP address.
+- **Health.** The agent asks the server's TCP port for its status.
+- **Commands.** There is no RCON. The agent writes to the server's console with the image's `send-command`, and reads the answer in the log. It uses `list`, `say`, `stop`, `save hold`, `save query`, `save resume`, `allowlist reload` and `permission reload`.
+- **Players.** The agent edits `allowlist.json` and `permissions.json`. The second one needs the number that Microsoft gave a player, so a player can only become an operator after joining once. There are no bans.
+- **Backups.** `save hold` and `save query` list the files of the world with the length that is complete, and only that much is copied. `save resume` always follows.
+- **Not there:** plugins, proxies, imports and replacing the world. The agent refuses them with `invalid_request`.
+
+**Add-ons** are plain requests, like files. `uploadAddon` takes a `.mcaddon`, `.mcpack` or `.zip` file and puts its packs into the world. A pack with an id that the world has already replaces the old one. The running server keeps its files: a change writes new folders and the lists of the world, and the next start deletes what is no longer used. `turnOnBetaApis` changes `level.dat` at the next start, and nothing can turn it off again.
+
 ### Forwarding support by server type
 
 When `forwarding_secret` is set, `write_config` turns account checks off on the server and sets up Velocity modern forwarding. Paper supports it directly. Fabric needs the FabricProxy-Lite mod and Forge needs ProxyCompatibleForge.

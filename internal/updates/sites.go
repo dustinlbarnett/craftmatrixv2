@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"craftmatrix/internal/bedrock"
 	"craftmatrix/internal/lifecycle"
 	"craftmatrix/internal/platform/httpapi"
 
@@ -24,13 +25,14 @@ import (
 )
 
 // Sites are the addresses that are asked. Tests replace them.
-type Sites struct{ Paper, Fabric, Forge, Mojang, Registry string }
+type Sites struct{ Paper, Fabric, Forge, Mojang, Bedrock, Registry string }
 
 var RealSites = Sites{
 	Paper:    "https://fill.papermc.io/v3",
 	Fabric:   "https://meta.fabricmc.net/v2",
 	Forge:    "https://files.minecraftforge.net/net/minecraftforge/forge",
 	Mojang:   "https://piston-meta.mojang.com/mc/game",
+	Bedrock:  "https://net-secondary.web.minecraft-services.net/api/v1.0/download",
 	Registry: "https://ghcr.io",
 }
 
@@ -159,6 +161,8 @@ func siteOf(software string) string {
 		return "Fabric"
 	case "forge":
 		return "Forge"
+	case "bedrock":
+		return "Mojang"
 	}
 	return "PaperMC"
 }
@@ -190,6 +194,13 @@ func (s *sites) releases(ctx context.Context, software, after string) (out []rel
 				add(v, all[v+"-recommended"] != "")
 			}
 		}
+	case "bedrock":
+		// Only the newest one is offered.
+		version, err := s.bedrock(ctx)
+		if err != nil {
+			return nil, err
+		}
+		add(version, true)
 	default:
 		var in struct {
 			Versions []struct {
@@ -241,6 +252,30 @@ func known(site string, err error) error {
 	return err
 }
 
+// bedrock is the version of the server that Mojang offers. Players on phones
+// and consoles get the same one without asking.
+func (s *sites) bedrock(ctx context.Context) (string, error) {
+	var in struct {
+		Result struct {
+			Links []struct {
+				Type string `json:"downloadType"`
+				URL  string `json:"downloadUrl"`
+			} `json:"links"`
+		} `json:"result"`
+	}
+	if err := s.get(ctx, "Mojang", s.Bedrock+"/links", &in); err != nil {
+		return "", known("Mojang", err)
+	}
+	for _, l := range in.Result.Links {
+		if l.Type == "serverBedrockLinux" {
+			if v := bedrock.VersionOf(l.URL); v != "" {
+				return v, nil
+			}
+		}
+	}
+	return "", httpapi.Conflict("source_unavailable", "Mojang does not say which Bedrock server is the newest")
+}
+
 type paperBuild struct {
 	ID      int    `json:"id"`
 	Channel string `json:"channel"`
@@ -288,6 +323,8 @@ func (b build) before(other build) bool {
 // newest returns what a restart would install, and false if nobody knows.
 func (s *sites) newest(ctx context.Context, software, version string) (b build, ok bool, err error) {
 	switch software {
+	case "bedrock":
+		return b, false, nil // it has no builds, only versions
 	case "fabric":
 		var in []release
 		if err := s.get(ctx, "Fabric", s.Fabric+"/versions/loader", &in); err != nil {

@@ -116,7 +116,7 @@ function AddServers({ draft, onAdd, onClose }: { draft: Draft; onAdd: (entries: 
   const hosts = useQuery(queries.hosts());
   const [picked, setPicked] = useState<string[]>([]);
   const here = new Set(draft.entries.map((e) => e.serverId));
-  const free = instances.data?.filter((i) => i.kind === "server" && !here.has(i.id)) ?? [];
+  const free = instances.data?.filter((i) => i.kind === "server" && i.software !== "bedrock" && !here.has(i.id)) ?? [];
   const why = (i: Instance) => {
     if (hosts.data?.find((h) => h.id === i.host_id)?.status !== "online") return "Its host is offline";
     return i.active_job_id ? "Something else is being done with it" : null;

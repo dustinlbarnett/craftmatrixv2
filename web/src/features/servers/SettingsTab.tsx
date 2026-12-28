@@ -70,7 +70,7 @@ function Editor({ view }: { view: Schema["SettingsView"] }) {
           <NumberField label="CPU limit" unit="cores" value={draft.cpu_limit} onChange={(cpu_limit) => setDraft({ ...draft, cpu_limit })} min={0.1} step={0.1} hint="Empty means no limit" optional />
           <NumberField label="Time to stop" unit="seconds" value={draft.stop_timeout_seconds} onChange={(n) => setDraft({ ...draft, stop_timeout_seconds: n ?? 0 })} min={10} max={1800} hint="A stop that takes longer counts as failed" required />
         </FieldRow>
-        <GameFields value={draft.settings} onChange={(settings) => setDraft({ ...draft, settings })} kind={server.kind} deployed />
+        <GameFields value={draft.settings} onChange={(settings) => setDraft({ ...draft, settings })} kind={server.kind} bedrock={server.software === "bedrock"} deployed />
         {server.kind === "server" && <Text tone="muted" size="small">Account checks, ports and the console connection are set by the platform. The server type stays as it was deployed.</Text>}
         {edits.length > 0 && <Notice title="Not saved yet"><ChangeList changes={edits} /></Notice>}
         {save.error && (
@@ -145,7 +145,9 @@ function Version() {
     <Section title="Minecraft version" description="A newer version upgrades the world, after a backup.">
       <Stack>
         <Text strong>{software(server)}</Text>
-        <Text tone="muted" size="small">{`Each restart installs the newest build of ${softwareNames[server.software]} for this version.`}</Text>
+        <Text tone="muted" size="small">{server.software === "bedrock"
+          ? "The games of players update by themselves, and they can only join a server with the same version. So change it soon after a new one is out."
+          : `Each restart installs the newest build of ${softwareNames[server.software]} for this version.`}</Text>
         <FormActions><Button onClick={() => setAsk(true)} disabled={server.active_job_id !== null}>Change version</Button></FormActions>
       </Stack>
       {ask && <VersionDialog instance={server} onClose={() => setAsk(false)} />}
@@ -155,8 +157,9 @@ function Version() {
 
 function Access() {
   const server = useServer();
+  const bedrock = server.software === "bedrock";
   const [exposure, setExposure] = useState(server.exposure);
-  const [port, setPort] = useState<number | null>(server.host_port ?? 25565);
+  const [port, setPort] = useState<number | null>(server.host_port ?? (bedrock ? 19132 : 25565));
   const [ask, setAsk] = useState(false);
   const same = exposure === server.exposure && (exposure === "proxy_only" || port === server.host_port);
   const run = useAction(() => call(api.PUT("/instances/{id}/exposure", { ...at(server.id), body: { exposure, host_port: exposure === "direct" ? port : null, confirm_restarts: true } })), {
@@ -166,7 +169,7 @@ function Access() {
     <Section title="How players join">
       <Form onSubmit={() => setAsk(true)}>
         {server.proxy_id && <Notice>This server is behind a proxy. <TextLink to={`/servers/${server.proxy_id}/proxy`}>Take it out there</TextLink> before you give it its own port.</Notice>}
-        <AccessFields exposure={exposure} onExposure={setExposure} port={port} onPort={setPort} directDisabled={server.proxy_id !== null} />
+        <AccessFields exposure={exposure} onExposure={setExposure} port={port} onPort={setPort} directDisabled={server.proxy_id !== null} bedrock={bedrock} />
         <FormActions><Button submit disabled={same || server.active_job_id !== null}>Change</Button></FormActions>
       </Form>
       {ask && (
@@ -177,9 +180,12 @@ function Access() {
   );
 }
 
-export function AccessFields({ exposure, onExposure, port, onPort, directDisabled, proxy }: {
-  exposure: Schema["Exposure"]; onExposure: (e: Schema["Exposure"]) => void; port: number | null; onPort: (n: number | null) => void; directDisabled?: boolean; proxy?: boolean;
+export function AccessFields({ exposure, onExposure, port, onPort, directDisabled, proxy, bedrock }: {
+  exposure: Schema["Exposure"]; onExposure: (e: Schema["Exposure"]) => void; port: number | null; onPort: (n: number | null) => void; directDisabled?: boolean; proxy?: boolean; /** It cannot be behind a proxy. */ bedrock?: boolean;
 }) {
+  if (bedrock) {
+    return <NumberField label="Port" value={port} onChange={onPort} min={1024} max={65535} hint="Minecraft on phones, consoles and Windows uses 19132 unless players type another port. Open it for TCP and UDP in your router" required />;
+  }
   return (
     <>
       <ChoiceField label="Access" value={exposure} onChange={onExposure} options={[

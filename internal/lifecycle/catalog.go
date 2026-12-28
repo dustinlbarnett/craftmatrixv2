@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"craftmatrix/internal/bedrock"
 	"craftmatrix/internal/identity/audit"
 	"craftmatrix/internal/platform/db"
 	"craftmatrix/internal/platform/httpapi"
@@ -115,9 +116,14 @@ func bindTemplate(ctx context.Context, q *httpapi.Request, tx pgx.Tx) (template,
 	if (in.Kind == "proxy") != (in.Software == "velocity") {
 		return in, httpapi.Invalid("Velocity is a proxy, and the other types are servers")
 	}
-	if in.Kind == "proxy" {
+	switch {
+	case in.Kind == "proxy":
 		in.Version = nil // Velocity supports many versions at once
-	} else {
+	case in.Software == "bedrock":
+		if in.Version != nil && !bedrock.IsVersion(*in.Version) {
+			return in, httpapi.Invalid("Write the complete Bedrock version, such as 1.26.71.1, or leave it out to always deploy the newest")
+		}
+	default:
 		if in.Version == nil {
 			return in, httpapi.Invalid("A server template needs a Minecraft version")
 		}
@@ -128,7 +134,7 @@ func bindTemplate(ctx context.Context, q *httpapi.Request, tx pgx.Tx) (template,
 			return in, httpapi.Conflict("unsupported_software", "The oldest supported Minecraft version for this server type is "+oldest[in.Software])
 		}
 	}
-	if err := checkSettings(in.Kind, in.Settings, nil); err != nil {
+	if err := checkSettings(in.Kind, in.Software, in.Settings, nil); err != nil {
 		return in, err
 	}
 	img, err := one[image](ctx, tx, "image", `SELECT id, reference, kind FROM approved_images WHERE id = $1 FOR SHARE`, in.ImageID)
@@ -137,6 +143,9 @@ func bindTemplate(ctx context.Context, q *httpapi.Request, tx pgx.Tx) (template,
 	}
 	if img.Kind != in.Kind {
 		return in, httpapi.Invalid("This image is approved for the other kind of template")
+	}
+	if in.Software == "bedrock" && javaTag.MatchString(img.Reference) || in.Kind == "server" && in.Software != "bedrock" && strings.Contains(img.Reference, "minecraft-bedrock-server") {
+		return in, httpapi.Invalid("Bedrock and Java servers need different images. The one for Bedrock is " + bedrockImage)
 	}
 	return in, nil
 }
@@ -228,6 +237,7 @@ func (s *Service) addFirstTemplates(ctx context.Context) error {
 			memory                      int
 		}{
 			{"docker.io/itzg/minecraft-server:java25", "server", "Paper 26.3", "paper", new("26.3"), 4096},
+			{bedrockImage, "server", "Bedrock", "bedrock", nil, bedrockMemoryMB},
 			{"docker.io/itzg/mc-proxy:java25", "proxy", "Velocity", "velocity", nil, 512},
 		} {
 			if _, err := tx.Exec(ctx, `WITH i AS (INSERT INTO approved_images (reference, kind) VALUES ($1, $2) RETURNING id)

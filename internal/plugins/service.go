@@ -300,6 +300,9 @@ func getServer(ctx context.Context, q db.Querier, id string) (server, error) {
 	if err == nil && x.VolumeID == nil {
 		err = httpapi.Conflict("wrong_state", x.Name+" was removed")
 	}
+	if err == nil && x.Software == "bedrock" {
+		err = httpapi.Conflict("wrong_state", x.Name+" is a Bedrock server, which has add-ons instead")
+	}
 	return x, err
 }
 

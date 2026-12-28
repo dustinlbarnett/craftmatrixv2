@@ -57,11 +57,14 @@ func newStandIn(t *testing.T) *standIn {
 		"/forge/promotions_slim.json":                           `{"promos":{"1.21.4-latest":"54.1.6","1.21.4-recommended":"54.1.3","1.21.10-latest":"60.1.0","1.21.11-latest":"61.0.8","1.21.10-recommended":"60.1.0"}}`,
 		"/mojang/version_manifest_v2.json":                      `{"versions":[{"id":"26.3.1","url":"` + x.URL + `/mojang/26.3.1.json"},{"id":"1.8","url":"` + x.URL + `/mojang/1.8.json"}]}`,
 		"/mojang/26.3.1.json":                                   `{"javaVersion":{"majorVersion":25}}`,
-		"/mojang/1.8.json":                                      `{}`,
-		"/ghcr/token":                                           `{"token":"open"}`,
-		"/ghcr/v2/" + ownImage + "/manifests/latest":            `{"manifests":[{"digest":"sha256:other","platform":{"os":"unknown"}},{"digest":"sha256:one","platform":{"os":"linux"}}]}`,
-		"/ghcr/v2/" + ownImage + "/manifests/sha256:one":        `{"config":{"digest":"sha256:config"}}`,
-		"/ghcr/v2/" + ownImage + "/blobs/sha256:config":         `{"config":{"Labels":{"org.opencontainers.image.version":"0.1.0-dev.110"}}}`,
+		"/bedrock/links": `{"result":{"links":[{"downloadType":"serverBedrockWindows","downloadUrl":"https://www.minecraft.net/bedrockdedicatedserver/bin-win/bedrock-server-1.26.71.1.zip"},
+			{"downloadType":"serverBedrockLinux","downloadUrl":"https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-1.26.71.1.zip"},
+			{"downloadType":"serverBedrockPreviewLinux","downloadUrl":"https://www.minecraft.net/bedrockdedicatedserver/bin-linux-preview/bedrock-server-1.26.80.20.zip"}]}}`,
+		"/mojang/1.8.json": `{}`,
+		"/ghcr/token":      `{"token":"open"}`,
+		"/ghcr/v2/" + ownImage + "/manifests/latest":     `{"manifests":[{"digest":"sha256:other","platform":{"os":"unknown"}},{"digest":"sha256:one","platform":{"os":"linux"}}]}`,
+		"/ghcr/v2/" + ownImage + "/manifests/sha256:one": `{"config":{"digest":"sha256:config"}}`,
+		"/ghcr/v2/" + ownImage + "/blobs/sha256:config":  `{"config":{"Labels":{"org.opencontainers.image.version":"0.1.0-dev.110"}}}`,
 	}
 	return x
 }
@@ -88,7 +91,7 @@ func (x *standIn) set(path, answer string) {
 }
 
 func (x *standIn) sites() Sites {
-	return Sites{Paper: x.URL + "/paper", Fabric: x.URL + "/fabric", Forge: x.URL + "/forge", Mojang: x.URL + "/mojang", Registry: x.URL + "/ghcr"}
+	return Sites{Paper: x.URL + "/paper", Fabric: x.URL + "/fabric", Forge: x.URL + "/forge", Mojang: x.URL + "/mojang", Bedrock: x.URL + "/bedrock", Registry: x.URL + "/ghcr"}
 }
 
 func show(t *testing.T, v any, err error) string {
@@ -119,6 +122,8 @@ func TestSites(t *testing.T) {
 		{"fabric", "1.21.4", "[{26.4.1 true}]", "loader 0.20.1"},
 		{"forge", "1.21.4", "[{1.21.11 false} {1.21.10 true}]", "54.1.3"},
 		{"velocity", "", "[{4.4.1 true} {4.4.0 true}]", "4.4.1 build 1"},
+		{"bedrock", "1.26.60.3", "[{1.26.71.1 true}]", ""},
+		{"bedrock", "1.26.71.1", "[]", ""},
 	} {
 		all, err := s.releases(ctx, c.software, c.after)
 		check(t, c.software+" releases", show(t, all, err), c.releases)
@@ -264,11 +269,13 @@ func TestUpdates(t *testing.T) {
 		})
 	}
 	var lobby string
-	hoststest.Eventually(t, "first templates", func() bool { return len(c.Must(t, "GET", "/templates", nil)["items"].([]any)) == 2 })
+	hoststest.Eventually(t, "first templates", func() bool { return len(c.Must(t, "GET", "/templates", nil)["items"].([]any)) == 3 })
 	for _, x := range c.Must(t, "GET", "/templates", nil)["items"].([]any) {
 		body := obj{"name": "lobby", "template_id": x.(obj)["id"], "host_id": host, "exposure": "proxy_only", "eula_accepted": true, "memory_mb": 1024}
 		if x.(obj)["kind"] == "proxy" {
 			body["name"], body["exposure"], body["host_port"] = "proxy", "direct", 25565
+		} else if x.(obj)["software"] == "bedrock" { // it has the newest version, and nothing else to update
+			body["name"], body["exposure"], body["host_port"] = "pocket", "direct", 19132
 		}
 		out := c.Must(t, "POST", "/instances", body)
 		ended(out["job"])

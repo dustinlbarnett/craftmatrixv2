@@ -120,9 +120,14 @@ func (s *Service) deployInstance(q *httpapi.Request) (any, error) {
 	if err := q.Bind(&in); err != nil {
 		return nil, err
 	}
+	// Asked before the transaction, because it can take a while.
+	newest, err := s.newestFor(q.Context(), in.TemplateID)
+	if err != nil {
+		return nil, err
+	}
 	var out Accepted
-	err := s.write(q.Context(), func(tx pgx.Tx) (err error) {
-		out, err = s.create(q, tx, creation{CreateBody: in.CreateBody, hostID: in.HostID, source: "new", volumeID: in.VolumeID,
+	err = s.write(q.Context(), func(tx pgx.Tx) (err error) {
+		out, err = s.create(q, tx, creation{newest: newest, CreateBody: in.CreateBody, hostID: in.HostID, source: "new", volumeID: in.VolumeID,
 			params: params{Whitelist: in.Whitelist, Operators: in.Operators}})
 		return err
 	})
@@ -160,6 +165,7 @@ func (s *Service) CreateImported(q *httpapi.Request, tx pgx.Tx, in ImportedInsta
 type creation struct {
 	CreateBody
 	template *template // instead of TemplateID
+	newest   *string   // the version for a template that leaves it open
 	hostID   string
 	source   string // new or imported
 	volumeID *string
@@ -176,6 +182,16 @@ func (s *Service) create(q *httpapi.Request, tx pgx.Tx, in creation) (out Accept
 		t = *in.template
 	} else if t, err = getTemplate(ctx, tx, in.TemplateID); err != nil {
 		return out, err
+	}
+	if t.Software == "bedrock" {
+		if err := t.checkBedrock(in); err != nil {
+			return out, err
+		}
+	}
+	for _, name := range slices.Concat(in.params.Whitelist, in.params.Operators) {
+		if err := checkPlayer(t.Software, playerChange{Name: name}); err != nil {
+			return out, err
+		}
 	}
 	p := in.params
 	if in.Proxy != nil {
@@ -209,7 +225,7 @@ func (s *Service) create(q *httpapi.Request, tx pgx.Tx, in creation) (out Accept
 	if in.Settings != nil {
 		config.Settings = *in.Settings
 	}
-	if err := checkSettings(t.Kind, config.Settings, nil); err != nil {
+	if err := checkSettings(t.Kind, t.Software, config.Settings, nil); err != nil {
 		return out, err
 	}
 
@@ -223,6 +239,11 @@ func (s *Service) create(q *httpapi.Request, tx pgx.Tx, in creation) (out Accept
 	}
 	if err := s.lockHost(ctx, tx, in.hostID); err != nil {
 		return out, err
+	}
+	if t.Software == "bedrock" {
+		if err := s.requireAgent(ctx, tx, in.hostID); err != nil {
+			return out, err
+		}
 	}
 	if err := s.requireRoom(ctx, tx, in.hostID, need{MemoryMB: config.MemoryMB, HostPort: in.HostPort, DiskMB: in.diskMB}); err != nil {
 		return out, err

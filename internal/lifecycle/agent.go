@@ -271,6 +271,10 @@ func (s *Service) spec(ctx context.Context, q db.Querier, id string, revision in
 	if err != nil {
 		return nil, err
 	}
+	if x.Software == "bedrock" && x.Settings.PlayerAddress == nil {
+		x.Settings.PlayerAddress, err = playerAddress(ctx, q, hostID)
+		return &x, err
+	}
 	if proxy == nil {
 		return &x, nil
 	}

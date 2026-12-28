@@ -23,6 +23,7 @@ go news.Run(ctx)
 | A build is newer for the same version of Minecraft | The next start or restart installs it, because the image always does that. There is no separate update job |
 | A server was made from a modpack | Neither a build nor a version is reported, because the pack fixes both |
 | A version of Minecraft only has test builds | It can be chosen, but is never reported as an update |
+| A Bedrock server | Only its version is compared. Mojang offers one version at a time, and there are no builds |
 | A site or host does not answer | What was known stays, and the page names the site. A failed check never looks like "up to date" |
 | The control plane | The version in the label of the newest published image is compared. Builds without a version are never reported |
 
@@ -36,6 +37,7 @@ Changing the version itself belongs to M3, in `internal/lifecycle/versions.go`.
 | `meta.fabricmc.net` | Fabric |
 | `files.minecraftforge.net` | Forge |
 | `piston-meta.mojang.com` | The Java version that a version of Minecraft needs |
+| `net-secondary.web.minecraft-services.net` | The newest version of Bedrock servers |
 | `ghcr.io`, which redirects to `pkg-containers.githubusercontent.com` | The version of CraftMatrix |
 
 Answers are kept for 10 minutes. The sites learn nothing about the servers except which versions are asked for.

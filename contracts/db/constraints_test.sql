@@ -38,6 +38,9 @@ SELECT pg_temp.must_fail('port used twice on a host', $$INSERT INTO instance_por
 SELECT pg_temp.must_fail('port row on the wrong host', $$INSERT INTO instance_ports VALUES ('00000000-0000-4000-8000-000000000043', '00000000-0000-4000-8000-00000000000b', 'game', 25565, 25565, 'tcp', 'public')$$);
 SELECT pg_temp.must_fail('server without the EULA', $$UPDATE instances SET eula_accepted_at = NULL WHERE name = 's1'$$);
 SELECT pg_temp.must_fail('vanilla template', $$UPDATE templates SET software = 'vanilla' WHERE name = 'fabric'$$);
+SELECT pg_temp.must_fail('Java template without a version', $$UPDATE templates SET minecraft_version = NULL WHERE name = 'fabric'$$);
+INSERT INTO templates (name, kind, software, image_id, memory_mb) VALUES ('bedrock', 'server', 'bedrock', '00000000-0000-4000-8000-000000000011', 2048);
+SELECT pg_temp.must_fail('Bedrock proxy', $$UPDATE templates SET kind = 'proxy', image_id = '00000000-0000-4000-8000-000000000012' WHERE name = 'bedrock'$$);
 SELECT pg_temp.must_fail('proxy image on a server template', $$UPDATE templates SET image_id = '00000000-0000-4000-8000-000000000012' WHERE name = 'fabric'$$);
 SELECT pg_temp.must_fail('schedule with two targets or none', $$INSERT INTO schedules (name, cron, timezone, next_run_at) VALUES ('x', '0 4 * * *', 'UTC', now())$$);
 SELECT pg_temp.must_fail('pending deletion without a date', $$UPDATE volumes SET state = 'pending_deletion' WHERE label = 'v5'$$);

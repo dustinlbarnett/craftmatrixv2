@@ -86,7 +86,9 @@ func TestImport(t *testing.T) {
 	templates := map[any]any{}
 	hoststest.Eventually(t, "templates", func() bool {
 		for _, x := range c.Must(t, "GET", "/templates", nil)["items"].([]any) {
-			templates[x.(obj)["kind"]] = x.(obj)["id"]
+			if x.(obj)["software"] != "bedrock" {
+				templates[x.(obj)["kind"]] = x.(obj)["id"]
+			}
 		}
 		return len(templates) == 2
 	})

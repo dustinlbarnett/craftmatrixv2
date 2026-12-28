@@ -14,6 +14,7 @@ const names: Record<Exclude<keyof Settings, "properties">, string> = {
   whitelist_enabled: "Whitelist",
   seed: "World seed",
   view_distance: "View distance",
+  player_address: "Address for players",
 };
 
 export type Change = { name: string; from: string; to: string };
@@ -51,6 +52,22 @@ export function whyLocked(name: string, deployed: boolean): string | null {
   if (name === "level-seed") return deployed ? "The seed cannot change after deployment." : "Use the world seed field above.";
   if (deployed && newWorldOnly.includes(name)) return "This only affects new worlds.";
   return null;
+}
+
+const bedrockOwn = ["server-name", "max-players", "difficulty", "gamemode", "allow-list", "view-distance", "level-seed"];
+
+/** The same for a Bedrock server, whose entries have other names. */
+export function whyLockedBedrock(name: string, deployed: boolean): string | null {
+  if (bedrockOwn.includes(name)) return "This has its own field above.";
+  if (["online-mode", "server-port", "server-portv6", "level-name", "enable-lan-visibility", "transport-layer"].includes(name)) return "The platform sets this itself.";
+  return deployed && name === "level-type" ? "This only affects new worlds." : null;
+}
+
+/** Leaves out what the other kind of server has. */
+export function fittingSettings(settings: Settings, bedrock: boolean): Settings {
+  const { pvp, hardcore, player_address, ...rest } = settings;
+  if (!bedrock) return { ...rest, pvp, hardcore };
+  return { ...rest, player_address, gamemode: rest.gamemode === "spectator" ? undefined : rest.gamemode };
 }
 
 /** Leaves out empty fields, so that the server's own defaults apply. */

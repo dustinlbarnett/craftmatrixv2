@@ -11,13 +11,14 @@ import (
 
 	"craftmatrix/internal/agent/core"
 	"craftmatrix/internal/agent/ops/engine"
+	"craftmatrix/internal/bedrock"
 )
 
 // Spec is the complete wanted state of one container, as in InstanceSpec.
 type Spec struct {
 	Name             string   `json:"name"`
 	Kind             string   `json:"kind"`     // server or proxy
-	Software         string   `json:"software"` // paper, fabric, forge or velocity
+	Software         string   `json:"software"` // paper, fabric, forge, bedrock or velocity
 	MinecraftVersion *string  `json:"minecraft_version"`
 	Image            string   `json:"image"`
 	MemoryMB         int      `json:"memory_mb"`
@@ -56,6 +57,8 @@ type Settings struct {
 	Seed             *string           `json:"seed,omitempty"`
 	ViewDistance     *int              `json:"view_distance,omitempty"`
 	Properties       map[string]string `json:"properties,omitempty"`
+	// PlayerAddress is what a Bedrock server tells players to connect to.
+	PlayerAddress *string `json:"player_address,omitempty"`
 }
 
 func (s Spec) proxy() bool { return s.Kind == "proxy" }
@@ -134,6 +137,16 @@ var lockedProperties = []string{"online-mode", "server-ip", "server-port", "enab
 	// These have a field of their own.
 	"motd", "max-players", "difficulty", "gamemode", "pvp", "hardcore", "white-list", "enforce-whitelist", "level-seed", "view-distance"}
 
+// javaName is stricter than the contract, because names become part of commands.
+var javaName = regexp.MustCompile(`^[A-Za-z0-9_]{3,16}$`)
+
+func (s Spec) checkName(name string) error {
+	if s.bedrock() && bedrock.IsGamertag(name) || !s.bedrock() && javaName.MatchString(name) {
+		return nil
+	}
+	return core.Refusef(400, "invalid_request", "%q is not the name of a player", name)
+}
+
 var lockedPrefixes = []string{"rcon.", "query.", "enable-query", "management-server-"}
 
 // newWorldOnly cannot change once the world exists.
@@ -180,6 +193,12 @@ func (s Spec) validate() error {
 			return bad("motd and seed must be one line")
 		}
 	}
+	if s.bedrock() {
+		return s.validateBedrock()
+	}
+	if s.Settings.PlayerAddress != nil {
+		return bad("only a Bedrock server has a player_address")
+	}
 	for k, v := range s.Settings.Properties {
 		name := strings.ToLower(k)
 		if !propertyRE.MatchString(k) || strings.ContainsAny(v, "\r\n\x00") {
@@ -222,6 +241,9 @@ func heap(memoryMB int) int {
 // env turns the spec into the variables that the image understands. The image
 // writes them to server.properties at each start and leaves other entries alone.
 func (s Spec) env() []string {
+	if s.bedrock() {
+		return s.bedrockEnv()
+	}
 	mem := fmt.Sprintf("MEMORY=%dM", heap(s.MemoryMB))
 	if s.proxy() {
 		// A proxy starts small and takes more only when it needs it.

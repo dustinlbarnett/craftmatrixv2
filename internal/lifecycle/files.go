@@ -90,6 +90,8 @@ func agentError(err error) error {
 		return httpapi.Conflict("instance_busy", "Another job is running")
 	case "invalid_request":
 		return httpapi.Invalid(e.Message)
+	case "archive_invalid":
+		return httpapi.Conflict("archive_invalid", e.Message)
 	}
 	return err
 }
@@ -116,6 +118,14 @@ func (s *Service) changePlayers(q *httpapi.Request) (any, error) {
 	return s.startJob(q, func(tx pgx.Tx, i instance) (n jobs.NewJob, err error) {
 		if i.Kind != "server" || i.State != "running" {
 			return n, httpapi.Conflict("wrong_state", "The player lists can only be changed while the server is running")
+		}
+		for _, c := range in.Changes {
+			if err := checkPlayer(i.Software, c); err != nil {
+				return n, err
+			}
+		}
+		if i.Software == "bedrock" { // the shared lists have Java players
+			return jobs.NewJob{Type: "manage_players", Params: params{Changes: in.Changes}}, nil
 		}
 		if err := refuseShared(q.Context(), tx, in.Changes); err != nil {
 			return n, err

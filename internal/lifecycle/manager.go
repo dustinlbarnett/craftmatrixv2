@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"mime"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"craftmatrix/internal/hosts/agentapi"
 	"craftmatrix/internal/identity/audit"
 	"craftmatrix/internal/platform/httpapi"
 )
@@ -123,6 +125,98 @@ func (s *Service) downloadFile(q *httpapi.Request) error {
 		panic(http.ErrAbortHandler)
 	}
 	return nil
+}
+
+// maxAddon is the largest add-on. The packs are sent to every player, so a
+// larger one would not be usable.
+const maxAddon = 250 << 20
+
+func (s *Service) listAddons(q *httpapi.Request) (any, error) {
+	i, c, err := s.bedrockAgent(q)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(q.Context(), readTimeout)
+	defer cancel()
+	var out json.RawMessage
+	err = c.Call(ctx, "GET", "/instances/"+i.ID+"/addons", nil, &out)
+	return out, agentError(err)
+}
+
+// bedrockAgent is agentOf for a server that has add-ons.
+func (s *Service) bedrockAgent(q *httpapi.Request) (instance, *agentapi.Client, error) {
+	i, err := getInstance(q.Context(), s.Pool, q.ID())
+	if err == nil && i.Software != "bedrock" {
+		err = httpapi.Conflict("wrong_state", "Only Bedrock servers have add-ons")
+	}
+	if err != nil {
+		return i, nil, err
+	}
+	c, err := s.client(q.Context(), i.HostID)
+	return i, c, err
+}
+
+// uploadAddon streams the body to the host, which reads the packs in it.
+func (s *Service) uploadAddon(q *httpapi.Request) (any, error) {
+	switch {
+	case q.ContentLength <= 0:
+		return nil, httpapi.Invalid("The file is empty, or its length is missing")
+	case q.ContentLength > maxAddon:
+		return nil, httpapi.Fail(http.StatusRequestEntityTooLarge, "too_large", "An add-on may have at most 250 MB")
+	}
+	i, c, err := s.bedrockAgent(q)
+	if err != nil {
+		return nil, err
+	}
+	name := *q.Query("file_name")
+	to := url.Values{"file_name": {name}, "size_bytes": {strconv.FormatInt(q.ContentLength, 10)}}
+	res, err := c.Send(q.Context(), "POST", "/instances/"+i.ID+"/addons?"+to.Encode(), httpapi.NewPatient(q, quiet),
+		http.Header{"Content-Type": {"application/octet-stream"}, "Expect": {"100-continue"}})
+	if err != nil {
+		return nil, agentError(err)
+	}
+	defer res.Body.Close()
+	var out json.RawMessage
+	if err := json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&out); err != nil {
+		return nil, agentError(err)
+	}
+	return out, audit.By(q, audit.Succeeded).On("instance", i.ID, i.Name).With("file_name", name).With("size_bytes", q.ContentLength).
+		Write(context.WithoutCancel(q.Context()), s.Pool)
+}
+
+// changeAddons makes a change on the host and records it.
+func (s *Service) changeAddons(q *httpapi.Request, method, path string, body any, detail func(audit.Event) audit.Event) (any, error) {
+	i, c, err := s.bedrockAgent(q)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(q.Context(), time.Minute)
+	defer cancel()
+	var out json.RawMessage
+	if err := c.Call(ctx, method, "/instances/"+i.ID+path, body, &out); err != nil {
+		return nil, agentError(err)
+	}
+	return out, detail(audit.By(q, audit.Succeeded).On("instance", i.ID, i.Name)).Write(context.WithoutCancel(q.Context()), s.Pool)
+}
+
+func (s *Service) updateAddon(q *httpapi.Request) (any, error) {
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := q.Bind(&in); err != nil {
+		return nil, err
+	}
+	id := q.PathValue("addon_id")
+	return s.changeAddons(q, "PUT", "/addons/"+url.PathEscape(id), in, func(e audit.Event) audit.Event { return e.With("addon_id", id).With("enabled", in.Enabled) })
+}
+
+func (s *Service) removeAddon(q *httpapi.Request) (any, error) {
+	id := q.PathValue("addon_id")
+	return s.changeAddons(q, "DELETE", "/addons/"+url.PathEscape(id), nil, func(e audit.Event) audit.Event { return e.With("addon_id", id) })
+}
+
+func (s *Service) turnOnBetaAPIs(q *httpapi.Request) (any, error) {
+	return s.changeAddons(q, "POST", "/beta-apis", nil, func(e audit.Event) audit.Event { return e })
 }
 
 // uploadFile streams the body to the host. Nothing is kept here.

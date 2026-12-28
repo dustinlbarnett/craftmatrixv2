@@ -145,6 +145,11 @@ func (a *attempt) step(ctx context.Context, p *core.Progress, name string) (stri
 		if err := a.save(); err != nil {
 			return "", err
 		}
+		if a.next.Spec.bedrock() {
+			if err := a.finishAddons(ctx, a.rec); err != nil {
+				return "", engineError(err)
+			}
+		}
 		return "", a.startContainer(ctx, a.rec.ID)
 	case "health_check":
 		if err := a.waitHealthy(ctx, a.rec, func(s string) { p.Note(name, s) }); err != nil {

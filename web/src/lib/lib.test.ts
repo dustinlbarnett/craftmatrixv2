@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { nearest, runs, ticks } from "./chart";
 import { fromCron, sayRhythm, toCron } from "./cron";
 import { ago, bytes, count, duration, megabytes, ofMegabytes } from "./format";
-import { changesBetween, tidy, whyLocked } from "./settings";
+import { changesBetween, fittingSettings, tidy, whyLocked, whyLockedBedrock } from "./settings";
 import { compareVersions, worldFit } from "./version";
 
 describe("format", () => {
@@ -98,4 +98,17 @@ test("compares Minecraft versions by number", () => {
   expect(worldFit("1.21.4", "1.20.4")).toBe("downgrade");
   expect(worldFit(null, "1.21.4")).toBe("unknown");
   expect(worldFit("24w14a", "1.21.4")).toBe("unknown");
+});
+
+describe("settings of a Bedrock server", () => {
+  test("have other names", () => {
+    expect(whyLockedBedrock("allow-list", false)).toMatch(/own field/);
+    expect(whyLockedBedrock("online-mode", false)).toMatch(/platform/);
+    expect(whyLockedBedrock("level-type", true)).toMatch(/new worlds/);
+    expect(whyLockedBedrock("allow-cheats", true)).toBeNull();
+  });
+  test("leave out what only the other game has", () => {
+    expect(tidy(fittingSettings({ pvp: true, hardcore: false, gamemode: "spectator", motd: "Hi" }, true))).toEqual({ motd: "Hi" });
+    expect(tidy(fittingSettings({ pvp: true, player_address: "203.0.113.7" }, false))).toEqual({ pvp: true });
+  });
 });

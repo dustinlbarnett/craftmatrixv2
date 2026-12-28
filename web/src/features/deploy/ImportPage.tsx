@@ -227,7 +227,7 @@ function ReplaceWorld({ item, world }: { item: Import; world: World }) {
   const [seconds, setSeconds] = useState<number | null>(30);
   const [message, setMessage] = useState("");
   const [asking, setAsking] = useState(false);
-  const targets = instances.data?.filter((i) => i.kind === "server" && i.host_id === item.host_id) ?? [];
+  const targets = instances.data?.filter((i) => i.kind === "server" && i.software !== "bedrock" && i.host_id === item.host_id) ?? [];
   const target = targets.find((i) => i.id === picked);
   const fit = worldFit(world.minecraft_version, target?.minecraft_version);
   const run = useAction((into: Schema["Instance"]) => call(api.POST("/imports/{id}/replace-world", {
@@ -316,7 +316,7 @@ function NewServer({ item, used }: { item: Import; used?: World }) {
   return (
       <Section title={kind === "proxy" ? "The new proxy" : "The new server"}>
         <Form onSubmit={guard(() => deploy.mutate())}>
-          <TemplateFields {...fields} kind={kind} own={own} />
+          <TemplateFields {...fields} fits={(t) => t.kind === kind && t.software !== "bedrock"} own={own} />
           {template && (
             <>
               <WorldVersion {...fields} world={used && (used.minecraft_version ?? null)} template={template} />

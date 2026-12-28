@@ -13,7 +13,14 @@ import (
 type fakeVersions struct{ silent bool }
 
 func (v *fakeVersions) Has(_ context.Context, software, version string) (bool, error) {
-	return slices.Contains([]string{"26.3", "26.4.1", "26.5"}, version), nil
+	return slices.Contains([]string{"26.3", "26.4.1", "26.5", "1.26.71.1"}, version), nil
+}
+
+func (v *fakeVersions) Newest(context.Context) (string, error) {
+	if v.silent {
+		return "", httpapi.Conflict("source_unavailable", "Mojang does not answer")
+	}
+	return "1.26.71.1", nil
 }
 
 func (v *fakeVersions) Java(_ context.Context, version string) (int, error) {

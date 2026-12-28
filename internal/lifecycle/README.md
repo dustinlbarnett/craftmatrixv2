@@ -1,6 +1,6 @@
 # Lifecycle orchestration (M3)
 
-Decides what servers and proxies should look like, and starts the jobs that make it so: templates, placement checks, deploy, start, stop, restart, remove, data volumes, settings, players, files, versions, groups, schedules, backups, and which servers are behind which proxy.
+Decides what servers and proxies should look like, and starts the jobs that make it so: templates, placement checks, deploy, start, stop, restart, remove, data volumes, settings, players, files, versions, groups, schedules, backups, add-ons, and which servers are behind which proxy.
 
 Owns `approved_images`, `templates`, `instances`, `instance_ports`, `volumes`, `settings_revisions`, `proxy_configs`, `proxy_backends`, `groups`, `group_members`, `schedules`, `schedule_runs`, `backups`, `backup_storage`, `shared_players` and `shared_player_syncs`. M2 writes the observed state and the players of an instance.
 
@@ -63,13 +63,15 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 
 **Proxy assignment** changes the database at once and sends one batch: old proxies first, then servers that join, then the proxy, then servers that leave. The setup from before is stored in the batch. If a job fails, that setup returns to the database and is sent again to everything the batch touched, in reverse order and with unreachable hosts last. The revision still goes up, so that an old browser tab cannot save over it.
 
-**Bedrock players** (`bedrock.go`) join through Geyser and Floodgate on a proxy. The change stores the port, the address and enough memory at once, and sends one batch: the plugin list of M9, then the new settings with the restart. If a job fails, all of that goes back.
+**Bedrock players** (`geyser.go`) join through Geyser and Floodgate on a proxy. The change stores the port, the address and enough memory at once, and sends one batch: the plugin list of M9, then the new settings with the restart. If a job fails, all of that goes back.
 
 **Placement** counts the memory limits of all instances on a host, running or not, and the larger of the current and waiting limit. 400 MB of each host are left out, for Linux, the container engine, the agent and perhaps the control plane. Direct access cannot use the port range meant for servers behind a proxy.
 
-**Names on the host** are `cm-<instance id>` for containers, `cm-<volume id>` for volumes and `cm-net-<proxy id>` for the network of a proxy. Servers listen on 25565 and proxies on 25577 inside their container.
+**Bedrock servers** (`bedrock.go`) always have a port of their own, for TCP and UDP. They cannot be imported, and are left out of proxies and of the lists for all servers. A template can leave the version open. Then the newest one is looked up when a server is deployed, and the server keeps it until someone changes the version. Add-ons go straight to the agent, which keeps them in the world, so nothing about them is stored here. The address for players is the one in the settings, or the address of the host if that is an IP address.
 
-**First start** adds two images and the templates "Paper 26.3" and "Velocity". This happens once, so deleting them is final.
+**Names on the host** are `cm-<instance id>` for containers, `cm-<volume id>` for volumes and `cm-net-<proxy id>` for the network of a proxy. Java servers listen on 25565 and proxies on 25577 inside their container, and Bedrock servers on the same port as outside.
+
+**First start** adds three images and the templates "Paper 26.3", "Bedrock" and "Velocity". This happens once, so deleting them is final.
 
 ## Tests
 

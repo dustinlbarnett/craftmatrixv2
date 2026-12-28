@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import type { Schema } from "@/api/client";
 import { fromAddress, toAddress } from "./backups/providers";
 import { restoreTargets } from "./backups/targets";
-import { badNames, emptyPlan, nameProblem, ownTemplate, playerNames, toRequest, withAccess, withTemplate } from "./deploy/plan";
+import { fileProblem, namesOf, needBeta } from "./addons/addons";
+import { badGamertags, badNames, emptyPlan, gamertags, nameProblem, ownTemplate, playerNames, toRequest, withAccess, withTemplate } from "./deploy/plan";
 import { openFailure } from "./jobs/failures";
 import { consoleLines } from "./logs/lines";
 import { firstVersion, isOn, modsRequest, needsFile, noChoices, versionLabel, type Mod } from "./modpacks/choices";
@@ -53,6 +54,28 @@ describe("deploy plan", () => {
     expect(nameProblem("survival-2", ["survival"])).toBeNull();
     expect(playerNames("Steve, Alex\nSteve")).toEqual(["Steve", "Alex"]);
     expect(badNames(["Steve", "a;b", "ab"])).toEqual(["a;b", "ab"]);
+    expect(gamertags("Two Words, Steve\nSteve,")).toEqual(["Two Words", "Steve"]);
+    expect(badGamertags(["Two Words", "Zoë", "a;b", "x".repeat(21)])).toEqual(["a;b", "x".repeat(21)]);
+  });
+  test("gives a Bedrock server its own way in", () => {
+    const template = (software: string) => ({ id: software, kind: "server", software, memory_mb: 2048, settings: {} }) as unknown as Schema["Template"];
+    const behind = { ...emptyPlan, proxyId: "p" };
+    expect(withTemplate(behind, template("bedrock"))).toMatchObject({ exposure: "direct", proxyId: "", port: 19132 });
+    expect(withTemplate(withTemplate(behind, template("bedrock")), template("paper"))).toMatchObject({ port: 25565 });
+    expect(withTemplate({ ...behind, port: 20000 }, template("bedrock"))).toMatchObject({ port: 20000 });
+  });
+});
+
+describe("add-ons", () => {
+  test("checks a file before it is sent", () => {
+    expect(fileProblem({ name: "a.MCPACK", size: 1 })).toBeNull();
+    expect(fileProblem({ name: "a.jar", size: 1 })).toMatch(/Choose/);
+    expect(fileProblem({ name: "a.zip", size: 300 * 1024 * 1024 })).toMatch(/over 250 MB/);
+  });
+  test("names what needs the experiment", () => {
+    const addon = (name: string, enabled: boolean, needs_beta_apis: boolean) => ({ name, enabled, needs_beta_apis }) as Schema["Addon"];
+    expect(needBeta({ items: [addon("a", true, true), addon("b", false, true), addon("c", true, false)] }).map((a) => a.name)).toEqual(["a"]);
+    expect(namesOf([{ name: "a" }, { name: "b" }, { name: "c" }])).toBe("a, b and c");
   });
 });
 

@@ -105,6 +105,8 @@ func (s *Service) Has(ctx context.Context, software, version string) (bool, erro
 	return slices.ContainsFunc(all, func(r release) bool { return r.Version == version }), err
 }
 
+func (s *Service) Newest(ctx context.Context) (string, error) { return s.sites.bedrock(ctx) }
+
 func (s *Service) Java(ctx context.Context, version string) (int, error) {
 	return s.sites.java(ctx, version)
 }
@@ -350,7 +352,7 @@ func (s *Service) check(ctx context.Context, list []instance, silent map[string]
 			if err != nil {
 				missing = append(missing, siteOf(i.Software))
 			}
-			if s.Plugins != nil {
+			if s.Plugins != nil && i.Software != "bedrock" {
 				count, quiet, err := s.Plugins.Updates(ctx, i.ID)
 				if err != nil {
 					slog.Warn("looking for plugin updates", "instance", i.ID, "error", err)
@@ -418,6 +420,9 @@ func (s *Service) checkStarted(ctx context.Context, since time.Time) error {
 // installed reads the build of a server from its files. It is nil if they do
 // not say, such as before the first start.
 func (s *Service) installed(ctx context.Context, i instance) (*build, error) {
+	if manifests[i.Software] == "" {
+		return nil, nil // it has no builds
+	}
 	c, err := s.Agents.Client(ctx, i.HostID)
 	if err != nil {
 		return nil, err

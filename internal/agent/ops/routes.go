@@ -36,6 +36,11 @@ func (o *Ops) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/instances/{id}/files", o.forInstance(o.changeFiles))
 	mux.HandleFunc("GET /v1/instances/{id}/files/content", o.downloadFile)
 	mux.HandleFunc("PUT /v1/instances/{id}/files/content", o.forInstance(o.uploadFile))
+	mux.HandleFunc("GET /v1/instances/{id}/addons", o.forBedrock(o.listAddons))
+	mux.HandleFunc("POST /v1/instances/{id}/addons", o.forBedrock(o.addAddon))
+	mux.HandleFunc("PUT /v1/instances/{id}/addons/{addon}", o.forBedrock(o.switchAddon))
+	mux.HandleFunc("DELETE /v1/instances/{id}/addons/{addon}", o.forBedrock(o.removeAddon))
+	mux.HandleFunc("POST /v1/instances/{id}/beta-apis", o.forBedrock(o.turnOnBetaAPIs))
 	mux.HandleFunc("PUT /v1/plugin-files/{sha256}", o.storeFile(maxPlugin))
 	mux.HandleFunc("PUT /v1/pack-files/{sha256}", o.storeFile(maxPack))
 	mux.HandleFunc("DELETE /v1/backups/{id}", o.deleteBackup)
@@ -66,6 +71,9 @@ func (o *Ops) readPlayers(r *http.Request, i Record) (any, error) {
 	if i.Spec.proxy() {
 		return nil, core.Refusef(400, "invalid_request", "A proxy has no player lists")
 	}
+	if i.Spec.bedrock() {
+		return o.bedrockPlayers(r.Context(), i)
+	}
 	files, err := o.readTexts(r.Context(), i.volume(), []string{"whitelist.json", "ops.json", "banned-players.json"})
 	if err != nil {
 		return nil, err
@@ -74,6 +82,9 @@ func (o *Ops) readPlayers(r *http.Request, i Record) (any, error) {
 }
 
 func (o *Ops) listPlugins(r *http.Request, i Record) (any, error) {
+	if i.Spec.bedrock() {
+		return nil, errNoPlugins
+	}
 	res, err := o.files.Do(r.Context(), i.volume(), volume.Request{Op: "jars", Dir: i.Spec.pluginDir()}, nil)
 	if err != nil {
 		return nil, err
@@ -95,7 +106,11 @@ func (o *Ops) listPlugins(r *http.Request, i Record) (any, error) {
 }
 
 func (o *Ops) listTexts(r *http.Request, i Record) (any, error) {
-	res, err := o.files.Do(r.Context(), i.volume(), volume.Request{Op: "texts", Ext: textTypes, Skip: slices.Concat(notSettings, notEditable)}, nil)
+	skip := slices.Concat(notSettings, notEditable)
+	if i.Spec.bedrock() {
+		skip = append(skip, bedrockFolders...)
+	}
+	res, err := o.files.Do(r.Context(), i.volume(), volume.Request{Op: "texts", Ext: textTypes, Skip: skip}, nil)
 	if err != nil {
 		return nil, err
 	}

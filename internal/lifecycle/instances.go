@@ -360,6 +360,9 @@ func (s *Service) setInstanceExposure(q *httpapi.Request) (any, error) {
 		if i.Kind != "server" {
 			return n, httpapi.Conflict("wrong_state", "Only servers have this setting")
 		}
+		if i.Software == "bedrock" && in.Exposure != "direct" {
+			return n, httpapi.Conflict("unsupported_software", "A Bedrock server cannot be behind a proxy, so players have to reach it directly")
+		}
 		next := access{ID: i.ID, Exposure: "proxy_only", Bind: "none"}
 		if in.Exposure == "direct" {
 			if i.ProxyID != nil {

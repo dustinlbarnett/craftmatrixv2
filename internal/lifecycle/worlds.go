@@ -63,6 +63,8 @@ func (s *Service) ReplaceWorld(q *httpapi.Request, tx pgx.Tx, in NewWorld) (out 
 		return out, httpapi.Conflict("confirmation_mismatch", "The name does not match")
 	case i.Kind == "proxy":
 		return out, httpapi.Conflict("unsupported_software", i.Name+" is a proxy, which has no world")
+	case i.Software == "bedrock":
+		return out, httpapi.Conflict("unsupported_software", "The world of a Bedrock server cannot be replaced yet")
 	case i.HostID != in.HostID:
 		return out, httpapi.Conflict("wrong_state", "The files are on another host than "+i.Name)
 	}
