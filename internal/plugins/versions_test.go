@@ -10,7 +10,20 @@ import (
 type anyVersion struct{}
 
 func (anyVersion) Has(context.Context, string, string) (bool, error) { return true, nil }
+func (anyVersion) Newest(context.Context) (string, error)            { return "1.26.71.1", nil }
 func (anyVersion) Java(context.Context, string) (int, error)         { return 21, nil }
+
+// A Bedrock server has add-ons, which this module does not know.
+func TestBedrock(t *testing.T) {
+	f := setup(t)
+	f.servers.Versions = anyVersion{}
+	id := f.deploy(t, "pocket", "bedrock", obj{"exposure": "direct", "host_port": 19132})
+	for _, path := range []string{"/plugins", "/data-packs", "/resource-pack"} {
+		f.Fails(t, "wrong_state", "GET", "/instances/"+id+path, nil)
+	}
+	v := f.Must(t, "GET", "/instances/"+id+"/version-check?minecraft_version=1.26.80.1", nil)
+	check(t, "plugins", fmt.Sprint(v["plugins"], v["new_image"]), "[] false")
+}
 
 func TestChangeVersion(t *testing.T) {
 	f := setup(t)

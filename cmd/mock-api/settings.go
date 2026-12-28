@@ -99,6 +99,9 @@ func (m *mock) settingsDone(inst obj, steps []obj, worked bool) {
 		p := m.find("proxies", inst["id"].(string))
 		p["applied_revision"] = p["revision"]
 	}
+	if a := m.addons[inst["id"].(string)]; a != nil && worked {
+		a.Started()
+	}
 	p := m.revision(inst, "pending")
 	if p == nil || hasStep(steps, "replace_world") { // it only starts the same container again
 		return
@@ -158,6 +161,9 @@ func (m *mock) settingsHandlers(h map[string]handlerFunc) {
 		}
 		active := m.revision(inst, "active")["config"].(obj)
 		checkSettings(config["settings"].(obj), inst["kind"], active["settings"].(obj))
+		if inst["software"] == "bedrock" {
+			checkBedrock(config["settings"].(obj))
+		}
 		more := toInt(config["memory_mb"]) - toInt(inst["memory_mb"])
 		if more > 0 && slices.Contains(m.problems(m.find("hosts", inst["host_id"].(string)), more, nil, 0), "not_enough_memory") {
 			stop(409, "insufficient_capacity", "The host does not have that much memory left")
@@ -190,6 +196,12 @@ func (m *mock) settingsHandlers(h map[string]handlerFunc) {
 		}
 		changes := q.in["changes"].([]any)
 		for _, c := range changes {
+			if inst["software"] == "bedrock" {
+				if a := c.(obj)["action"]; a == "ban" || a == "unban" {
+					stop(409, "unsupported_software", "Bedrock servers have no bans")
+				}
+				continue
+			}
 			if list, removes := sharedList(c.(obj)["action"]); removes && m.sharedEntry(list, c.(obj)["name"]) != nil {
 				stop(409, "wrong_state", c.(obj)["name"].(string)+" is on the list for all servers. Remove the name there")
 			}

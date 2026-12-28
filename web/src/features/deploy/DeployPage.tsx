@@ -6,7 +6,7 @@ import { Button, Facts, Form, FormActions, LinkButton, Loading, Notice, Page, Se
 import { megabytes, num } from "@/lib/format";
 import { worldFit } from "@/lib/version";
 import { GameFields } from "../servers/GameFields";
-import { badNames, emptyPlan, nameProblem, playerNames, toRequest, withAccess, withTemplate, type Plan } from "./plan";
+import { badGamertags, badNames, emptyPlan, gamertags, nameProblem, playerNames, standsAlone, toRequest, withAccess, withTemplate, type Plan } from "./plan";
 import { useMissing } from "./Missing";
 import { EulaField, HostField, JoinFields, PlayerFields, ResourceFields, TemplateFields, placeProblem, usePlacement, WorldVersion } from "./PlanFields";
 import { useSteps } from "./useSteps";
@@ -33,20 +33,21 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
   const [hostId, setHostId] = useState(host);
   const [whitelist, setWhitelist] = useState("");
   const [operators, setOperators] = useState("");
+  const original = templates.find((t) => t.id === volume?.template_id);
   const [filled, setPlan] = useState<Plan>(() => {
-    const original = templates.find((t) => t.id === volume?.template_id);
     const start = { ...emptyPlan, name: volume?.label ?? "" };
     return original ? withTemplate(start, original) : start;
   });
   const template = templates.find((t) => t.id === filled.templateId);
-  const plan = template?.kind === "proxy" ? filled : withAccess(filled, instances.data);
+  const plan = template && standsAlone(template) ? filled : withAccess(filled, instances.data);
   const placement = usePlacement(plan);
   const taken = instances.data?.map((i) => i.name) ?? [];
-  const wrong = [...badNames(playerNames(whitelist)), ...badNames(playerNames(operators))];
+  const bedrock = template?.software === "bedrock";
+  const wrong = bedrock ? badGamertags(gamertags(whitelist)) : [...badNames(playerNames(whitelist)), ...badNames(playerNames(operators))];
   const deploy = useAction(() => call(api.POST("/instances", {
     body: {
       ...toRequest(plan, template!), host_id: hostId, volume_id: volume?.id ?? null,
-      ...(template!.kind === "server" && !volume ? { initial_whitelist: playerNames(whitelist), initial_operators: playerNames(operators) } : {}),
+      ...(template!.kind === "server" && !volume ? (bedrock ? { initial_whitelist: gamertags(whitelist) } : { initial_whitelist: playerNames(whitelist), initial_operators: playerNames(operators) }) : {}),
     },
   })), {
     quiet: true, changes: [["instances"], ["hosts"], ["volumes"]],
@@ -71,21 +72,21 @@ function Wizard({ volume, host, templates }: { volume: Schema["Volume"] | null; 
         <Form onSubmit={send}>
           {step === 0 && (
             <>
-              <TemplateFields {...fields} kind={volume ? templates.find((t) => t.id === volume.template_id)?.kind : undefined} />
+              <TemplateFields {...fields} fits={original && ((t) => t.kind === original.kind && (t.software === "bedrock") === (original.software === "bedrock"))} />
               {volume && template && <WorldVersion {...fields} world={volume.minecraft_version} template={template} />}
             </>
           )}
           {step === 1 && template && (
             <>
-              <JoinFields {...fields} kind={template.kind} />
+              <JoinFields {...fields} kind={template.kind} bedrock={bedrock} />
               <ResourceFields {...fields} />
               <HostField plan={plan} hostId={hostId} onHost={setHostId} only={volume?.host_id} />
             </>
           )}
           {step === 2 && template && (
             <>
-              <GameFields value={plan.settings} onChange={(settings) => setPlan({ ...plan, settings })} kind={template.kind} deployed={volume !== null} />
-              {template.kind === "server" && !volume && <PlayerFields whitelist={whitelist} onWhitelist={setWhitelist} operators={operators} onOperators={setOperators} />}
+              <GameFields value={plan.settings} onChange={(settings) => setPlan({ ...plan, settings })} kind={template.kind} bedrock={bedrock} deployed={volume !== null} />
+              {template.kind === "server" && !volume && <PlayerFields bedrock={bedrock} whitelist={whitelist} onWhitelist={setWhitelist} operators={operators} onOperators={setOperators} />}
             </>
           )}
           {step === 3 && template && (

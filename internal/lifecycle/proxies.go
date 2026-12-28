@@ -289,7 +289,9 @@ func (s *Service) planServer(ctx context.Context, q db.Querier, p *plan, alias, 
 	}
 	p.joins = append(p.joins, x)
 	p.reachable(alias, &x)
-	if !supportsForwarding(x.Software, x.Version) {
+	if x.Software == "bedrock" {
+		p.bad(alias, &x, "not_a_server", x.Name+" is a Bedrock server, which cannot run behind a proxy")
+	} else if !supportsForwarding(x.Software, x.Version) {
 		p.bad(alias, &x, "version_too_old", x.Name+" is too old to run behind a proxy")
 	} else if needsMod(x.Software) && x.ProxyID == nil {
 		ok, err := s.modAvailable(ctx, q, x.Software, x.Version)

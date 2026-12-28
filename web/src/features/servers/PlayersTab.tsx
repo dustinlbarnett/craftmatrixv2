@@ -12,10 +12,41 @@ type Change = Schema["PlayerChange"];
 type OnChange = (c: Change) => Promise<unknown>;
 
 export function PlayersTab() {
+  return useServer().software === "bedrock" ? <BedrockPlayers /> : <JavaPlayers />;
+}
+
+function useChange() {
+  const server = useServer();
+  return useAction((c: Change) => call(api.POST("/instances/{id}/players", { params: { path: { id: server.id } }, body: { changes: [c] } })), { changes: [["instance", server.id]] });
+}
+
+/** Bedrock servers have no bans, and the lists for all servers are for Java players. */
+function BedrockPlayers() {
+  const server = useServer();
+  const change = useChange();
+  const off = server.state !== "running" || server.active_job_id !== null || change.isPending;
+  const list = { off, onChange: (c: Change) => change.mutateAsync(c) };
+  return (
+    <>
+      {server.state !== "running" && <Notice>Start the server to change its lists.</Notice>}
+      <QueryView query={useQuery(queries.players(server.id))}>
+        {(p) => (
+          <Columns>
+            <Names {...list} bedrock title="Whitelist" names={p.whitelist} add="whitelist_add" remove="whitelist_remove"
+              description={server.settings.whitelist_enabled ? "Only these players can join." : "The whitelist is off, so everyone can join. Turn it on under Settings. Bedrock servers have no bans, so this is the way to keep players out."} />
+            <Names {...list} bedrock title="Operators" names={p.operators} add="operator_add" remove="operator_remove" description="They can use every command in the game. A player has to join once before you can add them." />
+          </Columns>
+        )}
+      </QueryView>
+    </>
+  );
+}
+
+function JavaPlayers() {
   const server = useServer();
   const query = useQuery(queries.players(server.id));
   const shared = useQuery(queries.sharedPlayers());
-  const change = useAction((c: Change) => call(api.POST("/instances/{id}/players", { params: { path: { id: server.id } }, body: { changes: [c] } })), { changes: [["instance", server.id]] });
+  const change = useChange();
   // The lists for all servers are on their way here with a job of their own.
   const updating = shared.data?.servers.some((s) => s.instance_id === server.id && s.state === "waiting");
   const off = server.state !== "running" || server.active_job_id !== null || updating || change.isPending;
@@ -30,7 +61,7 @@ export function PlayersTab() {
               <Columns>
                 <Shareable {...list} list="whitelist" title="Whitelist" add="whitelist_add" remove="whitelist_remove" entries={together(p.whitelist.map((name) => ({ name })), all.whitelist)}
                   hint={server.settings.whitelist_enabled ? "Only these players can join." : "The whitelist is off, so everyone can join. Turn it on under Settings."} />
-                <Operators {...list} names={p.operators} />
+                <Names {...list} title="Operators" names={p.operators} add="operator_add" remove="operator_remove" description="They can use every command in the game." />
                 <Shareable {...list} list="bans" title="Bans" add="ban" remove="unban" entries={together(p.bans, all.bans)} hint="They cannot join." />
               </Columns>
             )}
@@ -41,16 +72,19 @@ export function PlayersTab() {
   );
 }
 
-function Operators({ names, off, onChange }: { names: string[]; off: boolean; onChange: OnChange }) {
+/** A list that only this server has. */
+function Names({ title, description, names, add, remove, bedrock, off, onChange }: {
+  title: string; description: string; names: string[]; add: Change["action"]; remove: Change["action"]; bedrock?: boolean; off: boolean; onChange: OnChange;
+}) {
   return (
-    <Section title="Operators" description="They can use every command in the game.">
+    <Section title={title} description={description}>
       <Stack>
         {names.length === 0 ? <Text tone="muted">Nobody</Text> : (
-          <EntryList label="Operators" entries={names.map((name) => ({
-            key: name, title: name, end: <Remove name={name} from="operators" off={off} onClick={() => onChange({ action: "operator_remove", name })} />,
+          <EntryList label={title} entries={names.map((name) => ({
+            key: name, title: name, end: <Remove name={name} from={title.toLowerCase()} off={off} onClick={() => onChange({ action: remove, name })} />,
           }))} />
         )}
-        <AddPlayer ban={false} off={off} onAdd={(p) => onChange({ action: "operator_add", ...p })} />
+        <AddPlayer ban={false} bedrock={bedrock} off={off} where={bedrock ? `to ${title.toLowerCase()}` : undefined} onAdd={(p) => onChange({ action: add, ...p })} />
       </Stack>
     </Section>
   );

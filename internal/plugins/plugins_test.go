@@ -98,10 +98,14 @@ func setup(t *testing.T) *fixture {
 	}
 	t.Cleanup(func() { cancel(); wg.Wait() })
 
-	hoststest.Eventually(t, "first templates", func() bool { return len(f.list(t, "/templates")) == 2 })
+	hoststest.Eventually(t, "first templates", func() bool { return len(f.list(t, "/templates")) == 3 })
 	for _, x := range f.list(t, "/templates") {
 		if x["kind"] == "proxy" {
 			f.templates["velocity"] = x["id"].(string)
+			continue
+		}
+		if x["software"] == "bedrock" {
+			f.templates["bedrock"] = x["id"].(string)
 			continue
 		}
 		for _, software := range []string{"paper", "fabric", "forge"} {

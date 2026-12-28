@@ -22,6 +22,7 @@ type Settings struct {
 	Seed             *string           `json:"seed,omitempty"`
 	ViewDistance     *int              `json:"view_distance,omitempty"`
 	Properties       map[string]string `json:"properties,omitempty"`
+	PlayerAddress    *string           `json:"player_address,omitempty"`
 }
 
 // InstanceConfig is the schema of the same name.
@@ -50,7 +51,7 @@ func locked(name, why string) error {
 
 // checkSettings refuses locked entries. old holds the settings in use, or is
 // nil for something that is not deployed yet.
-func checkSettings(kind string, s Settings, old *Settings) error {
+func checkSettings(kind, software string, s Settings, old *Settings) error {
 	if kind == "proxy" {
 		rest := s
 		rest.MOTD, rest.MaxPlayers = nil, nil
@@ -60,6 +61,13 @@ func checkSettings(kind string, s Settings, old *Settings) error {
 		if !reflect.DeepEqual(rest, Settings{}) {
 			return httpapi.Conflict("locked_setting", "A proxy only has a welcome message and a player limit")
 		}
+	}
+	if software == "bedrock" {
+		if err := checkBedrock(s); err != nil {
+			return err
+		}
+	} else if s.PlayerAddress != nil {
+		return httpapi.Invalid("Only a Bedrock server has an address for players")
 	}
 	for name := range s.Properties {
 		if strings.ContainsAny(name, "=:# \t\r\n\\") || name == "" {

@@ -35,6 +35,7 @@ type instance struct {
 	Files          mocklog.Files
 	Outside        []obj // servers of a proxy that the platform does not run
 	Players        mocklog.Players
+	Addons         mocklog.Addons
 	Plugins        []any // in use
 	Revision       int   // of Plugins
 	Staged         obj   // the sync_plugins request that waits for a start
@@ -139,6 +140,20 @@ func (m *mock) handler() (http.Handler, error) {
 	mux.HandleFunc("POST /v1/instances/{id}/files", lock(m.forInstance(changeFiles)))
 	mux.HandleFunc("GET /v1/instances/{id}/files/content", lock(m.forInstance(downloadFile)))
 	mux.HandleFunc("PUT /v1/instances/{id}/files/content", lock(m.forInstance(uploadFile)))
+	mux.HandleFunc("GET /v1/instances/{id}/addons", lock(m.addons(nil)))
+	mux.HandleFunc("POST /v1/instances/{id}/addons", lock(m.addons(func(a *mocklog.Addons, r *http.Request, running bool) bool {
+		return a.Add(r.URL.Query().Get("file_name"), r.Body, running) == nil
+	})))
+	mux.HandleFunc("PUT /v1/instances/{id}/addons/{addon_id}", lock(m.addons(func(a *mocklog.Addons, r *http.Request, running bool) bool {
+		return a.Turn(r.PathValue("addon_id"), body(r)["enabled"] == true, running)
+	})))
+	mux.HandleFunc("DELETE /v1/instances/{id}/addons/{addon_id}", lock(m.addons(func(a *mocklog.Addons, r *http.Request, running bool) bool {
+		return a.Remove(r.PathValue("addon_id"), running)
+	})))
+	mux.HandleFunc("POST /v1/instances/{id}/beta-apis", lock(m.addons(func(a *mocklog.Addons, _ *http.Request, running bool) bool {
+		a.TurnOnBeta(running)
+		return true
+	})))
 	mux.HandleFunc("GET /v1/log-sets", lock(m.logSets))
 	mux.HandleFunc("GET /v1/log-sets/{id}/lines", lock(m.logs))
 	mux.HandleFunc("GET /v1/log-sets/{id}/download", lock(m.downloadLogs))
@@ -619,6 +634,7 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 			return slices.ContainsFunc(list, func(s any) bool { return s.(obj)["name"] == name && s.(obj)["state"] == "succeeded" })
 		}
 		if inst != nil && did("start") {
+			inst.Addons.Started()
 			installSoftware(inst, action == "deploy" || action == "import")
 		}
 		if did("write_files") {
@@ -640,6 +656,9 @@ func installSoftware(inst *instance, old bool) {
 			return before
 		}
 		return after
+	}
+	if inst.Spec["software"] == "bedrock" {
+		return // it has no builds
 	}
 	version, _ := inst.Spec["minecraft_version"].(string)
 	name, text := ".papermc-manifest.json", ""
@@ -784,6 +803,22 @@ func (m *mock) forInstance(f func(*instance, http.ResponseWriter, *http.Request)
 		}
 		fail(w, 404, "not_found", "Unknown instance")
 	}
+}
+
+// addons answers with all add-ons, after a change if there is one.
+func (m *mock) addons(change func(a *mocklog.Addons, r *http.Request, running bool) bool) http.HandlerFunc {
+	return m.forInstance(func(i *instance, w http.ResponseWriter, r *http.Request) {
+		switch {
+		case i.Spec["software"] != "bedrock":
+			fail(w, 400, "invalid_request", "Only a Bedrock server has add-ons")
+		case change == nil || change(&i.Addons, r, i.State == "running"):
+			speccheck.WriteJSON(w, 200, i.Addons.View())
+		case r.Method == "POST":
+			fail(w, 409, "archive_invalid", "This file is not an add-on for Bedrock")
+		default:
+			fail(w, 404, "not_found", "This server does not have that add-on")
+		}
+	})
 }
 
 func readFile(i *instance, w http.ResponseWriter, r *http.Request) {

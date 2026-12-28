@@ -27,11 +27,19 @@ export const emptyPlan: Plan = {
   proxyId: "", alias: "", landing: false, proxyRestart: false, eula: false, upgrade: false, forwarding: false,
 };
 
+const usualPort = (software: Schema["Software"]) => (software === "bedrock" ? 19132 : 25565);
+
+/** Whether players always reach it on a port of its own. */
+export const standsAlone = (t: Pick<Schema["Template"], "kind" | "software">) => t.kind === "proxy" || t.software === "bedrock";
+
 /** Fills a plan with what a template says. */
 export function withTemplate(plan: Plan, t: Schema["Template"]): Plan {
   return {
     ...plan, templateId: t.id, memory: t.memory_mb, cpu: t.cpu_limit, settings: { ...t.settings },
-    exposure: t.kind === "proxy" ? "direct" : plan.exposure, proxyId: t.kind === "proxy" ? "" : plan.proxyId, eula: t.kind === "proxy" ? false : plan.eula,
+    exposure: standsAlone(t) ? "direct" : plan.exposure, proxyId: standsAlone(t) ? "" : plan.proxyId,
+    // A port that the person typed stays.
+    port: plan.port === usualPort(t.software === "bedrock" ? "paper" : "bedrock") ? usualPort(t.software) : plan.port,
+    eula: t.kind === "proxy" ? false : plan.eula,
   };
 }
 
@@ -79,3 +87,7 @@ export function toServer(plan: Plan, t: Pick<Schema["Template"], "kind" | "memor
 
 export const playerNames = (text: string): string[] => [...new Set(text.split(/[\s,]+/).filter(Boolean))];
 export const badNames = (names: string[]): string[] => names.filter((n) => !/^[A-Za-z0-9_]{3,16}$/.test(n));
+
+/** Gamertags can have spaces, so only commas and line breaks separate them. */
+export const gamertags = (text: string): string[] => [...new Set(text.split(/[,\n]+/).map((n) => n.trim()).filter(Boolean))];
+export const badGamertags = (names: string[]): string[] => names.filter((n) => !/^[\p{L}\p{N}\p{M}_# -]{1,20}$/u.test(n));

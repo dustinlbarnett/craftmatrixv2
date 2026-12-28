@@ -41,6 +41,7 @@ func (m *mock) seed() {
 	m.packs, m.offered = map[string]map[string]obj{}, map[string]obj{}
 	m.plugins, m.modpacks, m.staged, m.uploads = map[string][]obj{}, map[string]obj{}, map[string]obj{}, map[string]bool{}
 	m.revisions, m.files, m.players = map[string][]obj{}, map[string]mocklog.Files{}, map[string]*mocklog.Players{}
+	m.addons = map[string]*mocklog.Addons{}
 	m.backedUp, m.backupOf, m.madeBy = map[string][]obj{}, map[string]string{}, map[string]any{}
 	m.copyOf, m.undoVersion = map[string]obj{}, map[string]func() []obj{}
 	m.shared, m.sharing = map[string]*shared{}, map[string]*shared{}
@@ -62,12 +63,14 @@ func (m *mock) seed() {
 	}
 	m.add("images", obj{"id": imgServer, "reference": "docker.io/itzg/minecraft-server:java21", "kind": "server"})
 	m.add("images", obj{"id": imgProxy, "reference": "docker.io/itzg/mc-proxy:java21", "kind": "proxy"})
+	m.add("images", obj{"id": imgBedrock, "reference": "docker.io/itzg/minecraft-bedrock-server:latest", "kind": "server"})
 	tpl := func(id, name, kind, software string, version any, image string, mem int) {
 		m.add("templates", obj{"id": id, "name": name, "kind": kind, "software": software, "minecraft_version": version, "image_id": image,
 			"memory_mb": mem, "cpu_limit": nil, "stop_timeout_seconds": 120, "settings": obj{"max_players": 20}, "forwarding_mod": forwardingMod(software)})
 	}
 	tpl(tplPaper, "Paper 1.21.4", "server", "paper", "1.21.4", imgServer, 4096)
 	tpl(tplFabric, "Fabric 1.21.4", "server", "fabric", "1.21.4", imgServer, 6144)
+	tpl(tplBedrock, "Bedrock", "server", "bedrock", nil, imgBedrock, 2048)
 	tpl(tplProxy, "Velocity", "proxy", "velocity", nil, imgProxy, 512)
 
 	inst := func(id, name, tplID, host, exposure string, port, proxy any) {

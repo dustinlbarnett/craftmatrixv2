@@ -42,7 +42,7 @@ function Usage({ instance: i }: { instance: Instance }) {
       </Columns>
       <Stack gap="tight">
         <Meter label="Memory" value={u.memory_mb} max={i.memory_mb} text={ofMegabytes(u.memory_mb, i.memory_mb)} />
-        <Text tone="muted" size="small">Java often reserves all of its memory at the start, so a high and flat value is normal.</Text>
+        {i.software !== "bedrock" && <Text tone="muted" size="small">Java often reserves all of its memory at the start, so a high and flat value is normal.</Text>}
       </Stack>
     </Stack>
   );
@@ -73,6 +73,17 @@ function HowToJoin({ instance: i }: { instance: Instance }) {
   const proxy = useQuery({ ...queries.instance(i.proxy_id ?? ""), enabled: i.proxy_id !== null });
   const config = useQuery({ ...queries.proxy(i.proxy_id ?? ""), enabled: i.proxy_id !== null });
   const entry = config.data?.backends.find((b) => b.server_id === i.id);
+  if (i.software === "bedrock") {
+    return (
+      <Section title="How players join">
+        <Stack gap="tight">
+          <Text>In the game, players open Play, then Servers, and add a server with this address and port:</Text>
+          <Text mono strong>{`${i.settings.player_address || (host.data?.agent_address ?? "")} ${i.host_port}`}</Text>
+          {!i.settings.player_address && <Text tone="muted" size="small">For players from the internet, fill in the address for players under Settings.</Text>}
+        </Stack>
+      </Section>
+    );
+  }
   return (
     <Section title="How players join">
       {i.exposure === "direct" && host.data && <Stack gap="tight"><Text>Players connect straight to this server:</Text><Text mono strong>{`${host.data.agent_address}:${i.host_port}`}</Text></Stack>}

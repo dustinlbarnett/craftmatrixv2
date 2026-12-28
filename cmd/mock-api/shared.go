@@ -64,7 +64,7 @@ func (m *mock) share() {
 func (m *mock) sharedView() obj {
 	servers := []obj{}
 	for _, i := range m.t["instances"] {
-		if i["kind"] != "server" || i["state"] == "removed" {
+		if i["kind"] != "server" || i["software"] == "bedrock" || i["state"] == "removed" {
 			continue
 		}
 		x, state := m.shared[i["id"].(string)], "synced"
@@ -102,7 +102,7 @@ func (m *mock) sharedHandlers(h map[string]handlerFunc) {
 		}
 		if len(made) > 0 {
 			for _, i := range m.t["instances"] {
-				if id := i["id"].(string); i["kind"] == "server" && i["state"] != "removed" {
+				if id := i["id"].(string); i["kind"] == "server" && i["software"] != "bedrock" && i["state"] != "removed" {
 					if m.shared[id] == nil {
 						m.shared[id] = &shared{}
 					}

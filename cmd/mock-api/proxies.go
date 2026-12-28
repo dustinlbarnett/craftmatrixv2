@@ -143,6 +143,8 @@ func (m *mock) plan(q *req) change {
 			from := inst["proxy_id"]
 			if inst["kind"] != "server" || inst["state"] == "removed" {
 				bad(alias, inst["id"], "not_a_server", "Only servers can run behind a proxy")
+			} else if inst["software"] == "bedrock" {
+				bad(alias, inst["id"], "not_a_server", inst["name"].(string)+" is a Bedrock server, which cannot run behind a proxy")
 			} else if from != q.id() {
 				reachable(alias, inst)
 				if from != nil {

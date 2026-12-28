@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bufio"
 	"bytes"
 	"encoding/json"
@@ -911,6 +912,43 @@ func TestEveryOperation(t *testing.T) {
 	if p := c.call("GET", "/instances/"+s(made["instance"].(obj), "id")+"/plugins", nil, 200); p["modpack"] == nil || len(p["items"].([]any)) != 2 {
 		t.Fatal(p)
 	}
+
+	// Bedrock
+	pocket := obj{"name": "pocket", "template_id": tplBedrock, "host_id": hostA, "exposure": "proxy_only", "eula_accepted": true, "memory_mb": 512}
+	c.call("POST", "/instances", pocket, 409)
+	pocket["exposure"], pocket["host_port"] = "direct", 19132
+	made = c.call("POST", "/instances", pocket, 202)
+	c.wait("jobs", s(made["job"].(obj), "id"), "succeeded")
+	addons := "/instances/" + s(made["instance"].(obj), "id") + "/addons"
+	addPack := func(body string, want int) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", c.base+addons+"?file_name=x.mcpack", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/octet-stream")
+		req.Header.Set("X-CSRF-Token", c.csrf)
+		res, err := c.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatal(res.Status)
+		}
+	}
+	addPack("nothing", 409)
+	var pack bytes.Buffer
+	z := zip.NewWriter(&pack)
+	w, _ := z.Create("manifest.json")
+	io.WriteString(w, `{"header":{"name":"Dragons","uuid":"11111111-1111-4111-8111-111111111111","version":[1,2,0]},"modules":[{"type":"data","uuid":"22222222-2222-4222-8222-222222222222","version":[1,0,0]}]}`)
+	z.Close()
+	addPack(pack.String(), 200)
+	seen["POST "+addons] = true
+	one := addons + "/11111111-1111-4111-8111-111111111111"
+	c.call("PUT", one, obj{"enabled": false}, 200)
+	c.call("POST", strings.TrimSuffix(addons, "addons")+"beta-apis", nil, 200)
+	if a := c.call("GET", addons, nil, 200); a["restart_needed"] != true || a["beta_apis"] != "waiting" {
+		t.Fatal(a)
+	}
+	c.call("DELETE", one, nil, 200)
 
 	// Every operation in the contract must have been called.
 	k, _ := speccheck.New(contracts.API)

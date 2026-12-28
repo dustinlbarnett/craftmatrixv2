@@ -74,6 +74,9 @@ func (m *mock) worldHandlers(h map[string]handlerFunc) {
 		if q.in["confirm_name"] != inst["name"] {
 			stop(409, "confirmation_mismatch", "The name does not match")
 		}
+		if inst["software"] == "bedrock" {
+			stop(409, "unsupported_software", "The world of a Bedrock server cannot be replaced yet")
+		}
 		checkVersion(worlds[0]["minecraft_version"], inst["minecraft_version"], q.in["accept_world_upgrade"])
 		m.available(inst)
 		if !canBackUp(inst) {

@@ -2,12 +2,20 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
 // gameVersions are what the server software has, newest first. Paper has only
 // test builds of the first one.
 var gameVersions = []string{"26.4.1", "26.3", "26.2", "1.21.11", "1.21.4"}
+
+func versionsOf(software any) []string {
+	if software == "bedrock" {
+		return []string{newestBedrock}
+	}
+	return gameVersions
+}
 
 func gameStable(software any, version string) bool {
 	return !(software == "paper" && version == gameVersions[0])
@@ -34,7 +42,7 @@ func (m *mock) updates() obj {
 		}
 		v := obj{"instance_id": i["id"], "minecraft_version": nil, "software": nil, "plugins": 0}
 		if version, ok := i["minecraft_version"].(string); ok && m.modpacks[vol] == nil {
-			for _, g := range gameVersions {
+			for _, g := range versionsOf(i["software"]) {
 				if gameStable(i["software"], g) {
 					if compareVersions(g, version) > 0 {
 						v["minecraft_version"] = g
@@ -67,6 +75,9 @@ func (m *mock) updates() obj {
 }
 
 func (m *mock) imageOf(inst obj) string {
+	if inst["software"] == "bedrock" {
+		return m.find("images", imgBedrock)["reference"].(string)
+	}
 	if i := m.image[inst["id"].(string)]; i != "" {
 		return i
 	}
@@ -75,7 +86,7 @@ func (m *mock) imageOf(inst obj) string {
 
 // imageFor knows that Minecraft 26 needs Java 25.
 func imageFor(image, version string) string {
-	if compareVersions(version, "26.0") >= 0 {
+	if !strings.Contains(image, "bedrock") && compareVersions(version, "26.0") >= 0 {
 		return "docker.io/itzg/minecraft-server:java25"
 	}
 	return image
@@ -88,7 +99,7 @@ func checkTarget(inst obj, version string) {
 		stop(409, "wrong_state", "The server cannot get this version")
 	case compareVersions(version, now) < 0:
 		stop(409, "world_downgrade", "A world cannot go to an older version. Restore a backup from Minecraft "+version+" instead")
-	case !slices.Contains(gameVersions, version):
+	case !slices.Contains(versionsOf(inst["software"]), version):
 		stop(409, "unsupported_software", "There is no Minecraft "+version+" for this server")
 	}
 }
@@ -117,7 +128,7 @@ func (m *mock) updateHandlers(h map[string]handlerFunc) {
 	h["listInstanceVersions"] = func(q *req) any {
 		inst, items := m.find("instances", q.id()), []obj{}
 		if now, ok := inst["minecraft_version"].(string); ok && m.modpacks[inst["volume_id"].(string)] == nil {
-			for _, v := range gameVersions {
+			for _, v := range versionsOf(inst["software"]) {
 				if compareVersions(v, now) > 0 {
 					items = append(items, obj{"version": v, "stable": gameStable(inst["software"], v)})
 				}

@@ -75,6 +75,8 @@ type Config struct {
 	Plugins PluginLists
 	// Versions may be nil. The version of a server then cannot be changed.
 	Versions Versions
+	// AgentOutdated may be nil. It says if an agent is older than this program.
+	AgentOutdated func(agentVersion *string) bool
 	// ImportDone may be nil. It runs with the outcome of every job that takes
 	// an uploaded archive.
 	ImportDone func(ctx context.Context, tx pgx.Tx, uploadID string, succeeded bool) error
@@ -155,6 +157,12 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"discardConfigFile":       s.discardConfigFile,
 		"listFiles":               s.listFiles,
 		"changeFiles":             s.changeFiles,
+
+		"listAddons":     s.listAddons,
+		"uploadAddon":    s.uploadAddon,
+		"updateAddon":    s.updateAddon,
+		"removeAddon":    s.removeAddon,
+		"turnOnBetaApis": s.turnOnBetaAPIs,
 
 		"listVolumes":   s.listVolumes,
 		"deleteVolume":  s.deleteVolume,

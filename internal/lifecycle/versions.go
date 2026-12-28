@@ -17,6 +17,8 @@ import (
 
 // Versions knows which releases there are. M11 implements it.
 type Versions interface {
+	// Newest is the version of Bedrock servers that Mojang offers.
+	Newest(ctx context.Context) (string, error)
 	// Has reports whether the server software supports a Minecraft version.
 	Has(ctx context.Context, software, version string) (bool, error)
 	// Java is the oldest Java that a Minecraft version runs on.
@@ -133,7 +135,7 @@ func (s *Service) checkInstanceVersion(q *httpapi.Request) (any, error) {
 		return nil, err
 	}
 	plugins := []PluginFit{}
-	if s.Plugins != nil {
+	if s.Plugins != nil && i.Software != "bedrock" {
 		if plugins, err = s.Plugins.CheckVersion(ctx, i.ID, version); err != nil {
 			return nil, err
 		}
@@ -178,7 +180,7 @@ func (s *Service) changeInstanceVersion(q *httpapi.Request) (any, error) {
 		return nil, err
 	}
 	// Files are downloaded and sent before the server is touched.
-	if s.Plugins != nil {
+	if s.Plugins != nil && first.Software != "bedrock" {
 		if change.Plugins, err = s.Plugins.PrepareVersion(ctx, first.ID, in.Version, in.Plugins, q.User.ID); err != nil {
 			return nil, err
 		}

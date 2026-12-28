@@ -114,7 +114,7 @@ func (s *Service) saveSettings(q *httpapi.Request, restart bool, warning int, bu
 			return err
 		}
 		now := active(list).Config
-		if err := checkSettings(i.Kind, config.Settings, &now.Settings); err != nil {
+		if err := checkSettings(i.Kind, i.Software, config.Settings, &now.Settings); err != nil {
 			return err
 		}
 		if config.MemoryMB > now.MemoryMB {

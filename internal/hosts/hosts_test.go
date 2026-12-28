@@ -570,7 +570,7 @@ func TestOutdated(t *testing.T) {
 		agent, own string
 		want       bool
 	}{{"0.1.0", "0.2.0", true}, {"0.2.0", "0.2.0", false}, {"0.10.0", "0.9.0", false}, {"0.2.0", "dev", false}, {"dev", "0.2.0", false}} {
-		if got := outdated(&c.agent, c.own); got != c.want {
+		if got := Outdated(&c.agent, c.own); got != c.want {
 			t.Errorf("%s against %s: %v", c.agent, c.own, got)
 		}
 	}

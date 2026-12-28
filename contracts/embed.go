@@ -44,3 +44,8 @@ var SchemaWorlds string
 
 //go:embed db/0012_backup_modpacks.sql
 var SchemaBackupModpacks string
+
+// SchemaBedrock is migration 0013.
+//
+//go:embed db/0013_bedrock.sql
+var SchemaBedrock string
