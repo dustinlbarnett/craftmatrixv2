@@ -549,6 +549,14 @@ func TestEveryOperation(t *testing.T) {
 	if c.call("GET", at+"/plugins", nil, 200)["staged"] != nil {
 		t.Fatal("the change was not discarded")
 	}
+	portals := "/instances/" + instLobby + "/lobby"
+	leads := c.call("GET", portals, nil, 200)["servers"].([]any)
+	if len(leads) != 1 || leads[0].(obj)["alias"] != "survival" || leads[0].(obj)["hidden"] != false {
+		t.Fatal(leads)
+	}
+	if l := c.call("PUT", portals, obj{"hidden": []any{leads[0].(obj)["backend_id"]}}, 200); l["servers"].([]any)[0].(obj)["hidden"] != true {
+		t.Fatal(l)
+	}
 	fab := c.call("POST", "/instances", obj{"name": "modded", "template_id": tplFabric, "host_id": hostA, "exposure": "proxy_only", "eula_accepted": true,
 		"proxy": obj{"proxy_id": instProxy, "alias": "modded", "confirm_restarts": true}}, 202)
 	c.wait("batches", s(fab, "batch", "id"), "succeeded")

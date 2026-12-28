@@ -32,6 +32,7 @@ Each feature from phases 1 and 2 of the design, with the API operation, agent ca
 | Restore a backup | `restoreBackup` | `backup`, `restore_backup` | `backups`, `jobs`, `job_batches`, `volume_plugins` |
 | Assign, move, rename, reorder and remove servers on a proxy | `getProxyConfig`, `previewProxyServers`, `assignProxyServers` | `configure_proxy`, `configure_instance` | `proxy_configs`, `proxy_backends`, `job_batches`, `jobs` |
 | Let Bedrock players join through a proxy | `setProxyBedrock`, `getProxyConfig` | `storePluginFile`, `sync_plugins`, `configure_instance` | `proxy_configs`, `instance_ports`, `volume_plugins`, `job_batches`, `jobs` |
+| Portals in a lobby to the other servers behind its proxy | `getLobby`, `updateLobby`, `changePlugins`, `listInstancePlugins` | `storePluginFile`, `sync_plugins`, `uploadFile`, `downloadFile` | `lobbies`, `proxy_backends`, `volume_plugins`, `jobs`. The spots are in a file of the plugin |
 | Bring in a Velocity proxy with every server behind it | `createImport`, `listImportFolder`, `deployImport`, `getProxyConfig`, `setProxyAddressHost` | `readImportFolder`, `createUpload`, `readForwardingSecret`, `import`, `configure_proxy`, `getStatus` | `imports`, `proxy_configs`, `proxy_backends`, `instances` |
 | Direct or proxy-only access | `setInstanceExposure` | `configure_instance` | `instances`, `instance_ports` |
 | Group restarts | `listGroups`, `createGroup`, `replaceGroup`, `deleteGroup`, `restartGroup`, `getBatch`, `cancelBatch` | `restart` | `groups`, `group_members`, `job_batches`, `jobs` |

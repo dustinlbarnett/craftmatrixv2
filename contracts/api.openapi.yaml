@@ -1241,6 +1241,33 @@ paths:
       responses:
         '202': {$ref: '#/components/responses/BatchAccepted'}
         default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/lobby:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getLobby
+      tags: [proxies]
+      x-module: M3
+      x-min-role: viewer
+      summary: Portals in this server to the others behind the same proxy
+      description: |
+        A Paper server becomes a lobby with the plugin `lobby` from the source
+        `craftmatrix`, which `changePlugins` installs and removes. Someone marks
+        spots for portals in the game with `/portals add`. Each server behind the
+        proxy then gets one, and keeps it while it stays there.
+      responses:
+        '200': {description: Lobby, content: {application/json: {schema: {$ref: '#/components/schemas/Lobby'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: updateLobby
+      tags: [proxies]
+      x-module: M3
+      x-min-role: admin
+      summary: Choose which servers get no portal
+      description: Reaches the lobby within seconds, without a restart.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LobbyChange'}}}}
+      responses:
+        '200': {description: Lobby, content: {application/json: {schema: {$ref: '#/components/schemas/Lobby'}}}}
+        default: {$ref: '#/components/responses/Error'}
 
   # ---------------------------------------------------- M3 groups, schedules
   /groups:
@@ -3242,6 +3269,37 @@ components:
             Microsoft account. The code for that appears in the log of the proxy.
         port: {type: integer, minimum: 1024, maximum: 65535, description: 'For TCP and UDP. Bedrock uses 19132 if players do not type another one. On a host with Podman, the installer opens 19132 to 19199 in the firewall'}
         address: {type: string, maxLength: 253, pattern: '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$', description: 'Public IPv4 address or domain name of the host. The game connects to it, so it has to be right'}
+    Lobby:
+      type: object
+      required: [state, plugin_version, proxy_id, servers, spots, proxy_answers]
+      properties:
+        state:
+          type: string
+          enum: ['off', waiting, 'on', not_supported]
+          description: waiting means that the plugin is installed with the next restart. not_supported is for anything but Paper from 1.20 on
+        plugin_version: {type: string, description: What `changePlugins` needs as `version_id` to install the plugin}
+        proxy_id: {type: string, format: uuid, nullable: true, description: Null if the server is behind no proxy. It then has no portals}
+        servers:
+          type: array
+          description: The others behind the proxy, in the order in which they get free spots
+          items:
+            type: object
+            required: [backend_id, server_id, alias, state, hidden, spot]
+            properties:
+              backend_id: {type: string, format: uuid, description: The `id` of the `ProxyBackend`}
+              server_id: {type: string, format: uuid, nullable: true}
+              alias: {type: string, description: The name above the portal}
+              state: {type: string, enum: [online, starting, offline], description: Only an online server has an open portal}
+              hidden: {type: boolean}
+              spot: {type: integer, nullable: true, description: Number of its spot. Null without one or if that is not known}
+        spots: {type: integer, nullable: true, description: 'How many are marked in the game. Null if that is not known, such as before the first start with the plugin or while the host is offline'}
+        proxy_answers: {type: boolean, nullable: true, description: 'False if the proxy does not answer the lobby, so that nobody gets through a portal. Null until a player was in the lobby'}
+    LobbyChange:
+      type: object
+      additionalProperties: false
+      required: [hidden]
+      properties:
+        hidden: {type: array, maxItems: 200, items: {type: string, format: uuid}, description: Each `backend_id` without a portal}
     ProxyBedrockChange:
       type: object
       additionalProperties: false
@@ -3521,7 +3579,7 @@ components:
         finished_at: {type: string, format: date-time, nullable: true}
 
     PluginSourceName: {type: string, enum: [hangar, modrinth, curseforge]}
-    PluginVersionSource: {type: string, enum: [hangar, modrinth, curseforge, geysermc], description: 'geysermc has Geyser, Floodgate and MCXboxBroadcast for a proxy. It cannot be searched or turned off, and `setProxyBedrock` uses it'}
+    PluginVersionSource: {type: string, enum: [hangar, modrinth, curseforge, geysermc, craftmatrix], description: 'geysermc has Geyser, Floodgate and MCXboxBroadcast for a proxy, which `setProxyBedrock` uses. craftmatrix has the project `lobby`, the plugin for `getLobby`. Neither can be searched or turned off'}
     PluginSort: {type: string, enum: [relevance, downloads, updated]}
     PluginCategory:
       type: string
@@ -3596,7 +3654,7 @@ components:
               required: {type: boolean}
               installed: {type: boolean}
     PluginVersionList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/PluginVersion'}}}}
-    PluginOrigin: {type: string, enum: [hangar, modrinth, curseforge, manual, geysermc]}
+    PluginOrigin: {type: string, enum: [hangar, modrinth, curseforge, manual, geysermc, craftmatrix]}
     PluginFileName: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._+-]{0,120}\.jar$'}
     PluginUpload:
       type: object

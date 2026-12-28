@@ -228,6 +228,18 @@ Consoles have no button to add a server. Tick **Show this proxy to Xbox, PlaySta
 
 Players on consoles usually also need the online subscription of their console. The sign-in is kept in `plugins/Geyser-Velocity/extensions/mcxboxbroadcast/cache.json` on the proxy and in its backups, so keep those to yourself. To use another account, delete that file on the **Files** page and restart the proxy.
 
+## Portals in a lobby
+
+Players can walk through portals in your lobby to get to your other servers. Each server behind the same proxy gets a portal by itself. The portal shows the name and how many people play there, and it is closed while the server is down.
+
+1. Open the lobby, choose **Portals**, then **Turn on portals**. This installs a small plugin that is part of CraftMatrix, and restarts the lobby. It must be a server with Paper for Minecraft 1.20 or newer, behind a proxy.
+2. Join the lobby as an operator. Look at the floor where a portal should stand, and enter `/portals add`. It needs a space 4 blocks wide and 4 blocks high.
+3. Do this for a few more spots than you have servers. New servers fill them by themselves.
+
+Look at a portal and enter `/portals set survival` to choose its server, or `/portals remove` to bring back the blocks from before. On the **Portals** page, you can leave out servers that should have none.
+
+A new server still restarts the proxy once, as before, so that the proxy knows it. The lobby does not restart.
+
 ## A Bedrock server with add-ons
 
 Minecraft on phones, consoles and Windows is the Bedrock edition. It has its own servers, and those run add-ons.

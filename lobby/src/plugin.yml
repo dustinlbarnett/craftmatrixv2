@@ -1,0 +1,15 @@
+name: CraftMatrixLobby
+version: "@VERSION@"
+main: craftmatrix.lobby.LobbyPlugin
+api-version: "1.20"
+description: Portals in a lobby to the other servers behind the same proxy
+website: https://github.com/dustinlbarnett/craftmatrixv2
+commands:
+  portals:
+    description: Mark the spots where portals to the other servers appear
+    permission: craftmatrix.lobby
+    usage: "/portals add | remove | list | set <server>"
+permissions:
+  craftmatrix.lobby:
+    description: Add and remove spots for portals
+    default: op

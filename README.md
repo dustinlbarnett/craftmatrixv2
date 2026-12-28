@@ -143,6 +143,7 @@ The rest of this page is for people who work on the code. This repository holds 
 | [contracts/db/0012_backup_modpacks.sql](contracts/db/0012_backup_modpacks.sql) | What backups of modpack servers add |
 | [contracts/db/0013_bedrock.sql](contracts/db/0013_bedrock.sql) | What Bedrock servers add |
 | [contracts/db/0014_bedrock_players.sql](contracts/db/0014_bedrock_players.sql) | What Bedrock players on a proxy add |
+| [contracts/db/0015_lobbies.sql](contracts/db/0015_lobbies.sql) | What portals in a lobby add |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](docs/decisions.md).
 
@@ -161,6 +162,7 @@ Decisions behind the contracts, and the assumptions still open, are in [docs/dec
 | `internal/agent/ops/` | M5 |
 | `internal/imports/`, `internal/agent/unpack/` | M6 |
 | `internal/plugins/` | M9 |
+| [`lobby/`](lobby/README.md) | M9, used by M3 too: the plugin for portals in a lobby |
 | `internal/observe/`, `internal/agent/observe/` | M10 |
 | `internal/updates/` | M11 |
 | `internal/alerts/` | M12 |

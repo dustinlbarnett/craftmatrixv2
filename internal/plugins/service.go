@@ -20,6 +20,7 @@ import (
 	"craftmatrix/internal/platform/events"
 	"craftmatrix/internal/platform/httpapi"
 	"craftmatrix/internal/platform/secrets"
+	"craftmatrix/lobby"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -61,6 +62,7 @@ type Service struct {
 	modrinth   *modrinth
 	curseforge *curseforge
 	geysermc   *geysermc
+	ourOwn     *ourOwn
 	// packFiles download the many files of a modpack. Unlike the API, the
 	// servers with the files take that many requests.
 	packFiles map[string]*web
@@ -82,6 +84,7 @@ func New(cfg Config) (*Service, error) {
 		hangar: newHangar(cfg.UserAgent), modrinth: newModrinth(cfg.UserAgent), curseforge: newCurseForge(cfg.UserAgent),
 		packFiles: newPackFiles(cfg.UserAgent)}
 	s.geysermc = newGeyserMC(cfg.UserAgent, s.modrinth)
+	s.ourOwn = newOurOwn(cfg.UserAgent)
 	cfg.Runner.Register("sync_plugins", jobs.Action{Request: s.request, Done: s.synced})
 	return s, nil
 }
@@ -150,7 +153,7 @@ func (s *Service) Streams() map[string]httpapi.Stream {
 var sourceNames = []string{"hangar", "modrinth", "curseforge"}
 
 // updateSources are those that can have a newer version of something installed.
-var updateSources = append(slices.Clone(sourceNames), geyserMC)
+var updateSources = append(slices.Clone(sourceNames), geyserMC, lobby.Source)
 
 func (s *Service) source(name string) source {
 	switch name {
@@ -162,6 +165,8 @@ func (s *Service) source(name string) source {
 		return s.curseforge
 	case geyserMC:
 		return s.geysermc
+	case lobby.Source:
+		return s.ourOwn
 	}
 	return nil
 }
@@ -183,7 +188,7 @@ func (s *Service) access(ctx context.Context, q db.Querier) (map[string]access, 
 		return nil, err
 	}
 	all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[access])
-	out := map[string]access{geyserMC: {Name: geyserMC, Enabled: true}}
+	out := map[string]access{geyserMC: {Name: geyserMC, Enabled: true}, lobby.Source: {Name: lobby.Source, Enabled: true}}
 	for _, a := range all {
 		out[a.Name] = a
 	}

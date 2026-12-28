@@ -15,6 +15,7 @@ export const queries = {
   instances: () => queryOptions({ queryKey: ["instances"], queryFn: () => items(call(api.GET("/instances"))) }),
   instance: (id: string) => queryOptions({ queryKey: ["instance", id], queryFn: () => call(api.GET("/instances/{id}", at(id))) }),
   proxy: (id: string) => queryOptions({ queryKey: ["instance", id, "proxy"], queryFn: () => call(api.GET("/instances/{id}/proxy", at(id))) }),
+  lobby: (id: string) => queryOptions({ queryKey: ["instance", id, "lobby"], queryFn: () => call(api.GET("/instances/{id}/lobby", at(id))) }),
 
   settings: (id: string) => queryOptions({ queryKey: ["instance", id, "settings"], queryFn: () => call(api.GET("/instances/{id}/settings", at(id))) }),
   players: (id: string) => queryOptions({ queryKey: ["instance", id, "players"], queryFn: () => call(api.GET("/instances/{id}/players", at(id))) }),
