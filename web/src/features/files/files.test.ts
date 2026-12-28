@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "@/api";
 import { contentUrl, folderOf, join, looksLikeText, nameOf, nameProblem, show, sorted, type Entry } from "./paths";
-import { plan } from "./uploads";
+import { plan, startUploads } from "./uploads";
 
 const entry = (name: string, more: Partial<Entry> = {}): Entry => ({ name, type: "file", size_bytes: 10, modified_at: "2026-01-01T00:00:00Z", access: "full", managed_by: null, versions: [], ...more });
 
@@ -53,5 +53,36 @@ describe("the check before an upload", () => {
     expect(p.fresh.map((f) => f.path).sort()).toEqual(["plugins/Demo/lang/en.yml", "plugins/Demo/new/a/b.yml", "plugins/Fresh.jar"]);
     expect(p.refused.map((f) => f.path)).toEqual(["plugins/Ours.jar", "plugins/plain/x", "plugins/Demo"]);
     expect(asked).toEqual(["plugins", "plugins/Demo", "plugins/Demo/lang"]);
+  });
+});
+
+describe("uploads", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  test("keep what still waits after a lost connection", async () => {
+    let online = false;
+    const sent: string[] = [];
+    vi.stubGlobal("addEventListener", () => {});
+    vi.stubGlobal("removeEventListener", () => {});
+    vi.stubGlobal("XMLHttpRequest", class {
+      upload = {};
+      status = 204;
+      url = "";
+      onload = () => {};
+      onerror = () => {};
+      open(_: string, url: string) { this.url = url; }
+      setRequestHeader() {}
+      send() {
+        if (online) sent.push(new URL(this.url, "http://x").searchParams.get("path")!);
+        setTimeout(() => (online ? this.onload() : this.onerror()));
+      }
+    });
+    const client = { invalidateQueries: vi.fn() };
+    const add = (...paths: string[]) => startUploads(client as never, "1", paths.map((path) => ({ path, file: new File(["x"], "x"), replace: false })));
+    add("a", "b", "c");
+    await vi.waitFor(() => expect(client.invalidateQueries).toHaveBeenCalledTimes(1));
+    online = true;
+    add("b", "new");
+    await vi.waitFor(() => expect(client.invalidateQueries).toHaveBeenCalledTimes(2));
+    expect(sent).toEqual(["a", "c", "b", "new"]);
   });
 });

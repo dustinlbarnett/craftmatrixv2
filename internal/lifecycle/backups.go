@@ -144,6 +144,7 @@ func (s *Service) doneBackup(ctx context.Context, tx pgx.Tx, j jobs.Job, p param
 		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE backups SET state = 'ready', size_bytes = $2, plugins = $3,
+		modpack = (SELECT to_jsonb(p) - 'volume_id' FROM volume_modpacks p WHERE p.volume_id = backups.volume_id),
 		delete_after = CASE WHEN origin IN ('before_restore', 'before_version_change', 'before_world_change') THEN now() + $4::interval END WHERE id = $1`, p.BackupID, result.Size, plugins, s.UndoFor); err != nil {
 		return err
 	}
@@ -370,6 +371,17 @@ func (s *Service) restoreBackup(q *httpapi.Request) (any, error) {
 				return err
 			}
 		}
+		if !change && i.Version != nil {
+			// Another loader version only comes with a new container.
+			var other bool
+			if err := tx.QueryRow(ctx, `SELECT b.modpack ->> 'loader_version' IS DISTINCT FROM (SELECT loader_version FROM volume_modpacks WHERE volume_id = i.volume_id), i.image_reference
+				FROM backups b, instances i WHERE b.id = $1 AND i.id = $2`, b.ID, i.ID).Scan(&other, &image); err != nil {
+				return err
+			}
+			if other {
+				change, b.Version = true, i.Version
+			}
+		}
 		if change {
 			out, err = s.startVersionChange(q, tx, i, versionChange{Version: *b.Version, Image: image, Restore: &b, WarningSeconds: in.WarningSeconds, Message: in.Message})
 			return err
@@ -450,6 +462,13 @@ func (s *Service) requestRestore(ctx context.Context, q db.Querier, j jobs.Job, 
 	}
 	return body, nil
 }
+
+// The modpack of the volume is that of the files now.
+const (
+	dropModpack    = `DELETE FROM volume_modpacks WHERE volume_id = $1`
+	restoreModpack = `INSERT INTO volume_modpacks SELECT (jsonb_populate_record(NULL::volume_modpacks, modpack || jsonb_build_object('volume_id', $1::uuid,
+		'installed_by', (SELECT id FROM users WHERE id::text = modpack ->> 'installed_by')))).* FROM backups WHERE id = $2 AND modpack IS NOT NULL`
+)
 
 // doneRestore follows what the host did with the plugins. After a failure the
 // files from before are back, and so nothing has changed here.

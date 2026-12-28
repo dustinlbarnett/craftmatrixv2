@@ -99,6 +99,14 @@ func TestSharedPlayers(t *testing.T) {
 	f.synced(t, "games synced, lobby synced")
 	equal(t, "no needless jobs", f.sql(t, `SELECT count(*)::text FROM jobs`), jobsBefore)
 
+	// A new reason reaches the servers, and a ban without one keeps the last.
+	f.Must(t, "POST", "/shared-players", share("ban Griefer Tnt"))
+	f.synced(t, "games synced, lobby synced")
+	equal(t, "lobby", f.lists(t, lobby), "[Alex] [Local:<nil> Griefer:Tnt]")
+	equal(t, "games", f.lists(t, games), "[Alex] [Griefer:Tnt]")
+	f.Must(t, "POST", "/shared-players", share("ban Griefer Lava"))
+	f.synced(t, "games synced, lobby synced")
+
 	// One server cannot leave the shared list, but keeps entries of its own.
 	f.Fails(t, "wrong_state", "POST", "/instances/"+lobby+"/players", share("unban GRIEFER"))
 	f.Fails(t, "wrong_state", "POST", "/instances/"+lobby+"/players", share("whitelist_remove Alex"))

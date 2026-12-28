@@ -826,3 +826,18 @@ func TestBackupsKeepTheList(t *testing.T) {
 	check(t, "restore", f.batch(t, f.Must(t, "POST", behind, body)), "succeeded")
 	check(t, "behind the proxy", f.plugins(t, sky), "Fabric API fabapi01, FabricProxy-Lite fabprox1!")
 }
+
+// Plugins can change while a group job has not reached the server yet.
+func TestChangeWhileGroupJobWaits(t *testing.T) {
+	f := setup(t)
+	id := f.deploy(t, "lobby", "paper", nil)
+	for _, kind := range []string{"group_restart", "group_backup"} {
+		batch := f.sql(t, `INSERT INTO job_batches (kind, label, requester_name) VALUES ($1, 'All', 'Night') RETURNING id::text`, kind)
+		f.sql(t, `INSERT INTO jobs (type, host_id, instance_id, batch_id, batch_position, requester_name, state)
+			SELECT 'restart', host_id, id, $1, 1, 'Night', 'waiting' FROM instances WHERE id = $2 RETURNING id::text`, batch, id)
+		if x, err := getServer(t.Context(), f.Pool, id); err != nil || x.Busy {
+			t.Errorf("%s: busy %v, %v", kind, x.Busy, err)
+		}
+		f.sql(t, `DELETE FROM jobs WHERE batch_id = $1 RETURNING id::text`, batch)
+	}
+}
