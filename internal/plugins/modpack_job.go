@@ -43,20 +43,22 @@ func (s *Service) Prepare(ctx context.Context, j jobs.Job, note func(string)) er
 func (s *Service) prepare(ctx context.Context, j jobs.Job, x *installed, note func(string)) error {
 	var p *pack
 	err := patiently(ctx, func() (err error) {
-		p, err = s.readPack(ctx, x.Source, x.ProjectID, x.VersionID)
+		p, err = s.readPack(ctx, x.Source, x.ProjectID, x.VersionID, x.Choices.Target)
 		return err
 	})
 	if err != nil {
 		return err
 	}
 	defer p.drop()
-	all, err := s.access(ctx, s.Pool)
-	if err != nil {
-		return err
-	}
-	key, err := s.open(all[x.Source])
-	if err != nil {
-		return err
+	key := ""
+	if x.Source != uploaded { // which has everything inside
+		all, err := s.access(ctx, s.Pool)
+		if err != nil {
+			return err
+		}
+		if key, err = s.open(all[x.Source]); err != nil {
+			return err
+		}
 	}
 	w := s.packFiles[x.Source]
 

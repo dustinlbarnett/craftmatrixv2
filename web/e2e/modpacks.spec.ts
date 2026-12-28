@@ -65,6 +65,49 @@ test("leaves out what cannot be downloaded, and asks for the CurseForge key", as
   await expect(ui.field("Memory")).toBeVisible();
 });
 
+const zip = (name: string) => ({ name, mimeType: "application/zip", buffer: Buffer.from("zip") });
+
+test("makes a server from a server pack, without a key", async ({ ui, page }) => {
+  await ui.enter("/modpacks");
+  await expect(ui.link("Browse CurseForge")).toHaveAttribute("href", /curseforge\.com\/minecraft\/search\?class=modpacks/);
+  await ui.field("Server pack that you downloaded").setInputFiles(zip("Better Mock Server Pack.zip"));
+  await expect(ui.text("This server pack needs Forge 1.21.4, with version 54.1.0 of the loader.")).toBeVisible();
+  await ui.field("Name").fill("better");
+  await ui.button("Continue").click();
+  await expect(ui.text("The server gets 2 mods.")).toBeVisible();
+  await ui.button("Continue").click();
+  await ui.field("Memory").fill("2048");
+  await ui.check(/Restart main-proxy when the server is ready/).check();
+  await ui.choice(/host-b/).check();
+  await ui.button("Continue").click();
+  await ui.button("Continue").click();
+  await expect(ui.text(/the modpack that this server pack belongs to/)).toBeVisible();
+  await ui.check(/Minecraft EULA/).check();
+  await ui.button("Deploy").click();
+  await expect(ui.text("Everything is done.")).toBeVisible();
+  await ui.open("/servers");
+  await ui.link("better").click();
+  await ui.link("Mods").click();
+  await expect(ui.text("Made from Better Mock Server Pack")).toBeVisible();
+  await expect(page.getByRole("table", { name: "Installed mods" }).getByRole("row", { name: /^Creatures/ })).toContainText("Fixed by the modpack");
+});
+
+test("asks what a server pack does not say, and refuses the file for players", async ({ ui }) => {
+  await ui.enter("/modpacks");
+  await ui.field("Server pack that you downloaded").setInputFiles(zip("client.zip"));
+  await expect(ui.text(/This is the file for players/)).toBeVisible();
+  await ui.link("Choose another file").click();
+  await ui.field("Server pack that you downloaded").setInputFiles(zip("unknown.zip"));
+  await expect(ui.field("Loader")).toHaveValue("forge");
+  await ui.field("Name").fill("guess");
+  await ui.field(/^Minecraft version/).fill("newest");
+  await ui.button("Continue").click();
+  await expect(ui.text("Enter the Minecraft version, such as 1.20.1.")).toBeVisible();
+  await ui.field(/^Minecraft version/).fill("1.21.4");
+  await ui.button("Continue").click();
+  await expect(ui.text("The server gets 2 mods.")).toBeVisible();
+});
+
 test("only admins can use modpacks", async ({ ui }) => {
   await ui.enter("/servers", "operator");
   await expect(ui.heading("Servers")).toBeVisible();

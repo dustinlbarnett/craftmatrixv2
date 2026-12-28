@@ -6,7 +6,7 @@ import { fileProblem, firstFile, namesOf, needBeta, versionLabel as addonLabel }
 import { badGamertags, badNames, emptyPlan, gamertags, nameProblem, ownTemplate, playerNames, toRequest, withAccess, withTemplate } from "./deploy/plan";
 import { openFailure } from "./jobs/failures";
 import { consoleLines } from "./logs/lines";
-import { firstVersion, isOn, modsRequest, needsFile, noChoices, versionLabel, type Mod } from "./modpacks/choices";
+import { firstVersion, isOn, modsRequest, needsFile, noChoices, packProblem, versionLabel, type Mod } from "./modpacks/choices";
 import { hostOf, isPrivateAddress, largestPack, packName } from "./packs/files";
 import { adding, together } from "./players/lists";
 import { planInstall } from "./plugins/resolve";
@@ -119,6 +119,13 @@ describe("modpack", () => {
     expect(firstVersion(list.slice(0, 2))?.version_id).toBe("3");
     expect(firstVersion(list.slice(0, 1))).toBeUndefined();
     expect(list.map(versionLabel)).toEqual(["4 for NeoForge 1.21.1 (cannot run here)", "3 for Fabric 1.21.1 (beta)", "2 for Fabric 1.21.1"]);
+  });
+
+  test("refuses files that cannot be a server pack before the upload", () => {
+    expect(packProblem({ name: "Server-Files-1.2.ZIP", size: 5 })).toBeNull();
+    expect(packProblem({ name: "Pack.mrpack", size: 5 })).toContain(".zip");
+    expect(packProblem({ name: "a.zip", size: 0 })).toContain("empty");
+    expect(packProblem({ name: "a.zip", size: 2 * 1024 ** 3 + 1 })).toContain("2 GB");
   });
 });
 

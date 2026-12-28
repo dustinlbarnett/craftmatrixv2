@@ -32,3 +32,9 @@ export function versionLabel(v: Version): string {
   const why = v.problem === "loader" ? "cannot run here" : v.problem === "too_old" ? "too old to run here" : v.channel !== "release" ? v.channel : null;
   return [v.name, made && `for ${made}`].filter(Boolean).join(" ") + (why ? ` (${why})` : "");
 }
+
+export const curseforgePacks = "https://www.curseforge.com/minecraft/search?class=modpacks";
+
+/** Why a file cannot be a server pack, before it is uploaded. */
+export const packProblem = (file: { name: string; size: number }): string | null =>
+  !/\.zip$/i.test(file.name) ? "A server pack is a .zip file." : file.size === 0 ? "This file is empty." : file.size > 2 * 1024 ** 3 ? "The file is over 2 GB." : null;

@@ -2,16 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { Upload, type DetailedError } from "tus-js-client";
 import { csrfHeader, type Schema } from "@/api";
 
+type Target = { upload_url: string | null; received_bytes?: number };
+
 export type UploadState = { state: "idle" | "sending" | "paused" | "sent"; sent: number; error: string | null };
 const start: UploadState = { state: "idle", sent: 0, error: null };
 
-/** Sends an archive in pieces. After an interruption it goes on where the host stopped. */
+/** Sends an archive in pieces. After an interruption it goes on where it stopped. */
 export function useUpload() {
   const [progress, setProgress] = useState(start);
   const upload = useRef<Upload | null>(null);
   useEffect(() => () => void upload.current?.abort(), []);
 
-  function send(file: File, to: Schema["Import"]) {
+  function send(file: File, to: Target) {
     void upload.current?.abort();
     const tus = new Upload(file, {
       uploadUrl: new URL(to.upload_url!, location.origin).toString(),
@@ -25,7 +27,7 @@ export function useUpload() {
       onError: (error) => setProgress((p) => ({ ...p, state: "paused", error: reason(error) })),
     });
     upload.current = tus;
-    setProgress({ state: "sending", sent: to.received_bytes, error: null });
+    setProgress({ state: "sending", sent: to.received_bytes ?? 0, error: null });
     tus.start();
   }
   function pause() {

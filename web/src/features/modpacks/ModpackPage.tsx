@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, call, codeOf, messageOf, queries, useAction, type Schema } from "@/api";
-import { Button, DataTable, EmptyState, FileField, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, SwitchField, Text, TextField, TextLink, WizardSteps } from "@/components";
+import { Button, DataTable, EmptyState, FieldRow, FileField, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, SwitchField, Text, TextField, TextLink, WizardSteps } from "@/components";
 import { bytes, count } from "@/lib/format";
+import { isRelease } from "@/lib/version";
 import { QueryView } from "../QueryView";
 import { Summary } from "../deploy/DeployPage";
 import { EulaField, HostField, JoinFields, PlayerFields, ResourceFields, placeProblem, usePlacement } from "../deploy/PlanFields";
@@ -16,6 +17,7 @@ import { softwareNames } from "../words";
 import { firstVersion, isOn, keyOf, modsRequest, needsFile, noChoices, versionLabel, type Choices, type Mod } from "./choices";
 
 type Source = Schema["ModpackSource"];
+type FileInfo = Schema["ModpackFileInfo"];
 type Contents = Schema["ModpackContents"];
 const steps = ["Version", "Mods", "Access and host", "Settings", "Review"];
 const parent = { to: "/modpacks", label: "Modpacks" };
@@ -33,7 +35,7 @@ export function ModpackPage() {
   return (
     <>
       {versions.data && firstVersion(versions.data)
-        ? <Wizard key={`${source} ${id}`} source={source} id={id} versions={versions.data} />
+        ? <Wizard key={`${source} ${id}`} from={{ source, id, versions: versions.data }} />
         : (
           <Page title="New server from a modpack" parent={parent}>
             <QueryView query={versions}>
@@ -52,21 +54,29 @@ export function ModpackPage() {
   );
 }
 
-function Wizard({ source, id, versions }: { source: Source; id: string; versions: Schema["ModpackVersion"][] }) {
+/** A pack from a site, or the server pack that a person has uploaded. */
+type From = { source: Source; id: string; versions: Schema["ModpackVersion"][] } | { source: "upload"; id: string; fileId: string; info: FileInfo };
+
+export function Wizard({ from }: { from: From }) {
+  const { source, id } = from;
+  const file = from.source === "upload" ? from : null;
+  const versions = from.source === "upload" ? [] : from.versions;
   const navigate = useNavigate();
   const instances = useQuery(queries.instances());
   const hosts = useQuery(queries.hosts());
   const { step, next, back } = useSteps();
-  const [versionId, setVersionId] = useState(firstVersion(versions)!.version_id);
+  const [versionId, setVersionId] = useState(file?.fileId ?? firstVersion(versions)!.version_id);
+  const [needs, setNeeds] = useState<Needs>({ software: file?.info.software ?? "", minecraft: file?.info.minecraft_version ?? "", loader: file?.info.loader_version ?? "" });
   const [filled, setPlan] = useState<Plan>(emptyPlan);
   const plan = withAccess(filled, instances.data);
   const [choices, setChoices] = useState<Choices>(noChoices);
   const [hostId, setHostId] = useState("");
   const [whitelist, setWhitelist] = useState("");
   const [operators, setOperators] = useState("");
+  const target = file ? { software: needs.software || undefined, minecraft_version: needs.minecraft.trim(), loader_version: needs.loader.trim() || undefined } : {};
   const contents = useQuery({
-    queryKey: ["modpacks", "contents", source, id, versionId],
-    queryFn: () => call(api.GET("/modpacks/contents", { params: { query: { source, project_id: id, version_id: versionId } } })),
+    queryKey: ["modpacks", "contents", source, id, versionId, target],
+    queryFn: () => call(api.GET("/modpacks/contents", { params: { query: { source, project_id: id, version_id: versionId, ...target } } })),
     // The API downloads the whole pack for this, so only once it is wanted.
     enabled: step > 0,
     staleTime: Infinity,
@@ -78,7 +88,7 @@ function Wizard({ source, id, versions }: { source: Source; id: string; versions
   const taken = instances.data?.map((i) => i.name) ?? [];
   const deploy = useAction(() => call(api.POST("/modpack-servers", {
     body: {
-      ...toServer(shown, { kind: "server", memory_mb: pack!.memory_mb }), source, project_id: id, version_id: versionId, host_id: hostId,
+      ...toServer(shown, { kind: "server", memory_mb: pack!.memory_mb }), source, project_id: id, version_id: versionId, ...target, host_id: hostId,
       ...modsRequest(pack!.mods, choices), initial_whitelist: playerNames(whitelist), initial_operators: playerNames(operators),
     },
   })), {
@@ -87,8 +97,8 @@ function Wizard({ source, id, versions }: { source: Source; id: string; versions
   });
   const files = pack?.mods.filter((m) => needsFile(m, choices)) ?? [];
   const missing = [
-    !plan.name ? "Give the server a name." : nameProblem(plan.name, taken),
-    contents.isPending ? "Wait until the pack is read." : !pack ? "Go back and choose another version." : files.length > 0 ? `Add the ${files.length === 1 ? "file" : "files"} of ${files.map((m) => m.name).join(", ")}, or leave ${files.length === 1 ? "it" : "them"} out.` : null,
+    file && !needs.software ? "Choose the loader." : file && !isRelease(needs.minecraft.trim()) ? "Enter the Minecraft version, such as 1.20.1." : !plan.name ? "Give the server a name." : nameProblem(plan.name, taken),
+    contents.isPending ? "Wait until the pack is read." : !pack ? (file ? "Go back and check what the pack needs." : "Go back and choose another version.") : files.length > 0 ? `Add the ${files.length === 1 ? "file" : "files"} of ${files.map((m) => m.name).join(", ")}, or leave ${files.length === 1 ? "it" : "them"} out.` : null,
     placeProblem(placement.data, hostId),
     badNames([...playerNames(whitelist), ...playerNames(operators)]).length > 0 ? "Correct the player names." : null,
     null,
@@ -96,16 +106,17 @@ function Wizard({ source, id, versions }: { source: Source; id: string; versions
   const { guard, notice } = useMissing(missing, step);
   const send = guard(() => (step < steps.length - 1 ? next() : deploy.mutate()));
   const fields = { plan: shown, onChange: setPlan };
+  const fullName = pack ? [pack.name, pack.version_name].filter(Boolean).join(" ") : "";
 
   return (
-    <Page title="New server from a modpack" parent={parent} description={pack && <><TextLink to={pack.url}>{pack.name}</TextLink>{` ${pack.version_name}, for ${softwareNames[pack.software]} ${pack.minecraft_version}`}</>}>
+    <Page title="New server from a modpack" parent={parent} description={pack ? <>{pack.url ? <TextLink to={pack.url}>{pack.name}</TextLink> : pack.name}{`${pack.version_name && ` ${pack.version_name}`}, for ${softwareNames[pack.software]} ${pack.minecraft_version}`}</> : file ? id : undefined}>
       <WizardSteps steps={steps} current={step} />
       <Section>
         <Form onSubmit={send}>
           {step === 0 && (
             <>
-              <SelectField label="Version" value={versionId} onChange={(v) => { setVersionId(v); setChoices(noChoices); setPlan({ ...plan, memory: null }); }} required
-                options={versions.map((v) => ({ value: v.version_id, label: versionLabel(v), disabled: v.problem !== null }))} />
+              {file ? <ServerPackNeeds info={file.info} value={needs} onChange={setNeeds} /> : <SelectField label="Version" value={versionId} onChange={(v) => { setVersionId(v); setChoices(noChoices); setPlan({ ...plan, memory: null }); }} required
+                options={versions.map((v) => ({ value: v.version_id, label: versionLabel(v), disabled: v.problem !== null }))} />}
               <TextField label="Name" value={plan.name} onChange={(name) => setPlan({ ...plan, name })} error={nameProblem(plan.name, taken)} hint="Small letters, digits and dashes, such as survival" maxLength={40} required />
             </>
           )}
@@ -127,8 +138,8 @@ function Wizard({ source, id, versions }: { source: Source; id: string; versions
           )}
           {step === 4 && pack && (
             <Stack>
-              <Summary plan={shown} template={{ name: `${pack.name} ${pack.version_name}`, memory_mb: pack.memory_mb }} label="Modpack" host={hosts.data?.find((h) => h.id === hostId)?.name ?? ""} proxy={instances.data?.find((i) => i.id === plan.proxyId)?.name} />
-              <Notice title="Players need the same pack">{`They have to install ${pack.name} ${pack.version_name} in their own game before they can join.`}</Notice>
+              <Summary plan={shown} template={{ name: fullName, memory_mb: pack.memory_mb }} label="Modpack" host={hosts.data?.find((h) => h.id === hostId)?.name ?? ""} proxy={instances.data?.find((i) => i.id === plan.proxyId)?.name} />
+              <Notice title="Players need the same pack">{file ? "They have to install the modpack that this server pack belongs to, in the same version, before they can join. The CurseForge app does that." : `They have to install ${fullName} in their own game before they can join.`}</Notice>
               {pack.new_image && <Text tone="muted" size="small">{`This pack needs another version of Java. Its image ${pack.image} is added to the approved images.`}</Text>}
               <Text tone="muted" size="small">Mods have full control of their server. Only install packs that you trust.</Text>
               <EulaField {...fields} />
@@ -143,6 +154,23 @@ function Wizard({ source, id, versions }: { source: Source; id: string; versions
         </Form>
       </Section>
     </Page>
+  );
+}
+
+type Needs = { software: Schema["ModpackSoftware"] | ""; minecraft: string; loader: string };
+
+/** What the server pack does not say itself. */
+function ServerPackNeeds({ info, value, onChange }: { info: FileInfo; value: Needs; onChange: (v: Needs) => void }) {
+  if (info.complete) return <Text>{`This server pack needs ${softwareNames[info.software!]} ${info.minecraft_version}, with version ${info.loader_version} of the loader.`}</Text>;
+  return (
+    <>
+      <Notice title="Check what this pack needs">The file does not say all of it. The page of the pack on CurseForge does.</Notice>
+      <FieldRow>
+        <SelectField label="Loader" value={value.software} onChange={(software) => onChange({ ...value, software })} placeholder="Choose one" required options={(["forge", "fabric"] as const).map((s) => ({ value: s, label: softwareNames[s] }))} />
+        <TextField label="Minecraft version" value={value.minecraft} onChange={(minecraft) => onChange({ ...value, minecraft })} hint="Such as 1.20.1" maxLength={20} required />
+        <TextField label="Loader version" optional value={value.loader} onChange={(loader) => onChange({ ...value, loader })} hint="Empty means the newest" maxLength={64} />
+      </FieldRow>
+    </>
   );
 }
 

@@ -72,6 +72,8 @@ type Service struct {
 	// Servers has to be set before the first request.
 	Servers *lifecycle.Service
 
+	receiving sync.Map // ids of server packs that take bytes right now
+
 	modsMu sync.Mutex
 	mods   map[target]foundMods
 }
@@ -129,6 +131,8 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"searchModpacks":       s.searchModpacks,
 		"listModpackVersions":  s.listModpackVersions,
 		"getModpackContents":   s.getModpackContents,
+		"createModpackFile":    s.createModpackFile,
+		"getModpackFile":       s.getModpackFile,
 		"deployModpack":        s.deployModpack,
 		"searchWorlds":         s.searchWorlds,
 		"listWorldVersions":    s.listWorldVersions,
@@ -150,7 +154,8 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 
 // Streams returns the operations that do not answer with JSON.
 func (s *Service) Streams() map[string]httpapi.Stream {
-	return map[string]httpapi.Stream{"getPluginPicture": s.getPluginPicture, "downloadResourcePack": s.downloadResourcePack}
+	return map[string]httpapi.Stream{"getPluginPicture": s.getPluginPicture, "downloadResourcePack": s.downloadResourcePack,
+		"getModpackFileOffset": s.modpackFileOffset, "uploadModpackFileChunk": s.modpackFileChunk}
 }
 
 // sourceNames is the order in which the console shows them.

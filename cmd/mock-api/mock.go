@@ -55,6 +55,7 @@ type mock struct {
 	versionOf map[string]string         // of the world in an import from CurseForge
 	temporary map[string]bool           // ids of users who must choose a new password
 	plugins   map[string][]obj          // volume id to the plugins in use
+	packFiles map[string]*packFile      // uploaded server packs
 	modpacks  map[string]obj            // volume id to the modpack it was made from
 	staged    map[string]obj            // volume id to a change that is not in use
 	uploads   map[string]bool           // file name and SHA-256 of uploaded plugins

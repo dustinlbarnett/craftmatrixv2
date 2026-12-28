@@ -37,17 +37,23 @@ const (
 	maxPackList     = 16 << 20
 )
 
+// packTarget is what a pack is made for.
+type packTarget struct {
+	Software  string `json:"software"` // fabric or forge
+	Minecraft string `json:"minecraft"`
+	Loader    string `json:"loader"` // its version, or empty for the newest one
+}
+
 // pack is a modpack that was read, with what a server gets from it.
 type pack struct {
-	project   project
-	release   packRelease
-	software  string // fabric or forge
-	minecraft string
-	loader    string // its version
-	mods      []packMod
+	project project
+	release packRelease
+	packTarget
+	mods []packMod
 
 	path   string            // of the downloaded file
 	once   bool              // the file must not be kept
+	server bool              // a server pack, which has more in it than needed
 	inside map[string]string // files of the server by path, and their names in the pack
 	extra  map[string]release
 	bytes  int64 // of both, unpacked
@@ -76,8 +82,12 @@ func (p *pack) drop() {
 
 // readPack downloads a pack and reads it. The file is kept for a day, so that
 // it is not downloaded again, but not from CurseForge, whose terms forbid that.
-// The caller drops the pack when it no longer needs the file.
-func (s *Service) readPack(ctx context.Context, source, projectID, versionID string) (_ *pack, err error) {
+// The caller drops the pack when it no longer needs the file. An upload can need
+// the target, if it does not say that itself.
+func (s *Service) readPack(ctx context.Context, source, projectID, versionID string, target packTarget) (_ *pack, err error) {
+	if source == uploaded {
+		return s.readServerPack(projectID, versionID, target)
+	}
 	all, err := s.access(ctx, s.Pool)
 	if err != nil {
 		return nil, err
@@ -163,24 +173,31 @@ func tooOld(software, version string) bool { return lifecycle.TooOld(software, v
 func (p *pack) runsOn(minecraft string, loaders map[string]string) error {
 	for _, name := range loaderNames[:2] {
 		if v := loaders[strings.ToLower(name)]; v != "" {
-			p.software, p.loader = strings.ToLower(name), strings.TrimPrefix(v, minecraft+"-")
+			p.Software, p.Loader = strings.ToLower(name), strings.TrimPrefix(v, minecraft+"-")
 		}
 	}
 	switch {
-	case p.software == "" && loaders["neoforge"] != "":
+	case p.Software == "" && loaders["neoforge"] != "":
 		return wrongLoader("NeoForge")
-	case p.software == "" && loaders["quilt"] != "":
+	case p.Software == "" && loaders["quilt"] != "":
 		return wrongLoader("Quilt")
-	case p.software == "":
+	case p.Software == "":
 		return unsupportedPack("This version names no mod loader that can run here. Packs for Fabric and Forge can")
-	case !gameVersion.MatchString(minecraft):
-		return unsupportedPack("This version is made for a test version of Minecraft")
-	case !loaderVersion.MatchString(p.loader):
+	case !loaderVersion.MatchString(p.Loader):
 		return damaged("it names no valid version of its loader")
-	case tooOld(p.software, minecraft):
-		return unsupportedPack("This version is made for Minecraft " + minecraft + ", which is too old to run here")
 	}
-	p.minecraft = minecraft
+	p.Minecraft = minecraft
+	return p.problem()
+}
+
+// problem says why nothing with this target can run here.
+func (t packTarget) problem() error {
+	switch {
+	case !gameVersion.MatchString(t.Minecraft):
+		return unsupportedPack("This version is made for a test version of Minecraft")
+	case tooOld(t.Software, t.Minecraft):
+		return unsupportedPack("This version is made for Minecraft " + t.Minecraft + ", which is too old to run here")
+	}
 	return nil
 }
 
@@ -271,22 +288,24 @@ func (p *pack) readModrinth(z *zip.Reader, w *web) error {
 	return nil
 }
 
-// readCurseForge reads the export format of the CurseForge app.
+// curseManifest is the export format of the CurseForge app.
+type curseManifest struct {
+	Minecraft struct {
+		Version string `json:"version"`
+		Loaders []struct {
+			ID      string `json:"id"`
+			Primary bool   `json:"primary"`
+		} `json:"modLoaders"`
+	} `json:"minecraft"`
+	Files []struct {
+		Project int64 `json:"projectID"`
+		File    int64 `json:"fileID"`
+	} `json:"files"`
+	Overrides string `json:"overrides"`
+}
+
 func (p *pack) readCurseForge(z *zip.Reader) error {
-	var in struct {
-		Minecraft struct {
-			Version string `json:"version"`
-			Loaders []struct {
-				ID      string `json:"id"`
-				Primary bool   `json:"primary"`
-			} `json:"modLoaders"`
-		} `json:"minecraft"`
-		Files []struct {
-			Project int64 `json:"projectID"`
-			File    int64 `json:"fileID"`
-		} `json:"files"`
-		Overrides string `json:"overrides"`
-	}
+	var in curseManifest
 	if err := readList(z, "manifest.json", &in); err != nil {
 		return err
 	}
@@ -342,7 +361,7 @@ func notForServer(name string) bool {
 }
 
 // readOverrides finds the files that are in the pack itself. Later folders
-// win.
+// win, and "." is the whole pack.
 func (p *pack) readOverrides(z *zip.Reader, folders ...string) error {
 	p.inside, p.extra, p.properties = map[string]string{}, map[string]release{}, map[string]string{}
 	if len(z.File) > maxPackEntries {
@@ -350,8 +369,11 @@ func (p *pack) readOverrides(z *zip.Reader, folders ...string) error {
 	}
 	sizes, mods := map[string]int64{}, map[string]*zip.File{}
 	for _, folder := range folders {
+		if folder += "/"; folder == "./" {
+			folder = ""
+		}
 		for _, f := range z.File {
-			inner, ok := strings.CutPrefix(strings.ReplaceAll(f.Name, `\`, "/"), folder+"/")
+			inner, ok := strings.CutPrefix(strings.ReplaceAll(f.Name, `\`, "/"), folder)
 			if !ok || inner == "" || strings.HasSuffix(inner, "/") || !f.Mode().IsRegular() {
 				continue
 			}
@@ -369,7 +391,7 @@ func (p *pack) readOverrides(z *zip.Reader, folders ...string) error {
 				if err := p.readProperties(f); err != nil {
 					return err
 				}
-			case !notForServer(name):
+			case !notForServer(name) && !(p.server && startsServer(name)):
 				p.inside[name], sizes[name] = f.Name, int64(f.UncompressedSize64)
 			}
 		}

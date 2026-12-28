@@ -934,6 +934,23 @@ func TestEveryOperation(t *testing.T) {
 		t.Fatal(p)
 	}
 
+	// A server pack, with a resumed upload
+	sent := c.call("POST", "/modpack-files", obj{"file_name": "Creatures.zip", "size_bytes": 6}, 201)
+	upload = "/modpack-files/" + s(sent, "id")
+	tus("PATCH", "0", "abc", 204)
+	c.call("GET", upload, nil, 404)
+	if off := tus("HEAD", "", "", 200); off != "3" {
+		t.Fatal("offset", off)
+	}
+	tus("PATCH", "3", "def", 204)
+	if f := c.call("GET", upload, nil, 200); f["complete"] != true {
+		t.Fatal(f)
+	}
+	c.call("GET", "/modpacks/contents?source=upload&project_id=Creatures.zip&version_id="+s(sent, "id"), nil, 200)
+	delete(packed, "leave_out")
+	packed["source"], packed["project_id"], packed["version_id"], packed["name"] = "upload", "Creatures.zip", s(sent, "id"), "creatures"
+	c.wait("jobs", s(c.call("POST", "/modpack-servers", packed, 202)["job"].(obj), "id"), "succeeded")
+
 	// Bedrock
 	pocket := obj{"name": "pocket", "template_id": tplBedrock, "host_id": hostA, "exposure": "proxy_only", "eula_accepted": true, "memory_mb": 512}
 	c.call("POST", "/instances", pocket, 409)

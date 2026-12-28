@@ -135,7 +135,14 @@ function useCancel(id: string) {
 
 function Ended({ item, title, children }: { item: Import; title: string; children: React.ReactNode }) {
   const cancel = useCancel(item.id);
-  return <Section><EmptyState title={title} actions={<Button kind="primary" onClick={() => cancel.mutate()}>Start again</Button>}>{children}</EmptyState></Section>;
+  const pack = item.state === "rejected" && item.content !== "proxy";
+  return (
+    <Section>
+      <EmptyState title={title} actions={<>{pack && <LinkButton to="/modpacks">Browse modpacks</LinkButton>}<Button kind="primary" onClick={() => cancel.mutate()}>Start again</Button></>}>
+        {children}{pack && " If this is the server pack of a modpack, add it under Browse modpacks."}
+      </EmptyState>
+    </Section>
+  );
 }
 
 function Sending({ item }: { item: Import }) {

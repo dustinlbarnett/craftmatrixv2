@@ -48,11 +48,14 @@ go addons.Run(ctx) // deletes old files and pictures
 
 A modpack always becomes a new server. The pack decides the software, the version of Minecraft and the exact version of Fabric or Forge, and `lifecycle.ImageFor` picks the image with the Java that this needs. Modrinth packs (`.mrpack`) and CurseForge packs (`.zip`) are read. A pack from Modrinth is kept for a day, so that it is downloaded once. One from CurseForge is deleted each time after it was read or installed, because the terms do not allow keeping it.
 
+A **server pack** (`.zip`) that an Admin uploads is the third kind, and needs no key. It has the mods inside, so nothing is asked of any site. `findTarget` reads the loader and the versions from `variables.txt`, the settings in scripts, the names of launchers and libraries, `manifest.json` and the mods, in that order of trust. What is missing, the console asks for. All mods are installed, because the author already chose those for a server. The file is kept in `Dir` for a day.
+
 | File | What it does |
 | --- | --- |
 | `modpack_sources.go` | Finds packs and their versions, and what is known about each mod |
 | `modpack_read.go` | Reads a pack, without trusting it |
-| `modpack.go` | The four operations of the API |
+| `modpack_upload.go` | Takes uploaded server packs, and finds out what they need |
+| `modpack.go` | The other operations of the API |
 | `modpack_job.go` | Downloads the mods and sends them to the host, as the step `get_files` of the `deploy` job |
 
 | Situation | What happens |
@@ -60,6 +63,8 @@ A modpack always becomes a new server. The pack decides the software, the versio
 | The pack is for NeoForge or Quilt, or for Minecraft before 1.14 | Search leaves out what only exists for these loaders. Such a version is listed with the reason, and cannot be chosen |
 | A mod only works in the game | It is left out. The Admin can change that for each mod |
 | A file is not from the site of the pack, or its checksum differs | The job fails and leaves nothing behind |
+| A server pack has scripts, a loader or its installer inside | They are left out and never run. The image installs the loader |
+| A server pack has no mods inside, or is the normal download of a modpack | It is refused with the reason |
 | The author of a mod does not allow the download | The console links to its page, and the Admin uploads the file or leaves the mod out |
 | The pack contains `server.properties`, lists of players, server programs, or worlds and settings of the game itself | They are left out, because the platform, the image or only the game uses them. From `server.properties`, a few entries that change the game are taken over (`packProperties`) |
 | A download breaks off | It is tried again, and what is there already is not fetched twice |

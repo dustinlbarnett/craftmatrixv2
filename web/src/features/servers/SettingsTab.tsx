@@ -137,7 +137,7 @@ function Version() {
   if (pack) {
     return (
       <Section title="Minecraft version" description="The modpack was made for this version, so it stays.">
-        <Text strong>{`${software(server)} with version ${pack.loader_version} of the loader`}</Text>
+        <Text strong>{`${software(server)} with ${pack.loader_version ? `version ${pack.loader_version}` : "the newest version"} of the loader`}</Text>
       </Section>
     );
   }
