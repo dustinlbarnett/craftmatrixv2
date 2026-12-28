@@ -39,7 +39,7 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 | Exposure change fails | The old exposure returns. Its port stays reserved until the job ends |
 | Remove | The volume is kept. Behind a proxy, the proxy drops the server first |
 | Volume deleted | It can be restored for 7 days. After that, or with `immediately`, the agent deletes it |
-| Server is stopped | Group restarts and scheduled restarts leave it stopped. It can be backed up, and stays stopped when a backup is restored |
+| Server is stopped | Group restarts and scheduled restarts leave it stopped, also if that happens while it waits for its turn. It can be backed up, and stays stopped when a backup is restored |
 | Backup fails | Its entry stays as `deleting` until the host has confirmed that no file is left |
 | Scheduled backup works | The oldest ones of that schedule and instance beyond `keep` are deleted. A failed one deletes nothing. If the schedule has a storage, this happens once the copy is ready, and only backups with a ready copy count |
 | Copy of a backup fails | It waits 15 minutes, 1 hour and 4 hours, then it is `failed` until a person tries again. The parts that were sent are dropped |

@@ -264,13 +264,27 @@ func (o *Ops) changePlayer(ctx context.Context, name string, c playerChange) err
 	if err != nil {
 		return err
 	}
-	low := strings.ToLower(out)
-	for _, bad := range []string{"does not exist", "unknown", "incorrect argument", "could not", "couldn't", "error"} {
-		if strings.Contains(low, bad) {
-			return errors.New(strings.TrimSpace(out))
-		}
+	if refused(out, c) {
+		return errors.New(strings.TrimSpace(out))
 	}
 	return nil
+}
+
+// refused looks for the words of a refusal in an answer. The answer may repeat
+// the name and the reason, which can have such words too.
+func refused(out string, c playerChange) bool {
+	low := strings.ToLower(out)
+	for _, said := range []string{plain(c.Reason), c.Name} {
+		if said != "" {
+			low = strings.ReplaceAll(low, strings.ToLower(said), "")
+		}
+	}
+	for _, bad := range []string{"does not exist", "unknown", "incorrect argument", "could not", "couldn't", "error"} {
+		if strings.Contains(low, bad) {
+			return true
+		}
+	}
+	return false
 }
 
 // playerLists reads the server's own files.

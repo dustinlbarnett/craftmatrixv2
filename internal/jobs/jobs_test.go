@@ -538,7 +538,7 @@ func TestBatches(t *testing.T) {
 
 	// The second server is busy when its turn comes.
 	n.Jobs = []NewJob{list[0], list[1]}
-	f.exec(t, `INSERT INTO jobs (type, host_id, instance_id, requester_name, state) VALUES ('stop', $1, $2, 'x', 'queued')`, host, list[1].InstanceID)
+	f.exec(t, `INSERT INTO jobs (type, host_id, instance_id, requester_name, state) VALUES ('backup', $1, $2, 'x', 'queued')`, host, list[1].InstanceID)
 	b, states = f.waitBatch(t, f.batch(t, n))
 	if states != "succeeded failed" || b["jobs"].([]any)[1].(obj)["error"].(obj)["code"] != CodeInstanceBusy {
 		t.Errorf("got %v: %s", b, states)

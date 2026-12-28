@@ -451,3 +451,43 @@ func TestNotForServer(t *testing.T) {
 }
 
 func init() { retryAfter = time.Millisecond }
+
+// The files of a backup decide which modpack a server has.
+func TestRestoreModpack(t *testing.T) {
+	f := setup(t)
+	f.packs(t)
+	out := f.Must(t, "POST", "/modpack-servers", packBody(f, "packed", "modrinth", "PackOne1", "packv001", obj{"leave_out": []obj{{"source": "manual", "project_id": "elsewher.jar"}}}))
+	packed := out["instance"].(obj)["id"].(string)
+	check(t, "deployed", f.job(t, out["job"]), "succeeded")
+	plain := f.deploy(t, "plain", "fabric", nil)
+	version := f.Must(t, "GET", "/instances/"+packed, nil)["minecraft_version"]
+	if _, err := f.Pool.Exec(t.Context(), `UPDATE instances SET minecraft_version = $2 WHERE id = $1`, plain, version); err != nil {
+		t.Fatal(err)
+	}
+	f.state(t, packed, "running")
+	f.state(t, plain, "running")
+	backups := map[string]string{}
+	for _, id := range []string{packed, plain} {
+		f.do(t, "succeeded", "POST", "/instances/"+id+"/backups", obj{})
+	}
+	for _, b := range f.list(t, "/backups") {
+		backups[b["name"].(string)] = b["id"].(string)
+	}
+	loader := func(id string) string {
+		return f.sql(t, `SELECT coalesce((SELECT concat_ws(' ', p.project_id, p.loader_version, u.username) FROM volume_modpacks p
+			JOIN instances i ON i.volume_id = p.volume_id JOIN users u ON u.id = p.installed_by WHERE i.id = $1), 'none')`, id)
+	}
+	restore := func(name, id, to string) string {
+		f.state(t, id, "running")
+		batch := f.Must(t, "POST", "/backups/"+backups[name]+"/restore", obj{"instance_id": id, "confirm_name": to, "backup_first": false})
+		check(t, "restore "+name+" to "+to, f.batch(t, batch), "succeeded")
+		return f.sql(t, `SELECT string_agg(type, ' ' ORDER BY batch_position) FROM jobs WHERE batch_id = $1`, batch["id"])
+	}
+	before := loader(packed)
+	// Another loader needs a new container, so the settings are applied as well.
+	check(t, "jobs", restore("packed", plain, "plain"), "stop backup restore_backup configure_instance")
+	check(t, "with the pack", loader(plain), before)
+	check(t, "jobs", restore("plain", packed, "packed"), "stop backup restore_backup configure_instance")
+	check(t, "without the pack", loader(packed), "none")
+	check(t, "jobs", restore("plain", packed, "packed"), "restore_backup")
+}

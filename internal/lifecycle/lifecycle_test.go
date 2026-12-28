@@ -1047,6 +1047,16 @@ func TestGroupsAndSchedules(t *testing.T) {
 	f.waitState(t, a, "stopped")
 	_, done = f.batch(t, f.Must(t, "POST", path+"/restart", obj{}))
 	equal(t, "group", done, []string{"restart b1 succeeded", "restart c1 succeeded"})
+	f.do(t, "succeeded", "POST", "/instances/"+a+"/start", nil)
+	running()
+
+	// So does one that is stopped while it waits for its turn.
+	batch = f.Must(t, "POST", path+"/restart", obj{})
+	f.Must(t, "POST", "/instances/"+a+"/stop", obj{"warning_seconds": 0})
+	state, done = f.batch(t, batch)
+	equal(t, "group", fmt.Sprint(state, done), "succeeded[restart b1 succeeded restart a1 skipped restart c1 succeeded]")
+	f.waitState(t, a, "stopped")
+	equal(t, "wanted state", f.sql(t, `SELECT desired_state FROM instances WHERE id = $1`, a), "stopped")
 
 	body := func(name, kind string, id any) obj {
 		return obj{"name": name, "target": obj{"type": kind, "id": id}, "cron": "0 4 * * *", "timezone": "America/Chicago"}

@@ -21,6 +21,25 @@ func changed(t *testing.T, edits []edit, name string) string {
 	return ""
 }
 
+func TestRefusedPlayerChanges(t *testing.T) {
+	ban := playerChange{Action: "ban", Name: "Steve", Reason: "Used an unknown exploit"}
+	for _, x := range []struct {
+		out  string
+		c    playerChange
+		want bool
+	}{
+		{"Banned Steve: Used an unknown exploit", ban, false},
+		{"Added Terror123 to the whitelist", playerChange{Action: "whitelist_add", Name: "terror123"}, false},
+		{"That player does not exist", ban, true},
+		{"That player does not exist", playerChange{Action: "ban", Name: "Terror123", Reason: "error"}, true},
+		{"Unknown or incomplete command, see below for error\nban Steve<--[HERE]", ban, true},
+	} {
+		if got := refused(x.out, x.c); got != x.want {
+			t.Errorf("%q for %+v: %v", x.out, x.c, got)
+		}
+	}
+}
+
 func has(t *testing.T, text string, parts ...string) {
 	t.Helper()
 	for _, p := range parts {

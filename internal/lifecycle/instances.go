@@ -148,11 +148,11 @@ func (i instance) available() error {
 
 func (i instance) stopped() bool { return i.State == "stopped" }
 
-// The states in which each action makes sense. A server that keeps crashing
-// is started again by the engine, so killing it is the only way to stop it.
+// The states in which each action makes sense. The engine starts a server that
+// keeps crashing again, so a crashed one can be stopped too.
 var fitting = map[string][]string{
 	"start":   {"stopped", "crashed"},
-	"stop":    {"running", "unhealthy", "starting"},
+	"stop":    {"running", "unhealthy", "starting", "crashed"},
 	"restart": {"running", "unhealthy"},
 	"kill":    {"running", "unhealthy", "starting", "stopping", "crashed"},
 

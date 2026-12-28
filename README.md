@@ -140,6 +140,7 @@ The rest of this page is for people who work on the code. This repository holds 
 | [contracts/db/0009_modpacks.sql](contracts/db/0009_modpacks.sql) | What modpacks add |
 | [contracts/db/0010_packs.sql](contracts/db/0010_packs.sql) | What data packs and resource packs add |
 | [contracts/db/0011_worlds.sql](contracts/db/0011_worlds.sql) | What replacing worlds and worlds from CurseForge add |
+| [contracts/db/0012_backup_modpacks.sql](contracts/db/0012_backup_modpacks.sql) | What backups of modpack servers add |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](docs/decisions.md).
 

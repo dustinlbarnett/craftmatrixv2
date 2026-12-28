@@ -12,9 +12,9 @@ type Ask = "stop" | "restart" | "kill" | "remove" | null;
 
 const from: Record<"start" | "stop" | "restart" | "kill", State[]> = {
   start: ["stopped", "crashed"],
-  stop: ["running", "unhealthy"],
+  stop: ["running", "unhealthy", "starting", "crashed"],
   restart: ["running", "unhealthy"],
-  kill: ["running", "unhealthy", "starting", "stopping"],
+  kill: ["running", "unhealthy", "starting", "stopping", "crashed"],
 };
 export const can = (action: keyof typeof from, i: Instance) => from[action].includes(i.state) && !i.active_job_id;
 
@@ -58,7 +58,7 @@ export function ServerActions({ instance: i }: { instance: Instance }) {
     <>
       {can("start", i) && <Button kind="primary" icon="start" onClick={() => start.mutate()} busy={start.isPending}>Start</Button>}
       {!can("start", i) && <Button icon="restart" onClick={() => setAsk("restart")} disabled={!can("restart", i)}>Restart</Button>}
-      {!can("start", i) && <Button icon="stop" onClick={() => setAsk("stop")} disabled={!can("stop", i)}>Stop</Button>}
+      {(!can("start", i) || can("stop", i)) && <Button icon="stop" onClick={() => setAsk("stop")} disabled={!can("stop", i)}>Stop</Button>}
       <Menu label={`More actions for ${i.name}`} items={more} />
       <Asked ask={ask} instance={i} onClose={() => setAsk(null)} />
     </>
@@ -94,14 +94,15 @@ export function StopDialog({ instance: i, restart, onClose }: { instance: Instan
   const [seconds, setSeconds] = useState<number | null>(30);
   const [message, setMessage] = useState("");
   const action = restart ? "Restart" : "Stop";
+  const crashed = i.state === "crashed";
   const run = useAction(() => {
-    const options = { ...at(i), body: i.kind === "proxy" ? {} : { warning_seconds: seconds ?? 0, ...(message ? { message } : {}) } };
+    const options = { ...at(i), body: i.kind === "proxy" ? {} : { warning_seconds: crashed ? 0 : seconds ?? 0, ...(message ? { message } : {}) } };
     return restart ? call(api.POST("/instances/{id}/restart", options)) : call(api.POST("/instances/{id}/stop", options));
   }, { quiet: true, changes: changes(i), onSuccess: onClose });
   return (
     <ConfirmDialog title={`${action} ${i.name}?`} action={action} busy={run.isPending} error={messageOf(run.error)} onConfirm={() => run.mutate()} onClose={onClose}
-      description={`${whoIsOn(i, restart ? "restarts" : "stops")}${i.kind === "server" ? " The world is saved first." : ""}`}>
-      {i.kind === "server" && <WarningFields seconds={seconds} onSeconds={setSeconds} message={message} onMessage={setMessage} />}
+      description={crashed ? "It has crashed, and its host keeps trying to start it. Stopping ends that." : `${whoIsOn(i, restart ? "restarts" : "stops")}${i.kind === "server" ? " The world is saved first." : ""}`}>
+      {i.kind === "server" && !crashed && <WarningFields seconds={seconds} onSeconds={setSeconds} message={message} onMessage={setMessage} />}
     </ConfirmDialog>
   );
 }
