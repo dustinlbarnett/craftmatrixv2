@@ -2749,6 +2749,11 @@ export interface components {
             target_name?: string | null;
             /** @enum {string} */
             outcome: "accepted" | "succeeded" | "failed" | "denied";
+            /**
+             * @description What came of an accepted action so far. Null for other outcomes, or if it is not known any more
+             * @enum {string|null}
+             */
+            result?: "running" | "succeeded" | "failed" | "canceled" | null;
             /** Format: uuid */
             job_id?: string | null;
             details?: {

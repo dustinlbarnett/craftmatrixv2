@@ -152,3 +152,19 @@ test("shows who did what", async ({ ui }) => {
   await ui.field("Action").selectOption("Delete user");
   await expect(ui.text("Nothing matches")).toBeVisible();
 });
+
+test("shows what came of an action that took a while", async ({ ui }) => {
+  await ui.enter("/hosts");
+  await ui.button("Update agent").click();
+  await ui.dialog("Update the agent on host-b?").getByRole("button", { name: "Update agent" }).click();
+  await expect(ui.text("Updating the agent to 0.2.0-mock")).toBeVisible();
+  await ui.link("Audit log").click();
+  const update = ui.row(/^Update agent host-b admin/);
+  await expect(update).toContainText("Running");
+  await expect(update).toContainText("Done", { timeout: 10_000 }); // without loading the page again
+  await ui.open("/servers");
+  await ui.button("Restart lobby").click();
+  await ui.dialog("Restart lobby?").getByRole("button", { name: "Restart" }).click();
+  await ui.link("Audit log").click();
+  await expect(ui.row(/^Restart server lobby admin/)).toContainText("Done", { timeout: 15_000 });
+});

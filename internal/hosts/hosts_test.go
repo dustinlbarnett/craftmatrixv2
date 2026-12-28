@@ -479,6 +479,10 @@ func TestUpdateAgent(t *testing.T) {
 		t.Errorf("got %v", u)
 	}
 	f.Fails(t, "wrong_state", "POST", path, nil)
+	// The audit log finds a running update by its time.
+	if n := f.count(t, `SELECT count(*) FROM audit_events e JOIN hosts h ON h.id::text = e.target_id AND (h.agent_update ->> 'started_at')::timestamptz = e.occurred_at`); n != 1 {
+		t.Errorf("%d events belong to the running update", n)
+	}
 	failed("broken")
 
 	f.Must(t, "POST", path, nil)

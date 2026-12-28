@@ -516,3 +516,91 @@ func TestCookieIsSecure(t *testing.T) {
 		t.Errorf("got %+v, %v", c, err)
 	}
 }
+
+// The log only grows, so what came of an accepted request is looked up.
+func TestAuditResults(t *testing.T) {
+	f := setup(t)
+	admin, _ := f.firstAdmin(t)
+	ctx := context.Background()
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := f.Pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const host, inst = `'00000000-0000-4000-8000-0000000000a1'`, `'00000000-0000-4000-8000-0000000000b1'`
+	const batch, backup = `'00000000-0000-4000-8000-0000000000c1'`, `'00000000-0000-4000-8000-0000000000d1'`
+	exec(`WITH h AS (INSERT INTO hosts (id, name, agent_address, network_mode, private_address) VALUES (` + host + `, 'one', '127.0.0.1', 'shared', '10.0.0.1') RETURNING id),
+		img AS (INSERT INTO approved_images (reference, kind) VALUES ('img', 'server') RETURNING id),
+		tpl AS (INSERT INTO templates (name, kind, software, minecraft_version, image_id, memory_mb) SELECT 'paper', 'server', 'paper', '1.21.4', id, 2048 FROM img RETURNING id),
+		vol AS (INSERT INTO volumes (host_id, engine_name, label) SELECT id, 'v1', 'lobby' FROM h RETURNING id)
+		INSERT INTO instances (id, host_id, template_id, volume_id, name, kind, software, image_reference, source, eula_accepted_at)
+		SELECT ` + inst + `, h.id, tpl.id, vol.id, 'lobby', 'server', 'paper', 'img', 'new', now() FROM h, tpl, vol`)
+	job := func(state, more string) string {
+		finished, code := "NULL", "NULL"
+		if state == "succeeded" || state == "failed" || state == "canceled" || state == "skipped" {
+			finished = "now()"
+		}
+		if state == "failed" {
+			code = "'x'"
+		}
+		return `INSERT INTO jobs (type, host_id, instance_id, requester_name, state, finished_at, error_code, batch_id, batch_position)
+			SELECT 'restart', ` + host + `, ` + inst + `, 'root', '` + state + `', ` + finished + `, ` + code + `, ` + more
+	}
+	event := func(action, kind, target, job, details string) string {
+		return `INSERT INTO audit_events (actor_type, actor_name, action, target_type, target_id, outcome, job_id, details)
+			SELECT 'user', 'root', '` + action + `', '` + kind + `', ` + target + `, 'accepted', ` + job + `, ` + details
+	}
+	result := func(action string, want any) {
+		t.Helper()
+		e := admin.Must(t, "GET", "/audit-events?action="+action, nil)["items"].([]any)[0].(obj)
+		if e["outcome"] != "accepted" || e["result"] != want {
+			t.Errorf("%s: got %v %v, want %v", action, e["outcome"], e["result"], want)
+		}
+	}
+
+	// By the job, also after it ends.
+	for state, want := range map[string]string{"succeeded": "succeeded", "failed": "failed", "canceled": "canceled", "running": "running"} {
+		exec(`WITH j AS (` + job(state, `NULL, NULL`) + ` RETURNING id) ` + event("job-"+state, "instance", inst, "j.id", `'{}'`) + ` FROM j`)
+		result("job-"+state, want)
+	}
+	exec(`UPDATE jobs SET state = 'succeeded', finished_at = now() WHERE state = 'running'`)
+	result("job-running", "succeeded")
+
+	// By the batch, whose first job can be done long before it.
+	exec(`INSERT INTO job_batches (id, kind, label, requester_name) VALUES (` + batch + `, 'group_restart', 'All', 'root')`)
+	exec(event("batch", "group", `'x'`, "NULL", `jsonb_build_object('batch_id', `+batch+`)`))
+	result("batch", "running")
+
+	// Without any link, by the same transaction. Its batch counts, not the job.
+	exec(`WITH j AS (` + job("succeeded", batch+`, 0`) + `) ` + event("import", "instance", inst, "NULL", `'{}'`))
+	result("import", "running")
+	exec(`UPDATE job_batches SET state = 'failed', finished_at = now()`)
+	result("batch", "failed")
+	result("import", "failed")
+	exec(event("no-job", "volume", `'x'`, "NULL", `'{}'`))
+	result("no-job", nil)
+
+	// By the state of a copy, and only for the last request.
+	exec(`INSERT INTO backup_storage (id, name, provider, endpoint, region, bucket, access_key_id, secret_key_enc) VALUES (` + batch + `, 's', 'other', 'https://s.example', 'r', 'b', 'k', 'x')`)
+	exec(`INSERT INTO backups (id, host_id, instance_id, volume_id, name, kind, software, origin, requester_name, storage_id, copy_state)
+		SELECT ` + backup + `, host_id, id, volume_id, name, kind, software, 'manual', 'root', ` + batch + `, 'waiting' FROM instances`)
+	exec(event("copyBackup", "backup", backup, "NULL", `'{}'`))
+	result("copyBackup", "running")
+	exec(`UPDATE backups SET copy_state = 'failed'`)
+	result("copyBackup", "failed")
+
+	// By the next event of an agent update, or by the host while it runs.
+	exec(`WITH h AS (UPDATE hosts SET agent_update = jsonb_build_object('state', 'running', 'started_at', now())) ` + event("updateAgent", "host", host, "NULL", `'{}'`))
+	result("updateAgent", "running")
+	exec(`UPDATE hosts SET agent_update = NULL`)
+	result("updateAgent", nil)
+	exec(`INSERT INTO audit_events (actor_type, actor_name, action, target_type, target_id, outcome) VALUES ('system', 'system', 'updateAgent', 'host', ` + host + `, 'succeeded')`)
+	events := admin.Must(t, "GET", "/audit-events?action=updateAgent", nil)["items"].([]any)
+	if e := events[1].(obj); e["outcome"] != "accepted" || e["result"] != "succeeded" {
+		t.Errorf("got %v", e)
+	}
+	if e := events[0].(obj); e["result"] != nil {
+		t.Errorf("a result has a result: %v", e)
+	}
+}

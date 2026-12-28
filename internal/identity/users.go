@@ -239,7 +239,33 @@ type auditView struct {
 	Outcome    string          `json:"outcome"`
 	JobID      *string         `json:"job_id"`
 	Details    json.RawMessage `json:"details"`
+	Result     *string         `json:"result"`
 }
+
+// acceptedResult is what came of an accepted event e. The log only grows, so
+// the event itself never changes, and its result is looked up when it is read.
+// Work that starts with the event has the same time, because now() is the time
+// of the transaction. That finds the jobs of events that name none.
+const acceptedResult = `CASE
+	WHEN e.outcome <> 'accepted' THEN NULL
+	WHEN e.action = 'updateAgent' THEN coalesce(
+		(SELECT nullif(n.outcome, 'accepted') FROM audit_events n WHERE n.target_type = 'host' AND n.target_id = e.target_id
+			AND n.action = e.action AND n.id > e.id ORDER BY n.id LIMIT 1),
+		(SELECT 'running' FROM hosts h WHERE h.id = e.target_id::uuid AND h.removed_at IS NULL
+			AND h.agent_update ->> 'state' = 'running' AND (h.agent_update ->> 'started_at')::timestamptz = e.occurred_at))
+	WHEN e.action = 'copyBackup' THEN
+		(SELECT CASE b.copy_state WHEN 'ready' THEN 'succeeded' WHEN 'failed' THEN 'failed' ELSE 'running' END FROM backups b
+			WHERE b.id = e.target_id::uuid AND b.copy_state IS NOT NULL AND NOT EXISTS (SELECT FROM audit_events n
+				WHERE n.target_type = 'backup' AND n.target_id = e.target_id AND n.action = e.action AND n.id > e.id))
+	ELSE (SELECT CASE WHEN w.state IN ('succeeded', 'failed', 'canceled') THEN w.state WHEN w.state = 'skipped' THEN 'canceled' ELSE 'running' END
+		FROM (SELECT coalesce(
+			(SELECT state FROM job_batches WHERE id = (e.details ->> 'batch_id')::uuid),
+			(SELECT state FROM jobs WHERE id = e.job_id),
+			(SELECT coalesce(b.state, j.state) FROM jobs j LEFT JOIN job_batches b ON b.id = j.batch_id
+				WHERE j.instance_id = CASE WHEN e.target_type = 'instance' THEN e.target_id::uuid END AND j.created_at = e.occurred_at
+				ORDER BY j.batch_position LIMIT 1)) AS state) w
+		WHERE w.state IS NOT NULL)
+	END`
 
 func (s *Service) listAuditEvents(q *httpapi.Request) (any, error) {
 	before, err := httpapi.Cursor[int64](q)
@@ -259,8 +285,8 @@ func (s *Service) listAuditEvents(q *httpapi.Request) (any, error) {
 		*target = strings.ToLower(*target)
 	}
 	rows, err := s.Pool.Query(q.Context(), `SELECT id, occurred_at, actor_type, actor_id, actor_name, source_ip, action,
-			target_type, target_id, target_name, outcome, job_id, details
-		FROM audit_events
+			target_type, target_id, target_name, outcome, job_id, details, `+acceptedResult+`
+		FROM audit_events e
 		WHERE ($1::bigint IS NULL OR id < $1) AND ($2::uuid IS NULL OR actor_id = $2) AND ($3::text IS NULL OR target_id = $3)
 			AND ($4::text IS NULL OR action = $4) AND ($5::timestamptz IS NULL OR occurred_at >= $5) AND ($6::timestamptz IS NULL OR occurred_at <= $6)
 		ORDER BY id DESC LIMIT $7`,

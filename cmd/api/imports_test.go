@@ -3,13 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"craftmatrix/internal/hosts"
 	"craftmatrix/internal/hosts/hoststest"
+	"craftmatrix/internal/identity"
 	"craftmatrix/internal/imports"
 	"craftmatrix/internal/jobs"
 	"craftmatrix/internal/lifecycle"
@@ -49,9 +52,11 @@ func TestImport(t *testing.T) {
 	servers := lifecycle.New(lifecycle.Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: inventory, ImportDone: uploads.ImportDone})
 	uploads.Deployer = importDeployer{servers}
 	inventory.Observe(servers.Observe)
+	accounts, err := identity.New(ctx, identity.Config{Pool: pool, Box: box}) // for the audit log
+	must(err)
 	srv, err := httpapi.New(httpapi.Config{Auth: auth})
 	must(err)
-	for _, h := range []map[string]httpapi.Handler{inventory.Handlers(), runner.Handlers(), servers.Handlers(), uploads.Handlers()} {
+	for _, h := range []map[string]httpapi.Handler{accounts.Handlers(), inventory.Handlers(), runner.Handlers(), servers.Handlers(), uploads.Handlers()} {
 		srv.Handle(h)
 	}
 	for op, h := range uploads.Streams() {
@@ -147,5 +152,18 @@ func TestImport(t *testing.T) {
 	config := c.Must(t, "GET", "/instances/"+out["instance"].(obj)["id"].(string)+"/proxy", nil)
 	if n := len(config["backends"].([]any)); n != 4 {
 		t.Errorf("%d servers behind the proxy, want 4", n)
+	}
+
+	// The audit log says what came of each of them, newest first.
+	for action, want := range map[string]string{"deployImport": "succeeded succeeded failed", "replaceWorld": "succeeded failed"} {
+		var got []string
+		for _, e := range c.Must(t, "GET", "/audit-events?action="+action, nil)["items"].([]any) {
+			if e := e.(obj); e["outcome"] == "accepted" {
+				got = append(got, fmt.Sprint(e["result"]))
+			}
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s: got %v, want %s", action, got, want)
+		}
 	}
 }
