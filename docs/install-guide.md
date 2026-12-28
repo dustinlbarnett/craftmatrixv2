@@ -36,6 +36,7 @@ These connections must be possible. Everything else can stay closed.
 | Control plane | Game host | 9443 TCP | Managing the host |
 | Game host | Game host | 51820 UDP | WireGuard, only if a proxy and its servers are on different hosts |
 | Players | Game host | 25565 TCP, or the port you choose | Playing |
+| Players | Game host | 19132 TCP and UDP, or the port you choose | Playing on a Bedrock server |
 | Control plane | The internet | 443 TCP | Sending [alerts](#get-alerts), if you turn them on |
 | Both | The internet | 443 TCP | Downloading images, Minecraft, plugins and packages |
 
@@ -203,6 +204,21 @@ Certificates already keep everyone else out. To close the port for them as well,
 
 One server without a proxy works, too: choose **Directly** and a port for it.
 
+## A Bedrock server with add-ons
+
+Minecraft on phones, consoles and Windows is the Bedrock edition. It has its own servers, and those run add-ons.
+
+1. Open **Servers**, then **New server**, and choose the template **Bedrock**. It gets the newest version of the game, because the games of players update by themselves.
+2. On the page **Settings**, fill in **Address for players**. For players from the internet, this is the public IP address of your network. Without it, the server names an address that may only work at home. A server has one such address, so choose the one that your players use.
+3. If the host is behind a router, forward the port 19132 for TCP **and** UDP.
+4. Open the page **Add-ons** of the server, and upload a `.mcaddon` or `.mcpack` file, such as one from CurseForge. Then restart the server. Players get what they need from it when they join.
+
+Some add-ons need the experiment **Beta APIs**. The page says so, and turns it on for the world. This cannot be undone, so make a backup first.
+
+**After an update of the game**, players may not get in until the server has the same version. The **Updates** page tells you, and **Change version** in the settings of the server installs it.
+
+A Bedrock server has a whitelist and operators but no bans, and it cannot be behind a Velocity proxy. Its hosts must reach `www.minecraft.net`, from where they download the server. An agent from before Bedrock servers has to be updated first, on the page of its host.
+
 ## Ban or whitelist players on all servers
 
 Open **Bans and whitelist** to ban a player everywhere, or to let someone join every server whose whitelist is on. Running servers follow within seconds, and the others once they run. New and imported servers get the lists too.
@@ -322,7 +338,7 @@ sudo ./craftmatrix update
 
 It makes a backup, downloads the newest version and restarts the control plane. Game servers keep running. Finished images appear up to half an hour after a change. Until then, the update builds them on your machine.
 
-The **Updates** page of the console says when a newer version of CraftMatrix is ready, and which servers, plugins and agents are out of date. It checks every 6 hours. The control plane must reach `ghcr.io` and `pkg-containers.githubusercontent.com` for its own version, and `fill.papermc.io`, `meta.fabricmc.net`, `files.minecraftforge.net` and `piston-meta.mojang.com` for the servers.
+The **Updates** page of the console says when a newer version of CraftMatrix is ready, and which servers, plugins and agents are out of date. It checks every 6 hours. The control plane must reach `ghcr.io` and `pkg-containers.githubusercontent.com` for its own version, and `fill.papermc.io`, `meta.fabricmc.net`, `files.minecraftforge.net`, `piston-meta.mojang.com` and `net-secondary.web.minecraft-services.net` for the servers.
 
 Afterwards, the console marks the hosts whose agent is older. Choose **Update agent** there. The control plane sends the new version to the host and restarts the agent, which takes about a minute. Game servers keep running. If the new version does not start, the old one comes back, and the console says why.
 
