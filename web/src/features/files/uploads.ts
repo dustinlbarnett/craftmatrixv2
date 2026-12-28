@@ -32,7 +32,10 @@ export function useUploads(server: string): Uploads {
 /** Adds files and sends them one after another. */
 export function startUploads(client: QueryClient, server: string, files: { path: string; file: File; replace: boolean }[]) {
   const before = all.get(server) ?? none;
-  const kept = before.active ? before.items : [];
+  // After a lost connection, files still wait. A file that is chosen again replaces its earlier entry.
+  const again = new Set(files.map((f) => f.path));
+  const open = before.active || before.items.some((i) => i.state === "waiting");
+  const kept = open ? before.items.filter((i) => i.state !== "waiting" || !again.has(i.path)) : [];
   set(server, { items: [...kept, ...files.map((f) => ({ ...f, state: "waiting" as const, error: null }))], problem: null });
   if (!before.active) void run(client, server);
 }

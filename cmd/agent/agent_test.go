@@ -575,6 +575,25 @@ func grep(text, part string) string {
 	return ""
 }
 
+// The engine starts a crashing server again and again, until it is stopped.
+func TestStopCrashingServer(t *testing.T) {
+	a := start(t)
+	id := newID(6)
+	wipe(t, id)
+	a.ok(deploy(id, spec(id, a.port+1)))
+	a.exec(id, "touch", "stub-no-start")
+	engineCall(t, "POST", "/containers/cm-"+id+"/kill?signal=SIGKILL", nil)
+	engineCall(t, "POST", "/containers/cm-"+id+"/start", nil)
+	eventually(t, time.Minute, func() error {
+		if s := a.instance(id)["state"]; s != "crashed" {
+			return fmt.Errorf("state %v", s)
+		}
+		return nil
+	})
+	a.ok(obj{"action": "stop", "instance_id": id, "warning_seconds": 0})
+	a.wantState(id, "stopped", "stopped")
+}
+
 func TestFailedDeploymentLeavesNothing(t *testing.T) {
 	a := start(t)
 	id := newID(11)

@@ -136,7 +136,8 @@ func (s *Service) changeSharedPlayers(q *httpapi.Request) (any, error) {
 				SELECT $1, $2, $3, $4, clock_timestamp(), (SELECT coalesce(max(revision), 0) + 1 FROM shared_players), $5
 				WHERE NOT $5 OR EXISTS (SELECT FROM shared_players WHERE list = $1 AND lower(name) = lower($2) AND NOT removed)
 				ON CONFLICT (list, lower(name)) DO UPDATE SET name = excluded.name, reason = excluded.reason, added_by = excluded.added_by,
-					changed_at = excluded.changed_at, revision = excluded.revision, removed = excluded.removed WHERE p.removed <> excluded.removed`,
+					changed_at = excluded.changed_at, revision = excluded.revision, removed = excluded.removed WHERE p.removed <> excluded.removed
+					OR excluded.reason IS NOT NULL AND excluded.reason IS DISTINCT FROM p.reason`,
 				c.list(), c.Name, reason, q.User.Name, c.removes())
 			if err != nil {
 				return err
@@ -166,11 +167,12 @@ func (s *Service) changeSharedPlayers(q *httpapi.Request) (any, error) {
 // someNames lists the players of a few changes, and counts the others.
 func someNames(changes []playerChange) string {
 	names := []string{}
-	for _, c := range changes[:min(len(changes), 5)] {
+	for _, c := range changes {
 		names = append(names, c.Name)
 	}
-	if more := len(changes) - len(names); more > 0 {
-		names = append(names, fmt.Sprint(more, " more"))
+	names = slices.Compact(names) // a new reason takes an unban and a ban
+	if more := len(names) - 5; more > 0 {
+		names = append(names[:5], fmt.Sprint(more, " more"))
 	}
 	return strings.Join(names, ", ")
 }
@@ -222,6 +224,7 @@ type behind struct {
 	ID, HostID, VolumeID string
 	Known                int64 // removals up to this revision are done
 	Open                 *int
+	Failed               bool // the last job
 	Since                time.Time
 }
 
@@ -231,7 +234,7 @@ const knownAt = `(SELECT coalesce(max(revision), 0) FROM shared_players WHERE ch
 
 func (s *Service) syncPlayers(ctx context.Context) error {
 	// A job of a batch that is still to come must not find the server busy.
-	due, err := collect[behind](ctx, s.Pool, `SELECT i.id::text, i.host_id::text, i.volume_id::text, coalesce(p.revision, `+fmt.Sprintf(knownAt, "v.created_at")+`), p.open, now()
+	due, err := collect[behind](ctx, s.Pool, `SELECT i.id::text, i.host_id::text, i.volume_id::text, coalesce(p.revision, `+fmt.Sprintf(knownAt, "v.created_at")+`), p.open, p.problem IS NOT NULL, now()
 		FROM instances i JOIN hosts h ON h.id = i.host_id JOIN volumes v ON v.id = i.volume_id
 		LEFT JOIN shared_player_syncs p ON p.volume_id = i.volume_id
 		WHERE i.kind = 'server' AND i.removed_at IS NULL AND i.observed_state = 'running' AND h.status = 'online' AND h.removed_at IS NULL
@@ -259,18 +262,26 @@ func (s *Service) syncPlayers(ctx context.Context) error {
 	return nil
 }
 
-// missing is what a server's files need to match the shared lists.
-func missing(shared []sharedPlayer, known int64, whitelist, banned []string) (out []playerChange) {
-	has := func(list []string, name string) bool {
-		return slices.ContainsFunc(list, func(n string) bool { return strings.EqualFold(n, name) })
-	}
+type banned struct {
+	Name   string  `json:"name"`
+	Reason *string `json:"reason"`
+}
+
+// missing is what a server's files need to match the shared lists. A ban with
+// another reason only counts if that is newer than what is known, and wanted
+// by reasons. The game needs an unban first to take it.
+func missing(shared []sharedPlayer, known int64, whitelist []string, bans []banned, reasons bool) (out []playerChange) {
 	for _, p := range shared {
 		if p.Removed && p.Revision <= known {
 			continue
 		}
-		there := has(whitelist, p.Name)
+		there := slices.ContainsFunc(whitelist, func(n string) bool { return strings.EqualFold(n, p.Name) })
 		if p.List == "ban" {
-			there = has(banned, p.Name)
+			at := slices.IndexFunc(bans, func(b banned) bool { return strings.EqualFold(b.Name, p.Name) })
+			there = at >= 0
+			if there && !p.Removed && reasons && p.Revision > known && p.Reason != nil && (bans[at].Reason == nil || *bans[at].Reason != *p.Reason) {
+				out = append(out, playerChange{Action: "unban", Name: p.Name}, p.change())
+			}
 		}
 		if there == p.Removed {
 			out = append(out, p.change())
@@ -285,14 +296,18 @@ func (s *Service) syncServer(ctx context.Context, b behind) error {
 		return err
 	}
 	newest := shared[len(shared)-1].Revision
-	whitelist, banned, err := s.readPlayers(ctx, b)
+	whitelist, bans, err := s.readPlayers(ctx, b)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if err != nil {
 		return s.syncFailed(ctx, b, b.Known, agentError(err).Error())
 	}
-	changes := missing(shared, b.Known, whitelist, banned)
+	changes := missing(shared, b.Known, whitelist, bans, true)
+	if b.Open != nil && !b.Failed && len(changes) >= *b.Open {
+		// The server took the reasons, but writes them in its own way.
+		changes = missing(shared, b.Known, whitelist, bans, false)
+	}
 
 	if len(changes) == 0 {
 		return s.write(ctx, func(tx pgx.Tx) error {
@@ -344,7 +359,7 @@ func (s *Service) syncServer(ctx context.Context, b behind) error {
 	return err
 }
 
-func (s *Service) readPlayers(ctx context.Context, b behind) (whitelist, banned []string, err error) {
+func (s *Service) readPlayers(ctx context.Context, b behind) (whitelist []string, bans []banned, err error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	c, err := s.client(ctx, b.HostID)
@@ -353,9 +368,7 @@ func (s *Service) readPlayers(ctx context.Context, b behind) (whitelist, banned 
 	}
 	var out struct {
 		Whitelist []string `json:"whitelist"`
-		Bans      []struct {
-			Name string `json:"name"`
-		} `json:"bans"`
+		Bans      []banned `json:"bans"`
 	}
 	var raw json.RawMessage
 	if err := c.Call(ctx, "GET", "/instances/"+b.ID+"/players", nil, &raw); err != nil {
@@ -364,10 +377,7 @@ func (s *Service) readPlayers(ctx context.Context, b behind) (whitelist, banned 
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, nil, err
 	}
-	for _, x := range out.Bans {
-		banned = append(banned, x.Name)
-	}
-	return out.Whitelist, banned, nil
+	return out.Whitelist, out.Bans, nil
 }
 
 // syncFailed plans the next try. The reason that the server gave for its last

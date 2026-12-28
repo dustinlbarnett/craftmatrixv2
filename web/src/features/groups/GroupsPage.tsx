@@ -203,7 +203,7 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
   );
 }
 
-const reasons: Record<string, string> = { instance_busy: "Something else was running", host_offline: "The host was offline", wrong_state: "Nothing to do", too_late: "The control plane was down at that time" };
+const reasons: Record<string, string> = { instance_busy: "Something else was running", host_offline: "The host was offline", wrong_state: "Nothing to do", missed: "The control plane was down at that time" };
 
 function Runs({ schedule, onClose }: { schedule: Schedule; onClose: () => void }) {
   const navigate = useNavigate();

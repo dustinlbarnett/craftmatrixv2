@@ -63,6 +63,9 @@ function Shareable({ list, title, hint, entries, add, remove, off, onChange }: {
   const [everywhere, setEverywhere] = useState(false);
   const share = useShare();
   const [removing, setRemoving] = useState<Entry | null>(null);
+  // Here the name would change nothing, and a new reason for a ban would be lost.
+  const covered = (name: string) => !everywhere && entries.some((e) => e.shared && e.name.toLowerCase() === name.toLowerCase())
+    ? `${name} is on the list for all servers already.${list === "bans" ? " Tick On all servers to give a new reason." : ""}` : null;
   const own = entries.filter((e) => !e.shared);
   return (
     <Section title={title} description={hint}>
@@ -85,7 +88,7 @@ function Shareable({ list, title, hint, entries, add, remove, off, onChange }: {
         )}
         {own.length > 1 && <Row><Button small icon="everywhere" disabled={share.isPending} onClick={() => share.mutate(adding(list, own.slice(0, 1000)))}>Use all on all servers</Button></Row>}
         {own.length < entries.length && <Text tone="muted" size="small">See the lists for all servers under <TextLink to="/players">Bans and whitelist</TextLink>.</Text>}
-        <AddPlayer ban={list === "bans"} where={`${list === "bans" ? "on" : "to"} ${everywhere ? "all servers" : "this server"}`} off={off && !everywhere} busy={share.isPending} onAdd={(p) => (everywhere ? share.mutateAsync(adding(list, [p])) : onChange({ action: add, ...p }))}>
+        <AddPlayer ban={list === "bans"} where={`${list === "bans" ? "on" : "to"} ${everywhere ? "all servers" : "this server"}`} off={off && !everywhere} problem={covered} busy={share.isPending} onAdd={(p) => (everywhere ? share.mutateAsync(adding(list, [p])) : onChange({ action: add, ...p }))}>
           <CheckboxField label="On all servers" checked={everywhere} onChange={setEverywhere} />
         </AddPlayer>
         {removing && (

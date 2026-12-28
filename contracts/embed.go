@@ -41,3 +41,6 @@ var SchemaPacks string
 
 //go:embed db/0011_worlds.sql
 var SchemaWorlds string
+
+//go:embed db/0012_backup_modpacks.sql
+var SchemaBackupModpacks string

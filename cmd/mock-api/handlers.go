@@ -573,9 +573,9 @@ func (m *mock) handlers() map[string]handlerFunc {
 		}
 	}
 	h["startInstance"] = action("start", "stopped", "crashed")
-	h["stopInstance"] = action("stop", "running", "unhealthy")
+	h["stopInstance"] = action("stop", "running", "unhealthy", "starting", "crashed")
 	h["restartInstance"] = action("restart", "running", "unhealthy")
-	h["killInstance"] = action("kill", "running", "unhealthy", "starting", "stopping")
+	h["killInstance"] = action("kill", "running", "unhealthy", "starting", "stopping", "crashed")
 	h["setInstanceExposure"] = func(q *req) any {
 		inst := m.find("instances", q.id())
 		direct := q.in["exposure"] == "direct"

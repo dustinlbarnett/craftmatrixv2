@@ -18,6 +18,12 @@ test("bans a player on every server, and lifts the ban", async ({ ui, page }) =>
     await expect(bans.getByText("Not on this server yet")).toBeHidden();
     await expect(ui.button("Remove Griefer from bans")).toBeHidden();
   }
+  // Another reason has to go to all servers too.
+  await bans.getByLabel("Player name").fill("griefer");
+  await expect(bans.getByText(/on the list for all servers already/)).toBeVisible();
+  await bans.getByRole("checkbox", { name: "On all servers" }).check();
+  await expect(bans.getByText(/on the list for all servers already/)).toBeHidden();
+  await expect(bans.getByRole("button", { name: "Ban on all servers" })).toBeEnabled();
   await ui.link("Bans and whitelist").first().click();
   await ui.button("Remove Griefer from bans").click();
   await expect(bans).toContainText("Nobody");

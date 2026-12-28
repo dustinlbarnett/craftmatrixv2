@@ -446,6 +446,8 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 		err = s.doneRestore(ctx, tx, j, p, o)
 		if worked {
 			exec(playersRestored, j.VolumeID, p.BackupID)
+			exec(dropModpack, j.VolumeID)
+			exec(restoreModpack, j.VolumeID, p.BackupID)
 		}
 		if worked && p.WorldVersion != "" {
 			exec(`UPDATE volumes SET minecraft_version = $2 WHERE id = $1`, j.VolumeID, p.WorldVersion)

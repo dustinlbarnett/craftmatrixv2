@@ -48,7 +48,8 @@ type NewBatch struct {
 }
 
 // StartBatch adds a batch inside the caller's transaction. The first job that
-// fails ends it, and the rest is skipped, except in a group backup. It returns
+// fails ends it, and the rest is skipped, except in a group backup. A group
+// restart also skips a server that was stopped meanwhile. It returns
 // instance_busy if the group still has a batch, and the caller must then roll
 // back.
 func (r *Runner) StartBatch(ctx context.Context, tx pgx.Tx, n NewBatch, by Requester) (Batch, error) {
@@ -162,6 +163,16 @@ func (r *Runner) advance(ctx context.Context, tx pgx.Tx, e *effects, id string) 
 			}
 			continue
 		}
+		if next != nil && b.Kind == GroupRestart {
+			if off, err := stopped(ctx, tx, *next); err != nil {
+				return err
+			} else if off {
+				if err := r.settle(ctx, tx, e, *next, Outcome{State: Skipped}); err != nil {
+					return err
+				}
+				continue
+			}
+		}
 		if next != nil {
 			if stop, err := r.startNext(ctx, tx, e, *next, undoing); err != nil || stop {
 				return err
@@ -207,6 +218,14 @@ func (r *Runner) advance(ctx context.Context, tx pgx.Tx, e *effects, id string) 
 		_, err = tx.Exec(ctx, `UPDATE job_batches SET state = $2, rollback = $3, finished_at = now() WHERE id = $1`, id, state, rollback)
 		return err
 	}
+}
+
+// stopped reports whether somebody stopped or removed the server of a waiting
+// job, or is doing so.
+func stopped(ctx context.Context, tx pgx.Tx, j Job) (off bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM instances WHERE id = $1 AND desired_state = 'stopped') OR EXISTS (SELECT FROM jobs
+		WHERE instance_id = $1 AND type IN ('stop', 'kill', 'remove') AND state IN ('queued', 'running', 'disconnected'))`, j.InstanceID).Scan(&off)
+	return off, err
 }
 
 // startNext queues a waiting job. stop means that the batch has to wait now.
