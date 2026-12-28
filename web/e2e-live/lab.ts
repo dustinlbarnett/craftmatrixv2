@@ -12,6 +12,8 @@ export function run(program: string, args: string[], input = "", minutes = 6): P
       if (error) fail(new Error(`${program} ${args.join(" ")}: ${error.message}\n${out}${err}`));
       else done(out + err);
     });
+    // A program may end before it takes its input. Its exit code says if that is fine.
+    child.stdin!.on("error", (e: NodeJS.ErrnoException) => { if (e.code !== "EPIPE") fail(e); });
     child.stdin!.end(input);
   });
 }

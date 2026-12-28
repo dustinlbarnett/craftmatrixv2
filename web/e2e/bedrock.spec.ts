@@ -125,6 +125,11 @@ async function addKey(ui: Console) {
 test("adds an add-on from CurseForge", async ({ ui, page }) => {
   await deploy(ui);
   await ui.tab("Add-ons").click();
+  await expect(ui.link("MCPEDL")).toHaveAttribute("href", "https://mcpedl.com/addons/");
+  await ui.link("Browse add-ons (needs a key)").click();
+  await expect(ui.link("Open MCPEDL")).toHaveAttribute("href", "https://mcpedl.com/addons/");
+  await ui.link("Upload a file").click();
+  await expect(ui.heading("Upload an add-on")).toBeVisible();
   await ui.link("Browse add-ons (needs a key)").click();
   await addKey(ui);
   await expect(page.getByRole("list", { name: "Available add-ons" }).getByRole("heading")).toHaveText(["Better Dragons", "Tree Chopper", "Cozy Furniture"]);
