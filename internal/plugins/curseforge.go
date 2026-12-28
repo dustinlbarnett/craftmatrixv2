@@ -72,11 +72,11 @@ const keyLength = 60
 func keyAdvice(key string) string {
 	switch {
 	case !strings.HasPrefix(key, "$2"):
-		return "Its keys usually start with $2a$10$, and this one does not. Copy all of it from console.curseforge.com. A token from the site for authors is only for uploads and does not work here"
+		return "Its keys usually start with $2a$10$, and this one does not. Copy all of it again. A token from the site for authors is only for uploads and does not work here"
 	case len(key) != keyLength:
 		return fmt.Sprintf("Its keys usually have %d characters, and this one has %d. A double-click selects only a part, so copy all of it again", keyLength, len(key))
 	}
-	return "It looks complete, so it may have been replaced or turned off. Check it at console.curseforge.com, or make a new one there"
+	return "It looks complete, so it may have been replaced or turned off. Check with CurseForge that it is still the current one"
 }
 
 // checkKey tries a key that is not saved yet, with a search. CurseForge can
@@ -90,7 +90,7 @@ func (c *curseforge) checkKey(ctx context.Context, key string) error {
 	}
 	var any struct{}
 	if c.call(ctx, c.base+"/games", key, nil, &any) == nil {
-		return httpapi.Conflict(e.Code, "CurseForge knows this API key, but refuses to search with it. You copied it correctly. Make a new key at console.curseforge.com. If that one is refused too, ask CurseForge for a key that can search")
+		return httpapi.Conflict(e.Code, "CurseForge knows this API key, but refuses to search with it. You copied it correctly. Keys made in its console for game studios may not search, so apply to CurseForge for a key with the link above")
 	}
 	return httpapi.Conflict(e.Code, "CurseForge does not accept this API key. "+keyAdvice(key))
 }
