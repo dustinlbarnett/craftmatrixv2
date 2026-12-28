@@ -303,7 +303,7 @@ func TestUpdates(t *testing.T) {
 	recheck := func() string {
 		t.Helper()
 		before := c.Must(t, "GET", "/updates", nil)["checked_at"]
-		if v := c.Must(t, "POST", "/updates/check", nil); v["checking"] != true {
+		if v := c.Must(t, "POST", "/updates/check", nil); v["checking"] != true && v["checked_at"] == before { // it can be over already
 			t.Error("not checking")
 		}
 		hoststest.Eventually(t, "check to end", func() bool {
@@ -363,6 +363,8 @@ func TestUpdates(t *testing.T) {
 		})
 	}
 	after("lobby 26.3.1 0, proxy (4.4.0 build 9 > 4.4.1 build 1) 2")
+	// The host reports the end of the restart a moment after its job.
+	hoststest.Eventually(t, "lobby to run", func() bool { return c.Must(t, "GET", "/instances/"+lobby, nil)["state"] == "running" })
 	c.Must(t, "PUT", "/instances/"+lobby+"/version", obj{"minecraft_version": "26.3.1", "accept_world_upgrade": true, "warning_seconds": 0})
 	after("proxy (4.4.0 build 9 > 4.4.1 build 1) 2")
 
