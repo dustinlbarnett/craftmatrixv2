@@ -100,9 +100,11 @@ func (s Spec) bedrockEnv() []string {
 	values := map[string]string{
 		"texturepack-required": "true", // without its resource pack, an add-on shows blocks and items as missing
 		"online-mode":          "true",
-		"allow-list":           "false", // the server's own default is an empty list that lets nobody in
-		"level-name":           bedrockWorldName,
-		"server-port":          strconv.Itoa(bedrockPort),
+		// The errors of an add-on's scripts are otherwise nowhere to be seen.
+		"content-log-console-output-enabled": "true",
+		"allow-list":                         "false", // the server's own default is an empty list that lets nobody in
+		"level-name":                         bedrockWorldName,
+		"server-port":                        strconv.Itoa(bedrockPort),
 		// Players first ask the TCP port where to go, and play through UDP. The
 		// server cannot know how the host publishes it.
 		"server-udp-ports": fmt.Sprintf("%d:%d", port, bedrockPort),

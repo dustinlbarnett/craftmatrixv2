@@ -3,12 +3,14 @@
 #   localhost/cm-test-stub    the real server image with StubServer as the server
 #   localhost/cm-test-proxy   the real proxy image with a Velocity jar inside
 #   localhost/cm-test-bedrock the real Bedrock image with stubbedrock as the server
+#   localhost/cm-test-realbedrock  the real Bedrock image with Mojang's server inside (only if BEDROCK_ZIP is set).
+#                             It runs without Minecraft's online services, which a test machine may not reach
 #   localhost/cm-test-paper   the real server image with a Paper jar inside (only if PAPER_JAR is set)
 #   localhost/cm-test-fabric  the real server image with a Fabric server inside (only if FABRIC_DIR is set).
 #                             FABRIC_DIR is a folder where Fabric's server launcher, as fabric.jar, ran once up
 #                             to the EULA, with Fabric API and FabricProxy-Lite in mods/
 # The jars are built in because the test machine may not let containers download.
-# Usage: ENGINE=docker VELOCITY_JAR=/path/velocity.jar [PAPER_JAR=...] [FABRIC_DIR=...] ./build.sh   (needs a JDK 17+)
+# Usage: ENGINE=docker VELOCITY_JAR=/path/velocity.jar [BEDROCK_ZIP=...] [PAPER_JAR=...] [FABRIC_DIR=...] ./build.sh   (needs a JDK 17+)
 set -eu
 cd "$(dirname "$0")"
 work=$(mktemp -d)
@@ -56,6 +58,12 @@ RUN mv /opt/bedrock-entry.sh /opt/bedrock-entry-real.sh && chmod 644 /bedrock.zi
 COPY start-stub /opt/bedrock-entry.sh
 EOF
 "$engine" build -q -t localhost/cm-test-bedrock "$work/bedrock"
+
+if [ -n "${BEDROCK_ZIP:-}" ]; then
+  cp "$BEDROCK_ZIP" "$work/bedrock/bedrock.zip"
+  sed -i 's/^export VERSION$/export VERSION ONLINE_MODE=false/' "$work/bedrock/start-stub"
+  "$engine" build -q -t localhost/cm-test-realbedrock "$work/bedrock"
+fi
 
 mkdir "$work/proxy"
 cp "$VELOCITY_JAR" "$work/proxy/velocity.jar"

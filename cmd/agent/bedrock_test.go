@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"io"
 	"strconv"
 	"strings"
@@ -149,4 +150,71 @@ func TestBedrock(t *testing.T) {
 	a.call(404, "DELETE", path+"/"+packA, nil)
 	a.wantSteps(a.ok(obj{"action": "stop", "instance_id": id, "warning_seconds": 0}), "warn_players (save_world) stop")
 	a.wantState(id, "stopped", "stopped")
+}
+
+// TestRealBedrock runs the server from Mojang with an add-on whose script needs
+// Beta APIs. The stand-in of TestBedrock cannot show that the server really
+// loads what the agent puts into the world. Minecraft's online services are off.
+func TestRealBedrock(t *testing.T) {
+	const image = "localhost/cm-test-realbedrock"
+	a := start(t)
+	id := newID(91)
+	if engineCall(t, "GET", "/images/"+image+"/json", nil) != 200 {
+		t.Skip("the image " + image + " was not built")
+	}
+	defer wipe(t, id)
+	a.ok(deploy(id, with(spec(id, a.port+1), func(o obj) {
+		o["software"], o["minecraft_version"], o["image"], o["memory_mb"] = "bedrock", "1.26.71.1", image, 2048
+		o["settings"] = obj{"motd": "Our island", "max_players": 7, "player_address": "192.0.2.7"}
+	})))
+	eventually(t, 30*time.Second, func() error {
+		_, err := a.try("GET", "/status", nil)
+		return err
+	})
+	a.wantState(id, "running", "running")
+
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for name, text := range map[string]string{
+		"BP/manifest.json": `{"format_version":2,"header":{"name":"Hello","description":"Says hello","uuid":"` + packA + `","version":[1,0,0],"min_engine_version":[1,21,0]},
+			"modules":[{"type":"script","language":"javascript","entry":"scripts/main.js","uuid":"aaaaaaaa-0000-4000-8000-000000000003","version":[1,0,0]}],
+			"dependencies":[{"uuid":"` + packB + `","version":[1,0,0]},{"module_name":"@minecraft/server","version":"beta"}]}`,
+		"BP/scripts/main.js": `import { system } from "@minecraft/server"; system.run(() => console.warn("hello from the add-on"));`,
+		"RP/manifest.json": `{"format_version":2,"header":{"name":"Hello RP","description":"Nothing","uuid":"` + packB + `","version":[1,0,0],"min_engine_version":[1,21,0]},
+			"modules":[{"type":"resources","uuid":"bbbbbbbb-0000-4000-8000-000000000003","version":[1,0,0]}]}`,
+	} {
+		w, err := z.Create(name)
+		must(t, err)
+		io.WriteString(w, text)
+	}
+	must(t, z.Close())
+	path := "/instances/" + id + "/addons"
+	list := a.call(200, "POST", path+"?file_name=hello.mcaddon&size_bytes="+strconv.Itoa(b.Len()), b.Bytes())
+	if x := list["items"].([]any)[0].(obj); x["needs_beta_apis"] != true || x["enabled"] != true {
+		t.Errorf("got %v", list)
+	}
+	a.call(200, "POST", "/instances/"+id+"/beta-apis", nil)
+	a.ok(obj{"action": "restart", "instance_id": id, "warning_seconds": 0})
+	eventually(t, 30*time.Second, func() error {
+		if log := a.logs(id); !strings.Contains(log, "hello from the add-on") {
+			return errors.New("the script did not run:\n" + log)
+		}
+		return nil
+	})
+	if list = a.call(200, "GET", path, nil); list["beta_apis"] != "on" || list["restart_needed"] != false {
+		t.Errorf("got %v", list)
+	}
+
+	const backup = "33333333-3333-4333-8333-333333333391"
+	a.wantSteps(a.ok(obj{"action": "backup", "instance_id": id, "backup_id": backup}), "pause_saving copy_files resume_saving")
+	a.ok(obj{"action": "manage_players", "instance_id": id, "changes": []obj{{"action": "whitelist_add", "name": "Big Alex 77"}}})
+	a.ok(obj{"action": "restore_backup", "instance_id": id, "backup_id": backup, "warning_seconds": 0, "revision": 1})
+	a.wantState(id, "running", "running")
+	eventually(t, 30*time.Second, func() error {
+		if log := a.logs(id); !strings.Contains(log, "hello from the add-on") {
+			return errors.New("the script did not run after the backup was restored:\n" + log)
+		}
+		return nil
+	})
+	a.ok(obj{"action": "stop", "instance_id": id, "warning_seconds": 0})
 }

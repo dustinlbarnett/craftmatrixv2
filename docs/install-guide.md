@@ -217,7 +217,7 @@ Some add-ons need the experiment **Beta APIs**. The page says so, and turns it o
 
 **After an update of the game**, players may not get in until the server has the same version. The **Updates** page tells you, and **Change version** in the settings of the server installs it.
 
-A Bedrock server has a whitelist and operators but no bans, and it cannot be behind a Velocity proxy. Its hosts must reach `www.minecraft.net`, from where they download the server. An agent from before Bedrock servers has to be updated first, on the page of its host.
+A Bedrock server has a whitelist and operators but no bans, and it cannot be behind a Velocity proxy. Its hosts must reach `www.minecraft.net`, from where they download the server. The server also signs in to Minecraft's online services, and stops after a minute if it cannot reach them. An agent from before Bedrock servers has to be updated first, on the page of its host.
 
 ## Ban or whitelist players on all servers
 
