@@ -218,6 +218,16 @@ People with the Bedrock edition, the one for phones, tablets and the Microsoft S
 
 If the proxy does not start with it, everything goes back to how it was.
 
+### Players on Xbox, PlayStation and Switch
+
+Consoles have no button to add a server. Tick **Show this proxy to Xbox, PlayStation and Switch** in the same dialog, and the proxy appears there as the game of a friend. This installs [MCXboxBroadcast](https://github.com/MCXboxBroadcast/Broadcaster), which needs a Microsoft account of its own.
+
+1. Make a **spare Microsoft account** for it, with a gamertag that players recognize. Microsoft may ban the account, because this is not an official way to join. Never use your own.
+2. After the restart, the page shows a code. Open [microsoft.com/link](https://www.microsoft.com/link), enter it and sign in with the spare account. A code is good for 15 minutes, and a restart of the proxy gives a new one.
+3. Players add that account as a friend on Xbox Live. The proxy is then in their list of friends in the game.
+
+Players on consoles usually also need the online subscription of their console. The sign-in is kept in `plugins/Geyser-Velocity/extensions/mcxboxbroadcast/cache.json` on the proxy and in its backups, so keep those to yourself. To use another account, delete that file on the **Files** page and restart the proxy.
+
 ## A Bedrock server with add-ons
 
 Minecraft on phones, consoles and Windows is the Bedrock edition. It has its own servers, and those run add-ons.

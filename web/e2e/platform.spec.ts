@@ -32,6 +32,32 @@ test("lets Bedrock players join, and stops that", async ({ ui, page }) => {
   await expect(ui.text("They cannot join now.")).toBeVisible();
 });
 
+test("shows a proxy to consoles through a spare account", async ({ ui, page }) => {
+  await ui.enter(proxy);
+  await ui.button("Let them join").click();
+  await ui.field("Address for players").fill("play.example.com");
+  await ui.check(/^Show this proxy to Xbox/).check();
+  await expect(ui.text("Use a spare Microsoft account")).toBeVisible();
+  await ui.check(/^Restart main-proxy now/).check();
+  await page.getByRole("dialog").getByRole("button", { name: "Let them join" }).click();
+  await expect(ui.text("Everything is done.")).toBeVisible();
+  await ui.open(proxy);
+  await expect(ui.text("MOCK1234")).toBeVisible();
+  await expect(ui.link(/microsoft\.com\/link/)).toHaveAttribute("href", "https://www.microsoft.com/link");
+  await page.request.post("/__mock/console-account", { data: {} });
+  await expect(ui.text("Consoles find this proxy through MockLobby")).toBeVisible({ timeout: 10_000 });
+  await expect(ui.text("MOCK1234")).toBeHidden();
+
+  await ui.button("Change").click();
+  await ui.check(/^Show this proxy to Xbox/).uncheck();
+  await ui.check(/^Restart main-proxy now/).check();
+  await ui.button("Save").click();
+  await expect(ui.text("Everything is done.")).toBeVisible();
+  await ui.open(`/servers/${ids.proxy}/plugins`);
+  await expect(ui.row(/^Geyser/)).toBeVisible();
+  await expect(ui.row(/^MCXboxBroadcast/)).toBeHidden();
+});
+
 test("renames, reorders and takes out servers behind a proxy", async ({ ui, page }) => {
   await ui.enter(proxy);
   await ui.field("Name for players").first().fill("hub");

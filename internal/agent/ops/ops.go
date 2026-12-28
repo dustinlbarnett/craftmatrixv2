@@ -296,7 +296,7 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 		if r.Spec.bedrock() {
 			return nil, errNoPlugins
 		}
-		if err := checkPluginList(in.Plugins); err != nil {
+		if err := checkPluginList(r.Spec, in.Plugins); err != nil {
 			return nil, err
 		}
 		plan.Steps = []string{"check_files"}

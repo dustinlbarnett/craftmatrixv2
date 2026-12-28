@@ -590,7 +590,7 @@ func TestEveryOperation(t *testing.T) {
 	c.call("PUT", px, want(px, []obj{lobby, surv}, []string{"lobby"}, []obj{}), 409)
 
 	// Bedrock players: a failure changes nothing, and the second time works.
-	bedrock := obj{"bedrock": obj{"port": 19150, "address": "play.example.com"}, "confirm_restart": true}
+	bedrock := obj{"bedrock": obj{"port": 19150, "address": "play.example.com", "console_players": false}, "confirm_restart": true}
 	mock("fail-next", obj{"type": "configure_instance", "code": "health_check_failed"})
 	b = c.wait("batches", s(c.call("PUT", px+"/bedrock", bedrock, 202), "id"), "failed")
 	if b["rollback"] != "succeeded" || c.call("GET", px, nil, 200)["bedrock"] != nil {

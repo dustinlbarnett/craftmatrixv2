@@ -23,6 +23,9 @@ const geyserMemoryMB = 768
 type bedrockAccess struct {
 	Port    int    `json:"port"`
 	Address string `json:"address"` // what they type in
+	// Consoles have no way to type it in. They see the proxy as the game of a
+	// friend instead. This is not stored here, but follows from the plugins.
+	ConsolePlayers bool `json:"console_players"`
 }
 
 // bedrockOf returns nil if Bedrock players cannot join.
@@ -161,7 +164,7 @@ func (s *Service) setProxyBedrock(q *httpapi.Request) (any, error) {
 		}
 	}
 	// Files are downloaded and sent before the proxy is touched.
-	plugins, err := s.Plugins.PrepareBedrock(ctx, first.ID, on, q.User.ID)
+	plugins, err := s.Plugins.PrepareBedrock(ctx, first.ID, on, on && in.Bedrock.ConsolePlayers, q.User.ID)
 	if err != nil {
 		return nil, err
 	}

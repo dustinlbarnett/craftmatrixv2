@@ -64,6 +64,12 @@ export const queries = {
   groups: () => queryOptions({ queryKey: ["groups"], queryFn: () => items(call(api.GET("/groups"))) }),
   schedules: () => queryOptions({ queryKey: ["schedules"], queryFn: () => items(call(api.GET("/schedules"))) }),
   users: () => queryOptions({ queryKey: ["users"], queryFn: () => items(call(api.GET("/users"))) }),
+  /** The newest lines of a log with one of these texts. */
+  logSearch: (id: string, texts: string[]) =>
+    queryOptions({
+      queryKey: ["log", id, "search", texts],
+      queryFn: async () => (await Promise.all(texts.map((q) => call(api.GET("/log-sets/{id}/lines", { params: { path: { id }, query: { q, limit: 20 } } }))))).flatMap((p) => p.items),
+    }),
   logSets: () => queryOptions({ queryKey: ["log-sets"], queryFn: () => items(call(api.GET("/log-sets"))) }),
   retention: () => queryOptions({ queryKey: ["retention"], queryFn: () => call(api.GET("/retention")) }),
   wireguard: () => queryOptions({ queryKey: ["wireguard"], queryFn: () => call(api.GET("/wireguard-settings")) }),

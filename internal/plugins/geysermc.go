@@ -12,21 +12,32 @@ import (
 // Floodgate. It has builds for Velocity that no other source has, and is only
 // used for access for Bedrock players. So it is not among sourceNames, cannot
 // be searched and is always on. See https://download.geysermc.org/docs.
+//
+// It also has MCXboxBroadcast, an extension that Geyser loads. That one comes
+// from Modrinth, where no other plugin for a proxy has such files.
 type geysermc struct {
 	*web
-	base string
+	base     string
+	modrinth *modrinth
 }
 
 const (
 	geyserMC  = "geysermc"
 	geyser    = "geyser"
 	floodgate = "floodgate"
+	broadcast = "mcxboxbroadcast"
 )
 
-var geyserNames = map[string]string{geyser: "Geyser", floodgate: "Floodgate"}
+var geyserNames = map[string]string{geyser: "Geyser", floodgate: "Floodgate", broadcast: "MCXboxBroadcast"}
 
-func newGeyserMC(agent string) *geysermc {
-	return &geysermc{newWeb("GeyserMC", agent, 2, 10, true, "download.geysermc.org"), "https://download.geysermc.org/v2/projects"}
+// broadcastID is its id on Modrinth.
+const broadcastID = "Vcl7t1Oa"
+
+// forGeyser is what Modrinth calls the platform of an extension.
+var forGeyser = target{Software: "geyser"}
+
+func newGeyserMC(agent string, m *modrinth) *geysermc {
+	return &geysermc{newWeb("GeyserMC", agent, 2, 10, true, "download.geysermc.org", "cdn.modrinth.com"), "https://download.geysermc.org/v2/projects", m}
 }
 
 func (g *geysermc) site() *web             { return g.web }
@@ -66,6 +77,9 @@ func (g *geysermc) project(id string) (project, error) {
 	if !ok {
 		return project{}, g.notFound()
 	}
+	if id == broadcast {
+		return project{ID: id, Name: name, URL: g.modrinth.page(broadcastID)}, nil
+	}
 	return project{ID: id, Name: name, URL: "https://geysermc.org/wiki/" + id}, nil
 }
 
@@ -75,6 +89,9 @@ const geyserPage = 25
 func (g *geysermc) releases(ctx context.Context, _ target, _, projectID string) ([]release, error) {
 	if _, err := g.project(projectID); err != nil {
 		return nil, err
+	}
+	if projectID == broadcast {
+		return g.modrinth.releases(ctx, forGeyser, "", broadcastID)
 	}
 	var in struct {
 		Version string        `json:"version"`
@@ -98,6 +115,10 @@ var geyserVersion = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)*(?:-[A-Za-z]+)?)-b(
 func (g *geysermc) release(ctx context.Context, t target, _, projectID, versionID string) (p project, r release, fits bool, err error) {
 	if p, err = g.project(projectID); err != nil {
 		return p, r, false, err
+	}
+	if projectID == broadcast {
+		_, r, fits, err = g.modrinth.release(ctx, forGeyser, "", broadcastID, versionID)
+		return p, r, fits && g.supports(t), err
 	}
 	part := geyserVersion.FindStringSubmatch(versionID)
 	if part == nil {

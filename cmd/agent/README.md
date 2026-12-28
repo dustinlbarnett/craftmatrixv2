@@ -55,6 +55,8 @@ CM_TEST_HOST_IMAGE=cm-host-debian13 CM_TEST_HOST_ENGINE=podman go test -run Test
 
 `StubServer.java` stands in for Minecraft in most tests. It speaks the real status and RCON protocols, and can refuse to start or stop. `TestRealForwarding` uses the real Paper and Velocity, and `TestRealFabric` the real Fabric with FabricProxy-Lite.
 
+`TestGeyser` runs the real Geyser, Floodgate and MCXboxBroadcast on a proxy, if `CM_TEST_GEYSER` names a folder with `geyser.jar`, `floodgate.jar` and `mcxboxbroadcast.jar`. Geyser needs the internet to start. Its proxy image needs the Java version that Velocity asks for.
+
 `TestInstaller` uses a container that boots systemd as its clean host, so it shares the kernel of the test machine. It cannot test WireGuard, SELinux or memory limits.
 
 `TestWireGuard` installs the agent over SSH on a machine with its own kernel, connects a second WireGuard host in a network namespace, and restarts the machine. Use an empty virtual machine, because it changes and removes things there. Its variables are described in `wireguard_test.go`.

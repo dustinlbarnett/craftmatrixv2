@@ -58,6 +58,7 @@ type PluginFile struct {
 	FileName string `json:"file_name"`
 	SHA256   string `json:"sha256"`
 	Enabled  bool   `json:"enabled"`
+	Folder   string `json:"folder,omitempty"` // for an extension of Geyser
 }
 
 type Config struct {

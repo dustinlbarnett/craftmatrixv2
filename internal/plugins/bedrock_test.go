@@ -13,7 +13,7 @@ func TestBedrockPlayers(t *testing.T) {
 	path := "/instances/" + id
 	memory := func() any { return f.Must(t, "GET", path, nil)["memory_mb"] }
 	access := func(address string, port int) obj {
-		return obj{"bedrock": obj{"address": address, "port": port}, "confirm_restart": true}
+		return obj{"bedrock": obj{"address": address, "port": port, "console_players": false}, "confirm_restart": true}
 	}
 	off := obj{"bedrock": nil, "confirm_restart": true}
 	setup := func() string {
@@ -28,7 +28,7 @@ func TestBedrockPlayers(t *testing.T) {
 	}
 	const none = "<nil> |  |  | "
 	const plugins = " | Floodgate 2.2.5-b141!, Geyser 2.13.0-b1358! | floodgate-velocity.jar geyser-velocity.jar"
-	const first = "map[address:play.example.com port:19132] | tcp19132>19132public udp19132>19132public" + plugins
+	const first = "map[address:play.example.com console_players:false port:19132] | tcp19132>19132public udp19132>19132public" + plugins
 
 	f.Fails(t, "confirmation_mismatch", "PUT", path+"/proxy/bedrock", obj{"bedrock": access("a.example", 19132)["bedrock"], "confirm_restart": false})
 	f.Fails(t, "invalid_request", "PUT", path+"/proxy/bedrock", access("127.0.0.1", 19132))
@@ -71,7 +71,7 @@ func TestBedrockPlayers(t *testing.T) {
 	change("failed succeeded", access("other.example.com", 19140))
 	check(t, "after a failed change", setup(), first)
 	change("succeeded", access("203.0.113.7", 19140))
-	check(t, "changed", setup(), "map[address:203.0.113.7 port:19140] | tcp19140>19140public udp19140>19140public"+plugins)
+	check(t, "changed", setup(), "map[address:203.0.113.7 console_players:false port:19140] | tcp19140>19140public udp19140>19140public"+plugins)
 
 	// The same if turning it off fails.
 	f.state(t, id, "running")
@@ -99,7 +99,7 @@ func TestBedrockAndBackups(t *testing.T) {
 	}
 	body := obj{"instance_id": id, "confirm_name": "main", "backup_first": false}
 	without := backup()
-	check(t, "on", f.batch(t, f.Must(t, "PUT", path+"/proxy/bedrock", obj{"bedrock": obj{"address": "a.example", "port": 19132}, "confirm_restart": true})), "succeeded")
+	check(t, "on", f.batch(t, f.Must(t, "PUT", path+"/proxy/bedrock", obj{"bedrock": obj{"address": "a.example", "port": 19132, "console_players": false}, "confirm_restart": true})), "succeeded")
 	with := backup()
 	f.Fails(t, "missing_dependency", "POST", without, body)
 	check(t, "restore", f.batch(t, f.Must(t, "POST", with, body)), "succeeded")
@@ -123,6 +123,47 @@ func TestBedrockReplacesCopies(t *testing.T) {
 	f.do(t, "succeeded", "POST", path+"/plugin-changes", now(changes(change1("install", "modrinth", "wKkoqHrH", "geyser01"))))
 	check(t, "before", f.plugins(t, id), "Geyser geyser01")
 	f.state(t, id, "running")
-	check(t, "on", f.batch(t, f.Must(t, "PUT", path+"/proxy/bedrock", obj{"bedrock": obj{"address": "a.example", "port": 19132}, "confirm_restart": true})), "succeeded")
+	check(t, "on", f.batch(t, f.Must(t, "PUT", path+"/proxy/bedrock", obj{"bedrock": obj{"address": "a.example", "port": 19132, "console_players": false}, "confirm_restart": true})), "succeeded")
 	check(t, "after", f.plugins(t, id), "Floodgate 2.2.5-b141!, Geyser 2.13.0-b1358!")
+}
+
+// Consoles see the proxy through an extension, which Geyser loads from its own
+// folder.
+func TestConsolePlayers(t *testing.T) {
+	f := setup(t)
+	id := f.deploy(t, "main", "velocity", obj{"exposure": "direct", "host_port": 25565})
+	path := "/instances/" + id
+	change := func(want string, consoles bool) {
+		t.Helper()
+		f.state(t, id, "running")
+		check(t, "change", f.batch(t, f.Must(t, "PUT", path+"/proxy/bedrock", obj{"bedrock": obj{"address": "a.example", "port": 19132, "console_players": consoles}, "confirm_restart": true})), want)
+	}
+	shown := func() string {
+		t.Helper()
+		return fmt.Sprint(f.Must(t, "GET", path+"/proxy", nil)["bedrock"].(obj)["console_players"], " ", f.plugins(t, id))
+	}
+	const without = "false Floodgate 2.2.5-b141!, Geyser 2.13.0-b1358!"
+	const with = "true Floodgate 2.2.5-b141!, Geyser 2.13.0-b1358!, MCXboxBroadcast xbox0167!"
+	change("succeeded", false)
+	check(t, "without", shown(), without)
+	f.state(t, id, "running")
+	f.agent.Control(t, "fail-next", obj{"action": "configure_instance", "code": "health_check_failed"})
+	change("failed succeeded", true)
+	check(t, "after a failure", shown(), without)
+	change("succeeded", true)
+	check(t, "with", shown(), with)
+	change("succeeded", false)
+	check(t, "without again", shown(), without)
+
+	// It can be updated like the others.
+	change("succeeded", true)
+	f.state(t, id, "running")
+	f.do(t, "succeeded", "POST", path+"/plugin-changes", now(changes(change1("update", "geysermc", "mcxboxbroadcast", "xbox0166"))))
+	f.state(t, id, "running")
+	check(t, "older version", shown(), "true Floodgate 2.2.5-b141!, Geyser 2.13.0-b1358!, MCXboxBroadcast xbox0166!>xbox0167")
+}
+
+func TestExtensionFolder(t *testing.T) {
+	list := files([]item{{Source: geyserMC, ProjectID: geyser, FileName: "a.jar"}, {Source: geyserMC, ProjectID: broadcast, FileName: "b.jar"}})
+	check(t, "folders", list[0].Folder+"|"+list[1].Folder, "|Geyser-Velocity/extensions")
 }

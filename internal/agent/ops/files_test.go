@@ -156,3 +156,32 @@ func TestFilesWaitForOperations(t *testing.T) {
 	}
 	try(true, "after it")
 }
+
+// An extension of Geyser is in another folder, but managed in the same way.
+func TestExtensions(t *testing.T) {
+	o, r := filesFixture(t)
+	r.Spec = Spec{Kind: "proxy", Software: "velocity", VolumeName: "cm-v"}
+	list := []PluginFile{{FileName: "a.jar", Enabled: true}, {FileName: "a.jar", Enabled: true, Folder: geyserExtensions}, {FileName: "b.jar", Folder: geyserExtensions}}
+	if err := checkPluginList(r.Spec, list); err != nil {
+		t.Error(err)
+	}
+	if checkPluginList(r.Spec, []PluginFile{{FileName: "a.jar", Folder: "../x"}}) == nil || checkPluginList(Spec{Kind: "server", Software: "paper"}, list) == nil {
+		t.Error("a folder was accepted that is not for this")
+	}
+	if err := o.store.setPlugins("cm-v", PluginState{Files: list}); err != nil {
+		t.Fatal(err)
+	}
+	allowed, err := o.rules(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const dir = "plugins/Geyser-Velocity/extensions/"
+	for p, want := range map[string]string{"plugins/a.jar": accessRead, dir + "a.jar": accessRead, dir + "b.jar.disabled": accessRead, dir + "c.jar": accessFull} {
+		if got := allowed.of(p).access; got != want {
+			t.Errorf("%s: %s, want %s", p, got, want)
+		}
+	}
+	if editable(dir+"mcxboxbroadcast/cache.json") || !editable(dir+"mcxboxbroadcast/config.yml") {
+		t.Error("the list of settings files is wrong")
+	}
+}

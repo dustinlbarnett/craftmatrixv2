@@ -79,8 +79,9 @@ func New(cfg Config) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{Config: cfg, files: files, mods: map[target]foundMods{},
-		hangar: newHangar(cfg.UserAgent), modrinth: newModrinth(cfg.UserAgent), curseforge: newCurseForge(cfg.UserAgent), geysermc: newGeyserMC(cfg.UserAgent),
+		hangar: newHangar(cfg.UserAgent), modrinth: newModrinth(cfg.UserAgent), curseforge: newCurseForge(cfg.UserAgent),
 		packFiles: newPackFiles(cfg.UserAgent)}
+	s.geysermc = newGeyserMC(cfg.UserAgent, s.modrinth)
 	cfg.Runner.Register("sync_plugins", jobs.Action{Request: s.request, Done: s.synced})
 	return s, nil
 }

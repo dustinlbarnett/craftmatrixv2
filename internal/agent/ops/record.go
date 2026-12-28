@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -71,13 +72,20 @@ type PluginFile struct {
 	FileName string `json:"file_name"`
 	SHA256   string `json:"sha256"`
 	Enabled  bool   `json:"enabled"`
+	Folder   string `json:"folder,omitempty"` // inside pluginDir, empty for that folder itself
 }
+
+// geyserExtensions is where Geyser loads its own plugins from, in pluginDir.
+const geyserExtensions = "Geyser-Velocity/extensions"
+
+// file is the path in pluginDir while the plugin is on.
+func (p PluginFile) file() string { return path.Join(p.Folder, p.FileName) }
 
 func (p PluginFile) onDisk() string {
 	if p.Enabled {
-		return p.FileName
+		return p.file()
 	}
-	return p.FileName + ".disabled"
+	return p.file() + ".disabled"
 }
 
 // Staged is a plugin list that waits for the next start.

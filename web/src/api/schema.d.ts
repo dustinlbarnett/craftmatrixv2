@@ -3557,6 +3557,12 @@ export interface components {
             bedrock: components["schemas"]["BedrockAccess"] | null;
         };
         BedrockAccess: {
+            /**
+             * @description Shows the proxy as the game of a friend, because consoles have no way
+             *     to add a server. This installs MCXboxBroadcast, which signs in with a
+             *     Microsoft account. The code for that appears in the log of the proxy.
+             */
+            console_players: boolean;
             /** @description For TCP and UDP. Bedrock uses 19132 if players do not type another one. On a host with Podman, the installer opens 19132 to 19199 in the firewall */
             port: number;
             /** @description Public IPv4 address or domain name of the host. The game connects to it, so it has to be right */
@@ -3848,7 +3854,7 @@ export interface components {
         /** @enum {string} */
         PluginSourceName: "hangar" | "modrinth" | "curseforge";
         /**
-         * @description geysermc has Geyser and Floodgate for a proxy. It cannot be searched or turned off, and `setProxyBedrock` uses it
+         * @description geysermc has Geyser, Floodgate and MCXboxBroadcast for a proxy. It cannot be searched or turned off, and `setProxyBedrock` uses it
          * @enum {string}
          */
         PluginVersionSource: "hangar" | "modrinth" | "curseforge" | "geysermc";
@@ -3944,7 +3950,7 @@ export interface components {
             version_name: string | null;
             file_name: string;
             enabled: boolean;
-            /** @description The forwarding mod of a server behind a proxy, or Geyser and Floodgate while Bedrock players can join a proxy. It cannot be turned off or removed */
+            /** @description The forwarding mod of a server behind a proxy, or what a proxy needs while Bedrock players can join. It cannot be turned off or removed */
             locked: boolean;
             /** @description Names of installed plugins that need this one */
             required_by: string[];

@@ -920,7 +920,7 @@ components:
             type: object
             required: [file_name, managed]
             properties:
-              file_name: {type: string}
+              file_name: {type: string, description: Starts with its folder for an extension of Geyser}
               managed: {type: boolean, description: Installed by the platform}
     PluginFile:
       type: object
@@ -930,6 +930,7 @@ components:
         file_name: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._+-]{0,120}\.jar$'}
         sha256: {$ref: '#/components/schemas/Sha256'}
         enabled: {type: boolean}
+        folder: {type: string, enum: [Geyser-Velocity/extensions], description: 'Inside the folder of the plugins, for an extension of Geyser on a proxy'}
     SyncPluginsRequest:
       type: object
       description: Always the complete list of platform-installed files, never a change to it.

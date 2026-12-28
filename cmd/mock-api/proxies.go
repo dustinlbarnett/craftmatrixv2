@@ -283,13 +283,19 @@ func (m *mock) proxyHandlers(h map[string]handlerFunc) {
 			stop(409, "port_unavailable", "That port is used")
 		}
 		by, vol, jobs := nameOf(q.user), inst["volume_id"].(string), []obj{}
-		if on != (p["bedrock"] != nil) {
+		names := []string{}
+		if on {
+			names = append(names, "Geyser", "Floodgate")
+		}
+		if on && want["console_players"] == true {
+			names = append(names, "MCXboxBroadcast")
+		}
+		have := slices.DeleteFunc(slices.Clone(m.plugins[vol]), func(o obj) bool { return o["source"] != "geysermc" })
+		if len(have) != len(names) {
 			next := slices.DeleteFunc(slices.Clone(m.plugins[vol]), func(o obj) bool { return o["source"] == "geysermc" })
-			for _, name := range []string{"Geyser", "Floodgate"} {
-				if on {
-					next = append(next, obj{"source": "geysermc", "project_id": strings.ToLower(name), "name": name, "url": "https://geysermc.org/", "version_id": "2.13.0-b1358", "version_name": "2.13.0-b1358",
-						"file_name": strings.ToLower(name) + ".jar", "enabled": true, "locked": true, "required_by": []string{}, "update": nil, "from_modpack": false, "installed_at": now()})
-				}
+			for _, name := range names {
+				next = append(next, obj{"source": "geysermc", "project_id": strings.ToLower(name), "name": name, "url": "https://geysermc.org/", "version_id": "2.13.0-b1358", "version_name": "2.13.0-b1358",
+					"file_name": strings.ToLower(name) + ".jar", "enabled": true, "locked": true, "required_by": []string{}, "update": nil, "from_modpack": false, "installed_at": now()})
 			}
 			jobs = append(jobs, m.newJob("sync_plugins", inst, nil, by, "waiting", func() { m.plugins[vol] = next }))
 		}

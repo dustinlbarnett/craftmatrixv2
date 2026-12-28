@@ -52,7 +52,7 @@ type standInVersion struct {
 // The projects. Ids have the form that each site uses.
 var standInNames = map[string]string{
 	"hangar 11": "ViaVersion", "hangar 12": "ViaBackwards", "hangar 13": "Elsewhere", "hangar 14": "Busy",
-	"modrinth LuckPerm": "LuckPerms", "modrinth wKkoqHrH": "Geyser", "modrinth ClientOn": "Shaders", "modrinth Rivalxxx": "Rival",
+	"modrinth LuckPerm": "LuckPerms", "modrinth wKkoqHrH": "Geyser", "modrinth Vcl7t1Oa": "MCXboxBroadcast", "modrinth ClientOn": "Shaders", "modrinth Rivalxxx": "Rival",
 	"modrinth 8dI2tmqs": "FabricProxy-Lite", "modrinth P7dR8mSH": "Fabric API", "modrinth vDyrHl8l": "Proxy Compatible Forge",
 	"curseforge 21": "WorldEdit", "curseforge 22": "NoTools", "curseforge 23": "WorldGuard",
 	"geysermc geyser": "Geyser", "geysermc floodgate": "Floodgate",
@@ -129,6 +129,8 @@ var standInVersions = []standInVersion{
 	{source: "geysermc", project: "geyser", id: "2.13.0-b1358", software: []string{"velocity"}},
 	{source: "geysermc", project: "geyser", id: "2.13.0-b1359", channel: "experimental", software: []string{"velocity"}},
 	{source: "geysermc", project: "floodgate", id: "2.2.5-b141", software: []string{"velocity"}},
+	{source: "modrinth", project: "Vcl7t1Oa", id: "xbox0166", version: "166", software: []string{"geyser"}},
+	{source: "modrinth", project: "Vcl7t1Oa", id: "xbox0167", version: "167", software: []string{"geyser"}},
 	{source: "curseforge", project: "23", id: "2301", version: "WorldGuard 7", software: []string{"paper"}, needs: []string{"21"}},
 }
 
