@@ -589,6 +589,19 @@ func TestEveryOperation(t *testing.T) {
 	// Leaving needs a choice.
 	c.call("PUT", px, want(px, []obj{lobby, surv}, []string{"lobby"}, []obj{}), 409)
 
+	// Bedrock players: a failure changes nothing, and the second time works.
+	bedrock := obj{"bedrock": obj{"port": 19150, "address": "play.example.com"}, "confirm_restart": true}
+	mock("fail-next", obj{"type": "configure_instance", "code": "health_check_failed"})
+	b = c.wait("batches", s(c.call("PUT", px+"/bedrock", bedrock, 202), "id"), "failed")
+	if b["rollback"] != "succeeded" || c.call("GET", px, nil, 200)["bedrock"] != nil {
+		t.Fatal(b)
+	}
+	c.wait("batches", s(c.call("PUT", px+"/bedrock", bedrock, 202), "id"), "succeeded")
+	if c.call("GET", px, nil, 200)["bedrock"].(obj)["port"] != 19150.0 {
+		t.Fatal(c.call("GET", px, nil, 200))
+	}
+	c.wait("batches", s(c.call("PUT", px+"/bedrock", obj{"bedrock": nil, "confirm_restart": true}, 202), "id"), "succeeded")
+
 	// Bring in a proxy with its servers, then replace an entry and move a server to it.
 	c.call("GET", "/hosts/"+hostA+"/import-folder", nil, 200)
 	c.call("POST", "/imports", obj{"host_id": hostA, "content": "proxy"}, 400)

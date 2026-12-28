@@ -44,6 +44,7 @@ type edit struct {
 const (
 	velocityFile = "velocity.toml"
 	secretFile   = "forwarding.secret"
+	geyserFile   = "plugins/Geyser-Velocity/config.yml"
 )
 
 // forwardingFiles are where each server type keeps the forwarding secret.
@@ -56,7 +57,12 @@ var forwardingFiles = map[string][]string{
 }
 
 // managedFiles returns the files that write_config can change.
-func managedFiles(s Spec) []string { return forwardingFiles[s.Software] }
+func managedFiles(s Spec) []string {
+	if s.Network.Bedrock != nil {
+		return append(slices.Clone(forwardingFiles[s.Software]), geyserFile)
+	}
+	return forwardingFiles[s.Software]
+}
 
 // older reports whether the version is known and below major.minor.
 func older(v *string, major, minor int) bool {
@@ -193,7 +199,38 @@ func proxyConfig(s Spec, c *ProxyConfig, files map[string]string) ([]edit, error
 	if secret != "" && files[secretFile] != secret {
 		out = append(out, edit{secretFile, &secret})
 	}
+	if b := s.Network.Bedrock; b != nil {
+		text, err := geyserConfig(files[geyserFile], *b)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", geyserFile, err)
+		}
+		if files[geyserFile] != text {
+			out = append(out, edit{geyserFile, &text})
+		}
+	}
 	return out, nil
+}
+
+// geyserConfig sets how Bedrock players reach Geyser, and lets Floodgate vouch
+// for them. Geyser adds everything that is missing, so the text may be empty.
+//
+// Bedrock clients ask for a connection through TCP, and get the addresses and
+// the port for UDP as the answer. Both use the same port.
+func geyserConfig(text string, b BedrockAccess) (string, error) {
+	for _, part := range []struct {
+		keys   []string
+		values map[string]any
+	}{
+		{[]string{"bedrock"}, map[string]any{"address": "0.0.0.0", "port": b.Port, "webrtc-port": 0, "transport": "nethernet", "clone-remote-port": false}},
+		{[]string{"bedrock", "signaling"}, map[string]any{"mode": "builtin", "advertise-addresses": b.Addresses}},
+		{[]string{"java"}, map[string]any{"auth-type": "floodgate"}},
+	} {
+		var err error
+		if text, err = setYAML(text, part.keys, part.values); err != nil {
+			return "", err
+		}
+	}
+	return text, nil
 }
 
 // checkProxyConfig refuses a list that Velocity could not load.

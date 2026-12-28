@@ -160,6 +160,7 @@ var fitting = map[string][]string{
 	"restore_backup": {"running", "unhealthy", "stopped", "crashed"},
 	"change_version": {"running", "unhealthy", "stopped", "crashed"},
 	"replace_world":  {"running", "unhealthy", "stopped", "crashed"},
+	"bedrock":        {"running", "unhealthy", "stopped"},
 }
 
 func (i instance) fits(action string) error {

@@ -49,3 +49,6 @@ var SchemaBackupModpacks string
 //
 //go:embed db/0013_bedrock.sql
 var SchemaBedrock string
+
+//go:embed db/0014_bedrock_players.sql
+var SchemaBedrockPlayers string

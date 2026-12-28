@@ -12,6 +12,7 @@ import { QueryView } from "../QueryView";
 import { useServer } from "../servers/ServerPage";
 import { ServerStatus } from "../servers/ServerTable";
 import { software } from "../words";
+import { BedrockPlayers } from "./Bedrock";
 import { differs, freeAlias, leaving, toAssignment, toDraft, type Draft, type Entry, type Leaving } from "./draft";
 
 type Config = Schema["ProxyConfig"];
@@ -21,7 +22,7 @@ type Instance = Schema["Instance"];
 export function ProxyTab() {
   const proxy = useServer();
   const query = useQuery(queries.proxy(proxy.id));
-  return <QueryView query={query}>{(config) => <Editor key={config.revision} config={config} />}</QueryView>;
+  return <QueryView query={query}>{(config) => <Stack gap="loose"><Editor key={config.revision} config={config} /><BedrockPlayers bedrock={config.bedrock} /></Stack>}</QueryView>;
 }
 
 function Editor({ config }: { config: Config }) {

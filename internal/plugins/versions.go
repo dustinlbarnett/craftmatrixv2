@@ -168,7 +168,7 @@ func (s *Service) Updates(ctx context.Context, instanceID string) (count int, si
 			count++
 		}
 	}
-	for _, name := range sourceNames {
+	for _, name := range updateSources {
 		if failed[name] {
 			silent = append(silent, s.source(name).site().name)
 		}

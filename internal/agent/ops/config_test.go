@@ -116,6 +116,58 @@ func TestProxyConfig(t *testing.T) {
 	}
 }
 
+func TestGeyserConfig(t *testing.T) {
+	s := Spec{Kind: "proxy", Software: "velocity", ForwardingSecret: ptr(testSecret)}
+	files := map[string]string{geyserFile: "# mine\nbedrock:\n  port: 1\n  transport: both\n  signaling:\n    advertise-addresses: []\nmotd:\n  primary-motd: Hi\n"}
+	if slices.Contains(managedFiles(s), geyserFile) {
+		t.Error("a proxy without Bedrock players has settings of Geyser")
+	}
+	s.Network.Bedrock = &BedrockAccess{Port: 19140, Addresses: []string{"play.example.com", "192.168.1.5"}}
+	if !slices.Contains(managedFiles(s), geyserFile) || slices.Contains(forwardingFiles["velocity"], geyserFile) {
+		t.Error("the settings of Geyser are not read")
+	}
+	for name, before := range map[string]map[string]string{"old": files, "new": {}} {
+		e, err := proxyConfig(s, nil, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := changed(t, e, geyserFile)
+		has(t, text, "port: 19140", "transport: nethernet", "- play.example.com", "- 192.168.1.5", "auth-type: floodgate")
+		if name == "old" {
+			has(t, text, "# mine", "primary-motd: Hi")
+		}
+		if again, err := geyserConfig(text, *s.Network.Bedrock); err != nil || again != text {
+			t.Error("a second pass changes something:", err, again)
+		}
+	}
+}
+
+func TestBedrockAccess(t *testing.T) {
+	s := portSpec("velocity", "a", 25565)
+	s.Kind, s.Image, s.Network.Bedrock = "proxy", "docker.io/itzg/mc-proxy:java25", &BedrockAccess{Port: 19132, Addresses: []string{"play.example.com"}}
+	if err := s.validate(); err != nil {
+		t.Error(err)
+	}
+	if want := []port{{25565, 25565, false}, {19132, 19132, true}}; !slices.Equal(s.ports(), want) {
+		t.Error(s.ports())
+	}
+	for name, change := range map[string]func(*Spec){
+		"a server":          func(s *Spec) { s.Kind, s.Software = "server", "paper" },
+		"the Java port":     func(s *Spec) { s.Network.Bedrock.Port = 25565 },
+		"no address":        func(s *Spec) { s.Network.Bedrock.Addresses = nil },
+		"a bad address":     func(s *Spec) { s.Network.Bedrock.Addresses = []string{"a\nb"} },
+		"a proxy in hiding": func(s *Spec) { s.Network.Bind = "none" },
+	} {
+		x := s
+		b := *s.Network.Bedrock
+		x.Network.Bedrock = &b
+		change(&x)
+		if x.validate() == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
 func TestEditable(t *testing.T) {
 	for p, want := range map[string]bool{"bukkit.yml": true, "config/paper-global.yml": true, "plugins/A/lang/en.yml": true, "server.properties": false, "velocity.toml": false,
 		"forwarding.secret": false, "ops.json": false, ".rcon-cli.yaml": false, "plugins/.hidden/a.yml": false, "plugins/a.jar": false, "world/level.dat": false} {

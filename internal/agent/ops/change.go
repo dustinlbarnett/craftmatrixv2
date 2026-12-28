@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -151,7 +152,15 @@ func (a *attempt) step(ctx context.Context, p *core.Progress, name string) (stri
 		}
 		return "", a.startContainer(ctx, a.rec.ID)
 	case "health_check":
-		return "", a.waitHealthy(ctx, a.rec, func(s string) { p.Note(name, s) })
+		if err := a.waitHealthy(ctx, a.rec, func(s string) { p.Note(name, s) }); err != nil {
+			return "", err
+		}
+		// A proxy also runs without Geyser, so only a change of this access
+		// depends on it. Otherwise Java players would be locked out too.
+		if b := a.next.Spec.Network.Bedrock; b != nil && !reflect.DeepEqual(b, a.rec.Spec.Network.Bedrock) {
+			return "", a.waitGeyser(ctx, a.next)
+		}
+		return "", nil
 	}
 	return "", fmt.Errorf("unknown step %q", name)
 }

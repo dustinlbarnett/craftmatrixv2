@@ -243,6 +243,8 @@ type networkSpec struct {
 	Bind         string  `json:"bind"`
 	HostPort     *int    `json:"host_port"`
 	ProxyNetwork *string `json:"proxy_network"`
+	// Older agents do not know it.
+	Bedrock *bedrockNetwork `json:"bedrock,omitempty"`
 }
 
 // proxyNetwork is the container network that a proxy shares with its servers
@@ -275,6 +277,11 @@ func (s *Service) spec(ctx context.Context, q db.Querier, id string, revision in
 	}
 	if proxy == nil {
 		return &x, nil
+	}
+	if x.Kind == "proxy" {
+		if x.Network.Bedrock, err = bedrockFor(ctx, q, id); err != nil {
+			return nil, err
+		}
 	}
 	if *proxyHost == hostID {
 		x.Network.ProxyNetwork = new(proxyNetwork(*proxy))

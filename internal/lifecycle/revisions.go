@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"time"
 
@@ -116,6 +117,13 @@ func (s *Service) saveSettings(q *httpapi.Request, restart bool, warning int, bu
 		now := active(list).Config
 		if err := checkSettings(i.Kind, i.Software, config.Settings, &now.Settings); err != nil {
 			return err
+		}
+		if config.MemoryMB < geyserMemoryMB && config.MemoryMB < now.MemoryMB {
+			if b, err := bedrockOf(ctx, tx, i.ID); err != nil {
+				return err
+			} else if b != nil {
+				return locked("memory_mb", fmt.Sprintf("cannot be below %d MB while Bedrock players can join", geyserMemoryMB))
+			}
 		}
 		if config.MemoryMB > now.MemoryMB {
 			if err := s.lockHost(ctx, tx, i.HostID); err != nil {

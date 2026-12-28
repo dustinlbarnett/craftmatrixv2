@@ -183,6 +183,7 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"previewProxyServers": s.previewProxyServers,
 		"assignProxyServers":  s.assignProxyServers,
 		"setProxyAddressHost": s.setProxyAddressHost,
+		"setProxyBedrock":     s.setProxyBedrock,
 
 		"listGroups":       s.listGroups,
 		"createGroup":      s.createGroup,

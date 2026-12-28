@@ -52,9 +52,10 @@ type standInVersion struct {
 // The projects. Ids have the form that each site uses.
 var standInNames = map[string]string{
 	"hangar 11": "ViaVersion", "hangar 12": "ViaBackwards", "hangar 13": "Elsewhere", "hangar 14": "Busy",
-	"modrinth LuckPerm": "LuckPerms", "modrinth ClientOn": "Shaders", "modrinth Rivalxxx": "Rival",
+	"modrinth LuckPerm": "LuckPerms", "modrinth wKkoqHrH": "Geyser", "modrinth ClientOn": "Shaders", "modrinth Rivalxxx": "Rival",
 	"modrinth 8dI2tmqs": "FabricProxy-Lite", "modrinth P7dR8mSH": "Fabric API", "modrinth vDyrHl8l": "Proxy Compatible Forge",
 	"curseforge 21": "WorldEdit", "curseforge 22": "NoTools", "curseforge 23": "WorldGuard",
+	"geysermc geyser": "Geyser", "geysermc floodgate": "Floodgate",
 	"modrinth Terralit": "Terralith", "modrinth FreshAni": "Fresh Animations", "curseforge 31": "Tree Feller", "curseforge 32": "Faithful",
 }
 
@@ -124,6 +125,10 @@ var standInVersions = []standInVersion{
 	{source: "modrinth", project: "FreshAni", id: "fresh001", version: "1.9", software: []string{"minecraft"}},
 	{source: "curseforge", project: "31", id: "3101", version: "Tree Feller 1", software: []string{"datapack"}},
 	{source: "curseforge", project: "32", id: "3201", version: "Faithful 32x", software: []string{"minecraft"}},
+	{source: "geysermc", project: "geyser", id: "2.13.0-b1357", software: []string{"velocity"}},
+	{source: "geysermc", project: "geyser", id: "2.13.0-b1358", software: []string{"velocity"}},
+	{source: "geysermc", project: "geyser", id: "2.13.0-b1359", channel: "experimental", software: []string{"velocity"}},
+	{source: "geysermc", project: "floodgate", id: "2.2.5-b141", software: []string{"velocity"}},
 	{source: "curseforge", project: "23", id: "2301", version: "WorldGuard 7", software: []string{"paper"}, needs: []string{"21"}},
 }
 
@@ -142,13 +147,15 @@ func newStandIn(t *testing.T) *standIn {
 
 // use points a service at the stand-in instead of the real sites.
 func (x *standIn) use(s *Service) {
-	for name, base := range map[string]*string{"hangar": &s.hangar.base, "modrinth": &s.modrinth.base, "curseforge": &s.curseforge.base} {
+	for name, base := range map[string]*string{"hangar": &s.hangar.base, "modrinth": &s.modrinth.base, "curseforge": &s.curseforge.base, "geysermc": &s.geysermc.base} {
 		*base = x.URL + "/" + name
 		w := s.source(name).site()
 		w.plain, w.files = true, []string{"127.0.0.1"}
 		w.limit.SetLimit(1000)
 		w.limit.SetBurst(1000)
-		w.pictures.plain, w.pictures.files = true, []string{"127.0.0.1"}
+		if w.pictures != nil {
+			w.pictures.plain, w.pictures.files = true, []string{"127.0.0.1"}
+		}
 	}
 	s.curseforge.pictures.files = []string{"localhost"}
 	for _, w := range s.packFiles {
@@ -291,6 +298,33 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fileURL := func(v standInVersion) string { return x.URL + "/" + source + "/file/" + v.project + "/" + v.id }
 
 	switch source {
+	case "geysermc": // <project>/versions/latest/builds, or <project>/versions/<version>/builds/<build>
+		builds, version := []obj{}, ""
+		for _, v := range versions(func(v standInVersion) bool { return v.project == parts[0] }) {
+			var number string
+			version, number, _ = strings.Cut(v.id, "-b")
+			n, _ := strconv.Atoi(number)
+			one := obj{"build": n, "time": date(v), "channel": cmp.Or(v.channel, "default"), "promoted": false, "changes": []obj{},
+				"downloads": obj{"velocity": obj{"name": v.project + "-velocity.jar", "sha256": sum("sha256", v.content())}, "spigot": obj{"name": "x.jar", "sha256": "0"}}}
+			if len(parts) > 4 && parts[2] == version && parts[4] == number {
+				if len(parts) > 5 {
+					b := v.content()
+					if x.damaged[v.id] {
+						b[len(b)-30] ^= 1
+					}
+					w.Write(b)
+				} else {
+					send(one)
+				}
+				return
+			}
+			builds = append(builds, one)
+		}
+		if len(builds) == 0 || len(parts) > 4 {
+			fail(404)
+			return
+		}
+		send(obj{"project_id": parts[0], "project_name": parts[0], "version": version, "builds": builds})
 	case "hangar":
 		project := func(id string) obj {
 			n, _ := strconv.Atoi(id)

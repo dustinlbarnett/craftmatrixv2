@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"net"
+	"net/http"
 	"slices"
 	"strconv"
 	"time"
@@ -67,13 +68,11 @@ func (o *Ops) address(ctx context.Context, r Record, c engine.Container) string 
 	if err != nil {
 		return ""
 	}
-	if !i.Rootless {
-		for _, name := range slices.Sorted(maps.Keys(c.NetworkSettings.Networks)) {
-			if ip := c.NetworkSettings.Networks[name].IPAddress; ip != "" {
-				return net.JoinHostPort(ip, strconv.Itoa(r.Spec.listens()))
-			}
+	if ip := containerIP(c); !i.Rootless {
+		if ip == "" {
+			return ""
 		}
-		return ""
+		return net.JoinHostPort(ip, strconv.Itoa(r.Spec.listens()))
 	}
 	n := r.Spec.Network
 	if n.HostPort == nil {
@@ -90,6 +89,55 @@ func (o *Ops) address(ctx context.Context, r Record, c engine.Container) string 
 		return ""
 	}
 	return net.JoinHostPort(host, strconv.Itoa(*n.HostPort))
+}
+
+// containerIP is the address in the network of a rootful engine.
+func containerIP(c engine.Container) string {
+	for _, name := range slices.Sorted(maps.Keys(c.NetworkSettings.Networks)) {
+		if ip := c.NetworkSettings.Networks[name].IPAddress; ip != "" {
+			return ip
+		}
+	}
+	return ""
+}
+
+// geyserTimeout is how long Geyser may need after the proxy answers.
+const geyserTimeout = time.Minute
+
+// waitGeyser returns once Geyser takes Bedrock players. They ask for a
+// connection with HTTP. An open port says nothing, because the engine opens it.
+func (o *Ops) waitGeyser(ctx context.Context, r Record) error {
+	name := containerName(r.ID)
+	i, err := o.engineInfo(ctx)
+	if err != nil {
+		return engineError(err)
+	}
+	c, err := o.engine.Inspect(ctx, name)
+	if err != nil {
+		return engineError(err)
+	}
+	ip := "127.0.0.1"
+	if !i.Rootless {
+		ip = containerIP(c)
+	}
+	address := "http://" + net.JoinHostPort(ip, strconv.Itoa(r.Spec.Network.Bedrock.Port)) + "/v1/join"
+	client := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	for end := time.Now().Add(geyserTimeout); time.Now().Before(end); {
+		req, err := http.NewRequestWithContext(ctx, "GET", address, nil)
+		if err != nil {
+			return err
+		}
+		if res, err := client.Do(req); err == nil {
+			res.Body.Close()
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(o.Poll):
+		}
+	}
+	return o.withLog(name, core.Failf("health_check_failed", "Geyser did not start, so Bedrock players could not join. The log says why"))
 }
 
 // pingAddress asks a Minecraft server for its status.

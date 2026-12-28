@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, call, messageOf, useAction, type Schema } from "@/api";
 import { Button, Dialog, Form, FormActions, Notice, Text, TextField, TextLink } from "@/components";
 
-export const sourceNames: Record<Schema["PluginOrigin"], string> = { hangar: "Hangar", modrinth: "Modrinth", curseforge: "CurseForge", manual: "Uploaded" };
+export const sourceNames: Record<Schema["PluginOrigin"], string> = { hangar: "Hangar", modrinth: "Modrinth", curseforge: "CurseForge", manual: "Uploaded", geysermc: "GeyserMC" };
 
 /** Asks for the CurseForge key. It is only saved when CurseForge accepts it. */
 export function KeyDialog({ rejected, onSaved, onClose }: { rejected?: boolean; onSaved?: () => void; onClose: () => void }) {

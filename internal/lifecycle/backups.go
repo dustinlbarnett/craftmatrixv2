@@ -26,12 +26,13 @@ type PluginLists interface {
 	// Snapshot returns the list in use, which is stored with a backup.
 	Snapshot(ctx context.Context, q db.Querier, volumeID string) (json.RawMessage, error)
 	// Fits refuses a list with which a server would turn its players away: one
-	// without the forwarding mod behind a proxy, or one with it elsewhere.
-	Fits(software string, snapshot json.RawMessage, behindProxy bool) error
+	// without the forwarding mod behind a proxy, or one with it elsewhere. For a
+	// proxy, on says whether Bedrock players can join, which takes plugins too.
+	Fits(software string, snapshot json.RawMessage, on bool) error
 	// NextRevision is the number that the list gets when it is restored.
 	NextRevision(ctx context.Context, q db.Querier, volumeID string) (int, error)
 	// Restored makes the snapshot the list in use, and drops a waiting one.
-	Restored(ctx context.Context, tx pgx.Tx, volumeID, software string, snapshot json.RawMessage, behindProxy bool, revision int) error
+	Restored(ctx context.Context, tx pgx.Tx, volumeID, software string, snapshot json.RawMessage, on bool, revision int) error
 
 	// CheckVersion says for each plugin whether it runs on another Minecraft
 	// version.
@@ -39,6 +40,13 @@ type PluginLists interface {
 	// PrepareVersion sends the files of these changes to the host, for a server
 	// that is about to get another Minecraft version.
 	PrepareVersion(ctx context.Context, instanceID, version string, changes []PluginChange, userID string) (PluginJob, error)
+
+	// PrepareBedrock sends the plugins to the host with which Bedrock players
+	// can join a proxy. The job installs them, or removes them again.
+	PrepareBedrock(ctx context.Context, instanceID string, on bool, userID string) (PluginJob, error)
+	// PutBack returns the job that brings back a list from Snapshot, or nil if
+	// it is in use.
+	PutBack(ctx context.Context, tx pgx.Tx, instanceID string, snapshot json.RawMessage) (*jobs.NewJob, error)
 }
 
 type backup struct {
@@ -367,7 +375,11 @@ func (s *Service) restoreBackup(q *httpapi.Request) (any, error) {
 			if err := tx.QueryRow(ctx, `SELECT plugins FROM backups WHERE id = $1`, b.ID).Scan(&plugins); err != nil {
 				return err
 			}
-			if err := s.Plugins.Fits(i.Software, plugins, i.ProxyID != nil); err != nil {
+			bedrock, err := bedrockOf(ctx, tx, i.ID)
+			if err != nil {
+				return err
+			}
+			if err := s.Plugins.Fits(i.Software, plugins, i.ProxyID != nil || bedrock != nil); err != nil {
 				return err
 			}
 		}
@@ -484,13 +496,14 @@ func (s *Service) doneRestore(ctx context.Context, tx pgx.Tx, j jobs.Job, p para
 	}
 	var plugins json.RawMessage
 	var software string
-	var behindProxy bool
-	err := tx.QueryRow(ctx, `SELECT b.plugins, b.software, EXISTS (SELECT FROM proxy_backends WHERE server_id = $2) FROM backups b WHERE b.id = $1`, p.BackupID, j.InstanceID).
-		Scan(&plugins, &software, &behindProxy)
+	var on bool
+	err := tx.QueryRow(ctx, `SELECT b.plugins, b.software, EXISTS (SELECT FROM proxy_backends WHERE server_id = $2)
+		OR EXISTS (SELECT FROM instance_ports WHERE instance_id = $2 AND purpose = 'bedrock') FROM backups b WHERE b.id = $1`, p.BackupID, j.InstanceID).
+		Scan(&plugins, &software, &on)
 	if err != nil {
 		return err
 	}
-	return s.Plugins.Restored(ctx, tx, *j.VolumeID, software, plugins, behindProxy, result.Revision)
+	return s.Plugins.Restored(ctx, tx, *j.VolumeID, software, plugins, on, result.Revision)
 }
 
 // startGroupBackup backs up the members one after another, also those that are

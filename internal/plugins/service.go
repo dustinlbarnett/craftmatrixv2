@@ -60,6 +60,7 @@ type Service struct {
 	hangar     *hangar
 	modrinth   *modrinth
 	curseforge *curseforge
+	geysermc   *geysermc
 	// packFiles download the many files of a modpack. Unlike the API, the
 	// servers with the files take that many requests.
 	packFiles map[string]*web
@@ -78,7 +79,7 @@ func New(cfg Config) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{Config: cfg, files: files, mods: map[target]foundMods{},
-		hangar: newHangar(cfg.UserAgent), modrinth: newModrinth(cfg.UserAgent), curseforge: newCurseForge(cfg.UserAgent),
+		hangar: newHangar(cfg.UserAgent), modrinth: newModrinth(cfg.UserAgent), curseforge: newCurseForge(cfg.UserAgent), geysermc: newGeyserMC(cfg.UserAgent),
 		packFiles: newPackFiles(cfg.UserAgent)}
 	cfg.Runner.Register("sync_plugins", jobs.Action{Request: s.request, Done: s.synced})
 	return s, nil
@@ -145,6 +146,9 @@ func (s *Service) Streams() map[string]httpapi.Stream {
 // sourceNames is the order in which the console shows them.
 var sourceNames = []string{"hangar", "modrinth", "curseforge"}
 
+// updateSources are those that can have a newer version of something installed.
+var updateSources = append(slices.Clone(sourceNames), geyserMC)
+
 func (s *Service) source(name string) source {
 	switch name {
 	case "hangar":
@@ -153,6 +157,8 @@ func (s *Service) source(name string) source {
 		return s.modrinth
 	case "curseforge":
 		return s.curseforge
+	case geyserMC:
+		return s.geysermc
 	}
 	return nil
 }
@@ -174,7 +180,7 @@ func (s *Service) access(ctx context.Context, q db.Querier) (map[string]access, 
 		return nil, err
 	}
 	all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[access])
-	out := map[string]access{}
+	out := map[string]access{geyserMC: {Name: geyserMC, Enabled: true}}
 	for _, a := range all {
 		out[a.Name] = a
 	}

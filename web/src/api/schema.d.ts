@@ -1347,6 +1347,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/proxy/bedrock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Let Bedrock players join through a proxy, or stop that
+         * @description Installs the newest Geyser and Floodgate on the proxy and opens a second
+         *     port for TCP and UDP. Both plugins are locked while it is on. Turning it
+         *     off removes them and closes the port, but their settings files stay.
+         *
+         *     Geyser needs memory, so a proxy with less than 768 MB gets that much, and
+         *     keeps it afterwards. `insufficient_capacity` if the host does not have it.
+         *
+         *     The proxy restarts once, if it runs. If it does not start, or Geyser does
+         *     not answer, everything goes back. See `Batch.rollback`. Fails with
+         *     `port_unavailable`, with `conflict` if there is a copy of the plugins
+         *     that the platform did not install, with `agent_outdated`,
+         *     `source_unavailable` or `download_mismatch`.
+         */
+        put: operations["setProxyBedrock"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/groups": {
         parameters: {
             query?: never;
@@ -3520,6 +3553,20 @@ export interface components {
             backends: components["schemas"]["ProxyBackend"][];
             /** @description Domains that lead straight to certain servers */
             forced_hosts?: components["schemas"]["ForcedHost"][];
+            /** @description How Bedrock players join. Null if they cannot */
+            bedrock: components["schemas"]["BedrockAccess"] | null;
+        };
+        BedrockAccess: {
+            /** @description For TCP and UDP. Bedrock uses 19132 if players do not type another one. On a host with Podman, the installer opens 19132 to 19199 in the firewall */
+            port: number;
+            /** @description Public IPv4 address or domain name of the host. The game connects to it, so it has to be right */
+            address: string;
+        };
+        ProxyBedrockChange: {
+            /** @description Null turns it off */
+            bedrock: components["schemas"]["BedrockAccess"] | null;
+            /** @description Must be true if the proxy runs */
+            confirm_restart: boolean;
         };
         /**
          * @description Either a server that the platform runs, with `server_id`, or an outside
@@ -3779,14 +3826,14 @@ export interface components {
         };
         Batch: {
             /**
-             * @description Only for proxy_assignment and change_version after a failure. Its jobs are added to the end of `jobs`
+             * @description Only for proxy_assignment, change_version and bedrock_players after a failure. Its jobs are added to the end of `jobs`
              * @enum {string|null}
              */
             rollback: "running" | "succeeded" | "failed" | null;
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "group_restart" | "proxy_assignment" | "deploy_with_proxy" | "remove_with_proxy" | "group_backup" | "restore_backup" | "change_version" | "replace_world";
+            kind: "group_restart" | "proxy_assignment" | "deploy_with_proxy" | "remove_with_proxy" | "group_backup" | "restore_backup" | "change_version" | "replace_world" | "bedrock_players";
             label: string;
             /** @enum {string} */
             state: "running" | "succeeded" | "failed" | "canceled";
@@ -3800,6 +3847,11 @@ export interface components {
         };
         /** @enum {string} */
         PluginSourceName: "hangar" | "modrinth" | "curseforge";
+        /**
+         * @description geysermc has Geyser and Floodgate for a proxy. It cannot be searched or turned off, and `setProxyBedrock` uses it
+         * @enum {string}
+         */
+        PluginVersionSource: "hangar" | "modrinth" | "curseforge" | "geysermc";
         /** @enum {string} */
         PluginSort: "relevance" | "downloads" | "updated";
         /**
@@ -3872,7 +3924,7 @@ export interface components {
             items: components["schemas"]["PluginVersion"][];
         };
         /** @enum {string} */
-        PluginOrigin: "hangar" | "modrinth" | "curseforge" | "manual";
+        PluginOrigin: "hangar" | "modrinth" | "curseforge" | "manual" | "geysermc";
         PluginFileName: string;
         PluginUpload: {
             /** @description The file name */
@@ -3892,7 +3944,7 @@ export interface components {
             version_name: string | null;
             file_name: string;
             enabled: boolean;
-            /** @description The forwarding mod of a server behind a proxy. It cannot be turned off or removed */
+            /** @description The forwarding mod of a server behind a proxy, or Geyser and Floodgate while Bedrock players can join a proxy. It cannot be turned off or removed */
             locked: boolean;
             /** @description Names of installed plugins that need this one */
             required_by: string[];
@@ -6474,6 +6526,25 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    setProxyBedrock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProxyBedrockChange"];
+            };
+        };
+        responses: {
+            202: components["responses"]["BatchAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
     listGroups: {
         parameters: {
             query?: never;
@@ -7148,7 +7219,7 @@ export interface operations {
     listPluginVersions: {
         parameters: {
             query: {
-                source: components["schemas"]["PluginSourceName"];
+                source: components["schemas"]["PluginVersionSource"];
                 project_id: string;
                 /** @description Data packs or resource packs instead of plugins or mods */
                 content?: components["schemas"]["PackKind"];

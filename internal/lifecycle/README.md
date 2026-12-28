@@ -63,6 +63,8 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 
 **Proxy assignment** changes the database at once and sends one batch: old proxies first, then servers that join, then the proxy, then servers that leave. The setup from before is stored in the batch. If a job fails, that setup returns to the database and is sent again to everything the batch touched, in reverse order and with unreachable hosts last. The revision still goes up, so that an old browser tab cannot save over it.
 
+**Bedrock players** (`geyser.go`) join through Geyser and Floodgate on a proxy. The change stores the port, the address and enough memory at once, and sends one batch: the plugin list of M9, then the new settings with the restart. If a job fails, all of that goes back.
+
 **Placement** counts the memory limits of all instances on a host, running or not, and the larger of the current and waiting limit. 400 MB of each host are left out, for Linux, the container engine, the agent and perhaps the control plane. Direct access cannot use the port range meant for servers behind a proxy.
 
 **Bedrock servers** (`bedrock.go`) always have a port of their own, for TCP and UDP. They cannot be imported, and are left out of proxies and of the lists for all servers. A template can leave the version open. Then the newest one is looked up when a server is deployed, and the server keeps it until someone changes the version. Add-ons go straight to the agent, which keeps them in the world, so nothing about them is stored here. The address for players is the one in the settings, or the address of the host if that is an IP address.

@@ -1200,6 +1200,31 @@ paths:
       responses:
         '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/ProxyConfig'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/proxy/bedrock:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      operationId: setProxyBedrock
+      tags: [proxies]
+      x-module: M3
+      x-min-role: admin
+      summary: Let Bedrock players join through a proxy, or stop that
+      description: |
+        Installs the newest Geyser and Floodgate on the proxy and opens a second
+        port for TCP and UDP. Both plugins are locked while it is on. Turning it
+        off removes them and closes the port, but their settings files stay.
+
+        Geyser needs memory, so a proxy with less than 768 MB gets that much, and
+        keeps it afterwards. `insufficient_capacity` if the host does not have it.
+
+        The proxy restarts once, if it runs. If it does not start, or Geyser does
+        not answer, everything goes back. See `Batch.rollback`. Fails with
+        `port_unavailable`, with `conflict` if there is a copy of the plugins
+        that the platform did not install, with `agent_outdated`,
+        `source_unavailable` or `download_mismatch`.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProxyBedrockChange'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/BatchAccepted'}
+        default: {$ref: '#/components/responses/Error'}
 
   # ---------------------------------------------------- M3 groups, schedules
   /groups:
@@ -1579,7 +1604,7 @@ paths:
       summary: Compatible versions of one project, newest first, with what each depends on
       description: Fails with `source_key_missing` or `source_key_rejected` like `searchPlugins`.
       parameters:
-        - {name: source, in: query, required: true, schema: {$ref: '#/components/schemas/PluginSourceName'}}
+        - {name: source, in: query, required: true, schema: {$ref: '#/components/schemas/PluginVersionSource'}}
         - {name: project_id, in: query, required: true, schema: {type: string}}
         - {name: content, in: query, description: 'Data packs or resource packs instead of plugins or mods', schema: {$ref: '#/components/schemas/PackKind'}}
       responses:
@@ -3149,13 +3174,36 @@ components:
 
     ProxyConfig:
       type: object
-      required: [proxy_id, revision, applied_revision, backends]
+      required: [proxy_id, revision, applied_revision, backends, bedrock]
       properties:
         proxy_id: {type: string, format: uuid}
         revision: {type: integer}
         applied_revision: {type: integer, description: Lower than revision while a change is not yet applied}
         backends: {type: array, items: {$ref: '#/components/schemas/ProxyBackend'}}
         forced_hosts: {type: array, items: {$ref: '#/components/schemas/ForcedHost'}, description: Domains that lead straight to certain servers}
+        bedrock:
+          type: object
+          nullable: true
+          allOf: [{$ref: '#/components/schemas/BedrockAccess'}]
+          description: How Bedrock players join. Null if they cannot
+    BedrockAccess:
+      type: object
+      additionalProperties: false
+      required: [port, address]
+      properties:
+        port: {type: integer, minimum: 1024, maximum: 65535, description: 'For TCP and UDP. Bedrock uses 19132 if players do not type another one. On a host with Podman, the installer opens 19132 to 19199 in the firewall'}
+        address: {type: string, maxLength: 253, pattern: '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$', description: 'Public IPv4 address or domain name of the host. The game connects to it, so it has to be right'}
+    ProxyBedrockChange:
+      type: object
+      additionalProperties: false
+      required: [bedrock, confirm_restart]
+      properties:
+        bedrock:
+          type: object
+          nullable: true
+          allOf: [{$ref: '#/components/schemas/BedrockAccess'}]
+          description: Null turns it off
+        confirm_restart: {type: boolean, description: Must be true if the proxy runs}
     ProxyBackend:
       type: object
       description: |
@@ -3413,9 +3461,9 @@ components:
           type: string
           nullable: true
           enum: [running, succeeded, failed, null]
-          description: Only for proxy_assignment and change_version after a failure. Its jobs are added to the end of `jobs`
+          description: Only for proxy_assignment, change_version and bedrock_players after a failure. Its jobs are added to the end of `jobs`
         id: {type: string, format: uuid}
-        kind: {type: string, enum: [group_restart, proxy_assignment, deploy_with_proxy, remove_with_proxy, group_backup, restore_backup, change_version, replace_world]}
+        kind: {type: string, enum: [group_restart, proxy_assignment, deploy_with_proxy, remove_with_proxy, group_backup, restore_backup, change_version, replace_world, bedrock_players]}
         label: {type: string}
         state: {type: string, enum: [running, succeeded, failed, canceled]}
         jobs: {type: array, items: {$ref: '#/components/schemas/Job'}, description: In running order}
@@ -3424,6 +3472,7 @@ components:
         finished_at: {type: string, format: date-time, nullable: true}
 
     PluginSourceName: {type: string, enum: [hangar, modrinth, curseforge]}
+    PluginVersionSource: {type: string, enum: [hangar, modrinth, curseforge, geysermc], description: 'geysermc has Geyser and Floodgate for a proxy. It cannot be searched or turned off, and `setProxyBedrock` uses it'}
     PluginSort: {type: string, enum: [relevance, downloads, updated]}
     PluginCategory:
       type: string
@@ -3498,7 +3547,7 @@ components:
               required: {type: boolean}
               installed: {type: boolean}
     PluginVersionList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/PluginVersion'}}}}
-    PluginOrigin: {type: string, enum: [hangar, modrinth, curseforge, manual]}
+    PluginOrigin: {type: string, enum: [hangar, modrinth, curseforge, manual, geysermc]}
     PluginFileName: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._+-]{0,120}\.jar$'}
     PluginUpload:
       type: object
@@ -3519,7 +3568,7 @@ components:
         version_name: {type: string, nullable: true}
         file_name: {type: string}
         enabled: {type: boolean}
-        locked: {type: boolean, description: The forwarding mod of a server behind a proxy. It cannot be turned off or removed}
+        locked: {type: boolean, description: 'The forwarding mod of a server behind a proxy, or Geyser and Floodgate while Bedrock players can join a proxy. It cannot be turned off or removed'}
         required_by: {type: array, items: {type: string}, description: Names of installed plugins that need this one}
         update:
           type: object
