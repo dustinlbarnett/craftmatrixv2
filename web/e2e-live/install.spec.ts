@@ -199,7 +199,10 @@ test("changes settings, and shows files, logs and performance", async () => {
   await openTab("Settings");
   await ui.field("Welcome message (optional)").fill("Hello from the test");
   await ui.button("Save and restart now").click();
-  await ui.dialog(/Restart survival/).getByRole("button", { name: "Restart" }).click();
+  const dialog = ui.dialog(/Restart survival/);
+  await dialog.getByRole("button", { name: "Restart" }).click();
+  // Its own button is off while it sends, and must not be taken for the one of the page.
+  await expect(dialog).toBeHidden();
   await expect(ui.button("Restart")).toBeDisabled();
   await expect(ui.button("Restart")).toBeEnabled({ timeout: 4 * 60_000 });
   await openTab("Files");
