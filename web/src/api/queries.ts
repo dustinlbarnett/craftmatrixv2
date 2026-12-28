@@ -92,8 +92,10 @@ export const queries = {
   recentJobs: (instanceId?: string) =>
     queryOptions({
       queryKey: ["jobs", instanceId ?? "all"],
-      queryFn: () => items(call(api.GET("/jobs", { params: { query: { instance_id: instanceId, limit: 5 } } }))),
+      queryFn: () => items(call(api.GET("/jobs", { params: { query: { instance_id: instanceId, limit: 20 } } }))),
     }),
+  /** Tells which servers may have a failure to show, in one request for all of them. */
+  failedJobs: () => queryOptions({ queryKey: ["failed-jobs"], queryFn: () => items(call(api.GET("/jobs", { params: { query: { state: "failed", limit: 50 } } }))) }),
 };
 
 const done: Schema["JobState"][] = ["succeeded", "failed", "canceled", "skipped"];

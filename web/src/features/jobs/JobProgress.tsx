@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { isDone, queries, type Schema } from "@/api";
-import { ConsoleView, EntryList, LinkButton, Notice, Progress, Section, Stack, Status, StepList, Text, TextLink, Time } from "@/components";
+import { Button, ConsoleView, EntryList, LinkButton, Notice, Progress, Section, Stack, Status, StepList, Text, TextLink, Time } from "@/components";
+import { dismissFailure, useFailure } from "./failures";
 import { jobNames, jobStates, stepName } from "../words";
 
 export function JobStatus({ job }: { job: Schema["Job"] }) {
@@ -49,7 +50,7 @@ export function RecentJobs({ instanceId }: { instanceId: string }) {
   if (!jobs.data) return null;
   if (jobs.data.length === 0) return <Text tone="muted">Nothing has been done here yet.</Text>;
   return (
-    <EntryList label="Recent activity" entries={jobs.data.map((job) => ({
+    <EntryList label="Recent activity" entries={jobs.data.slice(0, 5).map((job) => ({
       key: job.id,
       title: <TextLink to={`/activity/jobs/${job.id}`}>{jobNames[job.type]}</TextLink>,
       note: <>{job.requested_by}, <Time value={job.created_at} /></>,
@@ -58,9 +59,9 @@ export function RecentJobs({ instanceId }: { instanceId: string }) {
   );
 }
 
-/** Tells that the newest job failed, because its steps are gone from the page by then. */
+/** Tells that a job failed, because its steps are gone from the page by then. Stays until the same works or someone dismisses it. */
 export function LastFailure({ instanceId }: { instanceId: string }) {
-  const last = useQuery(queries.recentJobs(instanceId)).data?.[0];
-  if (last?.state !== "failed") return null;
-  return <Notice tone="bad" title={`${jobNames[last.type]} failed`} actions={<LinkButton small to={`/activity/jobs/${last.id}`}>See what happened</LinkButton>}>{last.error?.message}</Notice>;
+  const last = useFailure(instanceId);
+  if (!last) return null;
+  return <Notice tone="bad" title={`${jobNames[last.type]} failed`} actions={<><LinkButton small to={`/activity/jobs/${last.id}`}>See what happened</LinkButton><Button small kind="quiet" onClick={() => dismissFailure(last.id)}>Dismiss</Button></>}>{last.error?.message}</Notice>;
 }

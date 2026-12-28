@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, call, codeOf, messageOf, useAction, type Schema } from "@/api";
 import { Breadcrumbs, Button, CodeField, EmptyState, LinkButton, Loading, Notice, Row, Section, Segments, Stack, Text } from "@/components";
+import { drafts } from "@/lib/drafts";
+import { useLeaveWarning } from "../drafts";
 import { QueryView } from "../QueryView";
 import { useServer } from "../servers/ServerPage";
 import { ManagedBy } from "./managed";
@@ -11,8 +13,11 @@ type Version = Schema["ConfigFileVersion"];
 type Known = Pick<Entry, "access" | "managed_by" | "versions">;
 const versionNames: Record<Version, string> = { current: "In use", waiting: "Waiting", previous: "Previous", failed: "Failed" };
 
-// Unsaved texts stay while the person looks at other screens.
-const drafts = new Map<string, { basedOn: string; text: string }>();
+type Draft = { basedOn: string; text: string };
+const keptDraft = (key: string): Draft | null => {
+  const kept = drafts.get(key);
+  return kept ? { basedOn: kept.basedOn, text: kept.value as string } : null;
+};
 
 /** What may be done with a file. Null means that it does not exist. */
 async function look(id: string, path: string): Promise<Known | null> {
@@ -54,11 +59,11 @@ function OpenFile({ path, file }: { path: string; file: Known }) {
   const versions: Version[] = ["waiting", "current", "previous", "failed"].filter((v): v is Version => v === "current" || file.versions.includes(v as Version));
   // A new text replaces a waiting one, so editing starts there.
   const base = versions[0]!;
-  const key = `${server.id} ${path}`;
+  const key = `file ${server.id} ${path}`;
   const [shown, setShown] = useState<Version>(base);
-  const [draft, setDraftState] = useState(() => drafts.get(key) ?? null);
-  function setDraft(next: { basedOn: string; text: string } | null) {
-    if (next) drafts.set(key, next);
+  const [draft, setDraftState] = useState(() => keptDraft(key));
+  function setDraft(next: Draft | null) {
+    if (next) drafts.set(key, { basedOn: next.basedOn, value: next.text });
     else drafts.delete(key);
     setDraftState(next);
   }
@@ -76,12 +81,7 @@ function OpenFile({ path, file }: { path: string; file: Known }) {
   const drop = useAction(() => call(api.DELETE("/instances/{id}/config-files/content", { params })), { changes, done: "The saved text was dropped" });
 
   const edited = draft !== null && draft.text !== original.data?.content;
-  useEffect(() => {
-    if (!edited) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    addEventListener("beforeunload", warn);
-    return () => removeEventListener("beforeunload", warn);
-  }, [edited]);
+  useLeaveWarning(edited);
 
   const download = access !== "none" && <LinkButton small icon="download" download to={contentUrl(server.id, path)}>Download</LinkButton>;
   if (codeOf(original.error) === "file_not_allowed" || codeOf(original.error) === "too_large") {

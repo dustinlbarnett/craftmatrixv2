@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import type { Schema } from "@/api/client";
 import { fromAddress, toAddress } from "./backups/providers";
 import { restoreTargets } from "./backups/targets";
-import { badNames, emptyPlan, nameProblem, ownTemplate, playerNames, toRequest, withTemplate } from "./deploy/plan";
+import { badNames, emptyPlan, nameProblem, ownTemplate, playerNames, toRequest, withAccess, withTemplate } from "./deploy/plan";
+import { openFailure } from "./jobs/failures";
 import { consoleLines } from "./logs/lines";
 import { firstVersion, isOn, modsRequest, needsFile, noChoices, versionLabel, type Mod } from "./modpacks/choices";
 import { hostOf, isPrivateAddress, largestPack, packName } from "./packs/files";
@@ -38,12 +39,36 @@ describe("deploy plan", () => {
     const plan = withTemplate({ ...emptyPlan, eula: true, proxyId: "p" }, { ...template, kind: "proxy" });
     expect(plan).toMatchObject({ exposure: "direct", proxyId: "", eula: false });
   });
+  test("starts with a way in that works, until the person picks one", () => {
+    const [server, one, two] = [{ id: "s", kind: "server" }, { id: "p", kind: "proxy" }, { id: "q", kind: "proxy" }] as const;
+    expect(withAccess(emptyPlan, [server])).toMatchObject({ exposure: "direct", proxyId: "" });
+    expect(withAccess(emptyPlan, [server, one])).toMatchObject({ exposure: "proxy_only", proxyId: "p" });
+    expect(withAccess(emptyPlan, [one, two])).toMatchObject({ exposure: "proxy_only", proxyId: "" });
+    const chosen = { ...emptyPlan, accessChosen: true };
+    expect(withAccess(chosen, [one])).toBe(chosen);
+  });
   test("checks names", () => {
     expect(nameProblem("survival", ["survival"])).toMatch(/Another/);
     for (const bad of ["A", "Survival", "-x", "x-"]) expect(nameProblem(bad, [])).toMatch(/small letters/);
     expect(nameProblem("survival-2", ["survival"])).toBeNull();
     expect(playerNames("Steve, Alex\nSteve")).toEqual(["Steve", "Alex"]);
     expect(badNames(["Steve", "a;b", "ab"])).toEqual(["a;b", "ab"]);
+  });
+});
+
+describe("failures of a server", () => {
+  const job = (type: string, state: string) => ({ id: `${type} ${state}`, type, state }) as Schema["Job"];
+  const open = (...jobs: Schema["Job"][]) => openFailure(jobs, new Set())?.type;
+  test("stay after work that runs by itself", () => {
+    expect(open(job("manage_players", "succeeded"), job("backup", "succeeded"), job("restart", "failed"))).toBe("restart");
+  });
+  test("end when the server was changed or started since, or the same worked", () => {
+    expect(open(job("start", "succeeded"), job("restart", "failed"))).toBeUndefined();
+    expect(open(job("backup", "succeeded"), job("backup", "failed"))).toBeUndefined();
+    expect(open(job("restart", "succeeded"), job("backup", "failed"))).toBe("backup");
+  });
+  test("can be dismissed, which does not bring back an older one", () => {
+    expect(openFailure([job("stop", "failed"), job("restart", "failed")], new Set(["stop failed"]))).toBeNull();
   });
 });
 

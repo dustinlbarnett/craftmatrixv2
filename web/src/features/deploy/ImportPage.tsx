@@ -12,7 +12,7 @@ import { canBackUp } from "../backups/targets";
 import { whoIsOn, WarningFields } from "../servers/ServerActions";
 import { software } from "../words";
 import { Summary } from "./DeployPage";
-import { emptyPlan, nameProblem, ownId, ownTemplate, toRequest, withTemplate, type Plan } from "./plan";
+import { emptyPlan, nameProblem, ownId, ownTemplate, toRequest, withAccess, withTemplate, type Plan } from "./plan";
 import { EulaField, JoinFields, ResourceFields, TemplateFields, usePlacement, WorldVersion } from "./PlanFields";
 import { useUpload } from "./upload";
 
@@ -279,7 +279,8 @@ function NewServer({ item, used }: { item: Import; used?: World }) {
   const entry = target.data?.backends.find((b) => b.id === search.get("backend") && !b.server_id);
   const oldProxy = instances.data?.find((i) => i.id === proxyId);
   const own = item.content === "world" ? ownTemplate(used?.minecraft_version) : null;
-  const [plan, setPlan] = useState<Plan>(() => (own ? withTemplate(emptyPlan, own) : emptyPlan));
+  const [filled, setPlan] = useState<Plan>(() => (own ? withTemplate(emptyPlan, own) : emptyPlan));
+  const plan = item.content === "proxy" ? filled : withAccess(filled, instances.data);
   const template = own && plan.templateId === own.id ? own : templates.data?.find((t) => t.id === plan.templateId);
   const kind = item.content === "proxy" ? ("proxy" as const) : ("server" as const);
   const found = item.inspection!;

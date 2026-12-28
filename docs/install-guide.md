@@ -198,7 +198,7 @@ Certificates already keep everyone else out. To close the port for them as well,
 ## Your first server
 
 1. Open **Servers**, then **New server**, and choose the template **Velocity**. This is the proxy that players connect to. Give it port 25565.
-2. Choose **New server** again with the template **Paper**. Under **Proxy**, choose the one from step 1. Tick **Players can land here**.
+2. Choose **New server** again with the template **Paper**. It goes behind the proxy from step 1 by itself, unless you have more than one. Then choose it under **Proxy**. Tick **Players can land here**.
 3. The first start takes a few minutes, because the host downloads Minecraft. Then connect in the game to the address of the host.
 
 One server without a proxy works, too: choose **Directly** and a port for it.

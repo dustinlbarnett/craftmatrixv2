@@ -10,6 +10,8 @@ export type Plan = {
   cpu: number | null;
   settings: Schema["InstanceSettings"];
   exposure: Schema["Exposure"];
+  /** The person picked how players get in. Until then it follows from the proxies there are. */
+  accessChosen: boolean;
   port: number | null;
   proxyId: string;
   alias: string;
@@ -21,7 +23,7 @@ export type Plan = {
 };
 
 export const emptyPlan: Plan = {
-  templateId: "", name: "", memory: null, cpu: null, settings: {}, exposure: "proxy_only", port: 25565,
+  templateId: "", name: "", memory: null, cpu: null, settings: {}, exposure: "proxy_only", accessChosen: false, port: 25565,
   proxyId: "", alias: "", landing: false, proxyRestart: false, eula: false, upgrade: false, forwarding: false,
 };
 
@@ -31,6 +33,13 @@ export function withTemplate(plan: Plan, t: Schema["Template"]): Plan {
     ...plan, templateId: t.id, memory: t.memory_mb, cpu: t.cpu_limit, settings: { ...t.settings },
     exposure: t.kind === "proxy" ? "direct" : plan.exposure, proxyId: t.kind === "proxy" ? "" : plan.proxyId, eula: t.kind === "proxy" ? false : plan.eula,
   };
+}
+
+/** Starts with a way in that works: through the only proxy, or directly if there is none. With several, the person has to choose. */
+export function withAccess(plan: Plan, instances: Pick<Schema["Instance"], "id" | "kind">[] | undefined): Plan {
+  if (plan.accessChosen || !instances) return plan;
+  const proxies = instances.filter((i) => i.kind === "proxy");
+  return { ...plan, exposure: proxies.length > 0 ? "proxy_only" : "direct", proxyId: proxies.length === 1 ? proxies[0]!.id : "" };
 }
 
 const namePattern = /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/;

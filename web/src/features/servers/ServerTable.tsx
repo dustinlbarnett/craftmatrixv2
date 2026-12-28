@@ -3,8 +3,9 @@ import type { ReactNode } from "react";
 import { queries, type Schema } from "@/api";
 import { DataTable, Meter, Stack, Status, Text, TextLink, type Column } from "@/components";
 import { num, ofMegabytes } from "@/lib/format";
+import { useFailure } from "../jobs/failures";
 import { inShort, useNews } from "../updates/news";
-import { instanceStates, jobDoing, software } from "../words";
+import { instanceStates, jobDoing, jobNames, software } from "../words";
 import { ServerQuickActions } from "./ServerActions";
 import { byProxy } from "./tree";
 
@@ -22,6 +23,12 @@ function Update({ instance }: { instance: Instance }) {
   return news ? <Text size="small"><TextLink to="/updates">{`Update: ${inShort(news, instance)}`}</TextLink></Text> : null;
 }
 
+/** Points to the server, which says more. */
+function Failure({ instance: i }: { instance: Instance }) {
+  const job = useFailure(i.id, true);
+  return job && !i.active_job_id ? <Status tone="bad"><Text size="small"><TextLink to={`/servers/${i.id}`}>{`${jobNames[job.type]} failed`}</TextLink></Text></Status> : null;
+}
+
 /** Servers under the proxy that leads to them. */
 export function ServerTable({ instances, hideHost, empty }: { instances: Instance[]; hideHost?: boolean; empty: ReactNode }) {
   const hosts = useQuery(queries.hosts());
@@ -32,7 +39,7 @@ export function ServerTable({ instances, hideHost, empty }: { instances: Instanc
       header: "Name",
       cell: ({ instance: i }) => <Stack gap="none"><TextLink to={`/servers/${i.id}`}>{i.name}</TextLink><Text tone="muted" size="small">{software(i)}</Text><Update instance={i} /></Stack>,
     },
-    { header: "Status", cell: ({ instance: i }) => <ServerStatus instance={i} /> },
+    { header: "Status", cell: ({ instance: i }) => <Stack gap="none"><ServerStatus instance={i} /><Failure instance={i} /></Stack> },
     { header: "Players", numeric: true, cell: ({ instance: i }) => (i.players ? `${i.players.online} / ${i.players.max}` : <Text tone="muted">-</Text>) },
     { header: "CPU", numeric: true, cell: ({ instance: i }) => (i.usage ? `${num(i.usage.cpu_cores)} cores` : <Text tone="muted">-</Text>) },
     { header: "Memory", cell: ({ instance: i }) => <Meter small label={`Memory of ${i.name}`} value={i.usage?.memory_mb ?? 0} max={i.memory_mb} text={ofMegabytes(i.usage?.memory_mb ?? 0, i.memory_mb)} /> },

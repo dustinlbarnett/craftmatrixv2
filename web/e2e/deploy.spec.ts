@@ -12,7 +12,8 @@ test("deploys a server behind a proxy", async ({ ui, page }) => {
   await expect(ui.text("Another server has this name.")).toBeVisible();
   await ui.field("Name").fill("creative");
   await ui.button("Continue").click();
-  await ui.field("Proxy").selectOption("main-proxy");
+  // There is one proxy, so it is chosen already.
+  await expect(ui.field("Proxy")).toHaveValue(ids.proxy);
   await ui.check(/Players can land here/).check();
   await ui.check(/Restart main-proxy when the server is ready/).check();
   await ui.choice(/host-b/).check();
@@ -63,6 +64,26 @@ test("deploys a proxy", async ({ ui }) => {
   await expect(ui.text("No servers yet")).toBeVisible();
 });
 
+test("keeps the unsaved servers of a proxy", async ({ ui }) => {
+  await ui.enter(`/servers/${ids.proxy}/proxy`);
+  await ui.field("Name for players").first().fill("hub");
+  await ui.link("Logs").last().click();
+  await ui.link("Servers behind it").click();
+  await expect(ui.field("Name for players").first()).toHaveValue("hub");
+});
+
+test("gives a server its own port when there is no proxy", async ({ ui, page }) => {
+  await page.route("**/api/v1/instances", async (route) => {
+    const response = await route.fetch();
+    const { items } = await response.json() as { items: { kind: string }[] };
+    await route.fulfill({ response, json: { items: items.filter((i) => i.kind === "server") } });
+  });
+  await ui.enter("/deploy");
+  await describe(ui, /^Paper/, "alone");
+  await ui.button("Continue").click();
+  await expect(ui.choice(/^Directly/)).toBeChecked();
+});
+
 test("does not offer a host without room", async ({ ui }) => {
   await ui.enter("/deploy");
   await describe(ui, /^Paper/, "huge");
@@ -85,9 +106,12 @@ test("imports a world from an upload", async ({ ui }) => {
   await describe(ui, /^Paper 1.21.4/, "old-world");
   // The world is from 1.20.4, so going up has to be accepted.
   await ui.check("Upgrade the world").check();
+  await ui.check(/Restart main-proxy when the server is ready/).check();
   await ui.check(/Minecraft EULA/).check();
   await ui.button("Import").click();
-  await expect(ui.heading("old-world")).toBeVisible();
+  await expect(ui.text("Everything is done.")).toBeVisible();
+  await ui.open("/servers");
+  await ui.link("old-world").click();
   await expect(ui.button("Restart")).toBeEnabled();
 });
 

@@ -198,7 +198,7 @@ test("backs a running server up, and restores it", async () => {
 test("changes settings, and shows files, logs and performance", async () => {
   await openTab("Settings");
   await ui.field("Welcome message (optional)").fill("Hello from the test");
-  await ui.button("Save and restart").click();
+  await ui.button("Save and restart now").click();
   await ui.dialog(/Restart survival/).getByRole("button", { name: "Restart" }).click();
   await expect(ui.button("Restart")).toBeDisabled();
   await expect(ui.button("Restart")).toBeEnabled({ timeout: 4 * 60_000 });

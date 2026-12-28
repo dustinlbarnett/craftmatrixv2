@@ -8,6 +8,10 @@
 .description { color: var(--color-text-muted); margin-top: var(--space-1); max-width: 46rem; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .tabs { display: flex; gap: var(--space-5); overflow-x: auto; border-bottom: var(--border-width) solid var(--color-border); scrollbar-width: none; }
+/* Only the opacity of a mask counts, so its color can be any. */
+.moreBefore { --fade-before: var(--space-7); }
+.moreAfter { --fade-after: var(--space-7); }
+.moreBefore, .moreAfter { mask-image: linear-gradient(to right, transparent, var(--color-text) var(--fade-before, 0px), var(--color-text) calc(100% - var(--fade-after, 0px)), transparent); }
 .tab { flex: none; padding: var(--space-2) 0 var(--space-3); color: var(--color-text-muted); text-decoration: none; font-weight: var(--weight-medium); border-bottom: 2px solid transparent; }
 .tab:hover { color: var(--color-text); }
 .tab[aria-current="page"] { color: var(--color-text); border-bottom-color: var(--color-accent); }
