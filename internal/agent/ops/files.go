@@ -66,6 +66,11 @@ func (o *Ops) rules(i Record) (rules, error) {
 			out[p] = rule{accessEdit, "proxy"}
 		}
 	}
+	if i.Spec.bedrock() {
+		for _, p := range []string{allowlistFile, permissionsFile} {
+			out[p] = rule{accessRead, "players"}
+		}
+	}
 	state, err := o.store.plugins(i.Spec.VolumeName)
 	if err != nil {
 		return nil, err

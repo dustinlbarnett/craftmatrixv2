@@ -21,6 +21,17 @@ func (o *Ops) planDeploy(in request) (*core.Plan, error) {
 	if err := checkPluginList(in.Plugins); err != nil {
 		return nil, err
 	}
+	for _, name := range slices.Concat(in.InitialWhitelist, in.InitialOperators) {
+		if err := s.checkName(name); err != nil {
+			return nil, err
+		}
+	}
+	if s.bedrock() && (in.Action == "import" || in.PackFiles != "") {
+		return nil, core.Refusef(400, "invalid_request", "A Bedrock server cannot be made from an archive yet")
+	}
+	if s.bedrock() && len(in.Plugins) > 0 {
+		return nil, errNoPlugins
+	}
 	if !s.proxy() && !in.EULA {
 		return nil, core.Refusef(400, "invalid_request", "The Minecraft EULA must be accepted")
 	}
@@ -124,6 +135,9 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 			})
 		},
 		"write_config": func() (string, error) {
+			if r.Spec.bedrock() {
+				return "", o.ownVolume(ctx, r)
+			}
 			files, err := o.readTexts(ctx, r.volume(), managedFiles(r.Spec))
 			if err != nil {
 				return "", err
@@ -214,6 +228,13 @@ func (o *Ops) addFirstPlayers(ctx context.Context, p *core.Progress, r Record, i
 	if len(changes) == 0 {
 		return
 	}
+	if r.Spec.bedrock() {
+		// Its lists are files, so there is nothing to wait for.
+		if err := o.changePlayers(ctx, r, changes); err != nil {
+			p.Note("health_check", fmt.Sprintf("The server runs, but some players could not be added: %v", err))
+		}
+		return
+	}
 	// The status port can open a moment before commands are accepted.
 	for range 10 {
 		if _, err := o.rcon(ctx, containerName(r.ID), "list"); err == nil {
@@ -221,7 +242,7 @@ func (o *Ops) addFirstPlayers(ctx context.Context, p *core.Progress, r Record, i
 		}
 		time.Sleep(o.Poll)
 	}
-	if err := o.changePlayers(ctx, containerName(r.ID), changes); err != nil {
+	if err := o.changePlayers(ctx, r, changes); err != nil {
 		p.Note("health_check", fmt.Sprintf("The server runs, but some players could not be added: %v", err))
 	}
 }

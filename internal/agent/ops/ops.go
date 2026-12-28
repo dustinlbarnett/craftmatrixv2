@@ -84,7 +84,7 @@ func New(o Options) (*Ops, error) {
 	}
 	ops := &Ops{Options: o, engine: o.Engine, store: s, files: &volume.Client{Engine: o.Engine, Binary: o.Binary, Owner: o.StateDir}, begin: time.Now(),
 		seen: monitor{live: map[string]live{}, outside: map[string][]core.OutsideServer{}, sizes: map[string]int64{}, busy: map[string]string{}}}
-	if err := ops.openBackups(); err != nil {
+	if err := errors.Join(ops.openBackups(), ops.dropUploads()); err != nil {
 		return nil, err
 	}
 	for _, r := range s.all() {
@@ -114,8 +114,8 @@ func (o *Ops) Engine(ctx context.Context) (core.EngineInfo, error) {
 // UsedPorts returns the host ports of all instances, also stopped ones.
 func (o *Ops) UsedPorts() (out []int) {
 	for _, r := range o.store.all() {
-		if p := r.Spec.Network.HostPort; p != nil && r.Spec.Network.Bind != "none" {
-			out = append(out, *p)
+		for _, p := range r.Spec.ports() {
+			out = append(out, p.Host)
 		}
 	}
 	return out
@@ -231,6 +231,11 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 		if r.Spec.proxy() {
 			return nil, core.Refusef(400, "invalid_request", "A proxy has no player lists")
 		}
+		for _, c := range in.Changes {
+			if err := r.Spec.checkName(c.Name); err != nil {
+				return nil, err
+			}
+		}
 		plan.Steps = []string{"run_commands"}
 		return work(func(ctx context.Context, p *core.Progress) (map[string]any, error) {
 			return nil, o.managePlayers(ctx, p, r, in.Changes)
@@ -288,6 +293,9 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 		c2.proxy = &in.ProxyConfig
 		plan.Steps = append([]string{"write_config", "stop"}, end...)
 	case "sync_plugins":
+		if r.Spec.bedrock() {
+			return nil, errNoPlugins
+		}
 		if err := checkPluginList(in.Plugins); err != nil {
 			return nil, err
 		}
@@ -308,6 +316,9 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 	case "replace_world":
 		if r.Spec.proxy() {
 			return nil, core.Refusef(400, "invalid_request", "A proxy has no world")
+		}
+		if r.Spec.bedrock() {
+			return nil, core.Refusef(400, "invalid_request", "The world of a Bedrock server cannot be replaced yet")
 		}
 		if o.Import == nil || !core.ValidID(in.UploadID) {
 			return nil, core.Refusef(400, "invalid_request", "upload_id must be a lower case UUID")
@@ -346,6 +357,8 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 func skipStop(s Spec, running bool) (out []string) {
 	if s.proxy() || !running {
 		out = append(out, "warn_players", "save_world")
+	} else if s.bedrock() {
+		out = append(out, "save_world") // it has no command for that, and saves when it stops
 	}
 	if !running {
 		out = append(out, "stop")
@@ -371,7 +384,7 @@ func (o *Ops) stopStep(ctx context.Context, step string, r Record, in request, m
 	return func() (string, error) {
 		switch step {
 		case "warn_players":
-			return o.warn(ctx, name, in.Warning, message)
+			return o.warn(ctx, r, in.Warning, message)
 		case "save_world":
 			if _, err := o.rcon(ctx, name, "save-all flush"); err != nil {
 				// The server saves again when it stops, so this is not fatal.
@@ -394,7 +407,7 @@ func (o *Ops) managePlayers(ctx context.Context, p *core.Progress, r Record, cha
 		} else if !c.State.Running {
 			return "", core.Failf("not_running", "The server is not running. Start it to change its players")
 		}
-		if err := o.changePlayers(ctx, name, changes); err != nil {
+		if err := o.changePlayers(ctx, r, changes); err != nil {
 			return "", core.Failf("command_failed", "%v", err)
 		}
 		return "", nil
@@ -402,10 +415,13 @@ func (o *Ops) managePlayers(ctx context.Context, p *core.Progress, r Record, cha
 }
 
 // changePlayers applies every change and reports all that failed.
-func (o *Ops) changePlayers(ctx context.Context, name string, changes []playerChange) error {
+func (o *Ops) changePlayers(ctx context.Context, r Record, changes []playerChange) error {
+	if r.Spec.bedrock() {
+		return o.changeBedrockPlayers(ctx, r, changes)
+	}
 	var errs []error
 	for _, c := range changes {
-		if err := o.changePlayer(ctx, name, c); err != nil {
+		if err := o.changePlayer(ctx, containerName(r.ID), c); err != nil {
 			errs = append(errs, errors.New(c.Name+": "+err.Error()))
 		}
 	}
@@ -535,28 +551,42 @@ func (o *Ops) unused(ctx context.Context, name string) error {
 	return nil
 }
 
-// portFree tries to listen on the port, as the container is about to do.
+// portFree tries to listen on the ports, as the container is about to do.
 func (o *Ops) portFree(s Spec, own *Spec, address string) error {
-	if s.Network.Bind == "none" {
-		return nil
-	}
-	port := *s.Network.HostPort
-	for _, r := range o.store.all() {
-		if n := r.Spec.Network; n.HostPort != nil && n.Bind != "none" && *n.HostPort == port && (own == nil || r.Spec.VolumeName != own.VolumeName) {
-			return core.Failf("port_unavailable", "Port %d belongs to %s on this host", port, r.Spec.Name)
-		}
-	}
-	if own != nil && own.Network.Bind != "none" && own.Network.HostPort != nil && *own.Network.HostPort == port {
-		return nil // the old container, which is stopped, had it
-	}
 	if s.Network.Bind == "public" {
 		address = ""
 	}
-	l, err := net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(port)))
-	if errors.Is(err, os.ErrPermission) {
-		return core.Failf("port_unavailable", "This host does not let the agent use port %d. Choose a port above 1023", port)
-	} else if err != nil {
-		return core.Failf("port_unavailable", "Port %d cannot be used on this host: %v", port, err)
+	for _, p := range s.ports() {
+		for _, r := range o.store.all() {
+			if (own == nil || r.Spec.VolumeName != own.VolumeName) && slices.ContainsFunc(r.Spec.ports(), func(x port) bool { return x.Host == p.Host }) {
+				return core.Failf("port_unavailable", "Port %d belongs to %s on this host", p.Host, r.Spec.Name)
+			}
+		}
+		if own != nil && slices.ContainsFunc(own.ports(), func(x port) bool { return x.Host == p.Host }) {
+			continue // the old container, which is stopped, had it
+		}
+		for _, protocol := range p.protocols() {
+			if err := listen(protocol, net.JoinHostPort(address, strconv.Itoa(p.Host))); errors.Is(err, os.ErrPermission) {
+				return core.Failf("port_unavailable", "This host does not let the agent use port %d. Choose a port above 1023", p.Host)
+			} else if err != nil {
+				return core.Failf("port_unavailable", "Port %d cannot be used on this host: %v", p.Host, err)
+			}
+		}
+	}
+	return nil
+}
+
+func listen(protocol, address string) error {
+	if protocol == "udp" {
+		c, err := net.ListenPacket("udp", address)
+		if err != nil {
+			return err
+		}
+		return c.Close()
+	}
+	l, err := net.Listen("tcp", address)
+	if err != nil {
+		return err
 	}
 	return l.Close()
 }
@@ -591,6 +621,9 @@ func (o *Ops) createContainer(ctx context.Context, id string, s Spec, own *Spec)
 	}
 	if err := o.engine.Create(ctx, containerName(id), s.container(id, address, e)); err != nil {
 		return "", engineError(err)
+	}
+	if !e.MemoryLimit && s.bedrock() {
+		return "The engine cannot limit memory on this host", nil
 	}
 	if !e.MemoryLimit {
 		return "The engine cannot limit memory on this host. Only the Java heap is limited", nil

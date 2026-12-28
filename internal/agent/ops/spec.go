@@ -11,13 +11,14 @@ import (
 
 	"craftmatrix/internal/agent/core"
 	"craftmatrix/internal/agent/ops/engine"
+	"craftmatrix/internal/bedrock"
 )
 
 // Spec is the complete wanted state of one container, as in InstanceSpec.
 type Spec struct {
 	Name             string   `json:"name"`
 	Kind             string   `json:"kind"`     // server or proxy
-	Software         string   `json:"software"` // paper, fabric, forge or velocity
+	Software         string   `json:"software"` // paper, fabric, forge, bedrock or velocity
 	MinecraftVersion *string  `json:"minecraft_version"`
 	Image            string   `json:"image"`
 	MemoryMB         int      `json:"memory_mb"`
@@ -46,6 +47,8 @@ type Settings struct {
 	Seed             *string           `json:"seed,omitempty"`
 	ViewDistance     *int              `json:"view_distance,omitempty"`
 	Properties       map[string]string `json:"properties,omitempty"`
+	// PlayerAddress is what a Bedrock server tells players to connect to.
+	PlayerAddress *string `json:"player_address,omitempty"`
 }
 
 func (s Spec) proxy() bool { return s.Kind == "proxy" }
@@ -65,8 +68,46 @@ func (s Spec) pluginDir() string {
 	return "plugins"
 }
 
-// Inside the container, servers and proxies always listen on this port.
-const gamePort = 25565
+// Inside the container, Java servers and proxies always listen on gamePort, and
+// Bedrock servers on bedrockPort.
+const (
+	gamePort    = 25565
+	bedrockPort = 19132
+)
+
+func (s Spec) bedrock() bool { return s.Software == "bedrock" }
+
+// port is a port of the container that is published on the host.
+type port struct {
+	Container, Host int
+	// Bedrock connects through TCP and then plays through UDP. Both have the
+	// same number, so one number is all that people have to open.
+	UDP bool
+}
+
+func (p port) protocols() []string {
+	if p.UDP {
+		return []string{"tcp", "udp"}
+	}
+	return []string{"tcp"}
+}
+
+// listens is the port inside the container that players connect to.
+func (s Spec) listens() int {
+	if s.bedrock() {
+		return bedrockPort
+	}
+	return gamePort
+}
+
+// ports returns what the instance publishes. A number belongs to one instance
+// on a host, whatever the protocols.
+func (s Spec) ports() []port {
+	if s.Network.Bind == "none" || s.Network.HostPort == nil {
+		return nil
+	}
+	return []port{{Container: s.listens(), Host: *s.Network.HostPort, UDP: s.bedrock()}}
+}
 
 var (
 	volumeRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,200}$`)
@@ -80,6 +121,16 @@ var (
 var lockedProperties = []string{"online-mode", "server-ip", "server-port", "enable-status", "level-name", "enable-rcon",
 	// These have a field of their own.
 	"motd", "max-players", "difficulty", "gamemode", "pvp", "hardcore", "white-list", "enforce-whitelist", "level-seed", "view-distance"}
+
+// javaName is stricter than the contract, because names become part of commands.
+var javaName = regexp.MustCompile(`^[A-Za-z0-9_]{3,16}$`)
+
+func (s Spec) checkName(name string) error {
+	if s.bedrock() && bedrock.IsGamertag(name) || !s.bedrock() && javaName.MatchString(name) {
+		return nil
+	}
+	return core.Refusef(400, "invalid_request", "%q is not the name of a player", name)
+}
 
 var lockedPrefixes = []string{"rcon.", "query.", "enable-query", "management-server-"}
 
@@ -116,6 +167,12 @@ func (s Spec) validate() error {
 		if text != nil && strings.ContainsAny(*text, "\r\n\x00") {
 			return bad("motd and seed must be one line")
 		}
+	}
+	if s.bedrock() {
+		return s.validateBedrock()
+	}
+	if s.Settings.PlayerAddress != nil {
+		return bad("only a Bedrock server has a player_address")
 	}
 	for k, v := range s.Settings.Properties {
 		name := strings.ToLower(k)
@@ -159,6 +216,9 @@ func heap(memoryMB int) int {
 // env turns the spec into the variables that the image understands. The image
 // writes them to server.properties at each start and leaves other entries alone.
 func (s Spec) env() []string {
+	if s.bedrock() {
+		return s.bedrockEnv()
+	}
 	mem := fmt.Sprintf("MEMORY=%dM", heap(s.MemoryMB))
 	if s.proxy() {
 		// A proxy starts small and takes more only when it needs it.
@@ -236,7 +296,7 @@ func (s Spec) container(id, privateAddress string, e engine.Info) map[string]any
 	if s.Network.ProxyNetwork != nil {
 		network = *s.Network.ProxyNetwork
 	}
-	port := fmt.Sprintf("%d/tcp", gamePort)
+	exposed := map[string]any{fmt.Sprintf("%d/tcp", s.listens()): map[string]any{}}
 	host := map[string]any{
 		"Binds":       []string{s.VolumeName + ":" + data},
 		"NetworkMode": network,
@@ -246,12 +306,19 @@ func (s Spec) container(id, privateAddress string, e engine.Info) map[string]any
 		"CapDrop":       []string{"NET_RAW", "MKNOD", "AUDIT_WRITE", "SETFCAP", "SETPCAP", "NET_BIND_SERVICE", "SYS_CHROOT"},
 		"LogConfig":     map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "20m", "max-file": "3"}},
 	}
-	if s.Network.Bind != "none" {
-		b := map[string]string{"HostPort": strconv.Itoa(*s.Network.HostPort)}
+	bindings := map[string]any{}
+	for _, p := range s.ports() {
+		b := map[string]string{"HostPort": strconv.Itoa(p.Host)}
 		if s.Network.Bind == "private" {
 			b["HostIp"] = privateAddress
 		}
-		host["PortBindings"] = map[string]any{port: []map[string]string{b}}
+		for _, protocol := range p.protocols() {
+			name := fmt.Sprintf("%d/%s", p.Container, protocol)
+			exposed[name], bindings[name] = map[string]any{}, []map[string]string{b}
+		}
+	}
+	if len(bindings) > 0 {
+		host["PortBindings"] = bindings
 	}
 	if e.MemoryLimit {
 		host["Memory"] = int64(s.MemoryMB) << 20
@@ -262,7 +329,7 @@ func (s Spec) container(id, privateAddress string, e engine.Info) map[string]any
 	return map[string]any{
 		"Image": s.Image, "Env": s.env(),
 		"Labels":       map[string]string{ownedLabel: "1", instanceLabel: id},
-		"ExposedPorts": map[string]any{port: map[string]any{}},
+		"ExposedPorts": exposed,
 		// Used only when the engine itself shuts down.
 		"StopTimeout": s.StopTimeout,
 		"HostConfig":  host,

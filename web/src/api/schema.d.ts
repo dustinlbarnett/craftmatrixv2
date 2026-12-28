@@ -812,6 +812,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/addons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** The add-ons in the world of a Bedrock server */
+        get: operations["listAddons"];
+        put?: never;
+        /**
+         * Add a .mcaddon, .mcpack or .zip file of up to 250 MB
+         * @description The add-on is in the world at once, and the server loads it at its next
+         *     start. Packs that the world has already are replaced, and stay off if they
+         *     were off. Fails with `archive_invalid` if the file is not an add-on, and
+         *     with `wrong_state` for a Java server.
+         */
+        post: operations["uploadAddon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/addons/{addon_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                addon_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Turn an add-on on or off, from the next start on */
+        put: operations["updateAddon"];
+        post?: never;
+        /** Delete an add-on. The server runs without it from its next start on */
+        delete: operations["removeAddon"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/beta-apis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn the experiment Beta APIs of the world on, at the next start
+         * @description Minecraft marks the world for good, so there is no way to turn it off.
+         */
+        post: operations["turnOnBetaApis"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shared-players": {
         parameters: {
             query?: never;
@@ -2362,10 +2431,10 @@ export interface components {
         /** @enum {string} */
         InstanceKind: "server" | "proxy";
         /**
-         * @description Paper is the recommended server type. All server types can run behind Velocity
+         * @description Paper is the recommended server type. Paper, Fabric and Forge can run behind Velocity. Bedrock is Mojang's own server for phones, consoles and Windows
          * @enum {string}
          */
-        Software: "paper" | "fabric" | "forge" | "velocity";
+        Software: "paper" | "fabric" | "forge" | "bedrock" | "velocity";
         /** Format: password */
         Password: string;
         Username: string;
@@ -2653,7 +2722,10 @@ export interface components {
             whitelist_enabled?: boolean;
             /** @description New worlds only. It cannot change after deployment */
             seed?: string;
+            /** @description At least 5 for a Bedrock server */
             view_distance?: number;
+            /** @description Only for a Bedrock server: the IP address that players reach the host at. Without it, the one that the host uses itself */
+            player_address?: string;
             /** @description Any other server.properties entry of a server */
             properties?: {
                 [key: string]: string;
@@ -2700,6 +2772,7 @@ export interface components {
             revision: components["schemas"]["SettingsRevision"];
             job: components["schemas"]["Job"] | null;
         };
+        /** @description The name of a Java player has 3 to 16 letters, digits and underscores. A Bedrock gamertag can also have spaces and letters of any alphabet. */
         PlayerName: string;
         PlayerLists: {
             whitelist: string[];
@@ -2711,6 +2784,40 @@ export interface components {
         };
         PlayerChanges: {
             changes: components["schemas"]["PlayerChange"][];
+        };
+        AddonChange: {
+            enabled: boolean;
+        };
+        AddonList: {
+            items: components["schemas"]["Addon"][];
+            /**
+             * @description The experiment that some scripts need. `waiting` turns it on at the next start
+             * @enum {string}
+             */
+            beta_apis: "off" | "waiting" | "on";
+            /** @description Something has changed since the running server started */
+            restart_needed: boolean;
+        };
+        /** @description The packs of one file. A pack that came in another way is an add-on of its own. */
+        Addon: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string;
+            version: string;
+            file_name: string | null;
+            enabled: boolean;
+            needs_beta_apis: boolean;
+            /** @description Packs that this add-on asks for and the world does not have */
+            missing_packs: number;
+            packs: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @enum {string} */
+                type: "behavior" | "resource";
+                version: string;
+            }[];
         };
         PlayerChange: {
             /** @enum {string} */
@@ -2843,7 +2950,7 @@ export interface components {
             name: string;
             kind: components["schemas"]["InstanceKind"];
             software: components["schemas"]["Software"];
-            /** @description Required for servers: 1.13 or newer, and 1.14 or newer for forge. Older versions return `unsupported_software` */
+            /** @description Required for Java servers: 1.13 or newer, and 1.14 or newer for forge. Older versions return `unsupported_software`. For Bedrock a complete version such as 1.26.71.1, or null for the newest one at the time of the deployment */
             minecraft_version?: string | null;
             /** Format: uuid */
             image_id: string;
@@ -2929,8 +3036,8 @@ export interface components {
             memory_mb?: number;
             cpu_limit?: number | null;
             settings?: components["schemas"]["InstanceSettings"];
-            initial_whitelist?: string[];
-            initial_operators?: string[];
+            initial_whitelist?: components["schemas"]["PlayerName"][];
+            initial_operators?: components["schemas"]["PlayerName"][];
             /** @description Must be true for servers */
             eula_accepted: boolean;
             /**
@@ -4118,8 +4225,8 @@ export interface components {
             memory_mb?: number;
             cpu_limit?: number | null;
             settings?: components["schemas"]["InstanceSettings"];
-            initial_whitelist?: string[];
-            initial_operators?: string[];
+            initial_whitelist?: components["schemas"]["PlayerName"][];
+            initial_operators?: components["schemas"]["PlayerName"][];
             eula_accepted: boolean;
             proxy?: components["schemas"]["ProxyJoin"];
         };
@@ -5589,6 +5696,133 @@ export interface operations {
         };
         responses: {
             202: components["responses"]["JobAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listAddons: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Add-ons */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    uploadAddon: {
+        parameters: {
+            query: {
+                file_name: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The list after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateAddon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                addon_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonChange"];
+            };
+        };
+        responses: {
+            /** @description The list after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    removeAddon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                addon_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The list after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    turnOnBetaApis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The list after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonList"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

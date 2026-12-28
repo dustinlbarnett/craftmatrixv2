@@ -57,7 +57,7 @@ function Pick({ instance: i, title, versions, onClose }: { instance: Instance; t
       <SelectField label="New version" value={version} onChange={(v) => { setVersion(v); setPicked({}); }} required
         options={versions.map((v) => ({ value: v.version, label: v.stable ? `Minecraft ${v.version}` : `Minecraft ${v.version}, test builds only` }))} />
       {versions.find((v) => v.version === version)?.stable === false && <Notice tone="warn" title="Not finished yet">{`${softwareNames[i.software]} has only test builds for this version. Expect problems.`}</Notice>}
-      {check.isPending && <Loading label={`Checking the ${word}s and the Java version`} />}
+      {check.isPending && <Loading label={i.software === "bedrock" ? "Checking the version" : `Checking the ${word}s and the Java version`} />}
       {check.isError && <Notice tone="bad" title="This version could not be checked">{messageOf(check.error)}</Notice>}
       {stuck.map((p) => <Notice key={key(p)} tone="bad" title={`${p.name} is not ready`}>The proxy needs this mod, and it has no version for Minecraft {version} yet. Choose another version, or wait.</Notice>)}
       {check.data && all.length > open.length && <Text>{open.length === 0 ? `All ${count(all.length, word)} can stay as they are.` : `${count(all.length - open.length, word)} can stay as ${all.length - open.length === 1 ? "it is" : "they are"}.`}</Text>}

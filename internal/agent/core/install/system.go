@@ -348,7 +348,7 @@ func (i *installer) wantedPorts() []string {
 		ports = append(ports, strconv.Itoa(netd.ListenPort)+"/udp")
 	}
 	if i.c.EngineName == "podman" { // Docker opens the ports of its containers by itself
-		ports = append(ports, "25565-25599/tcp", fmt.Sprintf("%d-%d/tcp", i.c.BackendPortMin, i.c.BackendPortMax))
+		ports = append(ports, "25565-25599/tcp", "19132-19199/tcp", "19132-19199/udp", fmt.Sprintf("%d-%d/tcp", i.c.BackendPortMin, i.c.BackendPortMax))
 	}
 	return ports
 }

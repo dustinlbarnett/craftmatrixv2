@@ -269,6 +269,10 @@ func (s *Service) spec(ctx context.Context, q db.Querier, id string, revision in
 	if err != nil {
 		return nil, err
 	}
+	if x.Software == "bedrock" && x.Settings.PlayerAddress == nil {
+		x.Settings.PlayerAddress, err = playerAddress(ctx, q, hostID)
+		return &x, err
+	}
 	if proxy == nil {
 		return &x, nil
 	}
@@ -291,8 +295,12 @@ func (s *Service) secret(ctx context.Context, q db.Querier, proxyID string) (str
 	return string(plain), err
 }
 
-// serverPort is where every game server listens inside its container.
-const serverPort = 25565
+// serverPort is where every Java server listens inside its container, and
+// bedrockPort where Bedrock servers do.
+const (
+	serverPort  = 25565
+	bedrockPort = 19132
+)
 
 // proxyRequest is the complete server list of a proxy.
 func (s *Service) proxyRequest(ctx context.Context, q db.Querier, id string, revision int, without string) (any, error) {

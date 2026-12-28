@@ -34,7 +34,7 @@ export const jobStates: Record<S["JobState"], [Tone, string]> = {
   skipped: ["idle", "Skipped"],
 };
 
-export const softwareNames: Record<S["Software"], string> = { paper: "Paper", fabric: "Fabric", forge: "Forge", velocity: "Velocity" };
+export const softwareNames: Record<S["Software"], string> = { paper: "Paper", fabric: "Fabric", forge: "Forge", bedrock: "Bedrock", velocity: "Velocity" };
 
 export const jobNames: Record<S["JobType"], string> = {
   deploy: "Deploy",

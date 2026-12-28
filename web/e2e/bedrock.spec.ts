@@ -1,0 +1,117 @@
+import AxeBuilder from "@axe-core/playwright";
+import { crc32 } from "node:zlib";
+import { expect, ids, test, type Console } from "./console";
+
+/** A zip file with one stored entry. */
+function zip(name: string, text: string): Buffer {
+  const [path, data] = [Buffer.from(name), Buffer.from(text)];
+  const facts = Buffer.alloc(26);
+  facts.writeUInt16LE(20, 0);
+  facts.writeUInt32LE(crc32(data), 10);
+  facts.writeUInt32LE(data.length, 14);
+  facts.writeUInt32LE(data.length, 18);
+  facts.writeUInt16LE(path.length, 22);
+  const local = Buffer.concat([Buffer.from("PK\x03\x04"), facts, path, data]);
+  const central = Buffer.concat([Buffer.from("PK\x01\x02"), Buffer.from([20, 0]), facts, Buffer.alloc(14), path]);
+  const end = Buffer.alloc(22);
+  end.write("PK\x05\x06");
+  end.writeUInt16LE(1, 8);
+  end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(central.length, 12);
+  end.writeUInt32LE(local.length, 16);
+  return Buffer.concat([local, central, end]);
+}
+
+const addon = (version: number[], script = false) => ({
+  name: "dragons.mcaddon", mimeType: "application/octet-stream",
+  buffer: zip("manifest.json", JSON.stringify({
+    format_version: 2, header: { name: "Dragons", description: "Adds dragons to tame", uuid: "11111111-1111-4111-8111-111111111111", version },
+    modules: [{ type: script ? "script" : "data", ...(script ? { language: "javascript", entry: "scripts/main.js" } : {}), uuid: "22222222-2222-4222-8222-222222222222", version: [1, 0, 0] }],
+    ...(script ? { dependencies: [{ module_name: "@minecraft/server", version: "2.1.0-beta" }] } : {}),
+  })),
+});
+
+async function deploy(ui: Console) {
+  await ui.enter("/deploy");
+  await ui.choice(/^Bedrock/).check();
+  await ui.field("Name").fill("pocket");
+  await ui.button("Continue").click();
+  await expect(ui.choice(/^Through a proxy only/)).toBeHidden();
+  await expect(ui.field("Port")).toHaveValue("19132");
+  await ui.choice(/^host-a/).check();
+  await ui.button("Continue").click();
+  await expect(ui.check("Hardcore")).toBeHidden();
+  await ui.field(/^Address for players/).fill("203.0.113.7");
+  await ui.field(/^Whitelist/).last().fill("Two Words, Steve");
+  await ui.button("Continue").click();
+  await ui.check(/Minecraft EULA/).check();
+  await ui.button("Deploy").click();
+  await expect(ui.heading("pocket")).toBeVisible();
+  await expect(ui.text("Bedrock 1.26.71.1 on host-a")).toBeVisible();
+  await expect(ui.text("203.0.113.7 19132")).toBeVisible();
+  await expect(ui.button("Restart")).toBeEnabled();
+}
+
+test("deploys a Bedrock server and runs add-ons on it", async ({ ui, page }) => {
+  await deploy(ui);
+  await expect(ui.tab("Plugins")).toBeHidden();
+  await ui.tab("Add-ons").click();
+  await expect(ui.text("No add-ons yet")).toBeVisible();
+  await ui.field("File").setInputFiles({ ...addon([1, 2, 0]), name: "dragons.rar" });
+  await expect(ui.text("Choose a .mcaddon, .mcpack or .zip file.")).toBeVisible();
+  await ui.field("File").setInputFiles(addon([1, 2, 0], true));
+  await ui.button("Upload and add").click();
+  const row = page.getByRole("table", { name: "Add-ons" }).getByRole("row", { name: /^Dragons/ });
+  await expect(row).toContainText("1.2.0");
+  await expect(ui.text("Dragons needs Beta APIs")).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await page.setViewportSize({ width: 375, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ui.button("Turn on Beta APIs").click();
+  await ui.button("Turn on").click();
+  await expect(ui.text("On from the next start")).toBeVisible();
+
+  await ui.button("Restart now").click();
+  const dialog = ui.dialog("Restart pocket?");
+  await expect(dialog.getByRole("list", { name: "Changes that go in use" })).toContainText("Add-ons");
+  await dialog.getByRole("button", { name: "Restart" }).click();
+  await expect(ui.text("Changes are waiting for the next restart")).toBeHidden();
+  await expect(ui.text("On from the next start")).toBeHidden();
+
+  await ui.field("File").setInputFiles(addon([1, 3, 0]));
+  await ui.button("Upload and add").click();
+  await expect(row).toContainText("1.3.0");
+  await page.getByRole("switch", { name: "Dragons is on" }).click();
+  await expect(page.getByRole("switch", { name: "Dragons is on" })).not.toBeChecked();
+  await ui.button("Remove Dragons").click();
+  await ui.button("Remove add-on").click();
+  await expect(ui.text("No add-ons yet")).toBeVisible();
+});
+
+test("explains a file that is not an add-on", async ({ ui }) => {
+  await deploy(ui);
+  await ui.tab("Add-ons").click();
+  await ui.field("File").setInputFiles({ name: "x.zip", mimeType: "application/zip", buffer: zip("readme.txt", "Hello") });
+  await ui.button("Upload and add").click();
+  await expect(ui.text(/manifest\.json/)).toBeVisible();
+  await expect(ui.text("No add-ons yet")).toBeVisible();
+});
+
+test("leaves out what a Bedrock server does not have", async ({ ui, page }) => {
+  await deploy(ui);
+  await ui.tab("Players").click();
+  await expect(page.getByRole("list", { name: "Whitelist" })).toContainText("Two Words");
+  await expect(ui.heading("Bans")).toBeHidden();
+  await ui.field("Gamertag").first().fill("Three Word Name");
+  await ui.button("Add to whitelist").click();
+  await expect(page.getByRole("list", { name: "Whitelist" })).toContainText("Three Word Name");
+  await ui.tab("Settings").click();
+  await expect(ui.field(/^View distance/)).toBeVisible();
+  await expect(ui.check("Players can fight each other")).toBeHidden();
+  await ui.open(`/servers/${ids.proxy}/proxy`);
+  await ui.button("Add servers").click();
+  await expect(ui.dialog("Add servers to this proxy")).not.toContainText("pocket");
+});

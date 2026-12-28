@@ -23,9 +23,10 @@ import (
 )
 
 const (
-	jobDir   = "/craftmatrix-job"
-	dataDir  = "/data"
-	serverID = 1000 // user and group of the server in both images
+	jobDir  = "/craftmatrix-job"
+	dataDir = "/data"
+	// ServerID is the user and group of the server in all images.
+	ServerID = 1000
 
 	// MaxText is the largest text file that is read or written.
 	MaxText  = 1 << 20
@@ -34,7 +35,8 @@ const (
 
 // Request is one job for the tool. Paths are relative to the volume.
 type Request struct {
-	// read, texts, jars, apply, size, list, stat, change, place, archive, unpack, swap, unswap or clean
+	// read, texts, jars, apply, size, list, stat, change, place, archive, unpack, swap, unswap, clean,
+	// packs, experiments or own
 	Op     string   `json:"op"`
 	Paths  []string `json:"paths,omitempty"` // for `swap`, the only folders that are replaced
 	Dir    string   `json:"dir,omitempty"`
@@ -43,12 +45,25 @@ type Request struct {
 	Writes []Write  `json:"writes,omitempty"`
 	Delete []string `json:"delete,omitempty"`
 	File   string   `json:"file,omitempty"` // the backup that archive writes and unpack reads
+	// For `packs`: files to read from each folder in Folders. For
+	// `experiments`: what to turn on.
+	Names   []string `json:"names,omitempty"`
+	Folders []string `json:"folders,omitempty"`
+	// Only limits what archive takes from one folder.
+	Only *Only `json:"only,omitempty"`
 
 	Changes []Change `json:"changes,omitempty"` // for `change`
 	// Replace lets `place` put the file sent with Client.Send, which is called
 	// From, over one that exists.
 	From    string `json:"from,omitempty"`
 	Replace bool   `json:"replace,omitempty"`
+}
+
+// Only lists the files of a folder that belong in a backup, with the size up
+// to which they count. A running Bedrock server only adds to its files.
+type Only struct {
+	Dir   string           `json:"dir"`
+	Sizes map[string]int64 `json:"sizes"` // by path in the volume
 }
 
 // Change is one step in the file manager.
@@ -78,12 +93,13 @@ type File struct {
 }
 
 type Response struct {
-	Files     []File `json:"files,omitempty"`
-	Truncated bool   `json:"truncated,omitempty"` // `list` found more than maxItems
-	Done      int    `json:"done,omitempty"`      // changes that `change` made, also if a later one failed
-	Bytes     int64  `json:"bytes,omitempty"`
-	Error     string `json:"error,omitempty"`
-	Code      string `json:"code,omitempty"` // of a Refusal
+	Files     []File   `json:"files,omitempty"`
+	Truncated bool     `json:"truncated,omitempty"` // `list` found more than maxItems
+	Done      int      `json:"done,omitempty"`      // changes that `change` made, also if a later one failed
+	Bytes     int64    `json:"bytes,omitempty"`
+	Names     []string `json:"names,omitempty"` // experiments that are on
+	Error     string   `json:"error,omitempty"`
+	Code      string   `json:"code,omitempty"` // of a Refusal
 }
 
 // Refusal is a request that the files in the volume do not allow.
@@ -188,7 +204,7 @@ func Perform(dir, job string, in Request) (out Response, err error) {
 	case "place":
 		err = place(root, in)
 	case "archive":
-		out.Bytes, err = archive(root, in.File)
+		out.Bytes, err = archive(root, in.File, in.Only)
 	case "unpack":
 		err = unpack(root, in.File)
 	case "swap":
@@ -197,6 +213,13 @@ func Perform(dir, job string, in Request) (out Response, err error) {
 		err = unswap(root)
 	case "clean":
 		err = root.RemoveAll(restoreDir)
+	case "packs":
+		out, err = packs(root, in)
+	case "experiments":
+		out.Names, err = experiments(root, in.File, in.Names)
+	case "own":
+		// The Bedrock image runs the server as the owner of the volume.
+		err = root.Chown(".", ServerID, ServerID)
 	default:
 		err = fmt.Errorf("unknown request %q", in.Op)
 	}
@@ -389,7 +412,7 @@ func makeFolders(root *os.Root, dir string) error {
 		d := strings.Join(parts[:i+1], "/")
 		switch err := root.Mkdir(d, 0o755); {
 		case err == nil:
-			if err := root.Lchown(d, serverID, serverID); err != nil {
+			if err := root.Lchown(d, ServerID, ServerID); err != nil {
 				return err
 			}
 		case !errors.Is(err, fs.ErrExist):
@@ -401,7 +424,7 @@ func makeFolders(root *os.Root, dir string) error {
 
 // owner returns the mode and owner for a file that replaces old, which can be nil.
 func owner(old fs.FileInfo) (mode fs.FileMode, uid, gid int) {
-	mode, uid, gid = 0o640, serverID, serverID
+	mode, uid, gid = 0o640, ServerID, ServerID
 	if old != nil {
 		mode = old.Mode().Perm()
 		if st, ok := old.Sys().(*syscall.Stat_t); ok {

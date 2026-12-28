@@ -6,22 +6,22 @@ import { worldFit } from "@/lib/version";
 import { AccessFields } from "../servers/SettingsTab";
 import { whoIsOn } from "../servers/ServerActions";
 import { softwareNames } from "../words";
-import { badNames, nameProblem, playerNames, withTemplate, type Plan } from "./plan";
+import { badGamertags, badNames, gamertags, nameProblem, playerNames, withTemplate, type Plan } from "./plan";
 
 type Props = { plan: Plan; onChange: (plan: Plan) => void };
 type Template = Schema["Template"];
 
-export function TemplateFields({ plan, onChange, kind, own }: Props & { kind?: Schema["InstanceKind"]; /** Offered above the templates, for a world. */ own?: Template | null }) {
+export function TemplateFields({ plan, onChange, fits, own }: Props & { fits?: (t: Template) => boolean; /** Offered above the templates, for a world. */ own?: Template | null }) {
   const templates = useQuery(queries.templates());
   const instances = useQuery(queries.instances());
-  const list = [...(own ? [own] : []), ...(templates.data?.filter((t) => !kind || t.kind === kind) ?? [])];
+  const list = [...(own ? [own] : []), ...(templates.data?.filter((t) => !fits || fits(t)) ?? [])];
   const problem = nameProblem(plan.name, instances.data?.map((i) => i.name) ?? []);
   if (templates.isPending) return <Loading />;
   if (list.length === 0) return <EmptyState title="No template fits" actions={<LinkButton to="/templates" kind="primary">Go to templates</LinkButton>}>A template sets the server type and Minecraft version.</EmptyState>;
   return (
     <Stack>
       <ChoiceField required label="Template" value={plan.templateId || null} onChange={(id) => onChange(withTemplate(plan, list.find((t) => t.id === id)!))}
-        options={list.map((t) => ({ value: t.id, label: t.name, description: [t.kind === "proxy" ? "Proxy that leads players to your servers" : `${softwareNames[t.software]} server`, megabytes(t.memory_mb), t === own ? "the version that the world is from" : null, (own ? t === own : t.software === "paper") ? "recommended" : null].filter(Boolean).join(", ") }))} />
+        options={list.map((t) => ({ value: t.id, label: t.name, description: [t.kind === "proxy" ? "Proxy that leads players to your servers" : t.software === "bedrock" ? "Server for phones, consoles and Windows that runs add-ons" : `${softwareNames[t.software]} server`, megabytes(t.memory_mb), t === own ? "the version that the world is from" : null, (own ? t === own : t.software === "paper") ? "recommended" : null].filter(Boolean).join(", ") }))} />
       <TextField label="Name" value={plan.name} onChange={(name) => onChange({ ...plan, name })} error={problem} hint="Small letters, digits and dashes, such as survival" maxLength={40} required />
     </Stack>
   );
@@ -72,7 +72,11 @@ export function HostField({ plan, hostId, onHost, only, diskMb }: { plan: Plan; 
 }
 
 /** The first players and operators. */
-export function PlayerFields({ whitelist, onWhitelist, operators, onOperators }: { whitelist: string; onWhitelist: (v: string) => void; operators: string; onOperators: (v: string) => void }) {
+export function PlayerFields({ whitelist, onWhitelist, operators, onOperators, bedrock }: { bedrock?: boolean; whitelist: string; onWhitelist: (v: string) => void; operators: string; onOperators: (v: string) => void }) {
+  if (bedrock) {
+    const bad = badGamertags(gamertags(whitelist));
+    return <TextAreaField label="Whitelist" value={whitelist} onChange={onWhitelist} rows={2} hint="Gamertags, separated by commas. You can make players operators once they have joined" error={bad.length > 0 ? `Not a gamertag: ${bad.join(", ")}` : null} optional />;
+  }
   const wrong = [...badNames(playerNames(whitelist)), ...badNames(playerNames(operators))];
   return (
     <>
@@ -83,13 +87,13 @@ export function PlayerFields({ whitelist, onWhitelist, operators, onOperators }:
 }
 
 /** How players get in, directly or through one of the proxies. */
-export function JoinFields({ plan, onChange, kind }: Props & { kind: Schema["InstanceKind"] }) {
+export function JoinFields({ plan, onChange, kind, bedrock }: Props & { kind: Schema["InstanceKind"]; bedrock?: boolean }) {
   const instances = useQuery(queries.instances());
   const proxies = instances.data?.filter((i) => i.kind === "proxy") ?? [];
   const proxy = proxies.find((p) => p.id === plan.proxyId);
   return (
     <Stack>
-      <AccessFields proxy={kind === "proxy"} exposure={plan.exposure} onExposure={(exposure) => onChange({ ...plan, exposure, accessChosen: true })} port={plan.port} onPort={(port) => onChange({ ...plan, port })} />
+      <AccessFields proxy={kind === "proxy"} bedrock={bedrock} exposure={plan.exposure} onExposure={(exposure) => onChange({ ...plan, exposure, accessChosen: true })} port={plan.port} onPort={(port) => onChange({ ...plan, port })} />
       {kind === "server" && plan.exposure === "proxy_only" && (
         <>
           <SelectField label="Proxy" value={plan.proxyId} onChange={(proxyId) => onChange({ ...plan, proxyId, proxyRestart: false, accessChosen: true })} placeholder="None for now" options={proxies.map((p) => ({ value: p.id, label: p.name }))}
@@ -116,6 +120,7 @@ export function WorldVersion({ world, template, plan, onChange }: Props & { worl
   const fit = worldFit(world, template.minecraft_version);
   if (template.kind === "proxy" || fit === "same") return null;
   if (world === undefined) return null;
+  if (template.software === "bedrock" && !template.minecraft_version) return <CheckboxField label="Upgrade the world" hint={`The server gets the newest version of Minecraft. If that is newer than ${world ?? "the one of the world"}, the world is upgraded, which cannot be undone.`} checked={plan.upgrade} onChange={(upgrade) => onChange({ ...plan, upgrade })} required />;
   if (fit === "unknown") return <CheckboxField label="Open the world anyway" hint={`${world ? `It is from ${world}, which is not a full version of Minecraft.` : "It does not say which Minecraft version saved it."} Keep the original until you have checked it here.`} checked={plan.upgrade} onChange={(upgrade) => onChange({ ...plan, upgrade })} required />;
   if (fit === "downgrade") return <Notice tone="bad" title={`This world is from Minecraft ${world}`}>It cannot be loaded on the older {template.minecraft_version}. Choose a template with {world} or newer.</Notice>;
   return (

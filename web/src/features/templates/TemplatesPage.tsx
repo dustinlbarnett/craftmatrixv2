@@ -4,7 +4,7 @@ import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import { Button, ConfirmDialog, DataTable, Dialog, EmptyState, FieldRow, Form, FormActions, IconButton, Notice, NumberField, Page, Section, SelectField, Text, TextField } from "@/components";
 import { megabytes, num } from "@/lib/format";
-import { tidy } from "@/lib/settings";
+import { fittingSettings, tidy } from "@/lib/settings";
 import { QueryView } from "../QueryView";
 import { GameFields } from "../servers/GameFields";
 import { softwareNames } from "../words";
@@ -27,7 +27,7 @@ export function TemplatesPage() {
             <DataTable label="Templates" rows={all} rowKey={(t) => t.id} empty={<EmptyState title="No templates yet">You need one to deploy a server.</EmptyState>} columns={[
               { header: "Name", cell: (t) => <Text strong>{t.name}</Text> },
               { header: "Type", cell: (t) => softwareNames[t.software] },
-              { header: "Minecraft", cell: (t) => t.minecraft_version ?? "-" },
+              { header: "Minecraft", cell: (t) => t.minecraft_version ?? (t.software === "bedrock" ? "Newest" : "-") },
               { header: "Memory", numeric: true, cell: (t) => megabytes(t.memory_mb) },
               { header: "CPU limit", numeric: true, cell: (t) => (t.cpu_limit ? `${num(t.cpu_limit)} cores` : "None") },
               { header: "Actions", actions: true, cell: (t) => admin && <><IconButton icon="edit" label={`Edit ${t.name}`} onClick={() => setEditing(t)} /><IconButton icon="remove" label={`Remove ${t.name}`} onClick={() => setHiding(t)} /></> },
@@ -53,14 +53,16 @@ function EditTemplate({ template, onClose }: { template: Template | null; onClos
   const [stop, setStop] = useState<number | null>(template?.stop_timeout_seconds ?? 120);
   const [settings, setSettings] = useState<Schema["InstanceSettings"]>(template?.settings ?? { max_players: 20 });
   const kind = software === "velocity" ? "proxy" : "server";
-  const fitting = images.data?.filter((i) => i.kind === kind) ?? [];
+  const bedrock = software === "bedrock";
+  // An image is made for one of the two games. Only the usual one for Bedrock says so in its name.
+  const fitting = images.data?.filter((i) => i.kind === kind && (bedrock ? !/minecraft-server:/.test(i.reference) : !/minecraft-bedrock-server/.test(i.reference))) ?? [];
   // With one image of the right kind there is nothing to choose.
   const imageId = fitting.some((i) => i.id === image) ? image : fitting.length === 1 ? fitting[0]!.id : "";
   const save = useAction(() => {
     const { motd, max_players } = settings;
     const body = {
-      name: name.trim(), kind, software, minecraft_version: kind === "proxy" ? null : version.trim(), image_id: imageId, memory_mb: memory ?? 256, cpu_limit: cpu, stop_timeout_seconds: stop ?? undefined,
-      settings: tidy(kind === "proxy" ? { motd, max_players } : settings),
+      name: name.trim(), kind, software, minecraft_version: kind === "proxy" ? null : version.trim() || null, image_id: imageId, memory_mb: memory ?? 256, cpu_limit: cpu, stop_timeout_seconds: stop ?? undefined,
+      settings: tidy(kind === "proxy" ? { motd, max_players } : fittingSettings(settings, bedrock)),
     } as const;
     return template ? call(api.PUT("/templates/{id}", { ...at(template), body })) : call(api.POST("/templates", { body }));
   }, { quiet: true, changes: [["templates"]], done: "Template saved", onSuccess: onClose });
@@ -69,8 +71,9 @@ function EditTemplate({ template, onClose }: { template: Template | null; onClos
       <Form onSubmit={() => save.mutate()}>
         <TextField label="Name" value={name} onChange={setName} maxLength={64} required />
         <FieldRow>
-          <SelectField label="Type" value={software} onChange={setSoftware} options={[{ value: "paper", label: "Paper (recommended)" }, { value: "fabric", label: "Fabric" }, { value: "forge", label: "Forge" }, { value: "velocity", label: "Velocity proxy" }]} />
-          {kind === "server" && <TextField label="Minecraft version" value={version} onChange={setVersion} placeholder="1.21.4" pattern="[0-9]+(\.[0-9]+)+" hint={`${software === "forge" ? "1.14" : "1.13"} or newer`} required />}
+          <SelectField label="Type" value={software} onChange={setSoftware} options={[{ value: "paper", label: "Paper (recommended)" }, { value: "fabric", label: "Fabric" }, { value: "forge", label: "Forge" }, { value: "bedrock", label: "Bedrock" }, { value: "velocity", label: "Velocity proxy" }]} />
+          {bedrock && <TextField label="Minecraft version" value={version} onChange={setVersion} placeholder="1.26.71.1" pattern="[0-9]+(\.[0-9]+){2,3}" hint="Empty means the newest one, which is what the games of players have" optional />}
+          {kind === "server" && !bedrock && <TextField label="Minecraft version" value={version} onChange={setVersion} placeholder="1.21.4" pattern="[0-9]+(\.[0-9]+)+" hint={`${software === "forge" ? "1.14" : "1.13"} or newer`} required />}
         </FieldRow>
         <SelectField label="Image" value={imageId} onChange={setImage} placeholder="Choose an image" options={fitting.map((i) => ({ value: i.id, label: i.reference }))} required />
         <FieldRow>
@@ -78,7 +81,7 @@ function EditTemplate({ template, onClose }: { template: Template | null; onClos
           <NumberField label="CPU limit" unit="cores" value={cpu} onChange={setCpu} min={0.1} step={0.1} optional />
           <NumberField label="Time to stop" unit="seconds" value={stop} onChange={setStop} min={10} max={1800} required />
         </FieldRow>
-        <GameFields value={settings} onChange={setSettings} kind={kind} />
+        <GameFields value={settings} onChange={setSettings} kind={kind} bedrock={bedrock} />
         {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
         <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending} disabled={!imageId}>Save</Button></FormActions>
       </Form>

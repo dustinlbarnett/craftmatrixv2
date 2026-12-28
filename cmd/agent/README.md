@@ -38,7 +38,7 @@ To remove the agent, run `sudo craftmatrix-agent uninstall`. Worlds, backups and
 - Packages from the system's own sources: `nftables`, the engine if there is none, and what rootless Podman needs.
 - The user `craftmatrix`. With Podman it gets an ID range, a session without login (`loginctl enable-linger`), its Podman socket, and `Delegate=` for `user@<uid>.service`, so that memory limits work. The empty folder `/var/lib/cni` keeps Podman 4 from hiding `/var/lib` while it sets up networks. A setting for this user's Podman ends leftover processes after 10 seconds instead of 5 minutes. With Docker, the service has the group `docker`, which is as powerful as root.
 - `/usr/local/bin/craftmatrix-agent`, two services in `/etc/systemd/system`, settings in `/etc/craftmatrix`, data in `/var/lib/craftmatrix`, and the WireGuard key in `/var/lib/craftmatrix-net`.
-- The agent port and the WireGuard port in ufw or firewalld, if one is active. With Podman also 25565-25599 for players and the backend range, which the agent's own rule guards. Docker opens the ports of its containers by itself.
+- The agent port and the WireGuard port in ufw or firewalld, if one is active. With Podman also 25565-25599 and, as TCP and UDP for Bedrock, 19132-19199 for players, and the backend range, which the agent's own rule guards. Docker opens the ports of its containers by itself.
 
 ## Tests
 
@@ -53,7 +53,7 @@ cmd/agent/testdata/hosts/build.sh debian:13
 CM_TEST_HOST_IMAGE=cm-host-debian13 CM_TEST_HOST_ENGINE=podman go test -run TestInstaller ./cmd/agent
 ```
 
-`StubServer.java` stands in for Minecraft in most tests. It speaks the real status and RCON protocols, and can refuse to start or stop. `TestRealForwarding` uses the real Paper and Velocity, and `TestRealFabric` the real Fabric with FabricProxy-Lite.
+`StubServer.java` stands in for Minecraft in most tests. It speaks the real status and RCON protocols, and can refuse to start or stop. `TestRealForwarding` uses the real Paper and Velocity, and `TestRealFabric` the real Fabric with FabricProxy-Lite. `TestRealBedrock` runs Mojang's own Bedrock server with an add-on; its image is built only if `BEDROCK_ZIP` names the server's zip file.
 
 `TestInstaller` uses a container that boots systemd as its clean host, so it shares the kernel of the test machine. It cannot test WireGuard, SELinux or memory limits.
 

@@ -81,7 +81,7 @@ func (r *row) endpoint() string {
 func (s *Service) viewOf(r *row, networks map[string]networkConfig) obj {
 	v := obj{"id": r.ID, "name": r.Name, "agent_address": r.Address, "agent_port": r.Port, "private_address": r.Private,
 		"backend_port_min": r.PortMin, "backend_port_max": r.PortMax, "status": r.Status, "last_seen_at": utc(r.LastSeen),
-		"agent_version": r.AgentVersion, "agent_outdated": outdated(r.AgentVersion, s.Version), "checks": r.Checks,
+		"agent_version": r.AgentVersion, "agent_outdated": Outdated(r.AgentVersion, s.Version), "checks": r.Checks,
 		"agent_updatable": r.AgentArch != nil, "agent_update": nil,
 		"enrollment": r.enrollment(time.Now()), "engine": nil, "capacity": nil, "usage": nil}
 	network := obj{"mode": r.Mode, "public_key": r.PublicKey, "endpoint": nil, "up_to_date": true}
@@ -132,8 +132,8 @@ func utc(t *time.Time) any {
 	return t.UTC()
 }
 
-// outdated is false when either version is not a release number.
-func outdated(agent *string, own string) bool {
+// Outdated is false when either version is not a release number.
+func Outdated(agent *string, own string) bool {
 	return agent != nil && semver.IsValid("v"+*agent) && semver.IsValid("v"+own) && semver.Compare("v"+*agent, "v"+own) < 0
 }
 

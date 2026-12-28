@@ -414,6 +414,29 @@ func (e *Engine) Logs(ctx context.Context, name string, tail int) ([]string, err
 	return lines[max(0, len(lines)-tail):], nil
 }
 
+// Line is a line of a container's output, with the time that the engine noted.
+type Line struct {
+	At   time.Time
+	Text string
+}
+
+// Lines returns the last lines of a container with their times.
+func (e *Engine) Lines(ctx context.Context, name string, tail int) (out []Line, err error) {
+	res, err := e.raw(ctx, "GET", fmt.Sprintf("/containers/%s/logs?stdout=1&stderr=1&timestamps=1&tail=%d", name, tail), "", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	text, err := demux(io.LimitReader(res.Body, 16<<20))
+	for line := range strings.Lines(text) {
+		stamp, rest, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
+		if at, e := time.Parse(time.RFC3339Nano, stamp); e == nil {
+			out = append(out, Line{at, rest})
+		}
+	}
+	return out, err
+}
+
 // ExitError is a command that ran and failed.
 type ExitError struct {
 	Code   int

@@ -49,6 +49,7 @@ type mock struct {
 	subnet    string // WireGuard range
 	files     map[string]mocklog.Files
 	players   map[string]*mocklog.Players
+	addons    map[string]*mocklog.Addons
 	archived  map[string]bool           // template ids
 	worldFrom map[string]obj            // imports by the id of the job that replaces a world
 	versionOf map[string]string         // of the world in an import from CurseForge

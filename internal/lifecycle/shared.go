@@ -92,7 +92,7 @@ func (s *Service) sharedView(ctx context.Context, q db.Querier) (any, error) {
 		FROM instances i JOIN hosts h ON h.id = i.host_id
 		JOIN settings_revisions r ON r.instance_id = i.id AND r.state = 'active'
 		LEFT JOIN shared_player_syncs p ON p.volume_id = i.volume_id
-		WHERE i.kind = 'server' AND i.removed_at IS NULL) x ORDER BY x.name`)
+		WHERE i.kind = 'server' AND i.software <> 'bedrock' AND i.removed_at IS NULL) x ORDER BY x.name`)
 	if servers == nil {
 		servers = []sharedServer{}
 	}
@@ -126,6 +126,9 @@ func (s *Service) changeSharedPlayers(q *httpapi.Request) (any, error) {
 		}
 		made := []playerChange{}
 		for _, c := range in.Changes {
+			if err := checkPlayer("", c); err != nil {
+				return err
+			}
 			var reason *string
 			if c.Reason != nil && c.Action == "ban" {
 				if r := strings.TrimSpace(*c.Reason); r != "" {
@@ -237,7 +240,7 @@ func (s *Service) syncPlayers(ctx context.Context) error {
 	due, err := collect[behind](ctx, s.Pool, `SELECT i.id::text, i.host_id::text, i.volume_id::text, coalesce(p.revision, `+fmt.Sprintf(knownAt, "v.created_at")+`), p.open, p.problem IS NOT NULL, now()
 		FROM instances i JOIN hosts h ON h.id = i.host_id JOIN volumes v ON v.id = i.volume_id
 		LEFT JOIN shared_player_syncs p ON p.volume_id = i.volume_id
-		WHERE i.kind = 'server' AND i.removed_at IS NULL AND i.observed_state = 'running' AND h.status = 'online' AND h.removed_at IS NULL
+		WHERE i.kind = 'server' AND i.software <> 'bedrock' AND i.removed_at IS NULL AND i.observed_state = 'running' AND h.status = 'online' AND h.removed_at IS NULL
 			AND NOT coalesce(p.checked, false) AND (p.retry_at IS NULL OR p.retry_at <= now()) AND EXISTS (SELECT FROM shared_players)
 			AND NOT EXISTS (SELECT FROM jobs j WHERE j.instance_id = i.id AND j.finished_at IS NULL)
 		ORDER BY i.host_id, i.name`)

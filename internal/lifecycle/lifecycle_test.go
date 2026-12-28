@@ -39,6 +39,7 @@ type fixture struct {
 	paper     string      // template ids
 	fabric    string
 	velocity  string
+	bedrock   string
 }
 
 // fakeMods stands in for M9.
@@ -147,6 +148,8 @@ func setup(t *testing.T) *fixture {
 	for _, x := range f.list(t, "/templates") {
 		if x["kind"] == "proxy" {
 			f.velocity = x["id"].(string)
+		} else if x["software"] == "bedrock" {
+			f.bedrock = x["id"].(string)
 		} else {
 			f.paper = x["id"].(string)
 			f.fabric = f.Must(t, "POST", "/templates", obj{"name": "Fabric", "kind": "server", "software": "fabric", "minecraft_version": "1.21.4", "image_id": x["image_id"], "memory_mb": 1024})["id"].(string)
@@ -1114,7 +1117,7 @@ func TestGroupsAndSchedules(t *testing.T) {
 func TestCatalog(t *testing.T) {
 	f := setup(t)
 	images := f.list(t, "/images")
-	equal(t, "first images", len(images), 2)
+	equal(t, "first images", len(images), 3)
 	f.Fails(t, "invalid_request", "POST", "/images", obj{"reference": "itzg/minecraft-server", "kind": "server"})
 	img := f.Must(t, "POST", "/images", obj{"reference": "ghcr.io/me/server:1", "kind": "server"})
 	f.Fails(t, "name_taken", "POST", "/images", obj{"reference": "ghcr.io/me/server:1", "kind": "server"})
@@ -1133,18 +1136,18 @@ func TestCatalog(t *testing.T) {
 	f.Fails(t, "in_use", "DELETE", "/images/"+img["id"].(string), nil)
 	f.Must(t, "DELETE", path, nil)
 	f.Fails(t, "not_found", "DELETE", path, nil)
-	if err := f.addFirstTemplates(context.Background()); err != nil || len(f.list(t, "/images")) != 3 {
+	if err := f.addFirstTemplates(context.Background()); err != nil || len(f.list(t, "/images")) != 4 {
 		t.Error("the first templates came twice", err)
 	}
 }
 
 func TestSettingsRules(t *testing.T) {
 	for name, ok := range map[string]bool{"spawn-protection": true, "rcon.port": false, "query.port": false, "level-seed": false, "motd": false, "a=b": false, "": false} {
-		if err := checkSettings("server", Settings{Properties: map[string]string{name: "1"}}, nil); (err == nil) != ok {
+		if err := checkSettings("server", "paper", Settings{Properties: map[string]string{name: "1"}}, nil); (err == nil) != ok {
 			t.Errorf("%q: %v", name, err)
 		}
 	}
-	if checkSettings("proxy", Settings{MOTD: new("hi"), MaxPlayers: new(5)}, nil) != nil || checkSettings("proxy", Settings{PVP: new(true)}, nil) == nil {
+	if checkSettings("proxy", "velocity", Settings{MOTD: new("hi"), MaxPlayers: new(5)}, nil) != nil || checkSettings("proxy", "velocity", Settings{PVP: new(true)}, nil) == nil {
 		t.Error("wrong settings for a proxy")
 	}
 	for text, ok := range map[string]bool{"Paper 1.21.4": true, "1.21.4": true, "Paper 1.12.2": false, "Spigot 1.20": false, "ViaVersion 1.8-1.21.4": true, "?": true, "BungeeCord 1.8.x-1.21.x": false} {

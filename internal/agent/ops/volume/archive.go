@@ -38,7 +38,7 @@ func Aside(p string) bool {
 
 // archive writes the whole volume to file as a compressed tar, and returns the
 // size of the files in it. Files can change and disappear meanwhile.
-func archive(root *os.Root, file string) (size int64, err error) {
+func archive(root *os.Root, file string, only *Only) (size int64, err error) {
 	f, err := os.OpenFile(file, os.O_WRONLY|os.O_TRUNC, 0)
 	if err != nil {
 		return 0, err
@@ -47,7 +47,7 @@ func archive(root *os.Root, file string) (size int64, err error) {
 	b := bufio.NewWriterSize(f, 1<<20)
 	z, _ := gzip.NewWriterLevel(b, gzip.BestSpeed) // worlds are already compressed
 	t := tar.NewWriter(z)
-	if err := pack(root, t, ".", &size); err != nil {
+	if err := pack(root, t, ".", &size, only); err != nil {
 		return 0, err
 	}
 	return size, errors.Join(t.Close(), z.Close(), b.Flush(), f.Sync())
@@ -65,7 +65,7 @@ func entries(root *os.Root, dir string) ([]fs.DirEntry, error) {
 	return d.ReadDir(-1)
 }
 
-func pack(root *os.Root, t *tar.Writer, dir string, size *int64) error {
+func pack(root *os.Root, t *tar.Writer, dir string, size *int64, only *Only) error {
 	list, err := entries(root, dir)
 	if dir != "." && gone(err) {
 		return nil
@@ -90,14 +90,25 @@ func pack(root *os.Root, t *tar.Writer, dir string, size *int64) error {
 			if err := header(t, p+"/", info, ""); err != nil {
 				return err
 			}
-			err = pack(root, t, p, size)
+			err = pack(root, t, p, size, only)
 		case info.Mode()&fs.ModeSymlink != 0:
 			var link string
 			if link, err = root.Readlink(p); err == nil {
 				err = header(t, p, info, link)
 			}
 		case info.Mode().IsRegular():
-			err = packFile(root, t, p, size)
+			most := info.Size()
+			if only != nil && strings.HasPrefix(p, only.Dir+"/") {
+				n, ok := only.Sizes[p]
+				if !ok {
+					continue
+				}
+				if n > most {
+					return fmt.Errorf("%s has %d bytes, and not the %d that the server saved", p, most, n)
+				}
+				most = n
+			}
+			err = packFile(root, t, p, size, most)
 		}
 		if err != nil && !gone(err) {
 			return fmt.Errorf("%s: %w", p, err)
@@ -116,7 +127,8 @@ func header(t *tar.Writer, name string, info fs.FileInfo, link string) error {
 	return t.WriteHeader(h)
 }
 
-func packFile(root *os.Root, t *tar.Writer, p string, size *int64) error {
+// packFile adds the first bytes of a file, up to most.
+func packFile(root *os.Root, t *tar.Writer, p string, size *int64, most int64) error {
 	f, err := root.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if errors.Is(err, syscall.ELOOP) {
 		return nil // became a link just now
@@ -129,15 +141,20 @@ func packFile(root *os.Root, t *tar.Writer, p string, size *int64) error {
 	if err != nil || !info.Mode().IsRegular() {
 		return err
 	}
-	if err := header(t, p, info, ""); err != nil {
+	h, err := tar.FileInfoHeader(info, "")
+	if err != nil {
 		return err
 	}
-	*size += info.Size()
+	h.Name, h.Uname, h.Gname, h.Size = p, "", "", min(info.Size(), most)
+	if err := t.WriteHeader(h); err != nil {
+		return err
+	}
+	*size += h.Size
 	// A log can grow while it is read, and a file can get shorter. The archive
 	// needs exactly the size that it was told.
-	n, err := io.Copy(t, io.LimitReader(f, info.Size()))
-	if err == nil && n < info.Size() {
-		_, err = io.CopyN(t, zeros{}, info.Size()-n)
+	n, err := io.Copy(t, io.LimitReader(f, h.Size))
+	if err == nil && n < h.Size {
+		_, err = io.CopyN(t, zeros{}, h.Size-n)
 	}
 	return err
 }

@@ -75,16 +75,17 @@ func Listeners() []Listener {
 		if err != nil {
 			continue // no IPv6
 		}
-		out = append(out, parseListeners(b)...)
+		out = append(out, parseListeners(b, "0A")...) // LISTEN
 	}
 	return out
 }
 
-func parseListeners(b []byte) (out []Listener) {
+// parseListeners returns the sockets in a state, as the kernel writes it.
+func parseListeners(b []byte, state string) (out []Listener) {
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for sc.Scan() {
 		f := strings.Fields(sc.Text())
-		if len(f) < 4 || f[3] != "0A" { // 0A is LISTEN
+		if len(f) < 4 || f[3] != state {
 			continue
 		}
 		addr, port, _ := strings.Cut(f[1], ":")
@@ -100,8 +101,30 @@ func parseListeners(b []byte) (out []Listener) {
 	return out
 }
 
+// firstEphemeral is where Linux starts to pick ports for outgoing traffic. UDP
+// has no state that tells such a socket from a server.
+const firstEphemeral = 32768
+
+// udpPorts returns the UDP ports that programs of this host wait on.
+func udpPorts() (out []int) {
+	for _, f := range []string{"/proc/net/udp", "/proc/net/udp6"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		for _, l := range parseListeners(b, "07") { // not connected to anybody
+			if l.Port < firstEphemeral {
+				out = append(out, l.Port)
+			}
+		}
+	}
+	return out
+}
+
+// usedPorts returns numbers without their protocol, because an instance can
+// need both.
 func usedPorts(more []int) []int {
-	ports := slices.Clone(more)
+	ports := append(slices.Clone(more), udpPorts()...)
 	for _, l := range Listeners() {
 		ports = append(ports, l.Port)
 	}

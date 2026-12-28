@@ -72,7 +72,7 @@ export function BackupDialog({ instance: i, onClose }: { instance: Instance; onC
   });
   return (
     <ConfirmDialog title={`Back up ${i.name}?`} action="Back up" busy={run.isPending} error={messageOf(run.error)} onConfirm={() => run.mutate()} onClose={onClose}
-      description={i.kind === "server" ? "Copies the world, plugins and all other files. Players can go on playing." : "Copies the plugins and all other files. Players stay connected."}>
+      description={i.kind === "server" ? `Copies the world, ${i.software === "bedrock" ? "add-ons" : "plugins"} and all other files. Players can go on playing.` : "Copies the plugins and all other files. Players stay connected."}>
       <TextField label="Note" value={note} onChange={setNote} maxLength={200} hint="Helps you find it later, such as: Before the update" optional />
       <CopyFields value={to} onChange={setTo} />
     </ConfirmDialog>
