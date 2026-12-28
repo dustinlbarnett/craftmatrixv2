@@ -253,13 +253,24 @@ A new server can also start with add-ons: choose files or paste a link right bel
 
 **Open add-ons from your computer.** If you [installed the console as an app](#install-the-console-as-an-app) with Chrome or Edge, it can open the files that you downloaded: open the file with CraftMatrix, for example with a right click and **Open with**. The browser asks once if CraftMatrix may do that. An app that you installed earlier learns this some time after an update.
 
-**An API key from CurseForge is optional.** With one, you can search CurseForge in the console and add files without a download. Without one, everything except modpacks from CurseForge works with files that you download yourself.
+**An API key from CurseForge is optional.** With one, you can search CurseForge in the console and add files without a download. Without one, everything works with files that you download yourself. For modpacks, that is the [server pack](#a-server-from-a-curseforge-modpack).
 
 Some add-ons need the experiment **Beta APIs**. The page says so, and turns it on for the world. This cannot be undone, so make a backup first.
 
 **After an update of the game**, players may not get in until the server has the same version. The **Updates** page tells you, and **Change version** in the settings of the server installs it.
 
 A Bedrock server has a whitelist and operators but no bans, and it cannot be behind a Velocity proxy. Its hosts must reach `www.minecraft.net`, from where they download the server. The server also signs in to Minecraft's online services, and stops after a minute if it cannot reach them. An agent from before Bedrock servers has to be updated first, on the page of its host.
+
+## A server from a CurseForge modpack
+
+Many authors offer a **server pack** next to their modpack, a `.zip` file with the mods inside. CraftMatrix makes a server from it, without a key or an account.
+
+1. Open **Servers**, then **Browse modpacks**, and choose **Browse CurseForge**. The site opens in a new tab.
+2. Open a pack there, choose a version under **Files**, and download its server pack. The normal download of a modpack does not work here, because it only lists the mods.
+3. Choose the file on the page **Modpacks**. CraftMatrix finds out which loader and which version of Minecraft it needs, and asks you if the file does not say.
+4. Go through the steps, and create the server. Players install the same version of the modpack in their CurseForge app.
+
+Packs for Fabric and Forge can run, but not those for NeoForge or Quilt. Some server packs only contain a script that downloads the mods. They do not work, because CraftMatrix never runs scripts from a pack. If a pack has no server pack that works, look for it in the search on the same page, or add a CurseForge key.
 
 ## Ban or whitelist players on all servers
 

@@ -161,7 +161,7 @@ func TestLiveModpacks(t *testing.T) {
 				t.Fatal(err)
 			}
 			p.finish()
-			if on := p.software + " " + p.minecraft + " " + p.loader; on != c.on {
+			if on := p.Software + " " + p.Minecraft + " " + p.Loader; on != c.on {
 				t.Error("made for", on)
 			}
 			for _, x := range p.mods {

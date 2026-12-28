@@ -24,8 +24,8 @@ import (
 // keepFiles is how long uploads can be installed.
 const keepFiles = 24 * time.Hour
 
-// store keeps files until they are sent to a host. Uploads and forwarding mods
-// stay for a day, and so do modpacks from Modrinth. Every other download is
+// store keeps files until they are sent to a host. Uploads, server packs and
+// forwarding mods stay for a day, and so do modpacks from Modrinth. Every other download is
 // deleted right after it was used.
 type store struct{ dir string }
 

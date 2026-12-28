@@ -144,6 +144,7 @@ The rest of this page is for people who work on the code. This repository holds 
 | [contracts/db/0013_bedrock.sql](contracts/db/0013_bedrock.sql) | What Bedrock servers add |
 | [contracts/db/0014_bedrock_players.sql](contracts/db/0014_bedrock_players.sql) | What Bedrock players on a proxy add |
 | [contracts/db/0015_lobbies.sql](contracts/db/0015_lobbies.sql) | What portals in a lobby add |
+| [contracts/db/0016_server_packs.sql](contracts/db/0016_server_packs.sql) | What uploaded server packs add |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](docs/decisions.md).
 

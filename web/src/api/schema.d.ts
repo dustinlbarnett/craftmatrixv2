@@ -1987,6 +1987,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/modpack-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Announce the upload of a server pack
+         * @description A server pack has the mods of a modpack inside, so it needs no source and
+         *     no key. Send the file to `upload_url` with tus 1.0.0. It is kept for 24
+         *     hours after its last use.
+         */
+        post: operations["createModpackFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/modpack-files/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What an uploaded server pack says about the server it needs
+         * @description Its scripts are read for this and never run. Fails with
+         *     `unsupported_software` if it is for another loader or for a version of
+         *     Minecraft that is too old, and with `archive_invalid` if it is no server
+         *     pack with mods inside.
+         */
+        get: operations["getModpackFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /** tus 1.0.0 offset, used to resume */
+        head: operations["getModpackFileOffset"];
+        /**
+         * tus 1.0.0 chunk
+         * @description A wrong offset returns 409.
+         */
+        patch: operations["uploadModpackFileChunk"];
+        trace?: never;
+    };
     "/modpack-servers": {
         parameters: {
             query?: never;
@@ -4149,13 +4201,14 @@ export interface components {
         InstancePlugins: {
             /** @description The modpack that the server was made from */
             modpack: {
-                source: components["schemas"]["ModpackSource"];
+                source: components["schemas"]["ModpackOrigin"];
                 project_id: string;
                 version_id: string;
                 /** @description Null if the source did not answer */
                 name: string | null;
                 version_name: string | null;
                 url: string | null;
+                /** @description Empty if the server follows the newest one */
                 loader_version: string;
             } | null;
             /**
@@ -4312,6 +4365,37 @@ export interface components {
         };
         /** @enum {string} */
         ModpackSource: "modrinth" | "curseforge";
+        /**
+         * @description For `upload`, project_id is the name of the file and version_id the id from `createModpackFile`
+         * @enum {string}
+         */
+        ModpackOrigin: "modrinth" | "curseforge" | "upload";
+        /** @enum {string} */
+        ModpackSoftware: "fabric" | "forge";
+        ModpackGameVersion: string;
+        /** @description Without it, every start installs the newest one for this version of Minecraft */
+        ModpackLoaderVersion: string;
+        ModpackFileCreate: {
+            file_name: string;
+            /**
+             * Format: int64
+             * @description At most 2 GB
+             */
+            size_bytes: number;
+        };
+        ModpackFile: {
+            /** Format: uuid */
+            id: string;
+            upload_url: string;
+        };
+        ModpackFileInfo: {
+            /** @description If false, a person has to say or confirm the rest, which can also be guesses */
+            complete: boolean;
+            /** @enum {string|null} */
+            software: "fabric" | "forge" | null;
+            minecraft_version: string | null;
+            loader_version: string | null;
+        };
         Modpack: {
             source: components["schemas"]["ModpackSource"];
             project_id: string;
@@ -4486,15 +4570,17 @@ export interface components {
             manual_url: string | null;
         };
         ModpackContents: {
-            source: components["schemas"]["ModpackSource"];
+            source: components["schemas"]["ModpackOrigin"];
             project_id: string;
             version_id: string;
             name: string;
+            /** @description Empty for an upload */
             version_name: string;
-            url: string;
+            url: string | null;
             /** @enum {string} */
             software: "fabric" | "forge";
             minecraft_version: string;
+            /** @description Empty for the newest one */
             loader_version: string;
             image: string;
             /** @description The image is not approved yet */
@@ -4510,9 +4596,12 @@ export interface components {
             project_id: string;
         };
         ModpackDeploy: {
-            source: components["schemas"]["ModpackSource"];
+            source: components["schemas"]["ModpackOrigin"];
             project_id: string;
             version_id: string;
+            software?: components["schemas"]["ModpackSoftware"];
+            minecraft_version?: components["schemas"]["ModpackGameVersion"];
+            loader_version?: components["schemas"]["ModpackLoaderVersion"];
             /** @description Mods that the server does not get */
             leave_out?: components["schemas"]["ModpackModRef"][];
             /** @description Mods to install although they are marked as left out */
@@ -7667,9 +7756,13 @@ export interface operations {
     getModpackContents: {
         parameters: {
             query: {
-                source: components["schemas"]["ModpackSource"];
+                source: components["schemas"]["ModpackOrigin"];
                 project_id: string;
                 version_id: string;
+                /** @description For source `upload`, if the file does not say what it needs. The same goes for the next two */
+                software?: components["schemas"]["ModpackSoftware"];
+                minecraft_version?: components["schemas"]["ModpackGameVersion"];
+                loader_version?: components["schemas"]["ModpackLoaderVersion"];
             };
             header?: never;
             path?: never;
@@ -7685,6 +7778,114 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ModpackContents"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createModpackFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModpackFileCreate"];
+            };
+        };
+        responses: {
+            /** @description Ready for the file */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModpackFile"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getModpackFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The server pack */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModpackFileInfo"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getModpackFileOffset: {
+        parameters: {
+            query?: never;
+            header: {
+                "Tus-Resumable": "1.0.0";
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current offset */
+            200: {
+                headers: {
+                    "Upload-Offset"?: number;
+                    "Upload-Length"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error without a body */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    uploadModpackFileChunk: {
+        parameters: {
+            query?: never;
+            header: {
+                "Tus-Resumable": "1.0.0";
+                "Upload-Offset": number;
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/offset+octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Chunk stored */
+            204: {
+                headers: {
+                    "Upload-Offset"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

@@ -1,10 +1,13 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { api, call, codeOf, messageOf, type Schema } from "@/api";
-import { Button, EmptyState, FieldRow, Filters, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, Text, TextField, Tile, TileGrid, Time } from "@/components";
+import { Button, EmptyState, FieldRow, FileField, Filters, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, Text, TextField, Tile, TileGrid, Time } from "@/components";
 import { compact } from "@/lib/format";
+import { hand } from "@/lib/handed";
 import { isRelease } from "@/lib/version";
 import { KeyDialog, sourceNames } from "../plugins/sources";
+import { curseforgePacks, packProblem } from "./choices";
 
 type Source = Schema["ModpackSource"];
 type Sort = Schema["PluginSort"];
@@ -41,7 +44,8 @@ export function ModpacksPage() {
 
   return (
     <Page title="Modpacks" parent={{ to: "/servers", label: "Servers" }} description="A modpack becomes a new server, with its mods and settings installed.">
-      <Section>
+      <FromSite />
+      <Section title="Search from here">
         <Stack>
           <Filters on={search.q !== "" || search.source !== "" || search.version !== ""}>
             <Form onSubmit={() => send(text.trim(), version.trim())}>
@@ -55,7 +59,7 @@ export function ModpacksPage() {
             </Form>
           </Filters>
           <Text tone="muted" size="small">
-            {`Packs for Fabric and Forge can run here. Those that only exist for NeoForge or Quilt are not listed.${quiet ? " CurseForge is not included, because it needs an API key. To add one, choose it as the source." : ""}`}
+            {`Packs for Fabric and Forge can run here. Those that only exist for NeoForge or Quilt are not listed.${quiet ? " CurseForge is not included, because searching it needs an API key." : ""}`}
           </Text>
           {unavailable.filter((u) => !(quiet && u.reason === "key_missing")).map((u) => (
             <Notice key={u.source} tone="warn" title={`${sourceNames[u.source]} is not included`} actions={u.reason.startsWith("key") && <Button small icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>
@@ -63,7 +67,7 @@ export function ModpacksPage() {
             </Notice>
           ))}
           {results.error && (needsKey
-            ? <EmptyState title="CurseForge needs an API key" actions={<Button kind="primary" icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>It is optional. Modrinth needs none, so choose that source to go on without a key.</EmptyState>
+            ? <EmptyState title="CurseForge needs an API key" actions={<Button kind="primary" icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>Only for searching it here. Without one, download a server pack as shown above, or choose Modrinth as the source.</EmptyState>
             : <Notice tone="bad">{messageOf(results.error)}</Notice>)}
           {results.isPending && <Loading label="Searching" />}
           {results.data && found.length === 0 && !results.hasNextPage && <EmptyState title="No modpack matches">Try a shorter name, or another version or source.</EmptyState>}
@@ -81,5 +85,28 @@ export function ModpacksPage() {
       </Section>
       {askKey && <KeyDialog rejected={rejected} onClose={() => setAskKey(false)} />}
     </Page>
+  );
+}
+
+/** The way without a key. The usual file of a pack only lists its mods, so it has to be the server pack. */
+function FromSite() {
+  const navigate = useNavigate();
+  const [problem, setProblem] = useState<string | null>(null);
+  return (
+    <Section title="From CurseForge, without a key" description="CurseForge opens in a new tab. Open a pack there, choose a version under Files, and download its server pack. Not every pack has one."
+      actions={<LinkButton to={curseforgePacks}>Browse CurseForge</LinkButton>}>
+      <Stack>
+        <FileField label="Server pack that you downloaded" accept=".zip" file={null} hint="A .zip file up to 2 GB, with the mods inside. Its scripts are not run"
+          onChange={(file) => {
+            if (!file) return;
+            const wrong = packProblem(file);
+            setProblem(wrong);
+            if (wrong) return;
+            hand([file]);
+            void navigate("/modpacks/upload");
+          }} />
+        {problem && <Notice tone="bad">{problem}</Notice>}
+      </Stack>
+    </Section>
   );
 }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"net/url"
 	"slices"
 	"strings"
@@ -20,6 +22,20 @@ var packs = []pack{
 	{"curseforge", "200001", "Sky Factory Mock", "Start with one tree on an island in the sky", "forge", "1.21.4", 700000},
 }
 
+// packFile is an uploaded server pack.
+type packFile struct {
+	name       string
+	have, size int64
+}
+
+func (m *mock) findPackFile(id string) *packFile {
+	f := m.packFiles[id]
+	if f == nil {
+		stop(404, "not_found", "The server pack is not here any more. Uploads are kept for 24 hours, so choose the file again")
+	}
+	return f
+}
+
 func (p pack) url() string { return "https://example.invalid/" + p.source + "/" + p.id }
 
 func (p pack) loader() string {
@@ -37,6 +53,9 @@ func (p pack) mods() []obj {
 		}
 		return o
 	}
+	if p.source == "upload" {
+		return []obj{mod("manual", "Creatures-1.0.0.jar", "Creatures", true, nil), mod("manual", "Useful-Library-1.0.0.jar", "Useful Library", true, nil)}
+	}
 	return []obj{
 		mod(p.source, "mod-creatures", "Creatures", true, nil),
 		mod(p.source, "mod-library", "Useful Library", true, nil),
@@ -46,6 +65,10 @@ func (p pack) mods() []obj {
 }
 
 func (m *mock) findPack(source, id any) pack {
+	if source == "upload" {
+		name := strings.TrimSuffix(id.(string), ".zip")
+		return pack{source: "upload", id: id.(string), name: name, software: "forge", minecraft: "1.21.4"}
+	}
 	m.usable(source.(string))
 	i := slices.IndexFunc(packs, func(p pack) bool { return p.source == source && p.id == id })
 	if i < 0 {
@@ -54,7 +77,11 @@ func (m *mock) findPack(source, id any) pack {
 	return packs[i]
 }
 
-func usablePack(version any) {
+func (m *mock) usablePack(source, version any) {
+	if source == "upload" {
+		m.findPackFile(version.(string))
+		return
+	}
 	if version == "neo" {
 		stop(409, "unsupported_software", "This version is made for NeoForge, which cannot run here. Packs for Fabric and Forge can")
 	}
@@ -89,6 +116,42 @@ func (m *mock) modpackHandlers(h map[string]handlerFunc) {
 		}
 		return obj{"items": items, "next_cursor": nil, "unavailable": unavailable}
 	}
+	h["createModpackFile"] = func(q *req) any {
+		id := newID()
+		m.packFiles[id] = &packFile{q.in["file_name"].(string), 0, int64(q.in["size_bytes"].(float64))}
+		return obj{"id": id, "upload_url": "/api/v1/modpack-files/" + id}
+	}
+	h["getModpackFileOffset"] = func(q *req) any {
+		f, head := m.findPackFile(q.id()), q.w.Header()
+		head.Set("Tus-Resumable", "1.0.0")
+		head.Set("Upload-Offset", fmt.Sprint(f.have))
+		head.Set("Upload-Length", fmt.Sprint(f.size))
+		return nil
+	}
+	h["uploadModpackFileChunk"] = func(q *req) any {
+		f := m.findPackFile(q.id())
+		if q.Header.Get("Upload-Offset") != fmt.Sprint(f.have) {
+			stop(409, "offset_mismatch", fmt.Sprintf("The upload is at %d", f.have))
+		}
+		n, _ := io.Copy(io.Discard, io.LimitReader(q.Body, f.size-f.have))
+		f.have += n
+		q.w.Header().Set("Tus-Resumable", "1.0.0")
+		q.w.Header().Set("Upload-Offset", fmt.Sprint(f.have))
+		return nil
+	}
+	// The name of the file says what is in it.
+	h["getModpackFile"] = func(q *req) any {
+		f := m.findPackFile(q.id())
+		switch {
+		case f.have < f.size:
+			stop(404, "not_found", "The upload is not complete")
+		case strings.Contains(f.name, "client"):
+			stop(409, "unsupported_software", "This is the file for players. It only lists its mods, but has none inside. On the page of the pack on CurseForge, open the same version and download its server pack")
+		case strings.Contains(f.name, "unknown"):
+			return obj{"complete": false, "software": "forge", "minecraft_version": nil, "loader_version": nil}
+		}
+		return obj{"complete": true, "software": "forge", "minecraft_version": "1.21.4", "loader_version": "54.1.0"}
+	}
 	h["listModpackVersions"] = func(q *req) any {
 		p, items := m.findPack(q.URL.Query().Get("source"), q.URL.Query().Get("project_id")), []obj{}
 		loader := map[string]string{"fabric": "Fabric", "forge": "Forge"}[p.software]
@@ -104,13 +167,17 @@ func (m *mock) modpackHandlers(h map[string]handlerFunc) {
 	h["getModpackContents"] = func(q *req) any {
 		version := q.URL.Query().Get("version_id")
 		p := m.findPack(q.URL.Query().Get("source"), q.URL.Query().Get("project_id"))
-		usablePack(version)
-		return obj{"source": p.source, "project_id": p.id, "version_id": version, "name": p.name, "version_name": version, "url": p.url(), "software": p.software,
+		m.usablePack(p.source, version)
+		url, name := any(p.url()), version
+		if p.source == "upload" {
+			url, name = nil, ""
+		}
+		return obj{"source": p.source, "project_id": p.id, "version_id": version, "name": p.name, "version_name": name, "url": url, "software": p.software,
 			"minecraft_version": p.minecraft, "loader_version": p.loader(), "image": "docker.io/itzg/minecraft-server:java21", "new_image": false, "memory_mb": 6144, "disk_mb": 2300, "mods": p.mods()}
 	}
 	h["deployModpack"] = func(q *req) any {
 		p := m.findPack(q.in["source"], q.in["project_id"])
-		usablePack(q.in["version_id"])
+		m.usablePack(p.source, q.in["version_id"])
 		named := func(list, key string, mod obj) (found obj) {
 			all, _ := q.in[list].([]any)
 			for _, x := range all {
@@ -150,6 +217,9 @@ func (m *mock) modpackHandlers(h map[string]handlerFunc) {
 		vol, job := out["instance"].(obj)["volume_id"].(string), out["job"].(obj)
 		m.plugins[vol] = mods
 		m.modpacks[vol] = obj{"source": p.source, "project_id": p.id, "version_id": q.in["version_id"], "name": p.name, "version_name": q.in["version_id"], "url": p.url(), "loader_version": p.loader()}
+		if p.source == "upload" {
+			m.modpacks[vol]["version_name"], m.modpacks[vol]["url"] = nil, nil
+		}
 		job["steps"] = slices.Insert(job["steps"].([]obj), 0, obj{"name": "get_files", "state": "pending", "message": nil})
 		job["steps"] = slices.Insert(job["steps"].([]obj), 3, obj{"name": "unpack", "state": "pending", "message": nil})
 		return out

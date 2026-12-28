@@ -124,12 +124,18 @@ func (s *Service) listModpackVersions(q *httpapi.Request) (any, error) {
 
 func (s *Service) getModpackContents(q *httpapi.Request) (any, error) {
 	ctx, source := q.Context(), *q.Query("source")
-	p, err := s.readPack(ctx, source, *q.Query("project_id"), *q.Query("version_id"))
+	text := func(name string) string {
+		if v := q.Query(name); v != nil {
+			return *v
+		}
+		return ""
+	}
+	p, err := s.readPack(ctx, source, text("project_id"), text("version_id"), packTarget{text("software"), text("minecraft_version"), text("loader_version")})
 	if err != nil {
 		return nil, err
 	}
 	defer p.drop()
-	image, approved, err := s.Servers.ImageFor(ctx, s.Pool, p.software, p.minecraft)
+	image, approved, err := s.Servers.ImageFor(ctx, s.Pool, p.Software, p.Minecraft)
 	if err != nil {
 		return nil, err
 	}
@@ -145,8 +151,8 @@ func (s *Service) getModpackContents(q *httpapi.Request) (any, error) {
 		}
 		mods = append(mods, o)
 	}
-	return obj{"source": source, "project_id": p.project.ID, "version_id": p.release.ID, "name": p.project.Name, "version_name": p.release.Name, "url": p.project.URL,
-		"software": p.software, "minecraft_version": p.minecraft, "loader_version": p.loader, "image": image, "new_image": !approved,
+	return obj{"source": source, "project_id": p.project.ID, "version_id": p.release.ID, "name": p.project.Name, "version_name": p.release.Name, "url": null(p.project.URL),
+		"software": p.Software, "minecraft_version": p.Minecraft, "loader_version": p.Loader, "image": image, "new_image": !approved,
 		"memory_mb": p.memoryMB(), "disk_mb": p.diskMB(), "mods": mods}, nil
 }
 
@@ -162,6 +168,7 @@ func (m modRef) ref() string { return ref(m.Source, m.ProjectID) }
 type choices struct {
 	Mods    []string          `json:"mods"`              // refs of what the server gets
 	Uploads map[string]string `json:"uploads,omitempty"` // SHA-256 of the file for a mod, by its ref
+	Target  packTarget        `json:"target,omitzero"`   // of a server pack
 }
 
 func (s *Service) deployModpack(q *httpapi.Request) (any, error) {
@@ -170,6 +177,9 @@ func (s *Service) deployModpack(q *httpapi.Request) (any, error) {
 		Source    string   `json:"source"`
 		ProjectID string   `json:"project_id"`
 		VersionID string   `json:"version_id"`
+		Software  string   `json:"software"`
+		Minecraft string   `json:"minecraft_version"`
+		Loader    string   `json:"loader_version"`
 		LeaveOut  []modRef `json:"leave_out"`
 		Add       []modRef `json:"add"`
 		Uploads   []struct {
@@ -185,7 +195,7 @@ func (s *Service) deployModpack(q *httpapi.Request) (any, error) {
 		return nil, httpapi.Conflict("eula_not_accepted", "Accept the Minecraft EULA first")
 	}
 	ctx := q.Context()
-	p, err := s.readPack(ctx, in.Source, in.ProjectID, in.VersionID)
+	p, err := s.readPack(ctx, in.Source, in.ProjectID, in.VersionID, packTarget{in.Software, in.Minecraft, in.Loader})
 	if err != nil {
 		return nil, err
 	}
@@ -209,6 +219,9 @@ func (s *Service) deployModpack(q *httpapi.Request) (any, error) {
 		install[m.ref()] = true
 	}
 	c := choices{Mods: []string{}, Uploads: map[string]string{}}
+	if p.server {
+		c.Target = p.packTarget
+	}
 	files := map[string]string{}
 	for _, u := range in.Uploads {
 		files[u.Mod.ref()] = s.files.upload(u.SHA256, u.FileName)
@@ -240,11 +253,11 @@ func (s *Service) deployModpack(q *httpapi.Request) (any, error) {
 		return nil, e
 	}
 
-	in.Pack, in.Software, in.Version, in.DiskMB = p.project.Name, p.software, p.minecraft, p.diskMB()
+	in.Pack, in.ModpackInstance.Software, in.Version, in.DiskMB = p.project.Name, p.Software, p.Minecraft, p.diskMB()
 	if in.Source == "curseforge" {
 		in.Pack = "CurseForge modpack " + in.ProjectID // see item
 	}
-	if in.Image, _, err = s.Servers.ImageFor(ctx, s.Pool, p.software, p.minecraft); err != nil {
+	if in.Image, _, err = s.Servers.ImageFor(ctx, s.Pool, p.Software, p.Minecraft); err != nil {
 		return nil, err
 	}
 	if in.MemoryMB == nil {
@@ -272,7 +285,7 @@ func (s *Service) deployModpack(q *httpapi.Request) (any, error) {
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO volume_modpacks (volume_id, source, project_id, version_id, project_name, version_name, project_url, loader_version, choices, installed_by)
 			SELECT volume_id, $2, $3, $4, $5, $6, $7, $8, $9, $10 FROM instances WHERE id = $1`,
-			out.InstanceID(), in.Source, in.ProjectID, in.VersionID, name, version, page, p.loader, c, q.User.ID); err != nil {
+			out.InstanceID(), in.Source, in.ProjectID, in.VersionID, name, version, page, p.Loader, c, q.User.ID); err != nil {
 			return err
 		}
 		e := audit.By(q, audit.Accepted).On("instance", out.InstanceID(), in.Name)

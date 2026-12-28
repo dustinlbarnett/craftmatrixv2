@@ -280,7 +280,7 @@ func (s *Service) spec(ctx context.Context, q db.Querier, id string, revision in
 	var hostID string
 	var proxy, proxyHost *string
 	err := q.QueryRow(ctx, `SELECT i.name, i.kind, i.software, i.minecraft_version, i.image_reference, r.memory_mb, r.cpu_limit::float8, r.stop_timeout_seconds,
-			r.settings, v.engine_name, p.bind, p.host_port, i.host_id, x.id, x.host_id, (SELECT loader_version FROM volume_modpacks WHERE volume_id = v.id)
+			r.settings, v.engine_name, p.bind, p.host_port, i.host_id, x.id, x.host_id, (SELECT nullif(loader_version, '') FROM volume_modpacks WHERE volume_id = v.id)
 		FROM instances i
 		JOIN volumes v ON v.id = i.volume_id
 		JOIN instance_ports p ON p.instance_id = i.id AND p.purpose = 'game' AND p.protocol = 'tcp'

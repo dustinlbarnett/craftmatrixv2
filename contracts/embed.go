@@ -55,3 +55,6 @@ var SchemaBedrockPlayers string
 
 //go:embed db/0015_lobbies.sql
 var SchemaLobbies string
+
+//go:embed db/0016_server_packs.sql
+var SchemaServerPacks string
