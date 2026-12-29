@@ -5,6 +5,7 @@ import { restoreTargets } from "./backups/targets";
 import { fileProblem, firstFile, namesOf, needBeta, versionLabel as addonLabel } from "./addons/addons";
 import { badGamertags, badNames, emptyPlan, gamertags, nameProblem, ownTemplate, playerNames, toRequest, withAccess, withTemplate } from "./deploy/plan";
 import { narrowed, serversFor } from "./browse/sections";
+import { addonRows, pluginRows, resourcePackRows } from "./customizations/rows";
 import { openFailure } from "./jobs/failures";
 import { consoleLines } from "./logs/lines";
 import { firstVersion, isOn, modsRequest, needsFile, noChoices, packProblem, versionLabel, type Mod } from "./modpacks/choices";
@@ -297,5 +298,31 @@ describe("a long list of servers", () => {
     expect(names("paper", "")).toHaveLength(3);
     expect(names("", "problem")).toEqual(["event"]);
     expect(names("lobby", "stopped")).toEqual([]);
+  });
+});
+
+describe("customizations of a server", () => {
+  const plugin = (id: string, more: object = {}) => ({ source: "modrinth", project_id: id, name: id, url: null, version_id: "1", version_name: "1.0", enabled: true, update: null, ...more }) as Schema["InstalledPlugin"];
+  test("plugins are shown as the next restart leaves them, with those that go", () => {
+    const items = [plugin("same", { update: { version_id: "2", version_name: "2.0" } }), plugin("newer"), plugin("off"), plugin("gone", { update: { version_id: "2", version_name: "2.0" } })];
+    const next = [items[0]!, plugin("newer", { version_id: "2", version_name: "2.0" }), plugin("off", { enabled: false }), plugin("fresh")];
+    const rows = pluginRows({ items, staged: { state: "staged", error: null, items: next } });
+    expect(rows.map((r) => [r.name, r.next, r.update])).toEqual([["same", null, "2.0"], ["newer", "changed", null], ["off", "changed", null], ["fresh", "added", null], ["gone", "removed", null]]);
+    expect(pluginRows({ items, staged: { state: "failed", error: null, items: next } }).map((r) => r.next)).toEqual([null, null, null, null]);
+  });
+  test("a waiting resource pack comes before the one that it replaces", () => {
+    const pack = (name: string) => ({ name, address: name, url: null, version_id: null, version_name: null, update: null }) as Schema["ResourcePack"];
+    const rows = (active: string | null, next?: string | null) => resourcePackRows({ active: active ? pack(active) : null, waiting: next === undefined ? null : { state: "pending", error: null, pack: next ? pack(next) : null } }).map((r) => [r.name, r.next]);
+    expect(rows(null)).toEqual([]);
+    expect(rows("a")).toEqual([["a", null]]);
+    expect(rows("a", "a")).toEqual([["a", "changed"]]);
+    expect(rows("a", "b")).toEqual([["b", "added"], ["a", "removed"]]);
+    expect(rows("a", null)).toEqual([["a", "removed"]]);
+  });
+  test("a Bedrock file with one type of pack is listed as that type", () => {
+    const addon = (name: string, ...types: string[]) => ({ id: name, name, version: "1", enabled: true, missing_packs: name === "both" ? 1 : 0, packs: types.map((type) => ({ type })) }) as Schema["Addon"];
+    const items = [addon("both", "behavior", "resource"), addon("rules", "behavior"), addon("looks", "resource", "resource")];
+    expect((["addon", "behavior", "resource"] as const).map((k) => addonRows({ items }, k).map((r) => r.name))).toEqual([["both"], ["rules"], ["looks"]]);
+    expect(addonRows({ items }, "addon")[0]!.problem).toBe("Needs 1 more pack");
   });
 });

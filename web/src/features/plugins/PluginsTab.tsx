@@ -4,6 +4,7 @@ import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import { Button, ConfirmDialog, DataTable, EmptyState, EntryList, FileField, Form, FormActions, IconButton, LinkButton, Notice, Section, Stack, Status, SwitchField, Tag, Text, TextLink } from "@/components";
 import { count } from "@/lib/format";
+import { KindSwitch } from "../customizations/KindSwitch";
 import { QueryView } from "../QueryView";
 import { can, StopDialog } from "../servers/ServerActions";
 import { useServer } from "../servers/ServerPage";
@@ -26,7 +27,7 @@ export function PluginsTab() {
   const server = useServer();
   const admin = useMay("admin");
   const query = useQuery(queries.plugins(server.id));
-  return (
+  const content = (
     <QueryView query={query}>
       {(data) => (
         <Stack gap="loose">
@@ -42,6 +43,7 @@ export function PluginsTab() {
       )}
     </QueryView>
   );
+  return server.kind === "proxy" ? content : <Stack gap="loose"><KindSwitch view="plugins" />{content}</Stack>;
 }
 
 function Pack({ pack }: { pack: NonNullable<Schema["InstancePlugins"]["modpack"]> }) {

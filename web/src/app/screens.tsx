@@ -69,6 +69,7 @@ export const screens: Screen[] = [
         <Route path="proxy" element={later(() => import("@/features/proxies/ProxyTab"), "ProxyTab")} />
         <Route path="performance" element={later(() => import("@/features/servers/PerformanceTab"), "PerformanceTab")} />
         <Route path="logs" element={later(() => import("@/features/servers/LogsTab"), "LogsTab")} />
+        <Route path="customizations" element={later(() => import("@/features/customizations/CustomizationsTab"), "CustomizationsTab")} />
         <Route path="plugins" element={later(() => import("@/features/plugins/PluginsTab"), "PluginsTab")} />
         <Route path="portals" element={later(() => import("@/features/lobby/PortalsTab"), "PortalsTab")} />
         <Route path="addons" element={later(() => import("@/features/addons/AddonsTab"), "AddonsTab")} />
