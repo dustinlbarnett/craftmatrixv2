@@ -544,13 +544,25 @@ func TestFileManager(t *testing.T) {
 	f.Must(t, "POST", files, change(obj{"action": "delete", "path": "x"}))
 	f.Fails(t, "not_found", "GET", files+"?path=x", nil)
 
+	// The download of everything is a .zip file, which can be unpacked again.
+	send(204, "path=All.mcworld", body)
+	unzip := func(from, to string) obj { return obj{"path": from, "to": to} }
+	f.Must(t, "POST", files+"/unzip", unzip("All.mcworld", "worlds/All"))
+	equal(t, "unzipped", strings.Contains(names("worlds/All"), "bukkit.yml:file:full"), true)
+	f.Fails(t, "name_taken", "POST", files+"/unzip", unzip("All.mcworld", "worlds/All"))
+	f.Fails(t, "archive_invalid", "POST", files+"/unzip", unzip("bukkit.yml", "y"))
+	f.Fails(t, "not_found", "POST", files+"/unzip", unzip("none.zip", "y"))
+	f.Fails(t, "file_not_allowed", "POST", files+"/unzip", unzip("All.mcworld", "../y"))
+	equal(t, "unzip audit", f.sql(t, `SELECT string_agg(outcome || ' ' || (details ->> 'to'), ', ' ORDER BY id) FROM audit_events WHERE action = 'unzipFile'`),
+		"succeeded worlds/All, failed worlds/All, failed y, failed y")
+
 	text := "/instances/" + id + "/config-files/content?path=plugins/Demo/scripts/hello.sk"
 	old := f.Must(t, "GET", text, nil)
 	now := f.Must(t, "PUT", text, obj{"based_on": old["sha256"], "content": "changed", "when": "now"})
 	equal(t, "saved at once", fmt.Sprint(now["version"], f.Must(t, "GET", text, nil)["content"]), "currentchanged")
 
 	equal(t, "audit", f.sql(t, `SELECT string_agg(action || ' ' || outcome, ', ' ORDER BY id) FROM audit_events WHERE action IN ('uploadFile', 'changeFiles')`),
-		"uploadFile succeeded, uploadFile succeeded, uploadFile succeeded, changeFiles succeeded, changeFiles failed, changeFiles succeeded")
+		"uploadFile succeeded, uploadFile succeeded, uploadFile succeeded, changeFiles succeeded, changeFiles failed, changeFiles succeeded, uploadFile succeeded")
 	equal(t, "audit details", f.sql(t, `SELECT details #>> '{changes,1,to}' FROM audit_events WHERE action = 'changeFiles' ORDER BY id LIMIT 1`), "x/old")
 	agent.Stop()
 	f.waitHost(t, host, "offline")

@@ -139,6 +139,7 @@ func (m *mock) handler() (http.Handler, error) {
 	mux.HandleFunc("DELETE /v1/instances/{id}/config-files/content", lock(m.forInstance(discardFile)))
 	mux.HandleFunc("GET /v1/instances/{id}/files", lock(m.forInstance(listFolder)))
 	mux.HandleFunc("POST /v1/instances/{id}/files", lock(m.forInstance(changeFiles)))
+	mux.HandleFunc("POST /v1/instances/{id}/files/unzip", lock(m.forInstance(unzipFile)))
 	mux.HandleFunc("GET /v1/instances/{id}/files/content", lock(m.forInstance(downloadFile)))
 	mux.HandleFunc("PUT /v1/instances/{id}/files/content", lock(m.forInstance(uploadFile)))
 	mux.HandleFunc("GET /v1/instances/{id}/addons", lock(m.addons(nil)))
@@ -883,7 +884,7 @@ func discardFile(i *instance, w http.ResponseWriter, r *http.Request) {
 }
 
 func refuse(w http.ResponseWriter, p mocklog.Problem) bool {
-	status := map[mocklog.Problem]int{"not_found": 404, "file_exists": 409, "file_not_allowed": 403}[p]
+	status := map[mocklog.Problem]int{"not_found": 404, "file_exists": 409, "file_not_allowed": 403, "archive_invalid": 409}[p]
 	if status != 0 {
 		fail(w, status, string(p), "Refused: "+string(p))
 	}
@@ -898,6 +899,13 @@ func listFolder(i *instance, w http.ResponseWriter, r *http.Request) {
 
 func changeFiles(i *instance, w http.ResponseWriter, r *http.Request) {
 	if !refuse(w, i.Files.Change(body(r)["changes"].([]any))) {
+		w.WriteHeader(204)
+	}
+}
+
+func unzipFile(i *instance, w http.ResponseWriter, r *http.Request) {
+	in := body(r)
+	if !refuse(w, i.Files.Unzip(in["path"].(string), in["to"].(string))) {
 		w.WriteHeader(204)
 	}
 }

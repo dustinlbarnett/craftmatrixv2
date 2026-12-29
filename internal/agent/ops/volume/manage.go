@@ -10,7 +10,8 @@ import (
 	"time"
 )
 
-// Incoming starts the name of a file that is still being sent. It lies in the
+// Incoming starts the name of a file that is still being sent, or of a folder
+// that is still being unzipped. It lies in the
 // top folder of the volume.
 const Incoming = ".craftmatrix-upload-"
 
@@ -148,15 +149,15 @@ func changeOne(root *os.Root, c Change) error {
 	return fmt.Errorf("unknown change %q", c.Action)
 }
 
-// place moves a file that was sent to its name. Without a name, it only
-// deletes that file.
+// place moves a file that was sent, or a folder that was unzipped, to its name.
+// Without a name, it only deletes that.
 func place(root *os.Root, in Request) (err error) {
 	if !Clean(in.From) || !strings.HasPrefix(in.From, Incoming) || strings.Contains(in.From, "/") {
 		return refuse("missing", "%q is not a file that was sent", in.From)
 	}
 	defer func() {
 		if err != nil || len(in.Paths) == 0 {
-			_ = root.Remove(in.From)
+			_ = root.RemoveAll(in.From)
 		}
 	}()
 	forgotten(root)
@@ -164,6 +165,14 @@ func place(root *os.Root, in Request) (err error) {
 		return nil
 	}
 	p := in.Paths[0]
+	if info, err := root.Lstat(in.From); err != nil {
+		return err
+	} else if info.IsDir() {
+		if err := free(root, p); err != nil {
+			return err
+		}
+		return root.Rename(in.From, p)
+	}
 	old, problem, err := look(root, p)
 	switch {
 	case err != nil:
@@ -193,7 +202,7 @@ func forgotten(root *os.Root) {
 	entries, _ := fs.ReadDir(root.FS(), ".")
 	for _, e := range entries {
 		if info, err := e.Info(); err == nil && strings.HasPrefix(e.Name(), Incoming) && time.Since(info.ModTime()) > 48*time.Hour {
-			_ = root.Remove(e.Name())
+			_ = root.RemoveAll(e.Name())
 		}
 	}
 }

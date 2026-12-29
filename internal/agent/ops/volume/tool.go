@@ -35,7 +35,7 @@ const (
 
 // Request is one job for the tool. Paths are relative to the volume.
 type Request struct {
-	// read, texts, jars, apply, size, list, stat, change, place, archive, unpack, swap, unswap, clean,
+	// read, texts, jars, apply, size, list, stat, change, place, unzip, archive, unpack, swap, unswap, clean,
 	// packs, experiments or own
 	Op     string   `json:"op"`
 	Paths  []string `json:"paths,omitempty"` // for `swap`, the only folders that are replaced
@@ -57,6 +57,8 @@ type Request struct {
 	// From, over one that exists.
 	From    string `json:"from,omitempty"`
 	Replace bool   `json:"replace,omitempty"`
+	// Keep is how much of the disk `unzip` leaves free.
+	Keep int64 `json:"keep,omitempty"`
 }
 
 // Only lists the files of a folder that belong in a backup, with the size up
@@ -104,7 +106,7 @@ type Response struct {
 
 // Refusal is a request that the files in the volume do not allow.
 type Refusal struct {
-	Code    string // missing, link or exists
+	Code    string // missing, link, exists, invalid or full
 	Message string
 }
 
@@ -128,7 +130,7 @@ func Tool() error {
 	if err := json.Unmarshal(b, &in); err != nil {
 		return err
 	}
-	if in.File != "" {
+	if in.File != "" || in.Op == "unzip" {
 		// Leave the processor to the servers. This covers all threads.
 		_ = syscall.Setpriority(syscall.PRIO_PGRP, 0, 10)
 	}
@@ -203,6 +205,8 @@ func Perform(dir, job string, in Request) (out Response, err error) {
 		out.Done, err = change(root, in.Changes)
 	case "place":
 		err = place(root, in)
+	case "unzip":
+		err = unzip(root, in)
 	case "archive":
 		out.Bytes, err = archive(root, in.File, in.Only)
 	case "unpack":

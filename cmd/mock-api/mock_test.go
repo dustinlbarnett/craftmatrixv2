@@ -381,9 +381,10 @@ func TestEveryOperation(t *testing.T) {
 	}
 
 	// Files
+	content := "text"
 	send := func(method, path string, want int) string {
 		t.Helper()
-		req, _ := http.NewRequest(method, c.base+at+path, strings.NewReader("text"))
+		req, _ := http.NewRequest(method, c.base+at+path, strings.NewReader(content))
 		req.Header.Set("Content-Type", "application/octet-stream")
 		req.Header.Set("X-CSRF-Token", c.csrf)
 		res, err := c.http.Do(req)
@@ -405,10 +406,15 @@ func TestEveryOperation(t *testing.T) {
 	if got := send("GET", "/files/content?path=newer/a.txt", 200); got != "text" {
 		t.Fatal(got)
 	}
-	if got := send("GET", "/files/content", 200); !strings.HasPrefix(got, "PK") {
-		t.Fatal(got)
+	if content = send("GET", "/files/content", 200); !strings.HasPrefix(content, "PK") {
+		t.Fatal(content)
 	}
+	send("PUT", "/files/content?path=newer/all.zip", 204)
+	c.call("POST", at+"/files/unzip", obj{"path": "newer/all.zip", "to": "newer/all"}, 204)
+	c.call("GET", at+"/files?path=newer/all/plugins", nil, 200)
 	send("GET", "/files/content?path=forwarding.secret", 403)
+	c.call("POST", at+"/files/unzip", obj{"path": "newer/a.txt", "to": "x"}, 409)
+	c.call("POST", at+"/files/unzip", obj{"path": "newer/none.zip", "to": "x"}, 404)
 	c.call("POST", at+"/files", obj{"changes": []obj{{"action": "delete", "path": "newer"}}}, 204)
 	c.call("GET", at+"/files?path=newer", nil, 404)
 

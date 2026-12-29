@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "@/api";
-import { contentUrl, folderOf, join, looksLikeText, nameOf, nameProblem, show, sorted, type Entry } from "./paths";
+import { contentUrl, folderOf, join, looksLikeArchive, looksLikeText, nameOf, nameProblem, show, sorted, type Entry } from "./paths";
 import { plan, startUploads } from "./uploads";
 
 const entry = (name: string, more: Partial<Entry> = {}): Entry => ({ name, type: "file", size_bytes: 10, modified_at: "2026-01-01T00:00:00Z", access: "full", managed_by: null, versions: [], ...more });
@@ -24,6 +24,11 @@ describe("paths", () => {
     expect(["a.yml", "a.SK", "README", "a.jar", "level.DAT"].map((n) => looksLikeText(entry(n)))).toEqual([true, true, true, false, false]);
     expect(looksLikeText(entry("big.log", { size_bytes: 1024 * 1024 + 1 }))).toBe(false);
     expect(looksLikeText(entry("folder", { type: "folder", size_bytes: null }))).toBe(false);
+  });
+  test("offer to unzip archives, also under Bedrock's names", () => {
+    expect(["a.zip", "Castle.MCWORLD", "a.mcpack", "a.mcaddon", "a.jar", "zip", "a.zip.txt"].map((n) => looksLikeArchive(entry(n)))).toEqual([true, true, true, true, false, false, false]);
+    expect(looksLikeArchive(entry("a.zip", { type: "folder" }))).toBe(false);
+    expect(looksLikeText(entry("a.mcworld"))).toBe(false);
   });
   test("refuse names that a disk cannot have", () => {
     expect(["a.yml", ".hidden", "with space", "ü"].map((n) => nameProblem(n))).toEqual([null, null, null, null]);

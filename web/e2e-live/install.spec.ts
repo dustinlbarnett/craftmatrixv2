@@ -229,6 +229,20 @@ test("uploads, edits, downloads and deletes files", async () => {
   const download = page.waitForEvent("download");
   await ui.menu("Actions for large.bin", "Download");
   expect(readFileSync(await (await download).path()).equals(large)).toBe(true);
+  await ui.link("All files").click();
+  const folder = page.waitForEvent("download");
+  await ui.menu("Actions for kits", "Download as .zip");
+  const archive = readFileSync(await (await folder).path());
+  await ui.link("kits").click();
+  const second = page.waitForEvent("filechooser");
+  await ui.menu("Upload", "Upload files");
+  await (await second).setFiles([{ name: "Copy.mcworld", mimeType: "application/octet-stream", buffer: archive }]);
+  await expect(ui.text("Uploaded 1 file")).toBeVisible();
+  await ui.menu("Actions for Copy.mcworld", "Unzip");
+  await ui.button("Unzip").click();
+  await ui.link("kits").last().click(); // Copy/kits, after the one in the path
+  await expect(ui.row(/large\.bin/)).toContainText("20 MB");
+  await ui.link("kits").first().click();
   await ui.link("start.yml").click();
   await ui.field("Text of kits/start.yml").fill("kit: 2");
   await ui.button("Save now").click();

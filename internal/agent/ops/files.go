@@ -133,6 +133,10 @@ func refusal(err error) error {
 		return core.Refusef(404, "not_found", "%s", r.Message)
 	case "exists":
 		return core.Refusef(409, "file_exists", "%s", r.Message)
+	case "invalid":
+		return core.Refusef(409, "archive_invalid", "%s", r.Message)
+	case "full":
+		return core.Refusef(507, "not_enough_disk", "%s", r.Message)
 	}
 	return notAllowed("%s", r.Message)
 }
@@ -369,6 +373,65 @@ func (o *Ops) uploadFile(r *http.Request, i Record) (any, error) {
 		return nil, refusal(err)
 	}
 	return nil, o.follow(i.ID, volume.Change{Action: "delete", Path: p})
+}
+
+// unzipFile unpacks an archive into a new folder. It works beside the files in
+// use, so that operations only have to wait while the folder gets its name.
+func (o *Ops) unzipFile(r *http.Request, i Record) (any, error) {
+	var in struct{ Path, To string }
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		return nil, core.Refusef(400, "invalid_request", "%v", err)
+	}
+	check := func() error {
+		allowed, err := o.rules(i)
+		if err != nil {
+			return err
+		}
+		if !volume.Clean(in.Path) {
+			return notAllowed("This is not a path inside the server's data")
+		}
+		if allowed.of(in.Path).access == accessNone {
+			return notAllowed("This file holds a secret and stays on the host")
+		}
+		if err := allowed.free(in.To); err != nil {
+			return err
+		}
+		for name := range allowed {
+			if strings.HasPrefix(name, in.To+"/") {
+				return notAllowed("%s is for files that are managed by the platform. Choose another name", in.To)
+			}
+		}
+		return nil
+	}
+	if err := check(); err != nil {
+		return nil, err
+	}
+	// Look first, so that nobody waits for a large archive only to be refused.
+	unlock, err := o.lockFiles(r.Context(), i)
+	if err != nil {
+		return nil, err
+	}
+	unlock()
+	// It goes on if the person leaves the page.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), changeTime)
+	defer cancel()
+	from, err := o.files.Unzip(ctx, i.volume(), in.Path, in.To, keepFree)
+	if ctx.Err() != nil {
+		return nil, core.Refusef(409, "archive_invalid", "Unzipping took longer than %d minutes, so it was stopped", int(changeTime.Minutes()))
+	} else if err != nil {
+		return nil, refusal(err)
+	}
+	if unlock, err = o.lockFiles(ctx, i); err != nil {
+		o.files.Discard(i.volume(), from)
+		return nil, err
+	}
+	defer unlock()
+	if err := check(); err != nil { // the platform may manage the name by now
+		o.files.Discard(i.volume(), from)
+		return nil, err
+	}
+	_, err = o.files.Do(ctx, i.volume(), volume.Request{Op: "place", From: from, Paths: []string{in.To}}, nil)
+	return nil, refusal(err)
 }
 
 var errLength = core.Refusef(400, "invalid_request", "The file does not have the announced length")

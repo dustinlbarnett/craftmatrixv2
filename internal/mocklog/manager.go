@@ -3,6 +3,7 @@ package mocklog
 import (
 	"archive/zip"
 	"io"
+	"maps"
 	"net/http"
 	"path"
 	"slices"
@@ -11,7 +12,7 @@ import (
 )
 
 // Problem is why a mock refuses something in the file manager: not_found,
-// file_exists or file_not_allowed.
+// file_exists, file_not_allowed or archive_invalid.
 type Problem string
 
 // kind is what a path is: file, folder or nothing.
@@ -101,6 +102,42 @@ func (f Files) Change(changes []any) Problem {
 			}
 		}
 	}
+	return ""
+}
+
+// Unzip unpacks a .zip file into a new folder.
+func (f Files) Unzip(p, to string) Problem {
+	switch {
+	case !Readable(p) || !Allowed(to):
+		return "file_not_allowed"
+	case f.kind(p) != "file":
+		return "not_found"
+	case f.kind(to) != "":
+		return "file_exists"
+	}
+	text := f[p]["current"]
+	z, err := zip.NewReader(strings.NewReader(text), int64(len(text)))
+	if err != nil {
+		return "archive_invalid"
+	}
+	out := Files{to + "/": {"current": ""}}
+	for _, h := range z.File {
+		name := to + "/" + h.Name
+		if strings.HasSuffix(name, "/") {
+			out[name] = map[string]string{"current": ""}
+			continue
+		}
+		r, err := h.Open()
+		if err != nil || !Allowed(name) {
+			return "archive_invalid"
+		}
+		b, err := io.ReadAll(r)
+		if err != nil {
+			return "archive_invalid"
+		}
+		out[name] = map[string]string{"current": string(b)}
+	}
+	maps.Copy(f, out)
 	return ""
 }
 

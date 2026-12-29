@@ -290,12 +290,12 @@ func (b *budget) ReadAt(p []byte, off int64) (int, error) {
 	return b.f.ReadAt(p, off)
 }
 
-func openZip(f *os.File) (*zipSource, error) {
+func openZip(f *os.File, list int64) (*zipSource, error) {
 	st, err := f.Stat()
 	if err != nil {
 		return nil, err
 	}
-	b := &budget{f: f, left: maxDirectory}
+	b := &budget{f: f, left: list}
 	z, err := zip.NewReader(b, st.Size())
 	if err != nil {
 		return nil, damaged(err)

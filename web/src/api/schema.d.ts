@@ -1040,6 +1040,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/files/unzip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unpack a .zip file into a new folder, without a restart
+         * @description For every file in that format, such as .mcworld, .mcpack and .mcaddon. The
+         *     folder must not exist yet, so nothing is ever replaced: `name_taken` means
+         *     that something has the name already. It appears when everything is unpacked,
+         *     and nothing is left after a failure. An archive that only holds one folder
+         *     with its own name or the new one is unpacked without that folder.
+         *
+         *     Fails with `archive_invalid` if the archive is damaged, has a password, or
+         *     holds links or paths that lead out of the folder, and with
+         *     `insufficient_capacity` if less than 2 GB of the disk would stay free. The
+         *     answer can take up to 10 minutes. The host goes on without the caller.
+         */
+        post: operations["unzipFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instances/{id}/files/content": {
         parameters: {
             query?: never;
@@ -3211,6 +3242,11 @@ export interface components {
             path: components["schemas"]["FilePath"];
             /** @description The new path, only for `move` */
             to?: string;
+        };
+        FileUnzip: {
+            path: components["schemas"]["FilePath"];
+            /** @description The new folder, such as worlds/Castle */
+            to: string;
         };
         ConfigFileSave: {
             /** @description SHA-256 of the text the change is based on */
@@ -6517,6 +6553,31 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["FileChanges"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    unzipFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileUnzip"];
             };
         };
         responses: {
