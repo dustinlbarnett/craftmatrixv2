@@ -292,6 +292,9 @@ func (s *Service) spec(ctx context.Context, q db.Querier, id string, revision in
 	if err != nil {
 		return nil, err
 	}
+	if !x.Settings.lanVisible() {
+		x.Settings.LANVisible = nil // older agents do not know it
+	}
 	if x.Software == "bedrock" && x.Settings.PlayerAddress == nil {
 		x.Settings.PlayerAddress, err = playerAddress(ctx, q, hostID)
 		return &x, err

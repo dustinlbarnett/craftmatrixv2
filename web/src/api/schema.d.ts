@@ -3034,6 +3034,8 @@ export interface components {
             view_distance?: number;
             /** @description Only for a Bedrock server: the IP address that players reach the host at. Without it, the one that the host uses itself */
             player_address?: string;
+            /** @description Only for a Bedrock server: games in the network of the host list the server by themselves. Consoles need that, because they have no field for an address */
+            lan_visible?: boolean;
             /** @description Any other server.properties entry of a server */
             properties?: {
                 [key: string]: string;

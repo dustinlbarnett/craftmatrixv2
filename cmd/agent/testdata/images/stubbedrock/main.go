@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -23,6 +24,20 @@ func say(format string, a ...any) {
 
 // level is a level.dat without anything in it.
 var level = []byte{10, 0, 0, 0, 4, 0, 0, 0, 10, 0, 0, 0}
+
+// lan answers games in the local network, but not in their real language.
+func lan(name string) {
+	c, err := net.ListenPacket("udp", ":7551")
+	if err != nil {
+		panic(err)
+	}
+	b := make([]byte, 100)
+	for {
+		if _, from, err := c.ReadFrom(b); err == nil {
+			c.WriteTo([]byte(name), from)
+		}
+	}
+}
 
 func main() {
 	signal.Ignore(syscall.SIGTERM)
@@ -70,6 +85,9 @@ func main() {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"name": set["server-name"], "protocol": 1, "version": "1.26.71", "level": set["level-name"], "players": 0, "maxPlayers": most, "gameType": 0})
 	}))
+	if set["enable-lan-visibility"] == "true" {
+		go lan(set["server-name"])
+	}
 	say("Server started.")
 	say("Player connected: Steve, xuid: 2535400000000001, pfid: 1")
 

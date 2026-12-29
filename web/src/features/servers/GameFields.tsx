@@ -39,6 +39,8 @@ export function GameFields({ value, onChange, kind, bedrock = false, deployed }:
           {!bedrock && <CheckboxField label="Hardcore" hint="Players who die can only watch" checked={value.hardcore ?? false} onChange={(hardcore) => set({ hardcore })} />}
           {bedrock && <TextField label="Address for players" value={value.player_address ?? ""} onChange={(player_address) => set({ player_address: player_address.trim() })} maxLength={45} placeholder="203.0.113.7" mono optional
             hint="The IP address that players reach the host at. For players from the internet, it is the public address of your network. If it is empty, only players in the same network may get in" />}
+          {bedrock && <CheckboxField label="Show on the local network" checked={value.lan_visible ?? false} onChange={(on) => set({ lan_visible: on || undefined })}
+            hint="Xbox, PlayStation and Switch in the same network as the host then list the server by themselves. They cannot add one by its address" />}
           <Properties value={value.properties ?? {}} onChange={(properties) => set({ properties })} deployed={deployed ?? false} bedrock={bedrock} />
         </>
       )}

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"craftmatrix/internal/agent/core"
@@ -64,6 +65,7 @@ type Ops struct {
 	// recovering holds the instances that Recover has not looked at yet.
 	recovering sync.Map
 	begin      time.Time
+	lanOpen    atomic.Bool // ShowOnLAN has its port
 	info       struct {
 		sync.Mutex
 		engine.Info
@@ -573,6 +575,11 @@ func (o *Ops) portFree(s Spec, own *Spec, address string) error {
 			} else if err != nil {
 				return core.Failf("port_unavailable", "Port %d cannot be used on this host: %v", p.Host, err)
 			}
+		}
+	}
+	if s.lan() && !o.lanOpen.Load() {
+		if err := listen("udp", net.JoinHostPort("", strconv.Itoa(lanPort))); err != nil && !o.lanOpen.Load() {
+			return core.Failf("port_unavailable", "Showing the server in the local network needs UDP port %d, which cannot be used on this host: %v", lanPort, err)
 		}
 	}
 	return nil

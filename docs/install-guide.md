@@ -38,6 +38,7 @@ These connections must be possible. Everything else can stay closed.
 | Game host | Game host | 51820 UDP | WireGuard, only if a proxy and its servers are on different hosts |
 | Players | Game host | 25565 TCP, or the port you choose | Playing |
 | Players | Game host | 19132 TCP and UDP, or the port you choose | Playing on a Bedrock server |
+| Consoles in the same network | Game host | 7551 UDP | [Finding a Bedrock server](#find-a-bedrock-server-from-a-console), if you want that. Never open it to the internet |
 | Bedrock players | Game host | 19132 TCP and UDP, or the port you choose | [Joining through a proxy](#let-bedrock-players-join), if you want that |
 | Control plane | The internet | 443 TCP | Sending [alerts](#get-alerts), if you turn them on |
 | Both | The internet | 443 TCP | Downloading images, Minecraft, plugins and packages |
@@ -276,6 +277,16 @@ Some add-ons need the experiment **Beta APIs**. The page says so, and turns it o
 
 A Bedrock server has a whitelist and operators but no bans, and it cannot be behind a Velocity proxy. Its hosts must reach `www.minecraft.net`, from where they download the server. The server also signs in to Minecraft's online services, and stops after a minute if it cannot reach them. An agent from before Bedrock servers has to be updated first, on the page of its host.
 
+### Find a Bedrock server from a console
+
+Xbox, PlayStation and Switch have no field for the address of a server. In the same network, they can list it by themselves: tick **Show on the local network** in the **Settings** of the server and restart it. The server then appears in the game among the LAN games. Several servers on one host can do this at the same time.
+
+- **The host must be in the same network as the console.** For a virtual machine, set the network adapter to **bridged**, not NAT, so that your router gives it an address of its own. Guest Wi-Fi, VLANs and client isolation keep the two apart.
+- **The game and the server need the same version.**
+- **Players still sign in with their Microsoft account**, and the whitelist applies as usual. The console may need its subscription for online play.
+- **A firewall on the host** has to let UDP port 7551 and the port of the server through. The installer and agent updates open 7551 in ufw and firewalld. For another firewall, do it yourself, but never forward 7551 at your router.
+- **The agent must be up to date.** The page of the host offers the update.
+
 ## A server from a CurseForge modpack
 
 Many authors offer a **server pack** next to their modpack, a `.zip` file with the mods inside. CraftMatrix makes a server from it, without a key or an account.
@@ -503,6 +514,7 @@ The last line keeps it after a restart.
 | A host is offline | On the host: `systemctl status craftmatrix-agent`. Behind a firewall, also `sudo journalctl -u craftmatrix-net`, and check UDP port 51821 at the control plane. Otherwise: From the control plane's machine, `nc -zv <host> 9443` shows whether the port is open. Servers keep running while the host is offline |
 | A server does not start | Open its last job in the console. It shows the step that failed and the last log lines |
 | Players cannot join | Open the port of the proxy, 25565 by default, at your router or hosting provider |
+| A console does not list a Bedrock server | See [Find a Bedrock server from a console](#find-a-bedrock-server-from-a-console) |
 | Only Bedrock players cannot join | Open their port, 19132 by default, for TCP and UDP. Check on the proxy's **Servers** page that the address is the public one of the host |
 
 ## What the installers change
@@ -535,6 +547,6 @@ CRAFTMATRIX_DATABASE_PASSWORD=
 | The services `craftmatrix-agent` and `craftmatrix-net`. The second has root rights. It handles the firewall rule and WireGuard, and installs updates of the agent that your control plane has signed | The files are in `/etc/systemd/system` |
 | Settings in `/etc/craftmatrix`, data in `/var/lib/craftmatrix`, the WireGuard key in `/var/lib/craftmatrix-net` | |
 | An nftables rule that blocks ports 25600 to 25699 from outside the private network | `sudo nft list table inet craftmatrix` shows it |
-| Open ports in ufw or firewalld, if one is active: 9443 TCP, with WireGuard 51820 UDP, and with Podman 25565 to 25599 and 25600 to 25699 TCP, and 19132 to 19199 TCP and UDP for Bedrock players | `ufw allow 9443/tcp` or `firewall-cmd --permanent --add-port=9443/tcp` |
+| Open ports in ufw or firewalld, if one is active: 9443 TCP, 7551 UDP, with WireGuard 51820 UDP, and with Podman 25565 to 25599 and 25600 to 25699 TCP, and 19132 to 19199 TCP and UDP for Bedrock players | `ufw allow 9443/tcp` or `firewall-cmd --permanent --add-port=9443/tcp` |
 
 The installer adds no firewall rules at your hosting provider or router. Open the ports there yourself.

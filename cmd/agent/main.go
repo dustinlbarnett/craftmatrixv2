@@ -213,6 +213,7 @@ func run(config string) error {
 			}
 			time.Sleep(3 * time.Second)
 		}
+		go backend.ShowOnLAN(ctx)
 		backend.Recover(ctx)
 		backend.Watch(ctx)
 	}()

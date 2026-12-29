@@ -343,7 +343,7 @@ func (i *installer) firewallName() string {
 
 func (i *installer) wantedPorts() []string {
 	_, port, _ := net.SplitHostPort(i.c.Listen)
-	ports := []string{port + "/tcp"}
+	ports := []string{port + "/tcp", "7551/udp"} // the second is for games that look for Bedrock servers in their network
 	if i.c.Network == core.NetworkWireGuard {
 		ports = append(ports, strconv.Itoa(netd.ListenPort)+"/udp")
 	}
