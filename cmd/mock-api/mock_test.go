@@ -934,6 +934,13 @@ func TestEveryOperation(t *testing.T) {
 	if l := c.call("GET", "/modpacks?q=cobble", nil, 200)["items"].([]any); len(l) != 1 {
 		t.Fatal(l)
 	}
+	if l := c.call("GET", "/modpacks?kind=server", nil, 200)["items"].([]any); len(l) != 2 {
+		t.Errorf("servers: %v", l)
+	}
+	if l := c.call("GET", "/projects?kind=mod", nil, 200)["items"].([]any); len(l) != 3 {
+		t.Errorf("mods: %v", l)
+	}
+	c.call("GET", "/projects?kind=mod&software=paper", nil, 400)
 	c.call("GET", "/modpacks/versions?source=modrinth&project_id=mockpack1", nil, 200)
 	c.call("GET", "/modpacks/contents?source=modrinth&project_id=mockpack1&version_id=neo", nil, 409)
 	c.call("GET", "/modpacks/contents?source=modrinth&project_id=mockpack1&version_id=2.0", nil, 200)

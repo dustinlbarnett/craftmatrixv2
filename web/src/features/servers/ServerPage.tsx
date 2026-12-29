@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Suspense } from "react";
+import { createContext, Suspense, useContext, type ReactNode } from "react";
 import { Outlet, useOutletContext, useParams } from "react-router";
 import { queries, type Schema } from "@/api";
 import { useMay } from "@/app/session";
@@ -12,8 +12,21 @@ import { ServerStatus } from "./ServerTable";
 
 type Instance = Schema["Instance"];
 
-/** The server that the open tab belongs to. */
-export const useServer = () => useOutletContext<Instance>();
+const Chosen = createContext<Instance | null>(null);
+
+/** Lets the parts of a server's page work elsewhere, for a server that was chosen there. */
+export function ForServer({ server, children }: { server: Instance; children: ReactNode }) {
+  return <Chosen value={server}>{children}</Chosen>;
+}
+
+/** The server that the open tab belongs to, or the chosen one. */
+export function useServer(): Instance {
+  const open = useOutletContext<Instance>();
+  return useContext(Chosen) ?? open;
+}
+
+/** Whether this is shown on the page of the server, where files can be uploaded. */
+export const useOnItsPage = () => useContext(Chosen) === null;
 
 export function ServerPage() {
   const { id = "" } = useParams();

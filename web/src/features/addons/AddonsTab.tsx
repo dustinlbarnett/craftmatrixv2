@@ -61,7 +61,7 @@ function Installed({ data }: { data: Schema["AddonList"] }) {
   const off = server.active_job_id !== null || turn.isPending || remove.isPending;
   return (
     <Section title="Add-ons on this server" flush description="The server loads changes when it restarts."
-      actions={admin && <LinkButton small icon="addon" to={`/addons?server=${server.id}`}>Browse add-ons</LinkButton>}>
+      actions={admin && <LinkButton small icon="addon" to={`/browse/addons?server=${server.id}`}>Browse add-ons</LinkButton>}>
       <DataTable label="Add-ons" rows={data.items} rowKey={(a) => a.id}
         empty={<EmptyState title="No add-ons yet">{admin && "Browse for one, or upload a file below."}</EmptyState>}
         columns={[

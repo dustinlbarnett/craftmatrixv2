@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
-import { Button, EntryList, FileField, Form, FormActions, IconButton, LinkButton, Loading, Notice, Page, Section, useToast } from "@/components";
+import { Button, EntryList, FileField, Form, FormActions, IconButton, LinkButton, Loading, Notice, Section, useToast } from "@/components";
 import { bytes } from "@/lib/format";
 import { receive } from "@/lib/handed";
 import { asFile } from "../packs/files";
@@ -11,19 +11,18 @@ import { ServerField } from "./AddonFields";
 import { curseforge, fileProblem, fresh, largest, mcpedl, newBedrock, onBedrock } from "./addons";
 
 /** Add-ons for the Bedrock server in `?server=` or for one that is chosen here. A file that is opened with the installed app comes here too. */
-export function AddonsPage() {
+export function Addons() {
   const [address] = useSearchParams();
   const serverId = address.get("server");
   const instances = useQuery(queries.instances());
   const servers = onBedrock(instances.data ?? []);
   const server = servers.find((s) => s.id === serverId);
   return (
-    <Page title="Add-ons" parent={server ? { to: `/servers/${server.id}/addons`, label: `Add-ons of ${server.name}` } : { to: "/servers", label: "Servers" }}
-      description={server ? `New blocks, creatures and more, for ${server.name}.` : "New blocks, creatures and more, for your Bedrock servers. Java servers use plugins and mods in their place."}>
+    <>
       {instances.isPending ? <Loading /> : <FromSite servers={servers} serverId={server?.id ?? null} />}
-      <CurseForgeSearch what="add-on" name="addons" to={(id) => `/addons/${id}${serverId ? `?server=${serverId}` : ""}`}
+      <CurseForgeSearch what="add-on" name="addons" to={(id) => `/browse/addons/${id}${serverId ? `?server=${serverId}` : ""}`}
         search={({ q, sort, cursor }) => call(api.GET("/addons", { params: { query: { q, sort, cursor } } }))} />
-    </Page>
+    </>
   );
 }
 

@@ -56,7 +56,10 @@ var hangarCategories = map[string]string{
 }
 
 func (h *hangar) search(ctx context.Context, t target, _ string, f query, offset int) ([]project, bool, error) {
-	q := url.Values{"query": {f.Text}, "platform": {h.platform(t)}, "limit": {strconv.Itoa(pageSize)}, "offset": {strconv.Itoa(offset)}}
+	q := url.Values{"query": {f.Text}, "limit": {strconv.Itoa(pageSize)}, "offset": {strconv.Itoa(offset)}}
+	if t.Software != anyPlugin {
+		q.Set("platform", h.platform(t))
+	}
 	if t.Version != "" {
 		q.Set("version", t.Version)
 	}

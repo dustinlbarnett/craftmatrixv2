@@ -43,7 +43,7 @@ export function DataPacks() {
   );
 }
 
-function AddDataPack({ project, onClose }: { project: Project; onClose: () => void }) {
+export function AddDataPack({ project, onClose }: { project: Project; onClose: () => void }) {
   const server = useServer();
   const { install } = useDataPacks();
   return (

@@ -291,7 +291,7 @@ Xbox, PlayStation and Switch have no field for the address of a server. In the s
 
 Many authors offer a **server pack** next to their modpack, a `.zip` file with the mods inside. CraftMatrix makes a server from it, without a key or an account.
 
-1. Open **Servers**, then **Browse modpacks**, and choose **Browse CurseForge**. The site opens in a new tab.
+1. Open **Browse**, then **Modpacks**, and choose **Browse CurseForge**. The site opens in a new tab.
 2. Open a pack there, choose a version under **Files**, and download its server pack. The normal download of a modpack does not work here, because it only lists the mods.
 3. Choose the file on the page **Modpacks**. CraftMatrix finds out which loader and which version of Minecraft it needs, and asks you if the file does not say.
 4. Go through the steps, and create the server. Players install the same version of the modpack in their CurseForge app.
@@ -309,7 +309,7 @@ Open **Bans and whitelist** to ban a player everywhere, or to let someone join e
 
 ## Add data packs and a resource pack
 
-Open a server and choose **Data and resource packs**. Browse Modrinth and CurseForge there, or upload a `.zip` file. Changes count from the next restart on.
+Open a server and choose **Data and resource packs**. Browse Modrinth and CurseForge there, or upload a `.zip` file. You can also open **Browse** in the menu and choose the server at the end, which works for plugins and mods too. Changes count from the next restart on.
 
 - **Data packs** change the game, and players need nothing for them. Turn one off to try the server without it. Some packs change the world for good, so back up first.
 - **The resource pack** changes how the game looks. Players are asked to download it when they join. A server offers one at a time, and you can require it.

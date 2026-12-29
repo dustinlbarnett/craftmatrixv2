@@ -333,6 +333,24 @@ func TestBrowse(t *testing.T) {
 	f.Fails(t, "invalid_request", "GET", at+"?sort=nonsense", nil)
 }
 
+func TestBrowseWithoutServer(t *testing.T) {
+	f := setup(t)
+	f.key(t)
+	found := func(query string) string {
+		t.Helper()
+		return names(f.Must(t, "GET", "/projects?"+query, nil)["items"])
+	}
+	check(t, "plugins", found("kind=plugin"), "ViaVersion WorldEdit LuckPerms ViaBackwards NoTools WorldGuard Elsewhere Rival")
+	check(t, "for a proxy", found("kind=plugin&software=velocity&source=hangar&minecraft_version="+mc), "ViaVersion ViaBackwards Elsewhere")
+	check(t, "one version", found("kind=plugin&q=worldg&minecraft_version="+mc), "WorldGuard")
+	check(t, "mods are not on Hangar", found("kind=mod&source=hangar"), "")
+	check(t, "data packs", found("kind=data_pack"), "Tree Feller Terralith")
+	check(t, "resource packs", found("kind=resource_pack"), "Faithful Fresh Animations")
+	for _, query := range []string{"", "kind=world", "kind=mod&software=paper", "kind=plugin&software=fabric", "kind=plugin&software=bedrock", "kind=data_pack&software=paper", "kind=mod&minecraft_version=new"} {
+		f.Fails(t, "invalid_request", "GET", "/projects?"+query, nil)
+	}
+}
+
 // left counts files that were not deleted. The directory of the pictures stays.
 func (f *fixture) left() (n int) {
 	all, _ := os.ReadDir(f.Dir)

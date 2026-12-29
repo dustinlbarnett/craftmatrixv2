@@ -1936,6 +1936,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search or browse the sources without choosing a server first
+         * @description Works like `searchPlugins`, with `installed` always false. To add a project,
+         *     choose a server and take a version from its `listPluginVersions`.
+         *
+         *     `software` narrows down plugins or mods, and is refused if it does not run
+         *     that kind. With a `minecraft_version`, plugins are those for Paper, because
+         *     a proxy has no version of the game.
+         */
+        get: operations["browseProjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instances/{id}/plugins/versions": {
         parameters: {
             query?: never;
@@ -1998,6 +2023,11 @@ export interface paths {
         /**
          * Search or browse Modrinth and CurseForge for modpacks for Fabric and Forge
          * @description Works like `searchPlugins`. Packs that only exist for other loaders are left out.
+         *
+         *     With `kind=server`, these are the servers that people list on Modrinth, each
+         *     with the modpack that it runs. `project_id` is then that of the pack, so
+         *     `deployModpack` makes a new server with the same mods. The rest is about the
+         *     server. CurseForge has none.
          */
         get: operations["searchModpacks"];
         put?: never;
@@ -4328,6 +4358,8 @@ export interface components {
         };
         /** @enum {string} */
         PackKind: "data_pack" | "resource_pack";
+        /** @enum {string} */
+        ProjectKind: "plugin" | "mod" | "data_pack" | "resource_pack";
         PackFileName: string;
         /** @description A name from `listDataPacks` */
         DataPackName: string;
@@ -7783,6 +7815,38 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    browseProjects: {
+        parameters: {
+            query: {
+                kind: components["schemas"]["ProjectKind"];
+                software?: components["schemas"]["Software"];
+                minecraft_version?: string;
+                q?: string;
+                source?: components["schemas"]["PluginSourceName"];
+                category?: components["schemas"]["PluginCategory"];
+                /** @description By default `relevance` with `q`, and `downloads` without */
+                sort?: components["schemas"]["PluginSort"];
+                /** @description next_cursor from the previous page */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projects */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginSearchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listPluginVersions: {
         parameters: {
             query: {
@@ -7848,6 +7912,8 @@ export interface operations {
     searchModpacks: {
         parameters: {
             query?: {
+                /** @description By default `modpack` */
+                kind?: "modpack" | "server";
                 q?: string;
                 source?: components["schemas"]["ModpackSource"];
                 minecraft_version?: string;

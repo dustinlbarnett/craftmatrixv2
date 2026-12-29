@@ -161,12 +161,8 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 		}
 		return out
 	}
-	h["searchPlugins"] = func(q *req) any {
-		inst, items := m.find("instances", q.id()), []obj{}
-		software, have := inst["software"].(string), installed(inst)
-		if kind := q.URL.Query().Get("content"); kind != "" {
-			software, have = kind, m.packsOf(inst, kind)
-		}
+	search := func(q *req, runs []string, have []obj) any {
+		items := []obj{}
 		query, only := strings.ToLower(q.URL.Query().Get("q")), q.URL.Query().Get("source")
 		category, sort := q.URL.Query().Get("category"), q.URL.Query().Get("sort")
 		if only != "" {
@@ -184,7 +180,7 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 				continue
 			}
 			if only != "" && only != p.source || src["enabled"] != true || keyMissing(src) ||
-				!slices.Contains(p.software, software) || !strings.Contains(strings.ToLower(p.name+" "+p.summary), query) {
+				!slices.ContainsFunc(p.software, func(s string) bool { return slices.Contains(runs, s) }) || !strings.Contains(strings.ToLower(p.name+" "+p.summary), query) {
 				continue
 			}
 			items = append(items, obj{"source": p.source, "project_id": p.id, "name": p.name, "summary": p.summary, "url": p.url(), "picture_url": p.picture(),
@@ -195,6 +191,28 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 			slices.SortStableFunc(items, func(a, b obj) int { return b["downloads"].(int) - a["downloads"].(int) })
 		}
 		return obj{"items": items, "next_cursor": nil, "unavailable": unavailable}
+	}
+	h["searchPlugins"] = func(q *req) any {
+		inst := m.find("instances", q.id())
+		if kind := q.URL.Query().Get("content"); kind != "" {
+			return search(q, []string{kind}, m.packsOf(inst, kind))
+		}
+		return search(q, []string{inst["software"].(string)}, installed(inst))
+	}
+	h["browseProjects"] = func(q *req) any {
+		v := q.URL.Query()
+		kind, only := v.Get("kind"), v.Get("software")
+		runs := map[string][]string{"plugin": {"paper", "velocity"}, "mod": {"fabric", "forge"}}[kind]
+		if only != "" {
+			if !slices.Contains(runs, only) {
+				stop(400, "invalid_request", "This software does not run what you are looking for")
+			}
+			return search(q, []string{only}, nil)
+		}
+		if runs == nil {
+			runs = []string{kind}
+		}
+		return search(q, runs, nil)
 	}
 	h["listPluginVersions"] = func(q *req) any {
 		inst, p := m.find("instances", q.id()), m.lookup(q.URL.Query().Get("source"), q.URL.Query().Get("project_id"))

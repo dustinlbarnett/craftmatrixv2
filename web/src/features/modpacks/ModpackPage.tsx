@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { api, call, codeOf, messageOf, queries, useAction, type Schema } from "@/api";
 import { Button, DataTable, EmptyState, FieldRow, FileField, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, SwitchField, Text, TextField, TextLink, WizardSteps } from "@/components";
 import { bytes, count } from "@/lib/format";
@@ -20,10 +20,16 @@ type Source = Schema["ModpackSource"];
 type FileInfo = Schema["ModpackFileInfo"];
 type Contents = Schema["ModpackContents"];
 const steps = ["Version", "Mods", "Access and host", "Settings", "Review"];
-const parent = { to: "/modpacks", label: "Modpacks" };
+
+/** The section of the page Browse that led here. */
+function useParent() {
+  const [address] = useSearchParams();
+  return address.get("from") === "servers" ? { to: "/browse/servers", label: "Servers to start from" } : { to: "/browse/modpacks", label: "Modpacks" };
+}
 
 /** Makes a new server from a modpack. */
 export function ModpackPage() {
+  const parent = useParent();
   const { source, id } = useParams() as { source: Source; id: string };
   const [asked, setAsked] = useState(true);
   const versions = useQuery({
@@ -41,7 +47,7 @@ export function ModpackPage() {
             <QueryView query={versions}>
               {(list) => (
                 <Section>
-                  <EmptyState title="No version of this pack can run here" actions={<LinkButton to="/modpacks" kind="primary">Other modpacks</LinkButton>}>
+                  <EmptyState title="No version of this pack can run here" actions={<LinkButton to={parent.to} kind="primary">Choose another</LinkButton>}>
                     {list.length === 0 ? "It has no files yet." : "Only packs for Fabric and Forge can, from Minecraft 1.13 for Fabric and 1.14 for Forge."}
                   </EmptyState>
                 </Section>
@@ -58,6 +64,7 @@ export function ModpackPage() {
 type From = { source: Source; id: string; versions: Schema["ModpackVersion"][] } | { source: "upload"; id: string; fileId: string; info: FileInfo };
 
 export function Wizard({ from }: { from: From }) {
+  const parent = useParent();
   const { source, id } = from;
   const file = from.source === "upload" ? from : null;
   const versions = from.source === "upload" ? [] : from.versions;
@@ -148,7 +155,7 @@ export function Wizard({ from }: { from: From }) {
           )}
           {notice}
           <FormActions>
-            {step > 0 ? <Button onClick={back}>Back</Button> : <LinkButton to="/modpacks">Cancel</LinkButton>}
+            {step > 0 ? <Button onClick={back}>Back</Button> : <LinkButton to={parent.to}>Cancel</LinkButton>}
             <Button submit kind="primary" busy={deploy.isPending}>{step === steps.length - 1 ? "Deploy" : "Continue"}</Button>
           </FormActions>
         </Form>

@@ -22,7 +22,7 @@ export function AddonPage() {
     gcTime: 0,
   });
   const code = codeOf(versions.error);
-  const back = `/addons${serverId ? `?server=${serverId}` : ""}`;
+  const back = `/browse/addons${serverId ? `?server=${serverId}` : ""}`;
   return (
     <Page title="Get an add-on" parent={{ to: back, label: "Add-ons" }} description="It goes into the world of a Bedrock server, and players get what they need when they join.">
       <QueryView query={versions}>

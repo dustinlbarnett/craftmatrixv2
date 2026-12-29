@@ -28,7 +28,7 @@ export function WorldPage() {
     gcTime: 0,
   });
   const code = codeOf(versions.error);
-  const back = `/worlds${serverId ? `?server=${serverId}` : ""}`;
+  const back = `/browse/worlds${serverId ? `?server=${serverId}` : ""}`;
   return (
     <Page title="Get a world" parent={{ to: back, label: "Worlds" }} description="It is downloaded to the host first. You decide what happens with it after that.">
       <QueryView query={versions}>

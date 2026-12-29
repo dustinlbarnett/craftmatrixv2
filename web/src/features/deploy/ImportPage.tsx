@@ -82,7 +82,7 @@ function Start({ server, onCreated }: { /** Gets the world, instead of a new ser
       )}
       <Section>
         <Form onSubmit={guard(() => create.mutate())}>
-          {server && content === "world" && <Notice actions={<LinkButton small icon="world" to={`/worlds?server=${server.id}`}>Browse worlds</LinkButton>}>Do you want a new one? CurseForge has adventure maps and finished worlds.</Notice>}
+          {server && content === "world" && <Notice actions={<LinkButton small icon="world" to={`/browse/worlds?server=${server.id}`}>Browse worlds</LinkButton>}>Do you want a new one? CurseForge has adventure maps and finished worlds.</Notice>}
           <ChoiceField label="What do you have?" value={content} onChange={setContent} options={(Object.keys(contents) as Content[]).filter((c) => !server || c !== "proxy").map((c) => ({ value: c, label: contents[c].label, description: server ? targeted[c] : contents[c].description }))} />
           <SelectField label="Host" value={hostId} onChange={(h) => { setHostId(h); setItem(""); }} placeholder="Choose a host" hint={server ? `${server.name} runs there` : "The files go straight to it, and the server runs there"} required disabled={server !== undefined}
             options={(hosts.data ?? []).map((h) => ({ value: h.id, label: h.status === "online" ? h.name : `${h.name} (not connected)`, disabled: h.status !== "online" }))} />
@@ -138,7 +138,7 @@ function Ended({ item, title, children }: { item: Import; title: string; childre
   const pack = item.state === "rejected" && item.content !== "proxy";
   return (
     <Section>
-      <EmptyState title={title} actions={<>{pack && <LinkButton to="/modpacks">Browse modpacks</LinkButton>}<Button kind="primary" onClick={() => cancel.mutate()}>Start again</Button></>}>
+      <EmptyState title={title} actions={<>{pack && <LinkButton to="/browse/modpacks">Browse modpacks</LinkButton>}<Button kind="primary" onClick={() => cancel.mutate()}>Start again</Button></>}>
         {children}{pack && " If this is the server pack of a modpack, add it under Browse modpacks."}
       </EmptyState>
     </Section>

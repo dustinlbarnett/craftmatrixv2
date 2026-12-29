@@ -125,6 +125,11 @@ func (x *standIn) pack(w http.ResponseWriter, r *http.Request, source string, pa
 		}
 		w.Write(b)
 		return true
+	case "modrinth v3": // v3/search, for servers
+		server := func(id, name, kind, pack string) obj {
+			return obj{"project_id": id, "name": name, "summary": "Join us", "downloads": 5, "date_modified": day(""), "minecraft_java_server": obj{"content": obj{"kind": kind, "project_id": pack}}}
+		}
+		return send(obj{"hits": []obj{server("Server01", "Pebble Bay", "modpack", "PackOne1"), server("Server02", "No Mods", "vanilla", "")}, "total_hits": 2})
 	case "modrinth search":
 		if !strings.Contains(q.Get("facets"), "project_type:modpack") {
 			return false
@@ -326,6 +331,12 @@ func TestBrowseModpacks(t *testing.T) {
 		found = append(found, x.(obj)["source"].(string)+" "+x.(obj)["project_id"].(string))
 	}
 	check(t, "packs", strings.Join(found, ", "), "modrinth PackOne1, curseforge 90")
+
+	out = f.Must(t, "GET", "/modpacks?kind=server", nil)
+	servers := out["items"].([]any)
+	check(t, "servers with a pack", len(servers), 1)
+	one := servers[0].(obj)
+	check(t, "server", fmt.Sprint(one["name"], " ", one["project_id"], " ", one["url"], " ", out["unavailable"]), "Pebble Bay PackOne1 https://modrinth.com/project/Server01 []")
 
 	found = nil
 	for _, v := range f.list(t, "/modpacks/versions?source=modrinth&project_id=PackOne1") {

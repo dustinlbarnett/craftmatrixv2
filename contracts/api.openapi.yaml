@@ -1683,6 +1683,32 @@ paths:
       responses:
         '200': {description: Projects, content: {application/json: {schema: {$ref: '#/components/schemas/PluginSearchResult'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /projects:
+    get:
+      operationId: browseProjects
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Search or browse the sources without choosing a server first
+      description: |
+        Works like `searchPlugins`, with `installed` always false. To add a project,
+        choose a server and take a version from its `listPluginVersions`.
+
+        `software` narrows down plugins or mods, and is refused if it does not run
+        that kind. With a `minecraft_version`, plugins are those for Paper, because
+        a proxy has no version of the game.
+      parameters:
+        - {name: kind, in: query, required: true, schema: {$ref: '#/components/schemas/ProjectKind'}}
+        - {name: software, in: query, schema: {$ref: '#/components/schemas/Software'}}
+        - {name: minecraft_version, in: query, schema: {type: string, pattern: '^[0-9]+(\.[0-9]+){1,3}$'}}
+        - {name: q, in: query, schema: {type: string, minLength: 1, maxLength: 100}}
+        - {name: source, in: query, schema: {$ref: '#/components/schemas/PluginSourceName'}}
+        - {name: category, in: query, schema: {$ref: '#/components/schemas/PluginCategory'}}
+        - {name: sort, in: query, description: 'By default `relevance` with `q`, and `downloads` without', schema: {$ref: '#/components/schemas/PluginSort'}}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200': {description: Projects, content: {application/json: {schema: {$ref: '#/components/schemas/PluginSearchResult'}}}}
+        default: {$ref: '#/components/responses/Error'}
   /instances/{id}/plugins/versions:
     parameters: [{$ref: '#/components/parameters/Id'}]
     get:
@@ -1736,8 +1762,15 @@ paths:
       x-module: M9
       x-min-role: admin
       summary: Search or browse Modrinth and CurseForge for modpacks for Fabric and Forge
-      description: Works like `searchPlugins`. Packs that only exist for other loaders are left out.
+      description: |
+        Works like `searchPlugins`. Packs that only exist for other loaders are left out.
+
+        With `kind=server`, these are the servers that people list on Modrinth, each
+        with the modpack that it runs. `project_id` is then that of the pack, so
+        `deployModpack` makes a new server with the same mods. The rest is about the
+        server. CurseForge has none.
       parameters:
+        - {name: kind, in: query, description: 'By default `modpack`', schema: {type: string, enum: [modpack, server]}}
         - {name: q, in: query, schema: {type: string, minLength: 1, maxLength: 100}}
         - {name: source, in: query, schema: {$ref: '#/components/schemas/ModpackSource'}}
         - {name: minecraft_version, in: query, schema: {type: string, pattern: '^[0-9]+(\.[0-9]+){1,3}$'}}
@@ -3904,6 +3937,7 @@ components:
           description: Files that came with an import. The platform shows but never changes them. Null while the host is offline
           items: {type: string}
     PackKind: {type: string, enum: [data_pack, resource_pack]}
+    ProjectKind: {type: string, enum: [plugin, mod, data_pack, resource_pack]}
     PackFileName: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._+-]{0,120}\.zip$'}
     DataPackName: {type: string, minLength: 1, maxLength: 255, description: A name from `listDataPacks`}
     PackVersion:

@@ -234,7 +234,10 @@ func (c *curseforge) categories(ctx context.Context, t target, key, category str
 }
 
 func (c *curseforge) search(ctx context.Context, t target, key string, f query, offset int) ([]project, bool, error) {
-	more := url.Values{"gameVersion": {t.Version}}
+	more := url.Values{}
+	if t.Version != "" {
+		more.Set("gameVersion", t.Version)
+	}
 	c.loader(more, t)
 	if f.Category != "" {
 		ids, err := c.categories(ctx, t, key, f.Category)
@@ -278,6 +281,8 @@ func (c *curseforge) find(ctx context.Context, key string, class int, f query, o
 func (c *curseforge) loader(q url.Values, t target) {
 	if n := curseLoaders[t.Software]; n > 0 {
 		q.Set("modLoaderType", strconv.Itoa(n))
+	} else if t.Software == anyMod {
+		q.Set("modLoaderTypes", "[1,4]")
 	}
 }
 

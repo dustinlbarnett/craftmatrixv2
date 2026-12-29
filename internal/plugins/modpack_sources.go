@@ -106,6 +106,46 @@ func (m *modrinth) searchPacks(ctx context.Context, _, version string, f query, 
 	return out, len(in.Hits) > 0 && offset+len(in.Hits) < in.Total, err
 }
 
+// searchServers finds the servers that people list on Modrinth. Each names the
+// modpack that players need, which is what a new server is made from. A result
+// without an id has none, and only keeps the place. Only version 3 of the API
+// says which pack it is, and Modrinth may still change that version.
+func (m *modrinth) searchServers(ctx context.Context, version string, f query, offset int) ([]project, bool, error) {
+	facets := [][]string{{"project_types:minecraft_java_server"}, {"categories:fabric", "categories:forge"}}
+	if version != "" {
+		facets = append(facets, []string{"game_versions:" + version})
+	}
+	b, _ := json.Marshal(facets)
+	var in struct {
+		Hits []struct {
+			ID        string    `json:"project_id"`
+			Name      string    `json:"name"`
+			Summary   string    `json:"summary"`
+			Downloads int64     `json:"downloads"`
+			Updated   time.Time `json:"date_modified"`
+			Icon      string    `json:"icon_url"`
+			Server    struct {
+				Content struct {
+					Kind      string `json:"kind"`
+					ProjectID string `json:"project_id"`
+				} `json:"content"`
+			} `json:"minecraft_java_server"`
+		} `json:"hits"`
+		Total int `json:"total_hits"`
+	}
+	err := m.call(ctx, strings.TrimSuffix(m.base, "/v2")+"/v3/search?"+url.Values{"query": {f.Text}, "index": {f.Sort}, "facets": {string(b)}, "offset": {strconv.Itoa(offset)},
+		"limit": {strconv.Itoa(pageSize)}}.Encode(), "", nil, &in)
+	var out []project
+	for _, h := range in.Hits {
+		p := project{Name: h.Name, Summary: h.Summary, URL: m.page(h.ID), Downloads: h.Downloads, Updated: h.Updated, Picture: m.picture(h.Icon)}
+		if h.Server.Content.Kind == "modpack" {
+			p.ID = h.Server.Content.ProjectID
+		}
+		out = append(out, p)
+	}
+	return out, len(in.Hits) > 0 && offset+len(in.Hits) < in.Total, err
+}
+
 func (m *modrinth) packPage(id string) string { return "https://modrinth.com/modpack/" + id }
 
 // convertPack reports false if the version is not a pack.

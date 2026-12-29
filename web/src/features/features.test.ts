@@ -4,6 +4,7 @@ import { fromAddress, toAddress } from "./backups/providers";
 import { restoreTargets } from "./backups/targets";
 import { fileProblem, firstFile, namesOf, needBeta, versionLabel as addonLabel } from "./addons/addons";
 import { badGamertags, badNames, emptyPlan, gamertags, nameProblem, ownTemplate, playerNames, toRequest, withAccess, withTemplate } from "./deploy/plan";
+import { narrowed, serversFor } from "./browse/sections";
 import { openFailure } from "./jobs/failures";
 import { consoleLines } from "./logs/lines";
 import { firstVersion, isOn, modsRequest, needsFile, noChoices, packProblem, versionLabel, type Mod } from "./modpacks/choices";
@@ -63,6 +64,19 @@ describe("deploy plan", () => {
     expect(withTemplate(behind, template("bedrock"))).toMatchObject({ exposure: "direct", proxyId: "", port: 19132 });
     expect(withTemplate(withTemplate(behind, template("bedrock")), template("paper"))).toMatchObject({ port: 25565 });
     expect(withTemplate({ ...behind, port: 20000 }, template("bedrock"))).toMatchObject({ port: 20000 });
+  });
+});
+
+describe("browsing", () => {
+  const all = [["a", "paper"], ["b", "velocity"], ["c", "forge"], ["d", "bedrock"], ["e", "paper", "removed"]].map(([id, software, state = "running"]) => ({ id, software, state }) as Schema["Instance"]);
+  test("offers the servers that can use something", () => {
+    const ids = (kind: Schema["ProjectKind"]) => serversFor(kind, all).map((s) => s.id).join("");
+    expect([ids("plugin"), ids("mod"), ids("data_pack"), ids("resource_pack")]).toEqual(["ab", "c", "ac", "ac"]);
+  });
+  test("narrows down to a server, its software or nothing", () => {
+    expect(narrowed("b", "plugin", all)).toEqual({ software: "velocity", server: all[1] });
+    expect(narrowed("fabric", "mod", all)).toEqual({ software: "fabric" });
+    expect(narrowed("gone", "plugin", all)).toEqual({ software: "" });
   });
 });
 

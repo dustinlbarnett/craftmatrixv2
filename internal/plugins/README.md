@@ -40,6 +40,8 @@ go addons.Run(ctx) // deletes old files and pictures
 
 **Browsing** is a search without a text. "Most downloaded" and "last updated" hold across the three sites and all pages. Each site has its own categories, so ours stand for the closest one of each. A site without any is reported as `no_category`. CurseForge only takes numbers for them, which are asked for each time.
 
+**Without a server**, `browseProjects` searches for any software that runs plugins or mods, and any version. It is only for looking around: versions are always listed for the server that gets the project.
+
 **Pictures** go through the control plane, so the browser never contacts the three sites. `getPluginPicture` only fetches PNG, JPEG, GIF and WebP up to 2 MB from the picture hosts of the sites. It keeps them in `Dir/pictures` for 30 days and up to 200 MB, but not those of CurseForge.
 
 **Behind a proxy**, Fabric and Forge servers need a mod: FabricProxy-Lite or Proxy Compatible Forge, both from Modrinth with whatever they need. It is installed when the server joins and locked while it stays. When the server leaves, the mod is turned off. If no version fits, the server cannot join. A backup from before the server joined cannot be restored while it is behind the proxy, nor the other way round, because nobody could connect.
@@ -49,6 +51,8 @@ go addons.Run(ctx) // deletes old files and pictures
 A modpack always becomes a new server. The pack decides the software, the version of Minecraft and the exact version of Fabric or Forge, and `lifecycle.ImageFor` picks the image with the Java that this needs. Modrinth packs (`.mrpack`) and CurseForge packs (`.zip`) are read. A pack from Modrinth is kept for a day, so that it is downloaded once. One from CurseForge is deleted each time after it was read or installed, because the terms do not allow keeping it.
 
 A **server pack** (`.zip`) that an Admin uploads is the third kind, and needs no key. It has the mods inside, so nothing is asked of any site. `findTarget` reads the loader and the versions from `variables.txt`, the settings in scripts, the names of launchers and libraries, `manifest.json` and the mods, in that order of trust. What is missing, the console asks for. All mods are installed, because the author already chose those for a server. The file is kept in `Dir` for a day.
+
+With `kind=server`, `searchModpacks` lists the servers that people publish on Modrinth. Each links to the modpack that it runs, and that pack is what the new server is made from. Servers without mods have none and are left out. This is the only use of version 3 of the Modrinth API, which Modrinth may still change, because version 2 does not say which pack it is.
 
 | File | What it does |
 | --- | --- |
