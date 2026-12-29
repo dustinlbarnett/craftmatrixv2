@@ -17,9 +17,9 @@ export function ServersPage() {
   const buttons = admin && (
     <>
       <LinkButton to="/import" icon="import">Import</LinkButton>
-      <LinkButton to="/modpacks" icon="modpack">Browse modpacks</LinkButton>
-      <LinkButton to="/worlds" icon="world">Browse worlds</LinkButton>
-      <LinkButton to="/addons" icon="addon">Browse add-ons</LinkButton>
+      <LinkButton to="/browse/modpacks" icon="modpack">Browse modpacks</LinkButton>
+      <LinkButton to="/browse/worlds" icon="world">Browse worlds</LinkButton>
+      <LinkButton to="/browse/addons" icon="addon">Browse add-ons</LinkButton>
       <LinkButton to="/deploy" kind="primary" icon="add">New server</LinkButton>
     </>
   );

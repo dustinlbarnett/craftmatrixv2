@@ -22,6 +22,12 @@ var packs = []pack{
 	{"curseforge", "200001", "Sky Factory Mock", "Start with one tree on an island in the sky", "forge", "1.21.4", 700000},
 }
 
+// packServers are servers that people list on Modrinth, by the pack that they run.
+var packServers = []pack{
+	{"modrinth", "mockpack1", "Pebble Bay", "A friendly town by the sea, with gyms and a weekly market", "fabric", "1.21.4", 5200},
+	{"modrinth", "mockpack2", "Nightfall Online", "Teams against the dark, reset every season", "forge", "1.21.4", 8100},
+}
+
 // packFile is an uploaded server pack.
 type packFile struct {
 	name       string
@@ -102,7 +108,11 @@ func (m *mock) modpackHandlers(h map[string]handlerFunc) {
 				unavailable = append(unavailable, obj{"source": o["source"], "reason": "key_missing"})
 			}
 		}
-		for i, p := range packs {
+		list := packs
+		if v.Get("kind") == "server" {
+			list, unavailable = packServers, []obj{}
+		}
+		for i, p := range list {
 			src := m.find("sources", p.source)
 			if only != "" && only != p.source || src["enabled"] != true || keyMissing(src) || !strings.Contains(strings.ToLower(p.name), strings.ToLower(v.Get("q"))) ||
 				v.Get("minecraft_version") != "" && v.Get("minecraft_version") != p.minecraft {

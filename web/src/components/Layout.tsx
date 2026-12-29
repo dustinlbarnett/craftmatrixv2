@@ -43,7 +43,8 @@ function Tabs({ tabs }: { tabs: NonNullable<PageProps["tabs"]> }) {
   const [more, setMore] = useState({ before: false, after: false });
   const { pathname } = useLocation();
   function look() {
-    const el = bar.current!;
+    const el = bar.current;
+    if (!el) return; // it can scroll as the page goes away
     const before = el.scrollLeft > 1;
     const after = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
     setMore((m) => (m.before === before && m.after === after ? m : { before, after }));

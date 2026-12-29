@@ -9,7 +9,7 @@ import { useUpload } from "../deploy/upload";
 import { curseforgePacks, packProblem } from "./choices";
 import { Wizard } from "./ModpackPage";
 
-const parent = { to: "/modpacks", label: "Modpacks" };
+const parent = { to: "/browse/modpacks", label: "Modpacks" };
 
 /** Makes a new server from a server pack that a person has downloaded. Once it is uploaded, the address says which one it is. */
 export function ServerPackPage() {
@@ -28,7 +28,7 @@ export function ServerPackPage() {
         : info.error
           ? (
             <Section>
-              <EmptyState title="This file cannot be used" actions={<><LinkButton to={curseforgePacks}>Browse CurseForge</LinkButton><LinkButton kind="primary" to="/modpacks">Choose another file</LinkButton></>}>
+              <EmptyState title="This file cannot be used" actions={<><LinkButton to={curseforgePacks}>Browse CurseForge</LinkButton><LinkButton kind="primary" to="/browse/modpacks">Choose another file</LinkButton></>}>
                 {messageOf(info.error)}
               </EmptyState>
             </Section>
@@ -72,7 +72,7 @@ function Sending({ onSent }: { onSent: (id: string, name: string) => void }) {
         <Text tone="muted">Keep this page open. If the connection drops, the upload goes on where it stopped.</Text>
         {upload.error && <Notice tone="warn" title="The upload is paused">{upload.error}</Notice>}
         <Row spread>
-          <LinkButton to="/modpacks">Cancel</LinkButton>
+          <LinkButton to="/browse/modpacks">Cancel</LinkButton>
           {upload.state === "sending" && <Button icon="pause" onClick={upload.pause}>Pause</Button>}
           {upload.state === "paused" && <Button kind="primary" onClick={upload.resume}>Resume</Button>}
         </Row>

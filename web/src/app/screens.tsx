@@ -1,5 +1,5 @@
 import { lazy, type ComponentType, type ReactNode } from "react";
-import { Route } from "react-router";
+import { Navigate, Route, useLocation } from "react-router";
 import type { Schema } from "@/api";
 import type { NavGroup, NavItem } from "@/components";
 import { ServerOverview } from "@/features/servers/ServerOverview";
@@ -14,10 +14,16 @@ function later<K extends string>(load: () => Promise<Record<K, ComponentType>>, 
   return <Screen />;
 }
 
+function Moved() {
+  const { pathname, search } = useLocation();
+  return <Navigate to={`/browse${pathname}${search}`} replace />;
+}
+
 export const navigation: (Omit<NavGroup, "items"> & { items: (NavItem & { role?: Role })[] })[] = [
   {
     items: [
       { to: "/servers", label: "Servers", icon: "servers" },
+      { to: "/browse", label: "Browse", icon: "browse", role: "admin" },
       { to: "/hosts", label: "Hosts", icon: "hosts" },
       { to: "/alerts", label: "Alerts", icon: "alerts" },
       { to: "/updates", label: "Updates", icon: "updates" },
@@ -75,13 +81,14 @@ export const screens: Screen[] = [
     ),
   },
   { path: "/deploy", role: "admin", element: later(() => import("@/features/deploy/DeployPage"), "DeployPage") },
-  { path: "/modpacks", role: "admin", element: later(() => import("@/features/modpacks/ModpacksPage"), "ModpacksPage") },
-  { path: "/modpacks/upload", role: "admin", element: later(() => import("@/features/modpacks/ServerPackPage"), "ServerPackPage") },
-  { path: "/modpacks/:source/:id", role: "admin", element: later(() => import("@/features/modpacks/ModpackPage"), "ModpackPage") },
-  { path: "/worlds", role: "admin", element: later(() => import("@/features/worlds/WorldsPage"), "WorldsPage") },
-  { path: "/worlds/:id", role: "admin", element: later(() => import("@/features/worlds/WorldPage"), "WorldPage") },
-  { path: "/addons", role: "admin", element: later(() => import("@/features/addons/AddonsPage"), "AddonsPage") },
-  { path: "/addons/:id", role: "admin", element: later(() => import("@/features/addons/AddonPage"), "AddonPage") },
+  { path: "/browse", role: "admin", element: <Navigate to="/browse/plugins" replace /> },
+  { path: "/browse/:section", role: "admin", element: later(() => import("@/features/browse/BrowsePage"), "BrowsePage") },
+  { path: "/browse/modpacks/upload", role: "admin", element: later(() => import("@/features/modpacks/ServerPackPage"), "ServerPackPage") },
+  { path: "/browse/modpacks/:source/:id", role: "admin", element: later(() => import("@/features/modpacks/ModpackPage"), "ModpackPage") },
+  { path: "/browse/worlds/:id", role: "admin", element: later(() => import("@/features/worlds/WorldPage"), "WorldPage") },
+  { path: "/browse/addons/:id", role: "admin", element: later(() => import("@/features/addons/AddonPage"), "AddonPage") },
+  // Installed apps and bookmarks still have these.
+  ...["/modpacks", "/worlds", "/addons"].map((path) => ({ path, element: <Moved /> })),
   { path: "/import", role: "admin", element: later(() => import("@/features/deploy/ImportPage"), "ImportPage") },
   { path: "/hosts", element: later(() => import("@/features/hosts/HostsPage"), "HostsPage") },
   { path: "/hosts/new", role: "admin", element: later(() => import("@/features/hosts/AddHostPage"), "AddHostPage") },

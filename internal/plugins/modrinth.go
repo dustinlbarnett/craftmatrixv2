@@ -33,8 +33,13 @@ func (m *modrinth) loaders(t target) []string {
 	case resourcePack:
 		return []string{"minecraft"}
 	}
-	if t.Software == "paper" {
+	switch t.Software {
+	case "paper":
 		return []string{"paper", "spigot", "bukkit"}
+	case anyPlugin:
+		return []string{"paper", "spigot", "bukkit", "velocity"}
+	case anyMod:
+		return []string{"fabric", "forge"}
 	}
 	return []string{t.Software}
 }

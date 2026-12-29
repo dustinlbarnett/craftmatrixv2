@@ -61,6 +61,34 @@ func (s *Service) searchPlugins(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.searchFor(q, t, newKnown(have, nil))
+}
+
+// browseProjects searches without a server. What is chosen then has to fit the
+// server that gets it, which listPluginVersions tells.
+func (s *Service) browseProjects(q *httpapi.Request) (any, error) {
+	t := target{Software: *q.Query("kind")}
+	if v := q.Query("minecraft_version"); v != nil {
+		t.Version = *v
+	}
+	if v := q.Query("software"); v != nil {
+		if (*v == "fabric" || *v == "forge") != t.mods() || t.pack() || *v == "bedrock" {
+			return nil, httpapi.Invalid("This software does not run what you are looking for")
+		}
+		t.Software = *v
+	}
+	switch {
+	case t.Software == anyPlugin && t.Version != "":
+		t.Software = "paper" // proxies have no version of the game
+	case t.Software == "velocity":
+		t.Version = ""
+	}
+	return s.searchFor(q, t, known{})
+}
+
+// searchFor asks every source, or the one that the request names.
+func (s *Service) searchFor(q *httpapi.Request, t target, installed known) (any, error) {
+	ctx := q.Context()
 	all, err := s.access(ctx, s.Pool)
 	if err != nil {
 		return nil, err
@@ -109,7 +137,6 @@ func (s *Service) searchPlugins(q *httpapi.Request) (any, error) {
 	wg.Wait()
 
 	items, unavailable, next := []obj{}, []obj{}, map[string]int{}
-	installed := newKnown(have, nil)
 	for _, name := range sourceNames {
 		a := answers[name]
 		if a == nil {

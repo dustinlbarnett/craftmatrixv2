@@ -44,9 +44,14 @@ func (s *Service) searchModpacks(q *httpapi.Request) (any, error) {
 	}
 	what.Sort = cmp.Or(what.Sort, byRelevance)
 
+	servers := text("kind") == "server"
+	sources := []string{"modrinth", "curseforge"}
+	if servers {
+		sources = sources[:1]
+	}
 	answers, offsets := map[string]*answer{}, map[string]int{}
 	var wg sync.WaitGroup
-	for _, name := range []string{"modrinth", "curseforge"} {
+	for _, name := range sources {
 		if only != "" && only != name || only == "" && !all[name].Enabled {
 			continue
 		}
@@ -64,7 +69,13 @@ func (s *Service) searchModpacks(q *httpapi.Request) (any, error) {
 		if a.err = err; err != nil {
 			continue
 		}
-		wg.Go(func() { a.list, a.more, a.err = s.packSource(name).searchPacks(ctx, key, version, what, offset) })
+		wg.Go(func() {
+			if servers {
+				a.list, a.more, a.err = s.modrinth.searchServers(ctx, version, what, offset)
+				return
+			}
+			a.list, a.more, a.err = s.packSource(name).searchPacks(ctx, key, version, what, offset)
+		})
 	}
 	wg.Wait()
 

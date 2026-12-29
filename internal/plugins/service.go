@@ -121,6 +121,7 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"listPluginSources":    s.listPluginSources,
 		"updatePluginSource":   s.updatePluginSource,
 		"searchPlugins":        s.searchPlugins,
+		"browseProjects":       s.browseProjects,
 		"listPluginVersions":   s.listPluginVersions,
 		"listInstancePlugins":  s.listInstancePlugins,
 		"changePlugins":        s.changePlugins,

@@ -17,12 +17,21 @@ type target struct {
 	Version  string // Minecraft version, empty for a proxy
 }
 
+// A search for no server in particular can also take any software that runs
+// plugins or mods, and no version. Nothing can be installed on these.
+const (
+	anyPlugin = "plugin"
+	anyMod    = "mod"
+)
+
 const (
 	dataPack     = "data_pack"
 	resourcePack = "resource_pack"
 )
 
-func (t target) mods() bool { return t.Software == "fabric" || t.Software == "forge" }
+func (t target) mods() bool {
+	return t.Software == "fabric" || t.Software == "forge" || t.Software == anyMod
+}
 func (t target) pack() bool { return t.Software == dataPack || t.Software == resourcePack }
 
 // ending is what the files have that can be installed.

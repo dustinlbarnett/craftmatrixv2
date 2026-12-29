@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
-import { Button, CheckboxField, ConfirmDialog, EmptyState, Facts, Form, FormActions, Notice, Section, Stack, Text, TextField, TextLink } from "@/components";
+import { Button, CheckboxField, ConfirmDialog, Dialog, EmptyState, Facts, Form, FormActions, Notice, Section, Stack, Text, TextField, TextLink } from "@/components";
 import { bytes } from "@/lib/format";
 import { FindPlugins, PickVersion, type Project } from "../plugins/FindPlugins";
 import { sourceNames } from "../plugins/sources";
@@ -111,8 +111,17 @@ function Current({ view }: { view: View }) {
   );
 }
 
-function UsePack({ project, view, onClose }: { project: Project; view: View; onClose: () => void }) {
+/** The same for a server whose pack is not on the screen. */
+export function AddResourcePack(props: { project: Project; onClose: () => void; onAdded: () => void }) {
+  const query = useQuery(queries.resourcePack(useServer().id));
+  if (query.data) return <UsePack {...props} view={query.data} />;
+  return <Dialog title={`Add ${props.project.name}`} onClose={props.onClose}><QueryView query={query}>{() => null}</QueryView></Dialog>;
+}
+
+function UsePack({ project, view, onClose, onAdded }: { project: Project; view: View; onClose: () => void; onAdded?: () => void }) {
   const server = useServer();
+  const now = chosen(view);
+  const done = () => { onAdded?.(); onClose(); };
   const save = useResourcePack(view);
   const [asking, setAsking] = useState(false);
   return (
@@ -120,14 +129,15 @@ function UsePack({ project, view, onClose }: { project: Project; view: View; onC
       {(version) => {
         const pack = { source: project.source as "modrinth", project_id: project.project_id, version_id: version.version_id };
         return (
-          <Form onSubmit={() => save.mutate({ pack }, { onSuccess: onClose })}>
+          <Form onSubmit={() => save.mutate({ pack }, { onSuccess: done })}>
+            {onAdded && now && !project.update && <Notice>{`It takes the place of ${named(now)}, because a server offers one pack at a time.`}</Notice>}
             {project.source === "curseforge" && <Reach address={view.upload_address} />}
             {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
             <FormActions>
               {can("restart", server) && <Button onClick={() => setAsking(true)} disabled={save.isPending}>Use and restart now</Button>}
               <Button submit kind="primary" busy={save.isPending}>{server.state === "running" ? "Use at next restart" : "Use"}</Button>
             </FormActions>
-            {asking && <StopDialog instance={server} restart onClose={(done) => { setAsking(false); if (done) onClose(); }} apply={{
+            {asking && <StopDialog instance={server} restart onClose={(restarted) => { setAsking(false); if (restarted) done(); }} apply={{
               changes: [`Offer ${project.name} ${version.name}`],
               run: async (warning_seconds) => {
                 await save.put({ pack });

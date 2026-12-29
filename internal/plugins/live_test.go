@@ -115,6 +115,48 @@ func TestLiveSites(t *testing.T) {
 	}
 }
 
+// TestLiveBrowse looks for things without a server.
+func TestLiveBrowse(t *testing.T) {
+	if os.Getenv("CRAFTMATRIX_LIVE_SITES") == "" {
+		t.Skip("CRAFTMATRIX_LIVE_SITES is not set")
+	}
+	const agent = "plugin-client-test/1.0"
+	ctx, m := context.Background(), newModrinth(agent)
+	what := query{Sort: byDownloads}
+	for _, c := range []struct {
+		from source
+		on   target
+	}{{newHangar(agent), target{anyPlugin, ""}}, {newHangar(agent), target{"paper", "1.21.4"}}, {m, target{anyPlugin, ""}}, {m, target{anyMod, ""}}, {m, target{anyMod, "1.21.4"}}, {m, target{dataPack, ""}}, {m, target{resourcePack, ""}}} {
+		found, more, err := c.from.search(ctx, c.on, "", what, 0)
+		if err != nil || len(found) != pageSize || !more {
+			t.Fatalf("%s %+v: %d found, more %v, %v", c.from.site().name, c.on, len(found), more, err)
+		}
+		t.Log(c.from.site().name, c.on, found[0].Name, found[1].Name)
+	}
+	servers, more, err := m.searchServers(ctx, "1.21.1", what, 0)
+	if err != nil || !more {
+		t.Fatal("servers:", len(servers), more, err)
+	}
+	packs := 0
+	for _, p := range servers {
+		if p.ID == "" {
+			continue
+		}
+		if packs++; packs > 3 {
+			break
+		}
+		list, err := m.packReleases(ctx, "", p.ID)
+		if err != nil || len(list) == 0 {
+			t.Errorf("%s has no pack: %v", p.Name, err)
+			continue
+		}
+		t.Log(p.Name, p.URL, list[0].Name, list[0].Loader, list[0].Minecraft)
+	}
+	if packs == 0 {
+		t.Error("no server has a pack")
+	}
+}
+
 // TestLiveModpacks reads real packs, without downloading their mods.
 func TestLiveModpacks(t *testing.T) {
 	if os.Getenv("CRAFTMATRIX_LIVE_SITES") == "" {
