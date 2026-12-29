@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { createServer, type AddressInfo } from "node:net";
+import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { test as base, expect, type Page } from "@playwright/test";
 import { preview } from "vite";
@@ -14,12 +14,20 @@ export const ids = { hostA: id("a1"), hostB: id("b1"), proxy: id("301"), lobby: 
 export const password = "mock-password";
 type Role = "admin" | "operator" | "viewer";
 
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((done) => server.close(done));
-  return port;
+/**
+ * A port that nothing uses. Linux gives outgoing connections ports from 32768
+ * on, so one from there could be taken before a test listens on it. Each
+ * worker has a range of its own.
+ */
+async function freePort(worker: number): Promise<number> {
+  for (;;) {
+    const port = 20_000 + (worker % 60) * 200 + Math.floor(Math.random() * 200);
+    const server = createServer();
+    const free = await new Promise<boolean>((done) => server.once("error", () => done(false)).listen(port, "127.0.0.1", () => done(true)));
+    if (!free) continue;
+    await new Promise((done) => server.close(done));
+    return port;
+  }
 }
 
 export class Console {
@@ -85,11 +93,13 @@ export const test = base.extend<Fixtures, { address: { console: string; mock: nu
 
   // Each worker has its own web server, which leads to its own mock API.
   // eslint-disable-next-line no-empty-pattern -- Playwright reads the fixtures from this pattern
-  address: [async ({}, provide) => {
-    const port = await freePort();
+  address: [async ({}, provide, { parallelIndex }) => {
+    const port = await freePort(parallelIndex);
     const api = `http://127.0.0.1:${port}`;
     const proxy = { "/api": api, "/__mock": api };
-    const server = await preview({ root: fileURLToPath(new URL("..", import.meta.url)), logLevel: "silent", preview: { port: await freePort(), host: "127.0.0.1", strictPort: true, proxy } });
+    let own = port;
+    while (own === port) own = await freePort(parallelIndex);
+    const server = await preview({ root: fileURLToPath(new URL("..", import.meta.url)), logLevel: "silent", preview: { port: own, host: "127.0.0.1", strictPort: true, proxy } });
     await provide({ console: server.resolvedUrls!.local[0]!, mock: port });
     await server.close();
   }, { scope: "worker" }],
@@ -101,9 +111,13 @@ export const test = base.extend<Fixtures, { address: { console: string; mock: nu
     const mock = spawn(mockBinary, ["-listen", `127.0.0.1:${address.mock}`, "-step", "60ms"], { stdio: ["ignore", "ignore", "pipe"] });
     let output = "";
     mock.stderr.on("data", (text) => (output += text));
-    await expect.poll(() => fetch(`http://127.0.0.1:${address.mock}/api/v1/setup`).then((r) => r.ok, () => false), { intervals: [20] }).toBe(true);
+    const alive = () => expect(mock.exitCode, `the mock API stopped by itself: ${output}`).toBeNull();
+    await expect(async () => {
+      alive();
+      expect((await fetch(`http://127.0.0.1:${address.mock}/api/v1/setup`)).ok).toBe(true);
+    }).toPass({ intervals: [20], timeout: 5_000 });
     await provide();
-    expect(mock.exitCode, `the mock API stopped by itself: ${output}`).toBeNull();
+    alive();
     const ended = once(mock, "exit");
     mock.kill();
     await ended;
