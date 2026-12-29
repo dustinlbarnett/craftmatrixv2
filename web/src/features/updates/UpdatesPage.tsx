@@ -4,7 +4,7 @@ import { api, call, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import { Button, DataTable, EmptyState, EntryList, LinkButton, Notice, Page, Row, Section, Stack, Text, TextLink, Time } from "@/components";
 import { count } from "@/lib/format";
-import { AgentButton } from "../hosts/AgentUpdate";
+import { AgentButton, UpdateAllAgents } from "../hosts/AgentUpdate";
 import { QueryView } from "../QueryView";
 import { can, StopDialog } from "../servers/ServerActions";
 import { software, softwareNames } from "../words";
@@ -40,7 +40,7 @@ function Lists({ updates }: { updates: Schema["Updates"] }) {
       {updates.unavailable.length > 0 && <Notice tone="warn" title="Some sites did not answer">{`${updates.unavailable.join(", ")}. Updates from there may be missing.`}</Notice>}
       {nothing && updates.checked_at && instances.data && hosts.data && <Section><EmptyState title="Everything is up to date">New versions appear here, and next to Updates in the menu.</EmptyState></Section>}
       {(own.latest || old.length > 0) && (
-        <Section title="CraftMatrix">
+        <Section title="CraftMatrix" actions={<UpdateAllAgents hosts={old} />}>
           <EntryList label="CraftMatrix" entries={[
             ...(own.latest ? [{ key: "own", title: `Version ${own.latest}`, note: <>This console runs {own.version}. On its machine, open the CraftMatrix folder and run <Text mono>sudo ./craftmatrix update</Text></> }] : []),
             ...old.map((h) => ({ key: h.id, title: <TextLink to={`/hosts/${h.id}`}>{`Agent on ${h.name}`}</TextLink>, note: agentNote(h), end: <Row><AgentButton host={h} named /><LinkButton small to={`/hosts/${h.id}`}>Open host</LinkButton></Row> })),

@@ -404,6 +404,11 @@ func (m *mock) controls() http.Handler {
 		m.share()
 		m.hostAlert(h)
 	})
+	handle("POST /__mock/hosts/{id}/outdated", func(_ obj, r *http.Request) {
+		h := m.find("hosts", r.PathValue("id"))
+		h["agent_outdated"], h["agent_version"] = true, "0.1.0-mock"
+		m.publish("host", h)
+	})
 	handle("POST /__mock/console-account", func(obj, *http.Request) { m.signedIn = true })
 	handle("POST /__mock/schedules/{id}/run", func(_ obj, r *http.Request) { m.runSchedule(m.find("schedules", r.PathValue("id"))) })
 	return mux

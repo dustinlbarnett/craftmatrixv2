@@ -41,11 +41,45 @@ export function AgentButton({ host, named }: { host: Schema["Host"]; named?: boo
   );
 }
 
+const effects = "Servers keep running, and players notice nothing. You cannot manage them for about a minute, and uploads and downloads of files on the host stop. If the new version does not start, the old one comes back.";
+
 function UpdateAgent({ host, onClose }: { host: Schema["Host"]; onClose: () => void }) {
   const update = useAction(() => call(api.POST("/hosts/{id}/agent-update", at(host))), { quiet: true, changes: [["host", host.id], ["hosts"]], onSuccess: onClose });
   return (
     <ConfirmDialog title={`Update the agent on ${host.name}?`} action="Update agent" busy={update.isPending} error={messageOf(update.error)} onConfirm={() => update.mutate()} onClose={onClose}
-      description="Servers keep running, and players notice nothing. You cannot manage them for about a minute, and uploads and downloads of files on this host stop. If the new version does not start, the old one comes back." />
+      description={effects} />
+  );
+}
+
+/** Updates every outdated agent that can be updated from here, if there are several. */
+export function UpdateAllAgents({ hosts }: { hosts: Schema["Host"][] }) {
+  const admin = useMay("admin");
+  const [chosen, setChosen] = useState<Schema["Host"][] | null>(null);
+  const old = hosts.filter((h) => h.agent_outdated && h.agent_update?.state !== "running");
+  const ready = old.filter(direct);
+  return (
+    <>
+      {admin && ready.length > 1 && <Button small onClick={() => setChosen(ready)}>Update all agents</Button>}
+      {chosen && <UpdateAgents hosts={chosen} others={old.filter((h) => !direct(h))} onClose={() => setChosen(null)} />}
+    </>
+  );
+}
+
+function UpdateAgents({ hosts, others, onClose }: { hosts: Schema["Host"][]; others: Schema["Host"][]; onClose: () => void }) {
+  const [left, setLeft] = useState<{ host: Schema["Host"]; reason?: string }[]>(hosts.map((host) => ({ host })));
+  const refused = left.some((l) => l.reason);
+  // One host that refuses, for example because a job runs there, does not hold up the others.
+  const update = useAction(async () => {
+    const results = await Promise.all(left.map(({ host }) =>
+      call(api.POST("/hosts/{id}/agent-update", at(host))).then(() => [], (error: unknown) => [{ host, reason: messageOf(error) ?? "Something went wrong." }])));
+    return results.flat();
+  }, { quiet: true, changes: [["host"], ["hosts"]], onSuccess: (rest) => (rest.length > 0 ? setLeft(rest) : onClose()) });
+  return (
+    <ConfirmDialog title={refused ? "Some updates did not start" : `Update the agents on ${hosts.length} hosts?`} action={refused ? "Try again" : "Update all agents"} busy={update.isPending} onConfirm={() => update.mutate()} onClose={onClose}
+      description={refused ? "The other hosts are being updated." : effects}>
+      <EntryList label="Hosts to update" entries={left.map(({ host, reason }) => ({ key: host.id, title: host.name, note: reason ?? `Has ${host.agent_version}` }))} />
+      {!refused && others.length > 0 && <Text tone="muted">{`Not included: ${others.map((h) => h.name).join(", ")}. These hosts are offline or need the install command.`}</Text>}
+    </ConfirmDialog>
   );
 }
 

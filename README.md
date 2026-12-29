@@ -213,6 +213,7 @@ Both can simulate trouble. The mock agent's controls listen on `127.0.0.1:9444`.
 | --- | --- | --- |
 | API | `POST /__mock/fail-next {"type":"stop","code":"stop_timeout"}` | The next stop job fails |
 | API | `POST /__mock/hosts/{id}/status {"status":"offline"}` | A host goes offline, which is an alert until it is `online` again |
+| API | `POST /__mock/hosts/{id}/outdated` | The agent of a host counts as older than the control plane |
 | API | `POST /__mock/fail-next {"type":"restart","code":"config_rolled_back"}` | The next restart rejects staged plugins, settings and files |
 | API | `POST /__mock/fail-next {"type":"enroll","code":"enrollment_failed"}` | The next new host fails to enroll. `agent_unreachable` works too |
 | API | `POST /__mock/fail-next {"type":"configure_proxy","code":"config_rolled_back"}` | The next change to a proxy's servers fails and is undone |
