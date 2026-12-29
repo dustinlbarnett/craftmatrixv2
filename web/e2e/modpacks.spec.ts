@@ -39,7 +39,8 @@ test("makes a server from a modpack", async ({ ui, page }) => {
   await ui.link("valley").click();
   await expect(ui.button("Restart")).toBeEnabled();
 
-  await ui.link("Mods").click();
+  await ui.tab("Customizations").click();
+  await ui.button("Mods").click();
   await expect(ui.text("Made from Cobble Valley 2.0")).toBeVisible();
   const table = page.getByRole("table", { name: "Installed mods" });
   await expect(table.getByRole("row", { name: /^Creatures Part of the modpack/ })).toContainText("Fixed by the modpack");
@@ -87,7 +88,8 @@ test("makes a server from a server pack, without a key", async ({ ui, page }) =>
   await expect(ui.text("Everything is done.")).toBeVisible();
   await ui.open("/servers");
   await ui.link("better").click();
-  await ui.link("Mods").click();
+  await ui.tab("Customizations").click();
+  await ui.button("Mods").click();
   await expect(ui.text("Made from Better Mock Server Pack")).toBeVisible();
   await expect(page.getByRole("table", { name: "Installed mods" }).getByRole("row", { name: /^Creatures/ })).toContainText("Fixed by the modpack");
 });

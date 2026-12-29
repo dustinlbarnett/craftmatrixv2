@@ -263,7 +263,7 @@ Minecraft on phones, consoles and Windows is the Bedrock edition. It has its own
 1. Open **Servers**, then **New server**, and choose the template **Bedrock**. It gets the newest version of the game, because the games of players update by themselves.
 2. On the page **Settings**, fill in **Address for players**. For players from the internet, this is the public IP address of your network. Without it, the server names an address that may only work at home. A server has one such address, so choose the one that your players use.
 3. If the host is behind a router, forward the port 19132 for TCP **and** UDP.
-4. Open the page **Add-ons** of the server and choose **Browse add-ons**. Download a `.mcaddon` or `.mcpack` file from [CurseForge](https://www.curseforge.com/minecraft-bedrock/addons) or [MCPEDL](https://mcpedl.com/addons/), and choose it there. No key or account is needed. For a file on another site you can also paste a direct link on the page **Add-ons**. CurseForge and MCPEDL do not let programs take files from their sites, so links to them do not work there. Then restart the server. Players get what they need from it when they join.
+4. Open the page **Customizations** of the server and choose **Add** beside **Add-ons**. Download a `.mcaddon` or `.mcpack` file from [CurseForge](https://www.curseforge.com/minecraft-bedrock/addons) or [MCPEDL](https://mcpedl.com/addons/), and choose it there. No key or account is needed. For a file on another site you can also paste a direct link under **Add-ons and packs**. CurseForge and MCPEDL do not let programs take files from their sites, so links to them do not work there. Then restart the server. Players get what they need from it when they join.
 
 A new server can also start with add-ons: choose files or paste a link right below the template **Bedrock**, or choose **A new Bedrock server** when you pick an add-on.
 
@@ -309,7 +309,7 @@ Open **Bans and whitelist** to ban a player everywhere, or to let someone join e
 
 ## Add data packs and a resource pack
 
-Open a server and choose **Data and resource packs**. Browse Modrinth and CurseForge there, or upload a `.zip` file. You can also open **Browse** in the menu and choose the server at the end, which works for plugins and mods too. Changes count from the next restart on.
+Open a server and choose **Customizations**. It lists what the server has, and **Add** leads to more of each type. Browse Modrinth and CurseForge there, or upload a `.zip` file. You can also open **Browse** in the menu and choose the server at the end, which works for plugins and mods too. Changes count from the next restart on.
 
 - **Data packs** change the game, and players need nothing for them. Turn one off to try the server without it. Some packs change the world for good, so back up first.
 - **The resource pack** changes how the game looks. Players are asked to download it when they join. A server offers one at a time, and you can require it.

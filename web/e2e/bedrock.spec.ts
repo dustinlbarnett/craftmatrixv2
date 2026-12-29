@@ -53,10 +53,15 @@ async function deploy(ui: Console) {
   await expect(ui.button("Restart")).toBeEnabled();
 }
 
+/** Opens the page Add-ons and packs of the open server. */
+async function openAddons(ui: Console) {
+  await ui.tab("Customizations").click();
+  await ui.button("Add-ons and packs").click();
+}
+
 test("deploys a Bedrock server and runs add-ons on it", async ({ ui, page }) => {
   await deploy(ui);
-  await expect(ui.tab("Plugins")).toBeHidden();
-  await ui.tab("Add-ons").click();
+  await openAddons(ui);
   await expect(ui.text("No add-ons yet")).toBeVisible();
   await ui.field("File").setInputFiles({ ...addon([1, 2, 0]), name: "dragons.rar" });
   await expect(ui.text("Choose a .mcaddon, .mcpack or .zip file.")).toBeVisible();
@@ -85,6 +90,12 @@ test("deploys a Bedrock server and runs add-ons on it", async ({ ui, page }) => 
   await ui.field("File").setInputFiles(addon([1, 3, 0]));
   await ui.button("Upload and add").click();
   await expect(row).toContainText("1.3.0");
+  await ui.button("All").click();
+  await expect(page.getByRole("list", { name: "Behavior packs" }).getByRole("listitem")).toContainText("Dragons");
+  await expect(ui.text("No add-ons yet")).toBeVisible();
+  await expect(ui.text("No resource packs yet")).toBeVisible();
+  await expect(ui.link("Add resource packs")).toHaveAttribute("href", /^\/browse\/addons\?server=/);
+  await ui.link("Manage behavior packs").click();
   await page.getByRole("switch", { name: "Dragons is on" }).click();
   await expect(page.getByRole("switch", { name: "Dragons is on" })).not.toBeChecked();
   await ui.button("Remove Dragons").click();
@@ -94,7 +105,7 @@ test("deploys a Bedrock server and runs add-ons on it", async ({ ui, page }) => 
 
 test("explains a file that is not an add-on", async ({ ui }) => {
   await deploy(ui);
-  await ui.tab("Add-ons").click();
+  await openAddons(ui);
   await ui.field("File").setInputFiles({ name: "x.zip", mimeType: "application/zip", buffer: zip("readme.txt", "Hello") });
   await ui.button("Upload and add").click();
   await expect(ui.text(/manifest\.json/)).toBeVisible();
@@ -131,7 +142,7 @@ async function addKey(ui: Console) {
 
 test("adds an add-on from CurseForge", async ({ ui, page }) => {
   await deploy(ui);
-  await ui.tab("Add-ons").click();
+  await openAddons(ui);
   await expect(ui.link("MCPEDL")).toHaveAttribute("href", "https://mcpedl.com/addons/");
   await ui.link("Browse add-ons").click();
   await expect(ui.link("Browse MCPEDL")).toHaveAttribute("href", "https://mcpedl.com/addons/");
@@ -190,7 +201,7 @@ async function finish(ui: Console, files: Locator) {
   await ui.button("Deploy").click();
   await expect(ui.heading("island")).toBeVisible();
   await expect(ui.button("Restart")).toBeEnabled();
-  await ui.tab("Add-ons").click();
+  await openAddons(ui);
 }
 
 test("makes a new server from an add-on", async ({ ui, page }) => {
@@ -235,7 +246,7 @@ test("makes a new server from an add-on", async ({ ui, page }) => {
 
 test("adds downloaded files without a key", async ({ ui, page }) => {
   await deploy(ui);
-  await ui.tab("Add-ons").click();
+  await openAddons(ui);
   await ui.link("Browse add-ons").click();
   await expect(ui.field("Server").locator("option:checked")).toHaveText("pocket");
   await expect(ui.button("Add to server")).toBeDisabled();

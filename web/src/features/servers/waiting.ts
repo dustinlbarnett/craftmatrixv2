@@ -5,6 +5,7 @@ import { changesBetween } from "@/lib/settings";
 import { count } from "@/lib/format";
 import { show } from "../files/paths";
 import { stagedChanges } from "../plugins/staged";
+import { runsMods } from "../words";
 
 type Instance = Schema["Instance"];
 export type WaitingChange = { key: string; title: string; note: string; to: string };
@@ -21,7 +22,7 @@ export function useWaiting(i: Instance): WaitingChange[] {
   const files = useQuery({ ...queries.waitingFiles(i.id), enabled: admin && there }).data ?? [];
   const proxy = useQuery({ ...queries.proxy(i.id), enabled: there && i.kind === "proxy" }).data;
   const tab = (name: string) => `/servers/${i.id}/${name}`;
-  const word = i.software === "fabric" || i.software === "forge" ? "Mods" : "Plugins";
+  const word = runsMods(i) ? "Mods" : "Plugins";
   const next = pack?.waiting?.state === "pending" ? pack.waiting.pack : undefined;
   return [
     ...(settings?.waiting?.state === "pending"

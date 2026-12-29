@@ -109,7 +109,7 @@ export function ProjectSearch({ kind, description, sources, installed, add, name
   const rejected = codeOf(results.error) === "source_key_rejected" || unavailable.some((u) => u.reason === "key_rejected");
 
   return (
-    <Section title={`Browse ${kind}s`} description={description}>
+    <Section anchor="add" title={`Browse ${kind}s`} description={description}>
       <Stack>
         <Filters on={search.q !== "" || source !== "" || search.category !== "" || filtered}>
           <Form onSubmit={() => { send(text.trim()); onSend?.(); }}>

@@ -129,14 +129,14 @@ test("keeps unsaved changes while the person looks at other tabs", async ({ ui, 
   const tab = (name: string) => page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name }).click();
   await ui.enter(`${lobby}/settings`);
   await ui.field("Memory").fill("5120");
-  await tab("Plugins");
-  await expect(ui.heading("Browse plugins")).toBeVisible();
+  await tab("Customizations");
+  await expect(ui.link("Add plugins")).toBeVisible();
   await tab("Settings");
   await expect(ui.field("Memory")).toHaveValue("5120");
   await ui.button("Save for next restart").click();
   await expect(ui.text("A change is waiting for the next restart")).toBeVisible();
   await expect(ui.text("Not saved yet")).toBeHidden();
-  await tab("Plugins");
+  await tab("Customizations");
   await tab("Settings");
   await expect(ui.text("Your unsaved changes were dropped")).toBeHidden();
 });
