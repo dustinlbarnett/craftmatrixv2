@@ -4,6 +4,7 @@ import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import { Button, ConfirmDialog, DataTable, EmptyState, FileField, Form, FormActions, IconButton, LinkButton, Notice, Section, Stack, Status, SwitchField, Text, TextField } from "@/components";
 import { count } from "@/lib/format";
+import { KindSwitch } from "../customizations/KindSwitch";
 import { asFile } from "../packs/files";
 import { RestartButton } from "../packs/parts";
 import { QueryView } from "../QueryView";
@@ -37,6 +38,7 @@ export function AddonsTab() {
     <QueryView query={useQuery(queries.addons(server.id))}>
       {(data) => (
         <Stack gap="loose">
+          <KindSwitch view="addons" />
           {data.restart_needed && <Notice title="Changes are waiting for the next restart" actions={<RestartButton />}>The server still runs with the add-ons that it started with.</Notice>}
           <Installed data={data} />
           {admin && <Upload />}

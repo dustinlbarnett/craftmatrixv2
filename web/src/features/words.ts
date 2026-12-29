@@ -34,6 +34,9 @@ export const jobStates: Record<S["JobState"], [Tone, string]> = {
   skipped: ["idle", "Skipped"],
 };
 
+/** Whether a server runs mods, and not plugins. */
+export const runsMods = (i: Pick<S["Instance"], "software">) => i.software === "fabric" || i.software === "forge";
+
 export const softwareNames: Record<S["Software"], string> = { paper: "Paper", fabric: "Fabric", forge: "Forge", bedrock: "Bedrock", velocity: "Velocity" };
 
 export const jobNames: Record<S["JobType"], string> = {

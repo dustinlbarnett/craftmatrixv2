@@ -1,17 +1,17 @@
-import { useNavigate, useSearchParams } from "react-router";
-import { Row, Segments, Stack } from "@/components";
+import { useSearchParams } from "react-router";
+import { Stack } from "@/components";
+import { KindSwitch } from "../customizations/KindSwitch";
 import { DataPacks } from "./DataPacks";
 import { ResourcePack } from "./ResourcePack";
 
 /** Data packs change the game on the server, and the resource pack how it looks for players. */
 export function PacksTab() {
   const [search] = useSearchParams();
-  const navigate = useNavigate();
-  const view = search.get("view") === "resource-pack" ? "resource-pack" : "data-packs";
+  const resource = search.get("view") === "resource-pack";
   return (
     <Stack gap="loose">
-      <Row><Segments label="Show" value={view} onChange={(v) => void navigate(v === "data-packs" ? "." : `?view=${v}`)} options={[{ value: "data-packs", label: "Data packs" }, { value: "resource-pack", label: "Resource pack" }]} /></Row>
-      {view === "data-packs" ? <DataPacks /> : <ResourcePack />}
+      <KindSwitch view={resource ? "packs?view=resource-pack" : "packs"} />
+      {resource ? <ResourcePack /> : <DataPacks />}
     </Stack>
   );
 }
