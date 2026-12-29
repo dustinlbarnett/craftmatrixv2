@@ -16,6 +16,8 @@
 .tab:hover { color: var(--color-text); }
 .tab[aria-current="page"] { color: var(--color-text); border-bottom-color: var(--color-accent); }
 .tab:focus-visible { outline-offset: -2px; }
+/* With enough room, many tabs take a second line. */
+@media (min-width: 60rem) { .tabs { flex-wrap: wrap; row-gap: 0; overflow-x: visible; } }
 
 .section { background: var(--color-surface); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-panel); box-shadow: var(--shadow-raised); min-width: 0; scroll-margin-top: var(--space-7); }
 .sectionHeader { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-5) 0; }

@@ -499,7 +499,10 @@ func TestEveryOperation(t *testing.T) {
 		t.Fatal(res, err)
 	}
 	seen["GET /plugin-pictures"] = true
-	if l := c.call("GET", at+"/plugins/search?category=admin&sort=updated", nil, 200)["items"].([]any); len(l) != 1 {
+	if l := c.call("GET", at+"/plugins/search?category=admin-tools&sort=updated", nil, 200)["items"].([]any); len(l) != 1 {
+		t.Fatal(l)
+	}
+	if l := c.call("GET", "/project-categories?kind=shader", nil, 200)["items"].([]any); len(l) < 19 {
 		t.Fatal(l)
 	}
 	c.call("GET", at+"/plugins/versions?source=hangar&project_id=ViaVersion/ViaBackwards", nil, 200)

@@ -8,6 +8,8 @@ import (
 	"os"
 	"slices"
 	"testing"
+
+	"craftmatrix/internal/plugins/categories"
 )
 
 // TestLiveSites asks the real Hangar and Modrinth, to notice when they change.
@@ -55,8 +57,12 @@ func TestLiveSites(t *testing.T) {
 					t.Fatalf("no %s in %+v", c.project, found)
 				}
 			}
+			gameplay, ok := categories.Find(c.on.kind(), map[string]string{anyPlugin: "gameplay", anyMod: "game-mechanics"}[c.on.kind()])
+			if !ok {
+				t.Fatal("no category")
+			}
 			for _, sort := range []string{byDownloads, byUpdated} {
-				found, more, err := c.from.search(ctx, c.on, "", query{Sort: sort, Category: "world"}, 1)
+				found, more, err := c.from.search(ctx, c.on, "", query{Sort: sort, Category: gameplay}, 1)
 				if err != nil || len(found) == 0 || more != (len(found) == pageSize) {
 					t.Fatalf("browsing by %s: %d found, more %v, %v", sort, len(found), more, err)
 				}
@@ -115,6 +121,75 @@ func TestLiveSites(t *testing.T) {
 	}
 }
 
+// TestLiveCategories tells which categories of the sites are missing in ours,
+// and that a search with each of ours finds something. CurseForge needs a key.
+func TestLiveCategories(t *testing.T) {
+	if os.Getenv("CRAFTMATRIX_LIVE_SITES") == "" {
+		t.Skip("CRAFTMATRIX_LIVE_SITES is not set")
+	}
+	ctx := context.Background()
+	h, m := newHangar("plugin-client-test/1.0"), newModrinth("plugin-client-test/1.0")
+	ours := func(kind, source string) (all []string) {
+		for _, c := range categories.Of(kind) {
+			all = append(all, c.Slugs(source)...)
+		}
+		return all
+	}
+	var tags []struct {
+		Name string `json:"name"`
+		Type string `json:"project_type"`
+	}
+	if err := m.call(ctx, m.base+"/tag/category", "", nil, &tags); err != nil || len(tags) < 50 {
+		t.Fatal(len(tags), err)
+	}
+	theirs := map[string][]string{}
+	for _, x := range tags {
+		theirs[x.Type] = append(theirs[x.Type], x.Name)
+	}
+	for kind, name := range map[string]string{"plugin": "mod", "mod": "mod", "data_pack": "mod", "modpack": "modpack", "resource_pack": "resourcepack", "shader": "shader", "server": "minecraft_java_server"} {
+		have := ours(kind, "modrinth")
+		for _, x := range theirs[name] {
+			if !slices.Contains(have, x) {
+				t.Errorf("%s: %s is missing", kind, x)
+			}
+		}
+		if len(have) != len(theirs[name]) {
+			t.Errorf("%s: %d here and %d on Modrinth", kind, len(have), len(theirs[name]))
+		}
+	}
+	for _, c := range categories.Of("plugin") {
+		if len(c.Slugs("hangar")) == 0 {
+			continue
+		}
+		if found, _, err := h.search(ctx, target{anyPlugin, ""}, "", query{Sort: byDownloads, Category: c}, 0); err != nil || len(found) == 0 {
+			t.Errorf("%s on Hangar: %d found, %v", c.Name, len(found), err)
+		}
+	}
+	for _, kind := range []string{"resource_pack", "shader"} {
+		for _, c := range categories.Of(kind) {
+			if len(c.Slugs("modrinth")) == 0 {
+				continue
+			}
+			if found, _, err := m.search(ctx, target{kind, ""}, "", query{Sort: byDownloads, Category: c}, 0); err != nil || len(found) == 0 {
+				t.Errorf("%s, %s on Modrinth: %d found, %v", kind, c.Name, len(found), err)
+			}
+		}
+	}
+	for _, c := range categories.Of("server") {
+		if found, _, err := m.searchServers(ctx, "", query{Sort: byDownloads, Category: c}, 0); err != nil || len(found) == 0 {
+			t.Errorf("servers, %s: %d found, %v", c.Name, len(found), err)
+		}
+	}
+	for _, c := range categories.Of("modpack") {
+		if len(c.Slugs("modrinth")) == 0 {
+			continue
+		}
+		if found, _, err := m.searchPacks(ctx, "", "", query{Sort: byDownloads, Category: c}, 0); err != nil || len(found) == 0 {
+			t.Errorf("modpacks, %s: %d found, %v", c.Name, len(found), err)
+		}
+	}
+}
+
 // TestLiveBrowse looks for things without a server.
 func TestLiveBrowse(t *testing.T) {
 	if os.Getenv("CRAFTMATRIX_LIVE_SITES") == "" {
@@ -126,7 +201,7 @@ func TestLiveBrowse(t *testing.T) {
 	for _, c := range []struct {
 		from source
 		on   target
-	}{{newHangar(agent), target{anyPlugin, ""}}, {newHangar(agent), target{"paper", "1.21.4"}}, {m, target{anyPlugin, ""}}, {m, target{anyMod, ""}}, {m, target{anyMod, "1.21.4"}}, {m, target{dataPack, ""}}, {m, target{resourcePack, ""}}} {
+	}{{newHangar(agent), target{anyPlugin, ""}}, {newHangar(agent), target{"paper", "1.21.4"}}, {m, target{anyPlugin, ""}}, {m, target{anyMod, ""}}, {m, target{anyMod, "1.21.4"}}, {m, target{dataPack, ""}}, {m, target{resourcePack, ""}}, {m, target{shader, ""}}} {
 		found, more, err := c.from.search(ctx, c.on, "", what, 0)
 		if err != nil || len(found) != pageSize || !more {
 			t.Fatalf("%s %+v: %d found, more %v, %v", c.from.site().name, c.on, len(found), more, err)

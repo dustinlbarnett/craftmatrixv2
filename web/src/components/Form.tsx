@@ -78,7 +78,18 @@ export function TextAreaField({ rows = 3, ...p }: TextFieldProps & { rows?: numb
   );
 }
 
-export type Option<T extends string> = { value: T; label: string; description?: ReactNode; disabled?: boolean; /** Shown by ChoiceField. */ preview?: ReactNode };
+export type Option<T extends string> = { value: T; label: string; description?: ReactNode; disabled?: boolean; /** Of SelectField, for options that follow each other. */ group?: string; /** Shown by ChoiceField. */ preview?: ReactNode };
+
+/** Puts options that follow each other into their groups. */
+function grouped<T extends string>(options: Option<T>[]) {
+  const groups: { name?: string; options: Option<T>[] }[] = [];
+  for (const o of options) {
+    const last = groups.at(-1);
+    if (last && last.name === o.group) last.options.push(o);
+    else groups.push({ name: o.group, options: [o] });
+  }
+  return groups;
+}
 
 export function SelectField<T extends string>({ value, onChange, options, placeholder, required, disabled, ...field }: FieldProps & {
   value: T | ""; onChange: (value: T) => void; options: Option<T>[]; placeholder?: string; required?: boolean; disabled?: boolean;
@@ -88,7 +99,10 @@ export function SelectField<T extends string>({ value, onChange, options, placeh
       {({ id, describedBy, invalid }) => (
         <select id={id} className={css.input} value={value} onChange={(e) => onChange(e.target.value as T)} required={required} disabled={disabled} aria-describedby={describedBy} aria-invalid={invalid}>
           {placeholder !== undefined && <option value="" disabled={required}>{placeholder}</option>}
-          {options.map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}
+          {grouped(options).map((g) => {
+            const list = g.options.map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>);
+            return g.name ? <optgroup key={g.name} label={g.name}>{list}</optgroup> : list;
+          })}
         </select>
       )}
     </Field>

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"craftmatrix/internal/plugins/categories"
 	"craftmatrix/lobby"
 )
 
@@ -32,17 +33,25 @@ type project struct {
 var catalog = []project{
 	{"hangar", "ViaVersion/ViaVersion", "ViaVersion", "Lets newer clients join older servers", []string{"paper", "velocity"}, "", false, "gameplay", 9000},
 	{"hangar", "ViaVersion/ViaBackwards", "ViaBackwards", "Lets older clients join newer servers", []string{"paper", "velocity"}, "ViaVersion/ViaVersion", false, "gameplay", 8000},
-	{"hangar", "mock/ExternalOnly", "ExternalOnly", "Hosted on the author's own site", []string{"paper"}, "", true, "chat", 300},
-	{"modrinth", "mock-luckperms", "LuckPerms", "Permissions", []string{"paper", "fabric", "forge", "velocity"}, "", false, "admin", 20000},
+	{"hangar", "mock/ExternalOnly", "ExternalOnly", "Hosted on the author's own site", []string{"paper"}, "", true, "chat-and-social", 300},
+	{"modrinth", "mock-luckperms", "LuckPerms", "Permissions", []string{"paper", "fabric", "forge", "velocity"}, "", false, "admin-tools", 20000},
 	{"modrinth", "mock-lithium", "Lithium", "Server performance", []string{"fabric"}, "", false, "performance", 15000},
-	{"curseforge", "100001", "WorldEdit", "Edits many blocks at once", []string{"paper", "fabric", "forge"}, "", false, "world", 30000},
+	{"curseforge", "100001", "WorldEdit", "Edits many blocks at once", []string{"paper", "fabric", "forge"}, "", false, "world-management", 30000},
 	{"curseforge", "100002", "NoThirdParty", "The author does not allow other tools to distribute it", []string{"paper"}, "", true, "economy", 500},
-	{"modrinth", "mock-veinminer", "VeinMiner", "Mines a whole vein of ore at once", []string{dataPack}, "", false, "gameplay", 9000},
-	{"modrinth", "mock-terralith", "Terralith", "New landscapes made of vanilla blocks", []string{dataPack}, "", false, "world", 8000},
-	{"modrinth", "mock-villages", "Better Villages", "Larger villages", []string{dataPack}, "mock-terralith", false, "world", 700},
-	{"modrinth", "mock-fresh", "Fresh Animations", "Livelier creatures", []string{resourcePack}, "", false, "", 9500},
-	{"modrinth", "mock-leaves", "Better Leaves", "Bushier leaves", []string{resourcePack}, "", false, "", 4000},
-	{"curseforge", "100003", "Faithful 32x", "Vanilla with twice the detail", []string{resourcePack}, "", false, "", 20000},
+	{"modrinth", "mock-veinminer", "VeinMiner", "Mines a whole vein of ore at once", []string{dataPack}, "", false, "game-mechanics", 9000},
+	{"modrinth", "mock-terralith", "Terralith", "New landscapes made of vanilla blocks", []string{dataPack}, "", false, "world-generation", 8000},
+	{"modrinth", "mock-villages", "Better Villages", "Larger villages", []string{dataPack}, "mock-terralith", false, "world-generation", 700},
+	{"modrinth", "mock-fresh", "Fresh Animations", "Livelier creatures", []string{resourcePack}, "", false, "entities", 9500},
+	{"modrinth", "mock-leaves", "Better Leaves", "Bushier leaves", []string{resourcePack}, "", false, "blocks", 4000},
+	{"curseforge", "100003", "Faithful 32x", "Vanilla with twice the detail", []string{resourcePack}, "", false, "32x", 20000},
+	{"modrinth", "mock-complementary", "Complementary", "Soft light that keeps the look of the game", []string{"shader"}, "", false, "bloom", 25000},
+	{"modrinth", "mock-potato", "Potato Light", "Shadows and little else, for old computers", []string{"shader"}, "", false, "very-little", 3000},
+	{"curseforge", "100004", "Better Recipes", "Scripts that make recipes harder", []string{"customization"}, "", false, "recipes", 1200},
+	{"curseforge", "100005", "Heroes of the Block", "New suits for a mod about heroes", []string{"mod_addon"}, "", false, "scenarios", 2200},
+	{"curseforge", "100006", "Lost Temple", "A map with puzzles for four", []string{"bedrock_world"}, "", false, "puzzle", 5100},
+	{"curseforge", "100007", "Plain Blocks", "Calm colors at 16x", []string{"bedrock_resource_pack"}, "", false, "simplistic", 6100},
+	{"curseforge", "100008", "Quick Commands", "Short commands for operators", []string{"bedrock_script"}, "", false, "utility", 700},
+	{"curseforge", "100009", "Knights", "Ten skins with armor", []string{"bedrock_skin"}, "", false, "skin-packs", 4300},
 }
 
 func (m *mock) seedPlugins() {
@@ -106,6 +115,15 @@ func has(list []obj, source, id string) bool {
 	return slices.ContainsFunc(list, func(o obj) bool { return o["source"] == source && o["project_id"] == id })
 }
 
+// wantedCategory refuses an unknown category. Its zero value stands for all.
+func wantedCategory(kind, id string) categories.Category {
+	c, ok := categories.Find(kind, id)
+	if !ok && id != "" {
+		stop(400, "invalid_request", "There is no such category here")
+	}
+	return c
+}
+
 func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 	installed := func(inst obj) []obj {
 		if v, ok := inst["volume_id"].(string); ok {
@@ -161,17 +179,20 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 		}
 		return out
 	}
-	search := func(q *req, runs []string, have []obj) any {
+	search := func(q *req, kind string, runs []string, have []obj) any {
 		items := []obj{}
 		query, only := strings.ToLower(q.URL.Query().Get("q")), q.URL.Query().Get("source")
 		category, sort := q.URL.Query().Get("category"), q.URL.Query().Get("sort")
 		if only != "" {
 			m.usable(only)
 		}
+		wanted := wantedCategory(kind, category)
 		unavailable := []obj{}
 		for _, o := range m.t["sources"] {
 			if only == "" && o["enabled"] == true && keyMissing(o) {
 				unavailable = append(unavailable, obj{"source": o["source"], "reason": "key_missing"})
+			} else if (only == "" && o["enabled"] == true && (o["source"] != "hangar" || kind == "plugin") || only == o["source"]) && category != "" && !slices.Contains(wanted.Sources(), o["source"].(string)) {
+				unavailable = append(unavailable, obj{"source": o["source"], "reason": "no_category"})
 			}
 		}
 		for i, p := range catalog {
@@ -192,12 +213,29 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 		}
 		return obj{"items": items, "next_cursor": nil, "unavailable": unavailable}
 	}
+	h["listProjectCategories"] = func(q *req) any {
+		kind, items := q.URL.Query().Get("kind"), []obj{}
+		orNil := func(s string) any {
+			if s == "" {
+				return nil
+			}
+			return s
+		}
+		for _, c := range categories.Of(kind) {
+			items = append(items, obj{"id": c.ID, "name": c.Name, "group": orNil(c.Group), "sources": c.Sources(), "curseforge_url": orNil(c.CurseForgeURL(kind))})
+		}
+		return obj{"items": items}
+	}
 	h["searchPlugins"] = func(q *req) any {
 		inst := m.find("instances", q.id())
 		if kind := q.URL.Query().Get("content"); kind != "" {
-			return search(q, []string{kind}, m.packsOf(inst, kind))
+			return search(q, kind, []string{kind}, m.packsOf(inst, kind))
 		}
-		return search(q, []string{inst["software"].(string)}, installed(inst))
+		kind := "plugin"
+		if inst["software"] == "fabric" || inst["software"] == "forge" {
+			kind = "mod"
+		}
+		return search(q, kind, []string{inst["software"].(string)}, installed(inst))
 	}
 	h["browseProjects"] = func(q *req) any {
 		v := q.URL.Query()
@@ -207,12 +245,12 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 			if !slices.Contains(runs, only) {
 				stop(400, "invalid_request", "This software does not run what you are looking for")
 			}
-			return search(q, []string{only}, nil)
+			return search(q, kind, []string{only}, nil)
 		}
 		if runs == nil {
 			runs = []string{kind}
 		}
-		return search(q, runs, nil)
+		return search(q, kind, runs, nil)
 	}
 	h["listPluginVersions"] = func(q *req) any {
 		inst, p := m.find("instances", q.id()), m.lookup(q.URL.Query().Get("source"), q.URL.Query().Get("project_id"))

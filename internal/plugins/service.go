@@ -140,6 +140,8 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"searchAddons":         s.searchAddons,
 		"listAddonVersions":    s.listAddonVersions,
 
+		"listProjectCategories": s.listProjectCategories,
+
 		"listDataPacks":   s.listDataPacks,
 		"installDataPack": s.installDataPack,
 		"uploadDataPack":  s.uploadDataPack,

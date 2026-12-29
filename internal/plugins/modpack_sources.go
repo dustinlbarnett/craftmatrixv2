@@ -85,6 +85,10 @@ func (m *modrinth) searchPacks(ctx context.Context, _, version string, f query, 
 	if version != "" {
 		facets = append(facets, []string{"versions:" + version})
 	}
+	facets, err := f.narrow(facets)
+	if err != nil {
+		return nil, false, err
+	}
 	b, _ := json.Marshal(facets)
 	var in struct {
 		Hits []struct {
@@ -97,7 +101,7 @@ func (m *modrinth) searchPacks(ctx context.Context, _, version string, f query, 
 		} `json:"hits"`
 		Total int `json:"total_hits"`
 	}
-	err := m.call(ctx, m.base+"/search?"+url.Values{"query": {f.Text}, "index": {f.Sort}, "facets": {string(b)}, "offset": {strconv.Itoa(offset)},
+	err = m.call(ctx, m.base+"/search?"+url.Values{"query": {f.Text}, "index": {f.Sort}, "facets": {string(b)}, "offset": {strconv.Itoa(offset)},
 		"limit": {strconv.Itoa(pageSize)}}.Encode(), "", nil, &in)
 	var out []project
 	for _, h := range in.Hits {
@@ -114,6 +118,10 @@ func (m *modrinth) searchServers(ctx context.Context, version string, f query, o
 	facets := [][]string{{"project_types:minecraft_java_server"}, {"categories:fabric", "categories:forge"}}
 	if version != "" {
 		facets = append(facets, []string{"game_versions:" + version})
+	}
+	facets, err := f.narrow(facets)
+	if err != nil {
+		return nil, false, err
 	}
 	b, _ := json.Marshal(facets)
 	var in struct {
@@ -133,7 +141,7 @@ func (m *modrinth) searchServers(ctx context.Context, version string, f query, o
 		} `json:"hits"`
 		Total int `json:"total_hits"`
 	}
-	err := m.call(ctx, strings.TrimSuffix(m.base, "/v2")+"/v3/search?"+url.Values{"query": {f.Text}, "index": {f.Sort}, "facets": {string(b)}, "offset": {strconv.Itoa(offset)},
+	err = m.call(ctx, strings.TrimSuffix(m.base, "/v2")+"/v3/search?"+url.Values{"query": {f.Text}, "index": {f.Sort}, "facets": {string(b)}, "offset": {strconv.Itoa(offset)},
 		"limit": {strconv.Itoa(pageSize)}}.Encode(), "", nil, &in)
 	var out []project
 	for _, h := range in.Hits {
@@ -311,7 +319,7 @@ func (c *curseforge) searchPacks(ctx context.Context, key, version string, f que
 		q.Set("gameVersion", version)
 		q.Set("modLoaderTypes", "["+strconv.Itoa(curseLoaders["forge"])+","+strconv.Itoa(curseLoaders["fabric"])+"]")
 	}
-	list, more, err := c.find(ctx, key, cursePacks, f, offset, q)
+	list, more, err := c.find(ctx, key, "modpack", f, offset, q)
 	var out []project
 	for _, m := range list {
 		out = append(out, c.convertMod(m))

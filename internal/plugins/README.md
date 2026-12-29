@@ -38,7 +38,11 @@ go addons.Run(ctx) // deletes old files and pictures
 | Portals are turned on in a lobby | It is a normal change with the source `craftmatrix`. The file comes from the control plane itself (`lobby.go`), and search does not list it |
 | CurseForge is used without a key | `source_key_missing`. The console asks an Admin for the key |
 
-**Browsing** is a search without a text. "Most downloaded" and "last updated" hold across the three sites and all pages. Each site has its own categories, so ours stand for the closest one of each. A site without any is reported as `no_category`. CurseForge only takes numbers for them, which are asked for each time.
+**Browsing** is a search without a text. "Most downloaded" and "last updated" hold across the three sites and all pages. Each site has its own categories, see below.
+
+**Categories** are in the package `categories`, by kind of content: every one that Hangar, Modrinth or CurseForge has, and a single entry for those that mean the same. `listProjectCategories` gives them to the console. A site without the wanted one is reported as `no_category`. The lists are part of the program, because CurseForge needs a key for its own and does not allow keeping the answer. With `CRAFTMATRIX_LIVE_SITES=1`, `TestLiveCategories` tells what Modrinth has added since, and tries the categories there and on Hangar. CurseForge only takes numbers for categories and classes, which are looked up by name each time.
+
+**What no server takes from here**, such as shaders, customization and most kinds for Bedrock, can be found with `browseProjects` too. The console then leads to the page of each project.
 
 **Without a server**, `browseProjects` searches for any software that runs plugins or mods, and any version. It is only for looking around: versions are always listed for the server that gets the project.
 

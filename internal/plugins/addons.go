@@ -35,7 +35,7 @@ func addonProblem(r worldRelease) *string {
 }
 
 func (s *Service) searchAddons(q *httpapi.Request) (any, error) {
-	return s.searchClass(q, curseAddons, url.Values{"gameId": {curseBedrock}})
+	return s.searchKind(q, "addon", url.Values{})
 }
 
 func (s *Service) listAddonVersions(q *httpapi.Request) (any, error) {

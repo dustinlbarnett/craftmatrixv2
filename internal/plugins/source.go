@@ -8,6 +8,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"craftmatrix/internal/platform/httpapi"
+	"craftmatrix/internal/plugins/categories"
 )
 
 // target is what a plugin has to run on. For packs, which run on any server,
@@ -27,12 +30,28 @@ const (
 const (
 	dataPack     = "data_pack"
 	resourcePack = "resource_pack"
+	shader       = "shader"
 )
+
+// lookOnly are kinds of content that people use in their own game, or that no
+// server takes as they are. They can be found here but not installed.
+var lookOnly = []string{shader, "customization", "mod_addon", "bedrock_world", "bedrock_resource_pack", "bedrock_script", "bedrock_skin"}
 
 func (t target) mods() bool {
 	return t.Software == "fabric" || t.Software == "forge" || t.Software == anyMod
 }
 func (t target) pack() bool { return t.Software == dataPack || t.Software == resourcePack }
+
+// kind is what package categories calls it.
+func (t target) kind() string {
+	switch {
+	case t.pack(), slices.Contains(lookOnly, t.Software):
+		return t.Software
+	case t.mods():
+		return anyMod
+	}
+	return anyPlugin
+}
 
 // ending is what the files have that can be installed.
 func (t target) ending() string {
@@ -56,7 +75,31 @@ type project struct {
 
 // query is what to look for. Without a text it browses everything that fits.
 type query struct {
-	Text, Sort, Category string // Category is one of the contract, or empty
+	Text, Sort string
+	Category   categories.Category // without an id for all of them
+}
+
+// setCategory takes the id of a category, or nil.
+func (q *query) setCategory(kind string, id *string) error {
+	if id == nil {
+		return nil
+	}
+	var ok bool
+	if q.Category, ok = categories.Find(kind, *id); !ok {
+		return httpapi.Invalid("There is no such category here")
+	}
+	return nil
+}
+
+// slugs are what a source calls the wanted category. There are none if any will do.
+func (q query) slugs(source string) ([]string, error) {
+	if q.Category.ID == "" {
+		return nil, nil
+	}
+	if s := q.Category.Slugs(source); len(s) > 0 {
+		return s, nil
+	}
+	return nil, errNoCategory
 }
 
 const (

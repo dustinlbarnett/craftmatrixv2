@@ -21,8 +21,10 @@ func newModrinth(agent string) *modrinth {
 	return &modrinth{newWeb("Modrinth", agent, 4, 20, true, "cdn.modrinth.com").withPictures("cdn.modrinth.com"), "https://api.modrinth.com/v2"}
 }
 
-func (m *modrinth) site() *web             { return m.web }
-func (m *modrinth) supports(t target) bool { return true }
+func (m *modrinth) site() *web { return m.web }
+func (m *modrinth) supports(t target) bool {
+	return t.Software == shader || !slices.Contains(lookOnly, t.Software)
+}
 
 // loaders are the platforms whose files run on a server. Paper also runs what
 // was made for Bukkit and Spigot.
@@ -51,10 +53,17 @@ func list(v ...string) string {
 
 func (m *modrinth) page(projectID string) string { return "https://modrinth.com/project/" + projectID }
 
-// Protection has no counterpart on Modrinth.
-var modrinthCategories = map[string]string{
-	"admin": "management", "chat": "social", "economy": "economy", "gameplay": "game-mechanics", "minigames": "minigame",
-	"world": "worldgen", "performance": "optimization", "library": "library",
+// narrow adds the wanted category to the facets of a search.
+func (q query) narrow(facets [][]string) ([][]string, error) {
+	slugs, err := q.slugs("modrinth")
+	if err != nil || len(slugs) == 0 {
+		return facets, err
+	}
+	any := []string{}
+	for _, s := range slugs {
+		any = append(any, "categories:"+s)
+	}
+	return append(facets, any), nil
 }
 
 func (m *modrinth) search(ctx context.Context, t target, _ string, f query, offset int) ([]project, bool, error) {
@@ -62,8 +71,11 @@ func (m *modrinth) search(ctx context.Context, t target, _ string, f query, offs
 	for _, l := range m.loaders(t) {
 		any = append(any, "categories:"+l)
 	}
-	if t.Software == resourcePack {
+	switch t.Software {
+	case resourcePack:
 		any = []string{"project_type:resourcepack"}
+	case shader:
+		any = []string{"project_type:shader"}
 	}
 	facets := [][]string{any}
 	if t.Version != "" {
@@ -72,12 +84,9 @@ func (m *modrinth) search(ctx context.Context, t target, _ string, f query, offs
 	if t.mods() {
 		facets = append(facets, []string{"environment!=client_only"}, []string{"environment!=singleplayer_only"})
 	}
-	if f.Category != "" {
-		c := modrinthCategories[f.Category]
-		if c == "" || t.Software == resourcePack {
-			return nil, false, errNoCategory
-		}
-		facets = append(facets, []string{"categories:" + c})
+	facets, err := f.narrow(facets)
+	if err != nil {
+		return nil, false, err
 	}
 	b, _ := json.Marshal(facets)
 	var in struct {
@@ -91,7 +100,7 @@ func (m *modrinth) search(ctx context.Context, t target, _ string, f query, offs
 		} `json:"hits"`
 		Total int `json:"total_hits"`
 	}
-	err := m.call(ctx, m.base+"/search?"+url.Values{"query": {f.Text}, "index": {f.Sort}, "facets": {string(b)}, "offset": {strconv.Itoa(offset)},
+	err = m.call(ctx, m.base+"/search?"+url.Values{"query": {f.Text}, "index": {f.Sort}, "facets": {string(b)}, "offset": {strconv.Itoa(offset)},
 		"limit": {strconv.Itoa(pageSize)}}.Encode(), "", nil, &in)
 	if err != nil {
 		return nil, false, err

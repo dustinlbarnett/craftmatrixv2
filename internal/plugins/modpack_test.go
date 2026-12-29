@@ -332,6 +332,10 @@ func TestBrowseModpacks(t *testing.T) {
 	}
 	check(t, "packs", strings.Join(found, ", "), "modrinth PackOne1, curseforge 90")
 
+	out = f.Must(t, "GET", "/modpacks?category=kitchen-sink", nil)
+	check(t, "without the category", fmt.Sprint(out["unavailable"]), "[map[reason:no_category source:curseforge]]")
+	f.Fails(t, "invalid_request", "GET", "/modpacks?category=anarchy", nil) // only servers have it
+
 	out = f.Must(t, "GET", "/modpacks?kind=server", nil)
 	servers := out["items"].([]any)
 	check(t, "servers with a pack", len(servers), 1)

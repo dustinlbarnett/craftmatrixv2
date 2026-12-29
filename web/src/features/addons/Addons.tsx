@@ -6,9 +6,10 @@ import { Button, EntryList, FileField, Form, FormActions, IconButton, LinkButton
 import { bytes } from "@/lib/format";
 import { receive } from "@/lib/handed";
 import { asFile } from "../packs/files";
+import { CurseForgeLink } from "../plugins/categories";
 import { CurseForgeSearch } from "../plugins/CurseForgeSearch";
 import { ServerField } from "./AddonFields";
-import { curseforge, fileProblem, fresh, largest, mcpedl, newBedrock, onBedrock } from "./addons";
+import { fileProblem, fresh, largest, mcpedl, newBedrock, onBedrock } from "./addons";
 
 /** Add-ons for the Bedrock server in `?server=` or for one that is chosen here. A file that is opened with the installed app comes here too. */
 export function Addons() {
@@ -20,8 +21,8 @@ export function Addons() {
   return (
     <>
       {instances.isPending ? <Loading /> : <FromSite servers={servers} serverId={server?.id ?? null} />}
-      <CurseForgeSearch what="add-on" name="addons" to={(id) => `/browse/addons/${id}${serverId ? `?server=${serverId}` : ""}`}
-        search={({ q, sort, cursor }) => call(api.GET("/addons", { params: { query: { q, sort, cursor } } }))} />
+      <CurseForgeSearch of="addon" what="add-on" name="addons" to={(id) => `/browse/addons/${id}${serverId ? `?server=${serverId}` : ""}`}
+        search={({ q, category, sort, cursor }) => call(api.GET("/addons", { params: { query: { q, category, sort, cursor } } }))} />
     </>
   );
 }
@@ -59,10 +60,7 @@ function FromSite({ servers, serverId }: { servers: Schema["Instance"][]; server
   return (
     <>
       <Section title="1. Download an add-on" description="Both sites open in a new tab, and need no key.">
-        <FormActions>
-          <LinkButton to={mcpedl}>Browse MCPEDL</LinkButton>
-          <LinkButton to={curseforge} kind="primary">Browse CurseForge</LinkButton>
-        </FormActions>
+        <CurseForgeLink of="addon"><LinkButton to={mcpedl}>Browse MCPEDL</LinkButton></CurseForgeLink>
       </Section>
       <Section title="2. Add it to a server">
         <Form onSubmit={() => add.mutate()}>

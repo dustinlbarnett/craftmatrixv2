@@ -1961,6 +1961,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/project-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The categories that the sources have for a kind of content
+         * @description Categories that mean the same on several sources are one. They come from the
+         *     platform itself, so this needs no key and no source has to answer.
+         */
+        get: operations["listProjectCategories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instances/{id}/plugins/versions": {
         parameters: {
             query?: never;
@@ -4221,11 +4242,20 @@ export interface components {
         PluginVersionSource: "hangar" | "modrinth" | "curseforge" | "geysermc" | "craftmatrix";
         /** @enum {string} */
         PluginSort: "relevance" | "downloads" | "updated";
-        /**
-         * @description Stands for the closest category of each source. One without any is `unavailable` with `no_category`
-         * @enum {string}
-         */
-        PluginCategory: "admin" | "chat" | "economy" | "gameplay" | "minigames" | "performance" | "protection" | "world" | "library";
+        ProjectCategoryId: string;
+        ProjectCategory: {
+            id: components["schemas"]["ProjectCategoryId"];
+            name: string;
+            /** @description Such as Resolution. Null for most */
+            group: string | null;
+            /** @description The sites that have it. Another one is `unavailable` with `no_category` */
+            sources: components["schemas"]["PluginSourceName"][];
+            /** @description Its page there, for whoever has no key */
+            curseforge_url: string | null;
+        };
+        ProjectCategoryList: {
+            items: components["schemas"]["ProjectCategory"][];
+        };
         PluginSource: {
             source: components["schemas"]["PluginSourceName"];
             enabled: boolean;
@@ -4358,8 +4388,13 @@ export interface components {
         };
         /** @enum {string} */
         PackKind: "data_pack" | "resource_pack";
+        /**
+         * @description No server can get those after `resource_pack` from here. They are for people's own game, or need work by hand
+         * @enum {string}
+         */
+        ProjectKind: "plugin" | "mod" | "data_pack" | "resource_pack" | "shader" | "customization" | "mod_addon" | "bedrock_world" | "bedrock_resource_pack" | "bedrock_script" | "bedrock_skin";
         /** @enum {string} */
-        ProjectKind: "plugin" | "mod" | "data_pack" | "resource_pack";
+        ContentKind: "plugin" | "mod" | "modpack" | "server" | "data_pack" | "resource_pack" | "shader" | "customization" | "mod_addon" | "world" | "addon" | "bedrock_world" | "bedrock_resource_pack" | "bedrock_script" | "bedrock_skin";
         PackFileName: string;
         /** @description A name from `listDataPacks` */
         DataPackName: string;
@@ -4545,7 +4580,7 @@ export interface components {
             unavailable: {
                 source: components["schemas"]["ModpackSource"];
                 /** @enum {string} */
-                reason: "key_missing" | "key_rejected" | "no_answer";
+                reason: "key_missing" | "key_rejected" | "no_answer" | "no_category";
             }[];
         };
         ModpackVersion: {
@@ -7789,7 +7824,8 @@ export interface operations {
                 source?: components["schemas"]["PluginSourceName"];
                 /** @description Data packs or resource packs instead of plugins or mods */
                 content?: components["schemas"]["PackKind"];
-                category?: components["schemas"]["PluginCategory"];
+                /** @description One from `listProjectCategories` */
+                category?: components["schemas"]["ProjectCategoryId"];
                 /** @description By default `relevance` with `q`, and `downloads` without */
                 sort?: components["schemas"]["PluginSort"];
                 /** @description next_cursor from the previous page */
@@ -7823,7 +7859,8 @@ export interface operations {
                 minecraft_version?: string;
                 q?: string;
                 source?: components["schemas"]["PluginSourceName"];
-                category?: components["schemas"]["PluginCategory"];
+                /** @description One from `listProjectCategories` */
+                category?: components["schemas"]["ProjectCategoryId"];
                 /** @description By default `relevance` with `q`, and `downloads` without */
                 sort?: components["schemas"]["PluginSort"];
                 /** @description next_cursor from the previous page */
@@ -7842,6 +7879,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PluginSearchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listProjectCategories: {
+        parameters: {
+            query: {
+                kind: components["schemas"]["ContentKind"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Categories in the order to show them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCategoryList"];
                 };
             };
             default: components["responses"]["Error"];
@@ -7917,6 +7977,8 @@ export interface operations {
                 q?: string;
                 source?: components["schemas"]["ModpackSource"];
                 minecraft_version?: string;
+                /** @description One from `listProjectCategories` */
+                category?: components["schemas"]["ProjectCategoryId"];
                 /** @description By default `relevance` with `q`, and `downloads` without */
                 sort?: components["schemas"]["PluginSort"];
                 /** @description next_cursor from the previous page */
@@ -8131,6 +8193,8 @@ export interface operations {
             query?: {
                 q?: string;
                 minecraft_version?: string;
+                /** @description One from `listProjectCategories` */
+                category?: components["schemas"]["ProjectCategoryId"];
                 /** @description By default `relevance` with `q`, and `downloads` without */
                 sort?: components["schemas"]["PluginSort"];
                 /** @description next_cursor from the previous page */
@@ -8181,6 +8245,8 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /** @description One from `listProjectCategories` */
+                category?: components["schemas"]["ProjectCategoryId"];
                 /** @description By default `relevance` with `q`, and `downloads` without */
                 sort?: components["schemas"]["PluginSort"];
                 /** @description next_cursor from the previous page */

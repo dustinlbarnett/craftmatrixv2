@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/url"
 	"slices"
 	"strconv"
@@ -127,11 +128,11 @@ func (s *Service) searchWorlds(q *httpapi.Request) (any, error) {
 	if v := q.Query("minecraft_version"); v != nil {
 		only.Set("gameVersion", strings.TrimSpace(*v))
 	}
-	return s.searchClass(q, curseWorlds, only)
+	return s.searchKind(q, "world", only)
 }
 
-// searchClass answers a search for projects that only CurseForge has.
-func (s *Service) searchClass(q *httpapi.Request, class int, only url.Values) (any, error) {
+// searchKind answers a search for projects that only CurseForge has.
+func (s *Service) searchKind(q *httpapi.Request, kind string, only url.Values) (any, error) {
 	ctx := q.Context()
 	key, err := s.curseKey(ctx)
 	if err != nil {
@@ -156,7 +157,13 @@ func (s *Service) searchClass(q *httpapi.Request, class int, only url.Values) (a
 		what.Sort = byDownloads // nothing to be relevant to
 	}
 	what.Sort = cmp.Or(what.Sort, byRelevance)
-	list, more, err := s.curseforge.find(ctx, key, class, what, offset, only)
+	if err := what.setCategory(kind, q.Query("category")); err != nil {
+		return nil, err
+	}
+	list, more, err := s.curseforge.find(ctx, key, kind, what, offset, only)
+	if errors.Is(err, errNoCategory) {
+		return obj{"items": []obj{}, "next_cursor": nil}, nil // CurseForge has dropped it
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -320,13 +320,13 @@ func TestBrowse(t *testing.T) {
 	}
 	f.sites.set(func() { f.sites.page = 0 })
 
-	r := f.Must(t, "GET", at+"?category=admin", nil)
+	r := f.Must(t, "GET", at+"?category=admin-tools", nil)
 	check(t, "admin", names(r["items"]), "LuckPerms NoTools Elsewhere Rival")
 	check(t, "unavailable", len(r["unavailable"].([]any)), 0)
 	r = f.Must(t, "GET", at+"?category=protection", nil)
 	check(t, "protection", names(r["items"]), "WorldGuard")
 	check(t, "unavailable", fmt.Sprint(r["unavailable"]), "[map[reason:no_category source:modrinth]]")
-	check(t, "world", names(f.Must(t, "GET", at+"?category=world&source=curseforge", nil)["items"]), "WorldEdit")
+	check(t, "world", names(f.Must(t, "GET", at+"?category=world-generation&source=curseforge", nil)["items"]), "WorldEdit")
 	r = f.Must(t, "GET", at+"?category=performance&source=hangar", nil)
 	check(t, "performance", fmt.Sprint(r["items"], r["unavailable"]), "[] [map[reason:no_category source:hangar]]")
 	f.Fails(t, "invalid_request", "GET", at+"?category=nonsense", nil)
@@ -346,7 +346,19 @@ func TestBrowseWithoutServer(t *testing.T) {
 	check(t, "mods are not on Hangar", found("kind=mod&source=hangar"), "")
 	check(t, "data packs", found("kind=data_pack"), "Tree Feller Terralith")
 	check(t, "resource packs", found("kind=resource_pack"), "Faithful Fresh Animations")
-	for _, query := range []string{"", "kind=world", "kind=mod&software=paper", "kind=plugin&software=fabric", "kind=plugin&software=bedrock", "kind=data_pack&software=paper", "kind=mod&minecraft_version=new"} {
+	check(t, "shaders", found("kind=shader"), "Complementary")
+	check(t, "shaders with bloom", found("kind=shader&category=bloom"), "Complementary")
+	check(t, "shaders without it", found("kind=shader&category=pbr"), "")
+	// CurseForge only tells the ids of its other kinds when asked.
+	check(t, "customization", found("kind=customization"), "Better Recipes")
+	check(t, "recipes", found("kind=customization&category=recipes"), "Better Recipes")
+	check(t, "scripts", found("kind=customization&category=scripts"), "")
+	r := f.Must(t, "GET", "/projects?kind=shader&category=bloom", nil)
+	check(t, "unavailable", fmt.Sprint(r["unavailable"]), "[map[reason:no_category source:curseforge]]")
+
+	first := f.Must(t, "GET", "/project-categories?kind=plugin", nil)["items"].([]any)[0].(obj)
+	check(t, "a category", fmt.Sprint(first), "map[curseforge_url:https://www.curseforge.com/minecraft/search?categories=admin-tools&class=bukkit-plugins group:<nil> id:admin-tools name:Admin tools sources:[hangar modrinth curseforge]]")
+	for _, query := range []string{"", "kind=world", "kind=mod&category=protection", "kind=shader&software=paper", "kind=mod&software=paper", "kind=plugin&software=fabric", "kind=plugin&software=bedrock", "kind=data_pack&software=paper", "kind=mod&minecraft_version=new"} {
 		f.Fails(t, "invalid_request", "GET", "/projects?"+query, nil)
 	}
 }

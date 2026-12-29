@@ -1,7 +1,8 @@
 import type { Schema } from "@/api/client";
 
 type Instance = Schema["Instance"];
-type Kind = Schema["ProjectKind"];
+/** What a server can get from here. */
+export type Kind = Extract<Schema["ProjectKind"], "plugin" | "mod" | "data_pack" | "resource_pack">;
 type Software = Schema["Software"];
 
 /** What runs a kind of project, in the order in which people are asked. Any Java server takes packs. */
