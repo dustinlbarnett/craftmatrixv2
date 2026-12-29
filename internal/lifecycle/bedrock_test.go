@@ -259,6 +259,42 @@ func TestLANVisible(t *testing.T) {
 	equal(t, "off, as older agents need it", sent(), nil)
 }
 
+func TestFriendVisible(t *testing.T) {
+	f := setup(t)
+	f.Versions = &fakeVersions{}
+	host, _ := f.host(t, "one", "10.0.0.1")
+	f.Fails(t, "invalid_request", "POST", "/instances", f.body("java", f.paper, host, obj{"settings": obj{"friend_visible": true}}))
+	java := f.deploy(t, "java", f.paper, host, direct(25565))
+	f.Fails(t, "wrong_state", "GET", "/instances/"+java+"/friend-account", nil)
+	id := f.deploy(t, "pocket", f.bedrock, host, direct(19132))
+	path := "/instances/" + id
+	state := func(want string) {
+		t.Helper()
+		equal(t, "state", f.Must(t, "GET", path+"/friend-account", nil)["state"], any(want))
+	}
+	save := func(on bool) obj {
+		view := f.Must(t, "GET", path+"/settings", nil)
+		config := view["active"].(obj)["config"].(obj)
+		config["settings"] = obj{"friend_visible": on}
+		return obj{"based_on": view["latest"], "config": config, "restart": true, "warning_seconds": 0}
+	}
+	state("off")
+	f.AgentOutdated = func(*string) bool { return true }
+	f.Fails(t, "agent_outdated", "PUT", path+"/settings", save(true))
+	f.AgentOutdated = nil
+	equal(t, "job", f.job(t, f.Must(t, "PUT", path+"/settings", save(true))["job"]), "succeeded")
+	state("code")
+	state("signed_in")
+	equal(t, "another account", f.Must(t, "POST", path+"/friend-account", obj{"forget": true})["state"], any("code"))
+	equal(t, "audit", f.sql(t, `SELECT count(*)::text FROM audit_events WHERE action = 'renewFriendAccount'`), "1")
+	equal(t, "job", f.job(t, f.Must(t, "PUT", path+"/settings", save(false))["job"]), "succeeded")
+	x, err := f.spec(t.Context(), f.Pool, id, 0, nil)
+	if err != nil || x.Settings.FriendVisible != nil {
+		t.Errorf("older agents would refuse %v (%v)", x.Settings.FriendVisible, err)
+	}
+	state("off")
+}
+
 func sendBytes(t *testing.T, c *apitest.Client, method, path string, content []byte) (int, obj) {
 	t.Helper()
 	r, err := http.NewRequest(method, c.API.URL+path, bytes.NewReader(content))

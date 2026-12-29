@@ -66,6 +66,7 @@ type Ops struct {
 	recovering sync.Map
 	begin      time.Time
 	lanOpen    atomic.Bool // ShowOnLAN has its port
+	friends    friends
 	info       struct {
 		sync.Mutex
 		engine.Info
@@ -472,6 +473,11 @@ func (o *Ops) remove(ctx context.Context, r Record) error {
 	if err := errors.Join(o.discard(ctx, r.ID, containerName(r.ID)), o.discard(ctx, r.ID, oldName(r.ID))); err != nil {
 		return engineError(err)
 	}
+	if r.Spec.bedrock() {
+		if err := o.forgetFriends(ctx, r.ID); err != nil {
+			return engineError(err)
+		}
+	}
 	if err := o.store.remove(r.ID); err != nil {
 		return err
 	}
@@ -482,6 +488,9 @@ func (o *Ops) remove(ctx context.Context, r Record) error {
 
 // discard removes a stopped container, after its last output was read.
 func (o *Ops) discard(ctx context.Context, id, name string) error {
+	if err := o.dropFriends(ctx, id); err != nil {
+		return err
+	}
 	if o.BeforeRemove != nil {
 		if _, err := o.engine.Inspect(ctx, name); engine.IsNotFound(err) {
 			return nil

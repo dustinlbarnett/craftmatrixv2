@@ -36,6 +36,7 @@ type instance struct {
 	Outside        []obj // servers of a proxy that the platform does not run
 	Players        mocklog.Players
 	Addons         mocklog.Addons
+	Friends        mocklog.Friends
 	Plugins        []any // in use
 	Revision       int   // of Plugins
 	Staged         obj   // the sync_plugins request that waits for a start
@@ -142,6 +143,15 @@ func (m *mock) handler() (http.Handler, error) {
 	mux.HandleFunc("POST /v1/instances/{id}/files/unzip", lock(m.forInstance(unzipFile)))
 	mux.HandleFunc("GET /v1/instances/{id}/files/content", lock(m.forInstance(downloadFile)))
 	mux.HandleFunc("PUT /v1/instances/{id}/files/content", lock(m.forInstance(uploadFile)))
+	friends := func(i *instance, w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			i.Friends.Renew()
+		}
+		settings, _ := i.Spec["settings"].(obj)
+		speccheck.WriteJSON(w, 200, i.Friends.View(settings, i.State))
+	}
+	mux.HandleFunc("GET /v1/instances/{id}/friend-account", lock(m.forInstance(friends)))
+	mux.HandleFunc("POST /v1/instances/{id}/friend-account", lock(m.forInstance(friends)))
 	mux.HandleFunc("GET /v1/instances/{id}/addons", lock(m.addons(nil)))
 	mux.HandleFunc("POST /v1/instances/{id}/addons", lock(m.addons(func(a *mocklog.Addons, r *http.Request, running bool) bool {
 		return a.Add(r.URL.Query().Get("file_name"), r.Body, running) == nil

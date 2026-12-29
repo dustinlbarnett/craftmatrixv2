@@ -27,6 +27,13 @@ export const queries = {
       refetchInterval: (q) => (q.state.data?.servers.some((s) => s.state === "waiting" && s.running) ? 3_000 : false),
     }),
   plugins: (id: string) => queryOptions({ queryKey: ["instance", id, "plugins"], queryFn: () => call(api.GET("/instances/{id}/plugins", at(id))) }),
+  /** Changes when someone signs in on another site, so nothing here can tell. */
+  friendAccount: (id: string) =>
+    queryOptions({
+      queryKey: ["instance", id, "friend-account"],
+      queryFn: () => call(api.GET("/instances/{id}/friend-account", at(id))),
+      refetchInterval: (q) => (q.state.data?.state === "signed_in" ? 60_000 : 5_000),
+    }),
   addons: (id: string) => queryOptions({ queryKey: ["instance", id, "addons"], queryFn: () => call(api.GET("/instances/{id}/addons", at(id))) }),
   dataPacks: (id: string) => queryOptions({ queryKey: ["instance", id, "data-packs"], queryFn: () => call(api.GET("/instances/{id}/data-packs", at(id))) }),
   resourcePack: (id: string) => queryOptions({ queryKey: ["instance", id, "resource-pack"], queryFn: () => call(api.GET("/instances/{id}/resource-pack", at(id))) }),

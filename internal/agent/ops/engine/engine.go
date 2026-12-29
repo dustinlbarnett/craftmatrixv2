@@ -322,6 +322,8 @@ type Container struct {
 		ExitCode  int
 		OOMKilled bool
 		StartedAt string
+		// FinishedAt is when it ended last.
+		FinishedAt string
 	}
 	Mounts          []struct{ Type, Name string }
 	NetworkSettings struct {

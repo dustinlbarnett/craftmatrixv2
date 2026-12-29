@@ -5,6 +5,7 @@ import { megabytes, num, ofMegabytes } from "@/lib/format";
 import { hasPublicAddress } from "../hosts/HostParts";
 import { ActiveJob, LastFailure, RecentJobs } from "../jobs/JobProgress";
 import { UpdateNotice } from "../updates/UpdateNotice";
+import { FriendAccount } from "./FriendAccount";
 import { useServer } from "./ServerPage";
 import { ServerStatus } from "./ServerTable";
 import { WaitingNotice } from "./WaitingNotice";
@@ -84,6 +85,9 @@ function HowToJoin({ instance: i }: { instance: Instance }) {
           {i.settings.lan_visible
             ? <Text>Consoles and other devices in the same network as the host also find it by themselves, among the LAN games.</Text>
             : <Text tone="muted" size="small">Consoles cannot add a server by its address. For those in the same network as the host, turn on Show on the local network under Settings.</Text>}
+          {i.settings.friend_visible
+            ? <FriendAccount instance={i} />
+            : <Text tone="muted" size="small">For friends on consoles elsewhere, turn on Show to friends on consoles under Settings.</Text>}
         </Stack>
       </Section>
     );

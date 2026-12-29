@@ -1034,6 +1034,12 @@ func TestEveryOperation(t *testing.T) {
 	}
 	c.call("DELETE", one, nil, 200)
 
+	account := strings.TrimSuffix(addons, "addons") + "friend-account"
+	if x := c.call("GET", account, nil, 200); x["state"] != "off" {
+		t.Fatal(x)
+	}
+	c.call("POST", account, obj{"forget": true}, 200)
+
 	// Every operation in the contract must have been called.
 	k, _ := speccheck.New(contracts.API)
 	for path, item := range k.Doc.Paths.Map() {

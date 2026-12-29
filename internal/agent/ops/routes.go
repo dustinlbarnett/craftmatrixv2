@@ -42,6 +42,8 @@ func (o *Ops) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /v1/instances/{id}/addons/{addon}", o.forBedrock(o.switchAddon))
 	mux.HandleFunc("DELETE /v1/instances/{id}/addons/{addon}", o.forBedrock(o.removeAddon))
 	mux.HandleFunc("POST /v1/instances/{id}/beta-apis", o.forBedrock(o.turnOnBetaAPIs))
+	mux.HandleFunc("GET /v1/instances/{id}/friend-account", o.forInstance(o.readFriends))
+	mux.HandleFunc("POST /v1/instances/{id}/friend-account", o.forInstance(o.renewFriends))
 	mux.HandleFunc("PUT /v1/plugin-files/{sha256}", o.storeFile(maxPlugin))
 	mux.HandleFunc("PUT /v1/pack-files/{sha256}", o.storeFile(maxPack))
 	mux.HandleFunc("PUT /v1/addon-files/{sha256}", o.storeFile(maxAddon))

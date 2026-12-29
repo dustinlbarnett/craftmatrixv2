@@ -841,6 +841,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/friend-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** The account that shows a Bedrock server to its friends, for consoles */
+        get: operations["getFriendAccount"];
+        put?: never;
+        /**
+         * Get a new code to sign in with, or sign in with another account
+         * @description The server keeps running. Players who are on it stay.
+         */
+        post: operations["renewFriendAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instances/{id}/addons": {
         parameters: {
             query?: never;
@@ -3036,6 +3059,8 @@ export interface components {
             player_address?: string;
             /** @description Only for a Bedrock server: games in the network of the host list the server by themselves. Consoles need that, because they have no field for an address */
             lan_visible?: boolean;
+            /** @description Only for a Bedrock server: MCXboxBroadcast shows the server on Xbox Live as the game of a friend, so that consoles anywhere can join. It needs a Microsoft account of its own. See `getFriendAccount` */
+            friend_visible?: boolean;
             /** @description Any other server.properties entry of a server */
             properties?: {
                 [key: string]: string;
@@ -3094,6 +3119,32 @@ export interface components {
         };
         PlayerChanges: {
             changes: components["schemas"]["PlayerChange"][];
+        };
+        /** @description The Microsoft account that shows a Bedrock server to its friends */
+        FriendAccount: {
+            /**
+             * @description `off` if the running server is not shown to friends, and `stopped` while the
+             *     server does not run. With `code`, someone has to sign in. `ended` means that
+             *     the code is too old or the sign-in did not work, and `renewFriendAccount`
+             *     gives a new one. `failed` is tried again every minute.
+             * @enum {string}
+             */
+            state: "off" | "stopped" | "starting" | "failed" | "code" | "signed_in" | "ended";
+            /** @description For https://www.microsoft.com/link */
+            code: string | null;
+            /** @description The gamertag that players add as a friend */
+            account: string | null;
+            /**
+             * @description Microsoft wants to check the age of the account, or the account hides from its friends that it is online
+             * @enum {string|null}
+             */
+            problem: "age_check" | "hidden" | null;
+            /** @description Why it failed */
+            message: string | null;
+        };
+        FriendAccountRenewal: {
+            /** @description Also sign the account out here, to use another one */
+            forget: boolean;
         };
         AddonChange: {
             enabled: boolean;
@@ -6213,6 +6264,56 @@ export interface operations {
         };
         responses: {
             202: components["responses"]["JobAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getFriendAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FriendAccount"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    renewFriendAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FriendAccountRenewal"];
+            };
+        };
+        responses: {
+            /** @description The account after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FriendAccount"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

@@ -61,6 +61,8 @@ type Settings struct {
 	PlayerAddress *string `json:"player_address,omitempty"`
 	// LANVisible lets games in the network of the host find a Bedrock server.
 	LANVisible *bool `json:"lan_visible,omitempty"`
+	// FriendVisible shows a Bedrock server on Xbox Live. See friends.go.
+	FriendVisible *bool `json:"friend_visible,omitempty"`
 }
 
 func (s Spec) proxy() bool { return s.Kind == "proxy" }
@@ -203,6 +205,9 @@ func (s Spec) validate() error {
 	}
 	if s.Settings.LANVisible != nil {
 		return bad("only a Bedrock server has lan_visible")
+	}
+	if s.Settings.FriendVisible != nil {
+		return bad("only a Bedrock server has friend_visible")
 	}
 	for k, v := range s.Settings.Properties {
 		name := strings.ToLower(k)

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Schema } from "@/api";
-import { Button, CheckboxField, EntryList, FieldRow, IconButton, NumberField, Row, SelectField, Stack, Text, TextField } from "@/components";
+import { Button, CheckboxField, EntryList, FieldRow, IconButton, Notice, NumberField, Row, SelectField, Stack, Text, TextField } from "@/components";
 import { whyLocked, whyLockedBedrock } from "@/lib/settings";
 
 type Settings = Schema["InstanceSettings"];
@@ -41,6 +41,10 @@ export function GameFields({ value, onChange, kind, bedrock = false, deployed }:
             hint="The IP address that players reach the host at. For players from the internet, it is the public address of your network. If it is empty, only players in the same network may get in" />}
           {bedrock && <CheckboxField label="Show on the local network" checked={value.lan_visible ?? false} onChange={(on) => set({ lan_visible: on || undefined })}
             hint="Xbox, PlayStation and Switch in the same network as the host then list the server by themselves. They cannot add one by its address" />}
+          {bedrock && <CheckboxField label="Show to friends on consoles" checked={value.friend_visible ?? false} onChange={(on) => set({ friend_visible: on || undefined })}
+            hint="The server then appears as the game of a friend on Xbox, PlayStation and Switch, also outside your network. MCXboxBroadcast does this. It needs up to 512 MB of memory besides that of the server" />}
+          {bedrock && value.friend_visible && <Notice tone="warn" title="Use a spare Microsoft account">You sign in with it after the restart, on the overview of the server. Microsoft may ban the account, because this is not an official way to join. Never use your own.</Notice>}
+          {bedrock && value.friend_visible && !value.player_address && <Notice>Friends outside your network can only join if you enter your public IP address under Address for players, and forward the port of the server for UDP at your router.</Notice>}
           <Properties value={value.properties ?? {}} onChange={(properties) => set({ properties })} deployed={deployed ?? false} bedrock={bedrock} />
         </>
       )}

@@ -24,6 +24,7 @@ type Settings struct {
 	Properties       map[string]string `json:"properties,omitempty"`
 	PlayerAddress    *string           `json:"player_address,omitempty"`
 	LANVisible       *bool             `json:"lan_visible,omitempty"`
+	FriendVisible    *bool             `json:"friend_visible,omitempty"`
 }
 
 // InstanceConfig is the schema of the same name.
@@ -71,6 +72,8 @@ func checkSettings(kind, software string, s Settings, old *Settings) error {
 		return httpapi.Invalid("Only a Bedrock server has an address for players")
 	} else if s.LANVisible != nil {
 		return httpapi.Invalid("Only a Bedrock server can be shown in the local network")
+	} else if s.FriendVisible != nil {
+		return httpapi.Invalid("Only a Bedrock server can be shown to friends. For a Java server, let Bedrock players join its proxy")
 	}
 	for name := range s.Properties {
 		if strings.ContainsAny(name, "=:# \t\r\n\\") || name == "" {
@@ -99,7 +102,8 @@ func checkSettings(kind, software string, s Settings, old *Settings) error {
 	return nil
 }
 
-func (s Settings) lanVisible() bool { return s.LANVisible != nil && *s.LANVisible }
+func (s Settings) lanVisible() bool    { return s.LANVisible != nil && *s.LANVisible }
+func (s Settings) friendVisible() bool { return s.FriendVisible != nil && *s.FriendVisible }
 
 // CompareVersions compares dotted numbers such as 1.21.4 or 26.3.
 func CompareVersions(a, b string) int {

@@ -38,6 +38,7 @@ These connections must be possible. Everything else can stay closed.
 | Game host | Game host | 51820 UDP | WireGuard, only if a proxy and its servers are on different hosts |
 | Players | Game host | 25565 TCP, or the port you choose | Playing |
 | Players | Game host | 19132 TCP and UDP, or the port you choose | Playing on a Bedrock server |
+| Friends on consoles elsewhere | Game host | 19132 UDP, or the port you choose | [Joining a Bedrock server](#let-friends-on-consoles-join-from-anywhere), if you want that |
 | Consoles in the same network | Game host | 7551 UDP | [Finding a Bedrock server](#find-a-bedrock-server-from-a-console), if you want that. Never open it to the internet |
 | Bedrock players | Game host | 19132 TCP and UDP, or the port you choose | [Joining through a proxy](#let-bedrock-players-join), if you want that |
 | Control plane | The internet | 443 TCP | Sending [alerts](#get-alerts), if you turn them on |
@@ -261,7 +262,7 @@ A new server still restarts the proxy once, as before, so that the proxy knows i
 Minecraft on phones, consoles and Windows is the Bedrock edition. It has its own servers, and those run add-ons.
 
 1. Open **Servers**, then **New server**, and choose the template **Bedrock**. It gets the newest version of the game, because the games of players update by themselves.
-2. On the page **Settings**, fill in **Address for players**. For players from the internet, this is the public IP address of your network. Without it, the server names an address that may only work at home. A server has one such address, so choose the one that your players use.
+2. On the page **Settings**, fill in **Address for players**. For players from the internet, this is the public IP address of your network. Without it, the server names an address that may only work at home. Players at home can still join with it.
 3. If the host is behind a router, forward the port 19132 for TCP **and** UDP.
 4. Open the page **Add-ons** of the server and choose **Browse add-ons**. Download a `.mcaddon` or `.mcpack` file from [CurseForge](https://www.curseforge.com/minecraft-bedrock/addons) or [MCPEDL](https://mcpedl.com/addons/), and choose it there. No key or account is needed. For a file on another site you can also paste a direct link on the page **Add-ons**. CurseForge and MCPEDL do not let programs take files from their sites, so links to them do not work there. Then restart the server. Players get what they need from it when they join.
 
@@ -286,6 +287,22 @@ Xbox, PlayStation and Switch have no field for the address of a server. In the s
 - **Players still sign in with their Microsoft account**, and the whitelist applies as usual. The console may need its subscription for online play.
 - **A firewall on the host** has to let UDP port 7551 and the port of the server through. The installer and agent updates open 7551 in ufw and firewalld. For another firewall, do it yourself, but never forward 7551 at your router.
 - **The agent must be up to date.** The page of the host offers the update.
+
+### Let friends on consoles join from anywhere
+
+Outside your network, a console can only join the game of a friend. Tick **Show to friends on consoles** in the **Settings** of the server, and the server appears as such a game. [MCXboxBroadcast](https://github.com/MCXboxBroadcast/Broadcaster) does this beside the server, with a Microsoft account of its own. It works together with **Show on the local network**, so everyone can play on the same server.
+
+1. Make a **spare Microsoft account** for it, with a gamertag that your friends recognize. Microsoft may ban the account, because this is not an official way to join. Never use your own.
+2. Fill in **Address for players** with the public IP address of your network, and forward the port of the server, 19132 by default, for **UDP** to the host at your router. Forward it for TCP too, for friends who add the server by its address on a phone or computer. If your provider shares one address between customers (CGNAT), friends outside cannot join.
+3. Tick the setting and restart the server. After a few minutes, the **Overview** of the server shows a code. Open [microsoft.com/link](https://www.microsoft.com/link), enter it and sign in with the spare account. A code is good for 15 minutes, and a button gives a new one.
+4. Your friends add that account as a friend on Xbox Live. The server is then in their list of friends in the game. The whitelist applies as usual.
+
+- **Players on consoles** usually also need the online subscription of their console, and an account that may play with others online. On PlayStation and Switch, they sign in with a Microsoft account in the game.
+- **If your public address changes**, enter the new one, or friends outside cannot join.
+- **After an update of the game**, your friends may have to wait for a new MCXboxBroadcast. The host downloads the newest one whenever the server starts.
+- **It uses up to 512 MB of memory** besides that of the server. The host must reach `ghcr.io` and Microsoft's online services.
+- **The sign-in stays on the host**, in a volume of its own and in no backup. It is deleted when you turn the setting off or remove the server.
+- **To see what it does**, run `sudo docker ps` on the host. Its container ends in `-friends`, and `sudo docker logs` shows its log.
 
 ## A server from a CurseForge modpack
 
@@ -515,6 +532,7 @@ The last line keeps it after a restart.
 | A server does not start | Open its last job in the console. It shows the step that failed and the last log lines |
 | Players cannot join | Open the port of the proxy, 25565 by default, at your router or hosting provider |
 | A console does not list a Bedrock server | See [Find a Bedrock server from a console](#find-a-bedrock-server-from-a-console) |
+| Friends on consoles do not see a Bedrock server, or cannot join it | See [Let friends on consoles join from anywhere](#let-friends-on-consoles-join-from-anywhere) |
 | Only Bedrock players cannot join | Open their port, 19132 by default, for TCP and UDP. Check on the proxy's **Servers** page that the address is the public one of the host |
 
 ## What the installers change

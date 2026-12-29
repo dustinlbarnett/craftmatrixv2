@@ -68,6 +68,14 @@ func (m *monitor) saw(id string, c engine.Container, p core.Players, err error) 
 	m.live[id] = l
 }
 
+// answered reports whether a run of a server has answered a status ping.
+func (m *monitor) answered(id, run string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	l := m.live[id]
+	return run != "" && l.answered && runName(l.container, l.startedAt) == run
+}
+
 // setOutside shows a changed list at once, as offline until the next check.
 func (m *monitor) setOutside(r Record) {
 	m.mu.Lock()

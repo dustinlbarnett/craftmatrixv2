@@ -40,6 +40,24 @@ func (m *mock) addonHandlers(h map[string]handlerFunc) {
 			return a.View()
 		}
 	}
+	friends := func(q *req) any {
+		inst := m.find("instances", q.id())
+		if inst["software"] != "bedrock" {
+			stop(409, "wrong_state", "Only Bedrock servers can be shown to friends")
+		}
+		f := m.friends[q.id()]
+		if f == nil {
+			f = &mocklog.Friends{}
+			m.friends[q.id()] = f
+		}
+		if q.op == "renewFriendAccount" {
+			f.Renew()
+			m.audit("user", q.user, q.op, "instance", inst, "succeeded")
+		}
+		settings, _ := inst["settings"].(obj)
+		return f.View(settings, inst["state"])
+	}
+	h["getFriendAccount"], h["renewFriendAccount"] = friends, friends
 	h["listAddons"] = change(nil)
 	h["uploadAddon"] = change(func(q *req, a *mocklog.Addons, running bool) {
 		err := a.Add(q.URL.Query().Get("file_name"), q.Body, running)

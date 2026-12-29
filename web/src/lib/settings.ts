@@ -16,6 +16,7 @@ const names: Record<Exclude<keyof Settings, "properties">, string> = {
   view_distance: "View distance",
   player_address: "Address for players",
   lan_visible: "Show on the local network",
+  friend_visible: "Show to friends on consoles",
 };
 
 export type Change = { name: string; from: string; to: string };
@@ -66,9 +67,9 @@ export function whyLockedBedrock(name: string, deployed: boolean): string | null
 
 /** Leaves out what the other kind of server has. */
 export function fittingSettings(settings: Settings, bedrock: boolean): Settings {
-  const { pvp, hardcore, player_address, lan_visible, ...rest } = settings;
+  const { pvp, hardcore, player_address, lan_visible, friend_visible, ...rest } = settings;
   if (!bedrock) return { ...rest, pvp, hardcore };
-  return { ...rest, player_address, lan_visible, gamemode: rest.gamemode === "spectator" ? undefined : rest.gamemode };
+  return { ...rest, player_address, lan_visible, friend_visible, gamemode: rest.gamemode === "spectator" ? undefined : rest.gamemode };
 }
 
 /** Leaves out empty fields, so that the server's own defaults apply. */

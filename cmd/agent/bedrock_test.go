@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"craftmatrix/internal/agent/ops/engine"
 )
 
 // addonFile is a .mcaddon file with a behavior pack and a resource pack that belong
@@ -327,4 +330,87 @@ func TestRealBedrock(t *testing.T) {
 	if list = a.call(200, "GET", "/instances/"+second+"/addons", nil); list["beta_apis"] != "on" || list["restart_needed"] != false {
 		t.Errorf("got %v", list)
 	}
+}
+
+// TestBedrockFriends runs the real MCXboxBroadcast beside a server. It cannot
+// sign in, so this is about when it runs and what it can reach.
+func TestBedrockFriends(t *testing.T) {
+	a := start(t)
+	id := newID(98)
+	helper := "cm-" + id + "-friends"
+	drop := func() {
+		engineCall(t, "DELETE", "/containers/"+helper+"?force=true", nil)
+		engineCall(t, "DELETE", "/volumes/"+helper, nil)
+	}
+	drop()
+	t.Cleanup(drop)
+	defer wipe(t, id)
+	s := with(spec(id, a.port+1), func(o obj) {
+		o["software"], o["minecraft_version"], o["image"] = "bedrock", "1.26.71.1", "localhost/cm-test-bedrock"
+		o["settings"] = obj{"motd": "Our island", "friend_visible": true}
+	})
+	exists := func(path string, want bool) {
+		t.Helper()
+		eventually(t, 90*time.Second, func() error {
+			if status := engineCall(t, "GET", path, nil); (status == 200) != want {
+				return fmt.Errorf("%s: status %d", path, status)
+			}
+			return nil
+		})
+	}
+	container, volume := "/containers/"+helper+"/json", "/volumes/"+helper
+	account := func() string {
+		return a.call(200, "GET", "/instances/"+id+"/friend-account", nil)["state"].(string)
+	}
+	reaches := func() {
+		t.Helper()
+		exists(container, true)
+		eventually(t, 30*time.Second, func() error {
+			lines, err := engine.New(os.Getenv("CM_TEST_SOCKET")).Logs(t.Context(), helper, 1000)
+			if err != nil {
+				return err // it is just being replaced
+			}
+			log := strings.Join(lines, "\n")
+			if strings.Contains(log, "Failed to ping server") {
+				t.Fatalf("it does not find the server:\n%s", log)
+			}
+			if !strings.Contains(log, "Starting SessionManager") {
+				return errors.New("it has not started yet")
+			}
+			return nil
+		})
+	}
+	a.ok(deploy(id, s))
+	reaches()
+	if got := account(); got == "off" || got == "stopped" || got == "failed" {
+		t.Errorf("the state is %s", got)
+	}
+
+	// It belongs to one run of the server, and the sign-in to the server.
+	a.ok(obj{"action": "restart", "instance_id": id, "warning_seconds": 0})
+	reaches()
+	a.ok(obj{"action": "stop", "instance_id": id, "warning_seconds": 0})
+	exists(container, false)
+	exists(volume, true)
+	if got := account(); got != "stopped" {
+		t.Errorf("the state is %s", got)
+	}
+	a.ok(obj{"action": "start", "instance_id": id})
+	reaches()
+	a.call(200, "POST", "/instances/"+id+"/friend-account", obj{"forget": true})
+	reaches()
+
+	off := with(s, func(o obj) { o["settings"] = obj{"motd": "Our island"} })
+	a.ok(obj{"action": "configure_instance", "instance_id": id, "spec": off, "start": true, "warning_seconds": 0})
+	exists(container, false)
+	exists(volume, false)
+	if got := account(); got != "off" {
+		t.Errorf("the state is %s", got)
+	}
+
+	a.ok(obj{"action": "configure_instance", "instance_id": id, "spec": s, "start": true, "warning_seconds": 0})
+	reaches()
+	a.ok(obj{"action": "remove", "instance_id": id, "warning_seconds": 0})
+	exists(container, false)
+	exists(volume, false)
 }

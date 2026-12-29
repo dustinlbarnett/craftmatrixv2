@@ -123,6 +123,11 @@ func (s *Service) saveSettings(q *httpapi.Request, restart bool, warning int, bu
 				return err
 			}
 		}
+		if config.Settings.friendVisible() && !now.Settings.friendVisible() {
+			if err := s.requireAgent(ctx, tx, i.HostID, "show servers to friends"); err != nil {
+				return err
+			}
+		}
 		if config.MemoryMB < geyserMemoryMB && config.MemoryMB < now.MemoryMB {
 			if b, err := bedrockOf(ctx, tx, i.ID); err != nil {
 				return err

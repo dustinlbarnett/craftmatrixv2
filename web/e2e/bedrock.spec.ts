@@ -123,6 +123,25 @@ test("leaves out what a Bedrock server does not have", async ({ ui, page }) => {
   await expect(ui.dialog("Add servers to this proxy")).not.toContainText("pocket");
 });
 
+test("shows a Bedrock server to friends on consoles", async ({ ui, page }) => {
+  await deploy(ui);
+  await ui.tab("Settings").click();
+  await ui.check(/^Show to friends on consoles/).check();
+  await expect(ui.text("Use a spare Microsoft account")).toBeVisible();
+  await ui.button("Save and restart now").click();
+  await ui.dialog("Restart pocket?").getByRole("button", { name: "Restart" }).click();
+  await ui.tab("Overview").click();
+  await expect(ui.text("ABCD1234")).toBeVisible();
+  await expect(ui.link("Open microsoft.com/link")).toHaveAttribute("href", "https://www.microsoft.com/link");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await expect(ui.text("Friends on consoles find this server through Lobby Bot")).toBeVisible();
+  await ui.button("Use another account").click();
+  await ui.button("Sign out").click();
+  await expect(ui.text("ABCD1234")).toBeVisible();
+});
+
 async function addKey(ui: Console) {
   await ui.button("Add key").click();
   await ui.field("API key").fill("good-key");

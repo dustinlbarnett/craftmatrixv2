@@ -6,6 +6,7 @@ import (
 	"regexp"
 
 	"craftmatrix/internal/bedrock"
+	"craftmatrix/internal/identity/audit"
 	"craftmatrix/internal/platform/db"
 	"craftmatrix/internal/platform/httpapi"
 )
@@ -120,4 +121,40 @@ func checkPlayer(software string, c playerChange) error {
 		return httpapi.Conflict("unsupported_software", "Bedrock servers have no bans. Turn on the allowlist to choose who can join")
 	}
 	return nil
+}
+
+// getFriendAccount asks the host for the account that shows a server to
+// consoles. Nothing about it is stored here.
+func (s *Service) getFriendAccount(q *httpapi.Request) (any, error) {
+	return s.friendAccount(q, "GET", nil)
+}
+
+func (s *Service) renewFriendAccount(q *httpapi.Request) (any, error) {
+	var in struct {
+		Forget bool `json:"forget"`
+	}
+	if err := q.Bind(&in); err != nil {
+		return nil, err
+	}
+	out, err := s.friendAccount(q, "POST", in)
+	if err != nil {
+		return nil, err
+	}
+	i, err := getInstance(q.Context(), s.Pool, q.ID())
+	if err != nil {
+		return nil, err
+	}
+	return out, audit.By(q, audit.Succeeded).On("instance", i.ID, i.Name).With("forget", in.Forget).Write(context.WithoutCancel(q.Context()), s.Pool)
+}
+
+func (s *Service) friendAccount(q *httpapi.Request, method string, body any) (any, error) {
+	i, err := getInstance(q.Context(), s.Pool, q.ID())
+	if err != nil {
+		return nil, err
+	}
+	if i.Software != "bedrock" {
+		return nil, httpapi.Conflict("wrong_state", "Only Bedrock servers can be shown to friends")
+	}
+	_, out, err := s.ask(q, method, "/friend-account", body)
+	return out, err
 }
