@@ -2681,6 +2681,7 @@ components:
         seed: {type: string, maxLength: 64, description: New worlds only. It cannot change after deployment}
         view_distance: {type: integer, minimum: 3, maximum: 32, description: At least 5 for a Bedrock server}
         player_address: {type: string, maxLength: 45, description: 'Only for a Bedrock server: the IP address that players reach the host at. Without it, the one that the host uses itself'}
+        lan_visible: {type: boolean, description: 'Only for a Bedrock server: games in the network of the host list the server by themselves. Consoles need that, because they have no field for an address'}
         properties:
           type: object
           description: Any other server.properties entry of a server

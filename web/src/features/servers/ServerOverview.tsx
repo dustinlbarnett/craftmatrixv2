@@ -81,6 +81,9 @@ function HowToJoin({ instance: i }: { instance: Instance }) {
           <Text>In the game, players open Play, then Servers, and add a server with this address and port:</Text>
           <Text mono strong>{`${i.settings.player_address || (host.data && hasPublicAddress(host.data) ? host.data.agent_address : "")} ${i.host_port}`}</Text>
           {!i.settings.player_address && <Text tone="muted" size="small">For players from the internet, fill in the address for players under Settings.</Text>}
+          {i.settings.lan_visible
+            ? <Text>Consoles and other devices in the same network as the host also find it by themselves, among the LAN games.</Text>
+            : <Text tone="muted" size="small">Consoles cannot add a server by its address. For those in the same network as the host, turn on Show on the local network under Settings.</Text>}
         </Stack>
       </Section>
     );

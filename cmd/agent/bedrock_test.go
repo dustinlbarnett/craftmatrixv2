@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -152,6 +154,54 @@ func TestBedrock(t *testing.T) {
 	a.call(404, "DELETE", path+"/"+packA, nil)
 	a.wantSteps(a.ok(obj{"action": "stop", "instance_id": id, "warning_seconds": 0}), "warn_players (save_world) stop")
 	a.wantState(id, "stopped", "stopped")
+}
+
+// TestBedrockOnLAN looks for servers the way a game in the local network does.
+func TestBedrockOnLAN(t *testing.T) {
+	a := start(t)
+	made := func(n int, name string, lan bool) (string, obj) {
+		id := newID(94 + n)
+		s := with(spec(id, a.port+n), func(o obj) {
+			o["software"], o["minecraft_version"], o["image"] = "bedrock", "1.26.71.1", "localhost/cm-test-bedrock"
+			o["settings"] = obj{"motd": name, "lan_visible": lan}
+		})
+		t.Cleanup(func() { wipe(t, id) })
+		a.ok(deploy(id, s))
+		return id, s
+	}
+	c, err := net.Dial("udp4", "127.0.0.1:7551")
+	must(t, err)
+	defer c.Close()
+	found := func(want string) {
+		t.Helper()
+		eventually(t, 20*time.Second, func() error {
+			var names []string
+			c.Write([]byte("anyone here?"))
+			b := make([]byte, 100)
+			for {
+				c.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+				n, err := c.Read(b)
+				if err != nil {
+					break
+				}
+				names = append(names, string(b[:n]))
+			}
+			slices.Sort(names)
+			if got := strings.Join(names, " "); got != want {
+				return fmt.Errorf("found %q and not %q", got, want)
+			}
+			return nil
+		})
+	}
+	made(1, "hidden", false)
+	one, _ := made(2, "one", true)
+	two, s := made(3, "two", true)
+	found("one two")
+	a.ok(obj{"action": "stop", "instance_id": one, "warning_seconds": 0})
+	found("two")
+	a.ok(obj{"action": "configure_instance", "instance_id": two, "spec": with(s, func(o obj) { o["settings"] = obj{"motd": "two"} }), "start": true, "warning_seconds": 0})
+	a.ok(obj{"action": "start", "instance_id": one})
+	found("one")
 }
 
 // TestNewBedrockWithAddons makes a server whose world has add-ons from the

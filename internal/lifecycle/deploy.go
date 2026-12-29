@@ -259,7 +259,7 @@ func (s *Service) create(q *httpapi.Request, tx pgx.Tx, in creation) (out Accept
 		return out, err
 	}
 	if t.Software == "bedrock" {
-		if err := s.requireAgent(ctx, tx, in.hostID); err != nil {
+		if err := s.requireAgent(ctx, tx, in.hostID, "run Bedrock servers"); err != nil {
 			return out, err
 		}
 	}

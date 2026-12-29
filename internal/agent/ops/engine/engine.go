@@ -326,6 +326,7 @@ type Container struct {
 	Mounts          []struct{ Type, Name string }
 	NetworkSettings struct {
 		Networks map[string]struct{ IPAddress string }
+		Ports    map[string][]struct{ HostPort string }
 	}
 }
 

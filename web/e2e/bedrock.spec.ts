@@ -112,6 +112,12 @@ test("leaves out what a Bedrock server does not have", async ({ ui, page }) => {
   await ui.tab("Settings").click();
   await expect(ui.field(/^View distance/)).toBeVisible();
   await expect(ui.check("Players can fight each other")).toBeHidden();
+  await ui.check(/^Show on the local network/).check();
+  await expect(page.getByRole("list", { name: "Changes" })).toContainText("not set to on");
+  await ui.button("Save and restart now").click();
+  await ui.dialog("Restart pocket?").getByRole("button", { name: "Restart" }).click();
+  await ui.tab("Overview").click();
+  await expect(ui.text(/among the LAN games/)).toBeVisible();
   await ui.open(`/servers/${ids.proxy}/proxy`);
   await ui.button("Add servers").click();
   await expect(ui.dialog("Add servers to this proxy")).not.toContainText("pocket");

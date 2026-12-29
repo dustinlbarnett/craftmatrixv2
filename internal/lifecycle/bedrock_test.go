@@ -226,6 +226,39 @@ func TestPlayerAddress(t *testing.T) {
 	}
 }
 
+func TestLANVisible(t *testing.T) {
+	f := setup(t)
+	f.Versions = &fakeVersions{}
+	host, _ := f.host(t, "one", "10.0.0.1")
+	f.Fails(t, "invalid_request", "POST", "/instances", f.body("java", f.paper, host, obj{"settings": obj{"lan_visible": true}}))
+	id := f.deploy(t, "pocket", f.bedrock, host, direct(19132))
+	path := "/instances/" + id + "/settings"
+	save := func(on bool) obj {
+		view := f.Must(t, "GET", path, nil)
+		config := view["active"].(obj)["config"].(obj)
+		config["settings"] = obj{"lan_visible": on}
+		return obj{"based_on": view["latest"], "config": config, "restart": true, "warning_seconds": 0}
+	}
+	sent := func() any {
+		t.Helper()
+		x, err := f.spec(t.Context(), f.Pool, id, 0, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x.Settings.LANVisible == nil {
+			return nil
+		}
+		return *x.Settings.LANVisible
+	}
+	f.AgentOutdated = func(*string) bool { return true }
+	f.Fails(t, "agent_outdated", "PUT", path, save(true))
+	f.AgentOutdated = nil
+	equal(t, "job", f.job(t, f.Must(t, "PUT", path, save(true))["job"]), "succeeded")
+	equal(t, "on", sent(), any(true))
+	equal(t, "job", f.job(t, f.Must(t, "PUT", path, save(false))["job"]), "succeeded")
+	equal(t, "off, as older agents need it", sent(), nil)
+}
+
 func sendBytes(t *testing.T, c *apitest.Client, method, path string, content []byte) (int, obj) {
 	t.Helper()
 	r, err := http.NewRequest(method, c.API.URL+path, bytes.NewReader(content))

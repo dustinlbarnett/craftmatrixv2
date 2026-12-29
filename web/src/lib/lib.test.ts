@@ -109,6 +109,6 @@ describe("settings of a Bedrock server", () => {
   });
   test("leave out what only the other game has", () => {
     expect(tidy(fittingSettings({ pvp: true, hardcore: false, gamemode: "spectator", motd: "Hi" }, true))).toEqual({ motd: "Hi" });
-    expect(tidy(fittingSettings({ pvp: true, player_address: "203.0.113.7" }, false))).toEqual({ pvp: true });
+    expect(tidy(fittingSettings({ pvp: true, player_address: "203.0.113.7", lan_visible: true }, false))).toEqual({ pvp: true });
   });
 });

@@ -59,6 +59,8 @@ type Settings struct {
 	Properties       map[string]string `json:"properties,omitempty"`
 	// PlayerAddress is what a Bedrock server tells players to connect to.
 	PlayerAddress *string `json:"player_address,omitempty"`
+	// LANVisible lets games in the network of the host find a Bedrock server.
+	LANVisible *bool `json:"lan_visible,omitempty"`
 }
 
 func (s Spec) proxy() bool { return s.Kind == "proxy" }
@@ -198,6 +200,9 @@ func (s Spec) validate() error {
 	}
 	if s.Settings.PlayerAddress != nil {
 		return bad("only a Bedrock server has a player_address")
+	}
+	if s.Settings.LANVisible != nil {
+		return bad("only a Bedrock server has lan_visible")
 	}
 	for k, v := range s.Settings.Properties {
 		name := strings.ToLower(k)
@@ -341,6 +346,12 @@ func (s Spec) container(id, privateAddress string, e engine.Info) map[string]any
 			name := fmt.Sprintf("%d/%s", p.Container, protocol)
 			exposed[name], bindings[name] = map[string]any{}, []map[string]string{b}
 		}
+	}
+	if s.lan() && e.Rootless {
+		// The agent cannot reach the container's network, so the engine picks a
+		// port for it that only this host has.
+		name := fmt.Sprintf("%d/udp", lanPort)
+		exposed[name], bindings[name] = map[string]any{}, []map[string]string{{"HostIp": "127.0.0.1", "HostPort": ""}}
 	}
 	if len(bindings) > 0 {
 		host["PortBindings"] = bindings
