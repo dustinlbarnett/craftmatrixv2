@@ -35,6 +35,39 @@ test("updates the agent of a host from the list", async ({ ui, page }) => {
   await expect(agent).toBeHidden();
 });
 
+test("updates the agents of all hosts at once", async ({ ui, page }) => {
+  await ui.signIn();
+  await page.request.post(`/__mock/hosts/${ids.hostA}/outdated`);
+  // A third host cannot be updated from here, and one of the others refuses the first try.
+  await page.route("**/api/v1/hosts", async (route) => {
+    const response = await route.fetch();
+    const { items } = await response.json();
+    await route.fulfill({ response, json: { items: [...items, { ...items[0], id: "00000000-0000-4000-8000-0000000000ff", name: "host-c", status: "offline", agent_outdated: true }] } });
+  });
+  let refused = false;
+  await page.route(`**/api/v1/hosts/${ids.hostA}/agent-update`, async (route) => {
+    if (refused) return route.fallback();
+    refused = true;
+    await route.fulfill({ status: 409, json: { code: "instance_busy", message: "A job is running on this host. Update the agent when it is done" } });
+  });
+  await ui.open("/updates");
+  const agent = (host: string) => page.getByRole("list", { name: "CraftMatrix" }).getByRole("listitem").filter({ hasText: `Agent on ${host}` });
+  await ui.button("Update all agents").click();
+  const ask = ui.dialog("Update the agents on 2 hosts?");
+  await expect(ask.getByRole("listitem")).toHaveText([/^host-a/, /^host-b/]);
+  await expect(ask).toContainText("Not included: host-c.");
+  await ask.getByRole("button", { name: "Update all agents" }).click();
+  const rest = ui.dialog("Some updates did not start");
+  await expect(rest.getByRole("listitem")).toHaveText([/^host-aA job is running on this host/]);
+  await expect(agent("host-b")).toBeHidden(); // done, while the other one waits
+  await rest.getByRole("button", { name: "Try again" }).click();
+  await expect(rest).toBeHidden();
+  await expect(agent("host-a")).toContainText("Updating to 0.2.0-mock");
+  await expect(agent("host-a")).toBeHidden();
+  await expect(agent("host-c")).toBeVisible();
+  await expect(ui.button("Update all agents")).toBeHidden();
+});
+
 test("changes the Minecraft version together with the plugins, and goes back", async ({ ui, page }) => {
   const csrf = await ui.signIn();
   const add = (project_id: string) => ({ action: "install", source: "hangar", project_id, version_id: "1.0.0" });
