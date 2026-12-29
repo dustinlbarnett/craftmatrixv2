@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"craftmatrix/internal/platform/httpapi"
+	"craftmatrix/internal/plugins/categories"
 )
 
 // curseforge uses https://docs.curseforge.com/rest-api/. Its terms forbid
@@ -44,17 +45,10 @@ var curseLoaders = map[string]int{"forge": 1, "fabric": 4}
 func (c *curseforge) site() *web             { return c.web }
 func (c *curseforge) supports(t target) bool { return t.Software != "velocity" }
 
-func (c *curseforge) class(t target) int {
-	switch {
-	case t.mods():
-		return curseMods
-	case t.Software == dataPack:
-		return curseDataPacks
-	case t.Software == resourcePack:
-		return curseResources
-	}
-	return cursePlugins
-}
+// curseClasses are the ids of the classes that were seen. The others are looked
+// up by what CurseForge calls them.
+var curseClasses = map[string]int{anyPlugin: cursePlugins, anyMod: curseMods, resourcePack: curseResources, dataPack: curseDataPacks,
+	"modpack": cursePacks, "world": curseWorlds, "addon": curseAddons}
 
 // cleanKey undoes what people do to a key for a shell or a Compose file: quotes
 // around it, and dollar signs that are doubled or have a backslash. No key has
@@ -83,7 +77,7 @@ func keyAdvice(key string) string {
 // accept a key for its list of games and still refuse every search with it, so
 // the list of games only tells the two apart.
 func (c *curseforge) checkKey(ctx context.Context, key string) error {
-	_, _, err := c.find(ctx, key, cursePlugins, query{Sort: byDownloads}, 0, url.Values{"pageSize": {"1"}})
+	_, _, err := c.find(ctx, key, anyPlugin, query{Sort: byDownloads}, 0, url.Values{"pageSize": {"1"}})
 	var e *httpapi.Error
 	if !errors.As(err, &e) || e.Code != "source_key_rejected" {
 		return err
@@ -192,45 +186,32 @@ func (c *curseforge) convert(t target, f curseFile, page string) (release, bool)
 	return r, true
 }
 
-// The categories by class, as they are called in addresses.
-var curseCategories = map[int]map[string][]string{
-	cursePlugins: {
-		"admin": {"admin-tools"}, "chat": {"chat-related"}, "economy": {"economy"}, "gameplay": {"mechanics"},
-		"protection": {"anti-griefing-tools"}, "world": {"world-editing-and-management", "world-generators"}, "library": {"developer-tools"},
-	},
-	curseMods: {"admin": {"server-utility"}, "world": {"world-gen"}, "performance": {"performance"}, "library": {"library-api"}},
-}
-
 // The default order ignores the text, so popularity stands in for relevance.
 var curseSort = map[string]string{byRelevance: "2", byUpdated: "3", byDownloads: "6"}
 
-// categories asks for the ids of a category, which only the API knows.
-func (c *curseforge) categories(ctx context.Context, t target, key, category string) (string, error) {
-	slugs := curseCategories[c.class(t)][category]
-	if len(slugs) == 0 {
-		return "", errNoCategory
-	}
+// categoryIDs finds categories by what they are called in addresses. Only the
+// API knows their ids, and its answers may not be kept. only narrows them down.
+func (c *curseforge) categoryIDs(ctx context.Context, key, game string, slugs []string, only url.Values) ([]int64, error) {
 	var in struct {
 		Data []struct {
 			ID   int64  `json:"id"`
 			Slug string `json:"slug"`
 		} `json:"data"`
 	}
-	q := url.Values{"gameId": {strconv.Itoa(curseMinecraft)}, "classId": {strconv.Itoa(c.class(t))}}
-	if err := c.call(ctx, c.base+"/categories?"+q.Encode(), key, nil, &in); err != nil {
-		return "", err
+	only.Set("gameId", game)
+	if err := c.call(ctx, c.base+"/categories?"+only.Encode(), key, nil, &in); err != nil {
+		return nil, err
 	}
-	ids := []int64{}
+	var ids []int64
 	for _, x := range in.Data {
 		if slices.Contains(slugs, x.Slug) {
 			ids = append(ids, x.ID)
 		}
 	}
 	if len(ids) == 0 {
-		return "", errNoCategory
+		return nil, errNoCategory
 	}
-	b, err := json.Marshal(ids)
-	return string(b), err
+	return ids, nil
 }
 
 func (c *curseforge) search(ctx context.Context, t target, key string, f query, offset int) ([]project, bool, error) {
@@ -239,14 +220,7 @@ func (c *curseforge) search(ctx context.Context, t target, key string, f query, 
 		more.Set("gameVersion", t.Version)
 	}
 	c.loader(more, t)
-	if f.Category != "" {
-		ids, err := c.categories(ctx, t, key, f.Category)
-		if err != nil {
-			return nil, false, err
-		}
-		more.Set("categoryIds", ids)
-	}
-	list, another, err := c.find(ctx, key, c.class(t), f, offset, more)
+	list, another, err := c.find(ctx, key, t.kind(), f, offset, more)
 	var out []project
 	for _, m := range list {
 		out = append(out, c.convertMod(m))
@@ -254,13 +228,41 @@ func (c *curseforge) search(ctx context.Context, t target, key string, f query, 
 	return out, another, err
 }
 
-// find returns one page of a class of projects, and whether another follows.
-func (c *curseforge) find(ctx context.Context, key string, class int, f query, offset int, more url.Values) ([]curseMod, bool, error) {
+// find returns one page of a kind of content, and whether another follows.
+func (c *curseforge) find(ctx context.Context, key, kind string, f query, offset int, more url.Values) ([]curseMod, bool, error) {
 	if offset+pageSize > curseMaxIndex {
 		return nil, false, nil
 	}
-	q := url.Values{"gameId": {strconv.Itoa(curseMinecraft)}, "classId": {strconv.Itoa(class)},
+	slugs, err := f.slugs("curseforge")
+	if err != nil {
+		return nil, false, err
+	}
+	about, ok := categories.ClassOf(kind)
+	if !ok {
+		return nil, false, c.notFound()
+	}
+	game := strconv.Itoa(curseMinecraft)
+	if about.Bedrock {
+		game = curseBedrock
+	}
+	class := curseClasses[kind]
+	if class == 0 {
+		ids, err := c.categoryIDs(ctx, key, game, []string{about.Slug}, url.Values{"classesOnly": {"true"}})
+		if err != nil {
+			return nil, false, err
+		}
+		class = int(ids[0])
+	}
+	q := url.Values{"gameId": {game}, "classId": {strconv.Itoa(class)},
 		"sortField": {curseSort[f.Sort]}, "sortOrder": {"desc"}, "index": {strconv.Itoa(offset)}, "pageSize": {strconv.Itoa(pageSize)}}
+	if len(slugs) > 0 {
+		ids, err := c.categoryIDs(ctx, key, game, slugs, url.Values{"classId": {strconv.Itoa(class)}})
+		if err != nil {
+			return nil, false, err
+		}
+		b, _ := json.Marshal(ids)
+		q.Set("categoryIds", string(b))
+	}
 	if f.Text != "" {
 		q.Set("searchFilter", f.Text)
 	}
@@ -337,7 +339,7 @@ func (c *curseforge) describe(ctx context.Context, t target, key, projectID stri
 		return project{}, nil, c.notFound()
 	}
 	p, out := c.convertMod(m), []release{}
-	if m.Class != nil && *m.Class != c.class(t) {
+	if m.Class != nil && *m.Class != curseClasses[t.kind()] {
 		return p, out, nil // a modpack, or a mod for a Paper server
 	}
 	for _, f := range files {

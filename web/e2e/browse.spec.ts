@@ -6,7 +6,7 @@ test("has a section for each kind, and opens on plugins", async ({ ui, page }) =
   await ui.enter("/servers");
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Browse" }).click();
   await expect(ui.heading("Plugins")).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link")).toHaveText(["Plugins", "Mods", "Modpacks", "Data packs", "Resource packs", "Add-ons", "Worlds", "Servers"]);
+  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link")).toHaveText(["Plugins", "Mods", "Modpacks", "Data packs", "Resource packs", "Shaders", "Customization", "Mod add-ons", "Worlds", "Servers", "Bedrock add-ons", "Bedrock worlds", "Bedrock textures", "Bedrock scripts", "Bedrock skins"]);
   const found = (label: string) => page.getByRole("list", { name: `Available ${label}` }).getByRole("heading");
   await expect(found("plugins")).toHaveText(["LuckPerms", "ViaVersion", "ViaBackwards", "ExternalOnly"]);
   await ui.tab("Mods").click();
@@ -17,7 +17,7 @@ test("has a section for each kind, and opens on plugins", async ({ ui, page }) =
   await expect(found("resource packs")).toHaveText(["Fresh Animations", "Better Leaves"]);
   await ui.tab("Modpacks").click();
   await expect(found("modpacks")).toHaveText(["Cobble Valley", "Hundred Nights"]);
-  await ui.tab("Add-ons").click();
+  await ui.tab("Bedrock add-ons").click();
   await expect(ui.link("Browse MCPEDL")).toBeVisible();
   await ui.tab("Worlds").click();
   await expect(ui.link("Browse CurseForge")).toBeVisible();
@@ -98,4 +98,49 @@ test("old addresses still work, and only admins can browse", async ({ ui, page }
   await ui.open("/browse/plugins");
   await expect(ui.text("This page needs the admin role")).toBeVisible();
   await expect(ui.link("Browse")).toBeHidden();
+});
+
+test("leads to the pages of shaders, by every category of the sites", async ({ ui, page }) => {
+  await ui.enter("/browse/shaders");
+  const names = page.getByRole("list", { name: "Available shaders" }).getByRole("heading");
+  await expect(names).toHaveText(["Complementary", "Potato Light"]);
+  await expect(ui.link("Open page of Complementary")).toHaveAttribute("href", /mock-complementary$/);
+  await expect(ui.field("Category").locator("optgroup")).toHaveCount(2);
+  await ui.field("Category").selectOption("Bloom");
+  await expect(names).toHaveText(["Complementary"]);
+  // Both sites have this one, and without a key only one of them answers.
+  await ui.field("Category").selectOption("Fantasy");
+  await expect(ui.link("Open Fantasy on CurseForge")).toHaveAttribute("href", "https://www.curseforge.com/minecraft/search?categories=fantasy&class=shaders");
+  // This one does not exist there.
+  await ui.field("Category").selectOption("Bloom");
+  await ui.field("Source").selectOption("CurseForge");
+  await expect(ui.field("Category")).toHaveValue("");
+  await expect(ui.field("Category").getByRole("option")).toHaveText(["All categories", "Fantasy", "Realistic", "Vanilla-like"]);
+});
+
+test("leads to a category on CurseForge without a key, and searches it with one", async ({ ui, page }) => {
+  await ui.enter("/browse/customization");
+  await expect(ui.link("Browse CurseForge")).toHaveAttribute("href", /minecraft\/search\?class=customization$/);
+  await ui.field("Category").selectOption("Recipes");
+  await expect(ui.link("Browse CurseForge")).toHaveAttribute("href", /categories=recipes&class=customization$/);
+  await ui.button("Add key").click();
+  await ui.field("API key").fill("good-key");
+  await ui.button("Check and save").click();
+  await expect(page.getByRole("list", { name: "Available customizations" }).getByRole("heading")).toHaveText(["Better Recipes"]);
+  await ui.tab("Bedrock skins").click();
+  await expect(page.getByRole("list", { name: "Available Bedrock skins" }).getByRole("heading")).toHaveText(["Knights"]);
+  // Only CurseForge has skyblock packs, so no other site is asked.
+  await ui.tab("Modpacks").click();
+  await ui.field("Category").selectOption("Skyblock");
+  await expect(page.getByRole("list", { name: "Available modpacks" }).getByRole("heading")).toHaveText(["Sky Factory Mock"]);
+  await expect(ui.text("has no such category")).toBeHidden();
+});
+
+test("filters servers, and opens a category of worlds on CurseForge", async ({ ui, page }) => {
+  await ui.enter("/browse/servers");
+  await ui.field("Category").selectOption("SMP");
+  await expect(page.getByRole("list", { name: "Available servers" }).getByRole("heading")).toHaveText(["Pebble Bay"]);
+  await ui.tab("Worlds").click();
+  await ui.field("Category on CurseForge").selectOption("Parkour");
+  await expect(ui.link("Browse CurseForge")).toHaveAttribute("href", /categories=parkour&class=worlds$/);
 });

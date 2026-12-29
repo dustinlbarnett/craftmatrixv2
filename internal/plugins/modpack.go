@@ -45,6 +45,9 @@ func (s *Service) searchModpacks(q *httpapi.Request) (any, error) {
 	what.Sort = cmp.Or(what.Sort, byRelevance)
 
 	servers := text("kind") == "server"
+	if err := what.setCategory(cmp.Or(text("kind"), "modpack"), q.Query("category")); err != nil {
+		return nil, err
+	}
 	sources := []string{"modrinth", "curseforge"}
 	if servers {
 		sources = sources[:1]
@@ -91,6 +94,8 @@ func (s *Service) searchModpacks(q *httpapi.Request) (any, error) {
 		a := answers[name]
 		switch {
 		case a == nil:
+		case errors.Is(a.err, errNoCategory):
+			unavailable = append(unavailable, obj{"source": name, "reason": "no_category"})
 		case a.err != nil:
 			var e *httpapi.Error
 			if only != "" || !errors.As(a.err, &e) {

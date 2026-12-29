@@ -25,7 +25,7 @@ func newHangar(agent string) *hangar {
 }
 
 func (h *hangar) site() *web             { return h.web }
-func (h *hangar) supports(t target) bool { return !t.mods() && !t.pack() }
+func (h *hangar) supports(t target) bool { return t.kind() == anyPlugin }
 
 func (h *hangar) platform(t target) string { return strings.ToUpper(t.Software) }
 
@@ -49,12 +49,6 @@ func (h *hangar) convertProject(p hangarProject) project {
 		"https://hangar.papermc.io/" + url.PathEscape(p.Namespace.Owner) + "/" + url.PathEscape(p.Namespace.Slug), p.Stats.Downloads, p.Updated, h.picture(p.Avatar)}
 }
 
-// Performance has no counterpart on Hangar.
-var hangarCategories = map[string]string{
-	"admin": "admin_tools", "chat": "chat", "economy": "economy", "gameplay": "gameplay", "minigames": "games",
-	"protection": "protection", "world": "world_management", "library": "dev_tools",
-}
-
 func (h *hangar) search(ctx context.Context, t target, _ string, f query, offset int) ([]project, bool, error) {
 	q := url.Values{"query": {f.Text}, "limit": {strconv.Itoa(pageSize)}, "offset": {strconv.Itoa(offset)}}
 	if t.Software != anyPlugin {
@@ -63,12 +57,12 @@ func (h *hangar) search(ctx context.Context, t target, _ string, f query, offset
 	if t.Version != "" {
 		q.Set("version", t.Version)
 	}
-	if f.Category != "" {
-		c := hangarCategories[f.Category]
-		if c == "" {
-			return nil, false, errNoCategory
-		}
-		q.Set("category", c)
+	slugs, err := f.slugs("hangar")
+	if err != nil {
+		return nil, false, err
+	}
+	if len(slugs) > 0 {
+		q["category"] = slugs
 	}
 	if f.Sort != byRelevance {
 		q.Set("sort", "-"+f.Sort)

@@ -177,7 +177,7 @@ func (s *Service) fetchPage(ctx context.Context, slug, fileID string) (got recei
 	key, err := s.curseKey(ctx)
 	var found []curseMod
 	if err == nil {
-		found, _, err = s.curseforge.find(ctx, key, curseAddons, query{Sort: byDownloads}, 0, url.Values{"gameId": {curseBedrock}, "slug": {slug}})
+		found, _, err = s.curseforge.find(ctx, key, "addon", query{Sort: byDownloads}, 0, url.Values{"slug": {slug}})
 	}
 	var e *httpapi.Error
 	if errors.As(err, &e) && (e.Code == "source_key_missing" || e.Code == "source_key_rejected") {

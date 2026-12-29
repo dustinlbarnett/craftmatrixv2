@@ -51,8 +51,9 @@ func (m *mock) worldHandlers(h map[string]handlerFunc) {
 	h["searchWorlds"] = func(q *req) any {
 		m.usable("curseforge")
 		v, items := q.URL.Query(), []obj{}
+		category := wantedCategory("world", v.Get("category")).ID
 		for i, w := range worldMaps {
-			if strings.Contains(strings.ToLower(w.name), strings.ToLower(v.Get("q"))) && (v.Get("minecraft_version") == "" || v.Get("minecraft_version") == w.minecraft) {
+			if strings.Contains(strings.ToLower(w.name), strings.ToLower(v.Get("q"))) && (v.Get("minecraft_version") == "" || v.Get("minecraft_version") == w.minecraft) && (category == "" || category == inCategory[w.name]) {
 				items = append(items, obj{"project_id": w.id, "name": w.name, "summary": w.summary, "url": w.url(), "downloads": w.downloads,
 					"picture_url": "/api/v1/plugin-pictures?" + url.Values{"address": {w.url() + ".png"}}.Encode(), "updated_at": time.Now().UTC().AddDate(0, 0, -i)})
 			}

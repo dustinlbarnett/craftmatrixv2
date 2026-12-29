@@ -22,6 +22,13 @@ var packs = []pack{
 	{"curseforge", "200001", "Sky Factory Mock", "Start with one tree on an island in the sky", "forge", "1.21.4", 700000},
 }
 
+// inCategory gives what the mock lists outside of its catalog a category.
+var inCategory = map[string]string{
+	"Cobble Valley": "adventure-and-rpg", "Hundred Nights": "challenging", "Sky Factory Mock": "skyblock", "Pebble Bay": "smp", "Nightfall Online": "pvp",
+	"The Lost Lighthouse": "adventure", "Skyline City": "creation", "Dropper Classic": "game-map",
+	"Better Dragons": "mobs", "Tree Chopper": "utility", "Cozy Furniture": "vanilla",
+}
+
 // packServers are servers that people list on Modrinth, by the pack that they run.
 var packServers = []pack{
 	{"modrinth", "mockpack1", "Pebble Bay", "A friendly town by the sea, with gyms and a weekly market", "fabric", "1.21.4", 5200},
@@ -108,13 +115,18 @@ func (m *mock) modpackHandlers(h map[string]handlerFunc) {
 				unavailable = append(unavailable, obj{"source": o["source"], "reason": "key_missing"})
 			}
 		}
-		list := packs
+		list, kind := packs, "modpack"
 		if v.Get("kind") == "server" {
-			list, unavailable = packServers, []obj{}
+			list, kind, unavailable = packServers, "server", []obj{}
+		}
+		category := v.Get("category")
+		if wanted := wantedCategory(kind, category); category != "" && only == "" && !slices.Contains(wanted.Sources(), "modrinth") {
+			unavailable = append(unavailable, obj{"source": "modrinth", "reason": "no_category"})
 		}
 		for i, p := range list {
 			src := m.find("sources", p.source)
 			if only != "" && only != p.source || src["enabled"] != true || keyMissing(src) || !strings.Contains(strings.ToLower(p.name), strings.ToLower(v.Get("q"))) ||
+				category != "" && category != inCategory[p.name] ||
 				v.Get("minecraft_version") != "" && v.Get("minecraft_version") != p.minecraft {
 				continue
 			}

@@ -36,6 +36,7 @@ func TestWorlds(t *testing.T) {
 	second := f.Must(t, "GET", "/worlds?q=castle&cursor="+first["next_cursor"].(string), nil)
 	check(t, "second page", fmt.Sprint(second["items"].([]any)[0].(obj)["project_id"], " ", second["next_cursor"]), "80 <nil>")
 	f.Fails(t, "invalid_request", "GET", "/worlds?cursor=%21", nil)
+	f.Fails(t, "invalid_request", "GET", "/worlds?category=nonsense", nil)
 
 	found := []string{}
 	for _, v := range f.list(t, "/worlds/versions?project_id=80") {

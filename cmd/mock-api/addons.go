@@ -101,8 +101,11 @@ func (m *mock) addonHandlers(h map[string]handlerFunc) {
 	h["fetchAddonFile"] = func(q *req) any { return keep(download(q)) }
 	h["searchAddons"] = func(q *req) any {
 		m.usable("curseforge")
-		items := []obj{}
+		category, items := wantedCategory("addon", q.URL.Query().Get("category")).ID, []obj{}
 		for i, x := range catalogAddons {
+			if category != "" && category != inCategory[x.name] {
+				continue
+			}
 			if strings.Contains(strings.ToLower(x.name), strings.ToLower(q.URL.Query().Get("q"))) {
 				items = append(items, obj{"project_id": x.id, "name": x.name, "summary": x.summary, "url": x.url(), "downloads": x.downloads,
 					"picture_url": "/api/v1/plugin-pictures?" + url.Values{"address": {x.url() + ".png"}}.Encode(), "updated_at": time.Now().UTC().AddDate(0, 0, -i)})

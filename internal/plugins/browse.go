@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"craftmatrix/internal/platform/httpapi"
+	"craftmatrix/internal/plugins/categories"
 )
 
 // newsTimeout is how long the list of installed plugins waits for names and
@@ -72,7 +73,7 @@ func (s *Service) browseProjects(q *httpapi.Request) (any, error) {
 		t.Version = *v
 	}
 	if v := q.Query("software"); v != nil {
-		if (*v == "fabric" || *v == "forge") != t.mods() || t.pack() || *v == "bedrock" {
+		if (*v == "fabric" || *v == "forge") != t.mods() || t.kind() != anyMod && t.kind() != anyPlugin || *v == "bedrock" {
 			return nil, httpapi.Invalid("This software does not run what you are looking for")
 		}
 		t.Software = *v
@@ -84,6 +85,15 @@ func (s *Service) browseProjects(q *httpapi.Request) (any, error) {
 		t.Version = ""
 	}
 	return s.searchFor(q, t, known{})
+}
+
+// listProjectCategories returns the filters for a kind of content.
+func (s *Service) listProjectCategories(q *httpapi.Request) (any, error) {
+	kind, items := *q.Query("kind"), []obj{}
+	for _, c := range categories.Of(kind) {
+		items = append(items, obj{"id": c.ID, "name": c.Name, "group": null(c.Group), "sources": c.Sources(), "curseforge_url": null(c.CurseForgeURL(kind))})
+	}
+	return httpapi.List[obj]{Items: items}, nil
 }
 
 // searchFor asks every source, or the one that the request names.
@@ -100,10 +110,13 @@ func (s *Service) searchFor(q *httpapi.Request, t target, installed known) (any,
 		return nil, err
 	}
 	only, what := q.Query("source"), query{}
-	for name, to := range map[string]*string{"q": &what.Text, "sort": &what.Sort, "category": &what.Category} {
+	for name, to := range map[string]*string{"q": &what.Text, "sort": &what.Sort} {
 		if v := q.Query(name); v != nil {
 			*to = strings.TrimSpace(*v)
 		}
+	}
+	if err := what.setCategory(t.kind(), q.Query("category")); err != nil {
+		return nil, err
 	}
 	if what.Text == "" && what.Sort != byUpdated {
 		what.Sort = byDownloads // nothing to be relevant to

@@ -9,9 +9,8 @@ import { ProjectSearch, sourcesFor, uploadPage, VersionDialog, type Project, typ
 import { ForServer } from "../servers/ServerPage";
 import { QueryView } from "../QueryView";
 import { software, softwareNames } from "../words";
-import { narrowed, runs, serversFor } from "./sections";
+import { narrowed, runs, serversFor, type Kind } from "./sections";
 
-type Kind = Schema["ProjectKind"];
 type Instance = Schema["Instance"];
 
 const words: Record<Kind, Wanted["kind"]> = { plugin: "plugin", mod: "mod", data_pack: "data pack", resource_pack: "resource pack" };
@@ -39,7 +38,7 @@ export function Projects({ kind }: { kind: Kind }) {
   const wrong = hasVersion && version.trim() !== "" && !isRelease(version.trim());
   const minecraft = hasVersion ? sent : "";
   return (
-    <ProjectSearch kind={words[kind]} description={server ? `Shows only what fits ${labelOf(server)}.` : "Pick one, and then the server that gets it."}
+    <ProjectSearch kind={words[kind]} of={kind} description={server ? `Shows only what fits ${labelOf(server)}.` : "Pick one, and then the server that gets it."}
       sources={content ? ["modrinth", "curseforge"] : sourcesFor(kind === "mod" ? "fabric" : narrow.software)}
       name={["browse", kind, narrow.software, server?.id, minecraft]}
       ask={(query) => server

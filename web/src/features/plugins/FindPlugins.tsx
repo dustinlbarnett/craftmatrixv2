@@ -11,29 +11,20 @@ import { useOnItsPage, useServer } from "../servers/ServerPage";
 import { software } from "../words";
 import { useChangePlugins } from "./PluginsTab";
 import { planInstall } from "./resolve";
+import { CategoryField, onCurseForge, SameOnCurseForge, sourceFor, useCategories, WithoutCategory, type ContentKind } from "./categories";
 import { KeyDialog, sourceNames } from "./sources";
 
 type Source = Schema["PluginSourceName"];
 export type Project = { source: Source; project_id: string; name: string; /** Picked at the start. */ wanted?: string; update?: boolean };
 
-type Category = Schema["PluginCategory"];
 type Sort = Schema["PluginSort"];
-type Search = { q: string; source: Source | ""; category: Category | ""; sort: Sort };
-
-const categoryNames: Record<Category, string> = {
-  admin: "Admin tools", chat: "Chat", economy: "Economy", gameplay: "Gameplay", library: "Libraries and developer tools", minigames: "Minigames", performance: "Performance", protection: "Protection", world: "Worlds",
-};
-/** Only plugin sites know protection. */
-const categories = Object.keys(categoryNames) as Category[];
+type Search = { q: string; source: Source | ""; category: string; sort: Sort };
 
 const needsKey = (error: unknown) => codeOf(error) === "source_key_missing" || codeOf(error) === "source_key_rejected";
 
-/** What CurseForge calls them in its addresses. */
-const classes = { plugin: "bukkit-plugins", mod: "mc-mods", "data pack": "data-packs", "resource pack": "texture-packs" };
-
 /** What to look for. Without `content` it is what the software of the server runs. */
 export type Wanted = { kind: "plugin" | "mod" | "data pack" | "resource pack"; content?: Schema["PackKind"] };
-type Query = { q?: string; source?: Source; category?: Category; sort: Sort; cursor?: string };
+type Query = { q?: string; source?: Source; category?: string; sort: Sort; cursor?: string };
 
 /** The projects of a server that is the same, so that they are not offered again. */
 type Installed = { source: Schema["PluginOrigin"] | null; project_id: string | null }[];
@@ -47,7 +38,7 @@ type FindProps = Wanted & {
 export function FindPlugins({ kind, content, installed, add }: FindProps) {
   const server = useServer();
   return (
-    <ProjectSearch kind={kind} installed={installed} add={add} description={`Shows only what fits ${software(server)}.`}
+    <ProjectSearch kind={kind} of={content ?? (kind === "mod" ? "mod" : "plugin")} installed={installed} add={add} description={`Shows only what fits ${software(server)}.`}
       sources={content ? packSources : sourcesFor(server.software)} byHand="upload it further down on this page"
       name={[server.id, content]} ask={(query) => call(api.GET("/instances/{id}/plugins/search", { params: { path: { id: server.id }, query: { content, ...query } } }))} />
   );
@@ -59,11 +50,14 @@ export const sourcesFor = (of: Schema["Software"] | ""): Source[] =>
   of === "fabric" || of === "forge" ? ["modrinth", "curseforge"] : of === "velocity" ? ["hangar", "modrinth"] : ["hangar", "modrinth", "curseforge"];
 
 type ProjectSearchProps = {
-  kind: Wanted["kind"];
+  /** One of them, in words. */
+  kind: string;
+  of: Exclude<ContentKind, "server">;
   description: string;
   sources: Source[];
-  installed: Installed;
-  add: FindProps["add"];
+  installed?: Installed;
+  /** Without it, people get each project from its own page. */
+  add?: FindProps["add"];
   /** Tells searches apart whose results differ. */
   name: unknown[];
   ask: (query: Query) => Promise<Schema["PluginSearchResult"]>;
@@ -74,21 +68,24 @@ type ProjectSearchProps = {
   invalid?: boolean;
   /** Called with the text. */
   onSend?: () => void;
-  /** What to do with a file from CurseForge without a key. */
-  byHand: string;
+  /** What to do with a file from CurseForge without a key, if a server can get it. */
+  byHand?: string;
 };
 
 /** Shows the most downloaded ones at first. Filters apply at once, and the text when it is sent. */
-export function ProjectSearch({ kind, description, sources, installed, add, name, ask, filters, filtered, invalid, onSend, byHand }: ProjectSearchProps) {
+export function ProjectSearch({ kind, of, description, sources, installed = [], add, name, ask, filters, filtered, invalid, onSend, byHand }: ProjectSearchProps) {
   const [text, setText] = useState("");
   const [search, setSearch] = useState<Search>({ q: "", source: "", category: "", sort: "downloads" });
   const [picked, setPicked] = useState<Project | null>(null);
   const [askKey, setAskKey] = useState(false);
   // Another kind of server can have fewer sites.
-  const source = search.source && sources.includes(search.source) ? search.source : "";
+  const chosen = search.source && sources.includes(search.source) ? search.source : sources.length === 1 ? sources[0]! : "";
+  const categories = useCategories(of, chosen ? [chosen] : sources);
+  const category = categories.find((c) => c.id === search.category);
+  const source = sourceFor(chosen, category, sources);
   const results = useInfiniteQuery({
-    queryKey: ["plugin-search", ...name, { ...search, source }],
-    queryFn: ({ pageParam }) => ask({ q: search.q || undefined, source: source || undefined, category: search.category || undefined, sort: search.sort, cursor: pageParam }),
+    queryKey: ["plugin-search", ...name, { ...search, source, category: category?.id }],
+    queryFn: ({ pageParam }) => ask({ q: search.q || undefined, source: source || undefined, category: category?.id, sort: search.sort, cursor: pageParam }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     // CurseForge does not allow keeping its search results.
@@ -106,31 +103,34 @@ export function ProjectSearch({ kind, description, sources, installed, add, name
   ];
   // Whoever does not want CurseForge should not get a warning on every visit.
   const quiet = sources.includes("curseforge") && unavailable.some((u) => u.reason === "key_missing");
+  const without = unavailable.filter((u) => u.reason === "no_category" && sources.includes(u.source)).map((u) => u.source);
   const rejected = codeOf(results.error) === "source_key_rejected" || unavailable.some((u) => u.reason === "key_rejected");
 
   return (
     <Section title={`Browse ${kind}s`} description={description}>
       <Stack>
-        <Filters on={search.q !== "" || source !== "" || search.category !== "" || filtered}>
+        <Filters on={search.q !== "" || search.source !== "" || category !== undefined || filtered}>
           <Form onSubmit={() => { send(text.trim()); onSend?.(); }}>
             <FieldRow>
               <TextField type="search" label={`Search ${kind}s`} value={text} onChange={(v) => { setText(v); if (!v) send(""); }} maxLength={100} />
               {filters}
-              <SelectField label="Source" value={source} onChange={(source) => setSearch({ ...search, source })} placeholder="All sources" options={sources.map((s) => ({ value: s, label: sourceNames[s] }))} />
-              {kind !== "resource pack" && <SelectField label="Category" value={search.category} onChange={(category) => setSearch({ ...search, category })} placeholder="All categories" options={categories.filter((c) => kind === "plugin" || c !== "protection").map((c) => ({ value: c, label: categoryNames[c] }))} />}
+              {sources.length > 1 && <SelectField label="Source" value={chosen} onChange={(source) => setSearch({ ...search, source })} placeholder="All sources" options={sources.map((s) => ({ value: s, label: sourceNames[s] }))} />}
+              <CategoryField categories={categories} value={category?.id ?? ""} onChange={(category) => setSearch({ ...search, category })} />
               <SelectField label="Sort by" value={search.sort} onChange={(sort) => setSearch({ ...search, sort })} options={sorts} />
             </FieldRow>
             <FormActions><Button submit icon="search" disabled={invalid}>Search</Button></FormActions>
           </Form>
         </Filters>
         {quiet && <Text tone="muted" size="small">CurseForge is not included, because it needs an API key. To go on without one or to add one, choose it as the source.</Text>}
-        {unavailable.filter((u) => sources.includes(u.source) && !(quiet && u.reason === "key_missing")).map((u) => (
-          <Notice key={u.source} tone={u.reason === "no_category" ? "info" : "warn"} title={`${sourceNames[u.source]} is not included`} actions={u.reason.startsWith("key") && <Button small icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>
-            {{ key_missing: "It needs an API key first.", key_rejected: "It refused the saved key.", no_answer: "It did not answer. Try again later.", no_category: "It has no category like this one." }[u.reason]}
+        {quiet && <SameOnCurseForge category={category} />}
+        <WithoutCategory sources={without} />
+        {unavailable.filter((u) => sources.includes(u.source) && u.reason !== "no_category" && !(quiet && u.reason === "key_missing")).map((u) => (
+          <Notice key={u.source} tone="warn" title={`${sourceNames[u.source]} is not included`} actions={u.reason.startsWith("key") && <Button small icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>
+            {{ key_missing: "It needs an API key first.", key_rejected: "It refused the saved key.", no_answer: "It did not answer. Try again later." }[u.reason as "no_answer"]}
           </Notice>
         ))}
         {results.error && (needsKey(results.error)
-          ? <EmptyState title="Get it on CurseForge" actions={<><LinkButton kind="primary" to={`https://www.curseforge.com/minecraft/search?class=${classes[kind]}`}>Browse CurseForge</LinkButton><Button icon="key" onClick={() => setAskKey(true)}>Add key</Button></>}>{`Download the ${kind} there, and then ${byHand}. With an API key, which is optional, you can search CurseForge here.`}</EmptyState>
+          ? <EmptyState title="Get it on CurseForge" actions={<><LinkButton kind="primary" to={onCurseForge(of, category)}>Browse CurseForge</LinkButton><Button icon="key" onClick={() => setAskKey(true)}>Add key</Button></>}>{`${byHand ? `Download the ${kind} there, and then ${byHand}.` : "Its site opens in a new tab, and needs no key."} With an API key, which is optional, you can search CurseForge here.`}</EmptyState>
           : <Notice tone="bad">{messageOf(results.error)}</Notice>)}
         {results.isPending && <Loading label="Searching" />}
         {results.data && found.length === 0 && <EmptyState title={`No ${kind} matches`}>{search.q ? "Try a shorter name, or another source." : "Try another source or category."}</EmptyState>}
@@ -139,13 +139,13 @@ export function ProjectSearch({ kind, description, sources, installed, add, name
             {found.map((p) => (
               <Tile key={`${p.source} ${p.project_id}`} title={p.name} to={p.url} picture={p.picture_url} subtitle={sourceNames[p.source]} text={p.summary}
                 facts={[`${compact(p.downloads)} downloads`, <>Updated <Time value={p.updated_at} /></>]}
-                action={isInstalled(p) ? <Tag>Installed</Tag> : <Button small label={`Choose version of ${p.name}`} onClick={() => setPicked(p)}>Choose version</Button>} />
+                action={!add ? <LinkButton small label={`Open page of ${p.name}`} to={p.url}>Open page</LinkButton> : isInstalled(p) ? <Tag>Installed</Tag> : <Button small label={`Choose version of ${p.name}`} onClick={() => setPicked(p)}>Choose version</Button>} />
             ))}
           </TileGrid>
         )}
         {results.hasNextPage && <Button onClick={() => void results.fetchNextPage()} busy={results.isFetchingNextPage}>More results</Button>}
       </Stack>
-      {picked && add(picked, () => setPicked(null))}
+      {picked && add?.(picked, () => setPicked(null))}
       {askKey && <KeyDialog rejected={rejected} onClose={() => setAskKey(false)} />}
     </Section>
   );

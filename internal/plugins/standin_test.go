@@ -58,6 +58,7 @@ var standInNames = map[string]string{
 	"curseforge 21": "WorldEdit", "curseforge 22": "NoTools", "curseforge 23": "WorldGuard",
 	"geysermc geyser": "Geyser", "geysermc floodgate": "Floodgate",
 	"modrinth Terralit": "Terralith", "modrinth FreshAni": "Fresh Animations", "curseforge 31": "Tree Feller", "curseforge 32": "Faithful",
+	"modrinth Complemt": "Complementary", "curseforge 41": "Better Recipes",
 }
 
 // packsBy lists the packs that a source has of each kind.
@@ -73,9 +74,10 @@ var standInFacts = map[string]struct {
 	"modrinth LuckPerm": {7000, 4, "management"}, "modrinth Rivalxxx": {50, 8, "management"},
 	"curseforge 21": {8000, 2, "world-generators"}, "curseforge 22": {300, 7, "admin-tools"}, "curseforge 23": {200, 6, "anti-griefing-tools"},
 	"modrinth Terralit": {400, 1, "worldgen"}, "modrinth FreshAni": {400, 1, ""}, "curseforge 31": {900, 1, ""}, "curseforge 32": {900, 1, ""},
+	"modrinth Complemt": {800, 1, "bloom"}, "curseforge 41": {600, 1, "recipes"},
 }
 
-var curseTestCategories = []string{"admin-tools", "anti-griefing-tools", "world-editing-and-management", "world-generators"}
+var curseTestCategories = []string{"admin-tools", "anti-griefing-tools", "world-editing-and-management", "world-generators", "recipes", "scripts", "customization"}
 
 // browse returns the ids that match, in the wanted order.
 func browse(source, text, sort string, categories []string, ids ...string) []string {
@@ -424,6 +426,8 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				ids = packsBy["modrinth datapack"]
 			} else if facets[0][0] == "project_type:resourcepack" {
 				ids = packsBy["modrinth minecraft"]
+			} else if facets[0][0] == "project_type:shader" {
+				ids = []string{"Complemt"}
 			}
 			ids = browse(source, q.Get("query"), q.Get("index"), categories, slices.Clone(ids)...)
 			from, _ := strconv.Atoi(q.Get("offset"))
@@ -507,6 +511,8 @@ func (x *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				ids = packsBy["curseforge datapack"]
 			case "12":
 				ids = packsBy["curseforge minecraft"]
+			case "106": // customization, by its place in curseTestCategories
+				ids = []string{"41"}
 			}
 			ids = browse(source, q.Get("searchFilter"), map[string]string{"3": "updated", "6": "downloads"}[q.Get("sortField")], categories, slices.Clone(ids)...)
 			from, _ := strconv.Atoi(q.Get("index"))
