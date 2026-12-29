@@ -261,6 +261,8 @@ func (m *mock) settingsHandlers(h map[string]handlerFunc) {
 			stop(409, "name_taken", "Something with this name exists already")
 		case "file_not_allowed":
 			stop(403, "file_not_allowed", "This file is managed by the platform")
+		case "archive_invalid":
+			stop(409, "archive_invalid", "This is not a valid .zip file")
 		}
 	}
 	h["listFiles"] = func(q *req) any {
@@ -268,6 +270,12 @@ func (m *mock) settingsHandlers(h map[string]handlerFunc) {
 		out, p := m.files[q.id()].Folder(q.URL.Query().Get("path"))
 		refuse(p)
 		return out
+	}
+	h["unzipFile"] = func(q *req) any {
+		inst := m.find("instances", q.id())
+		refuse(m.files[q.id()].Unzip(q.in["path"].(string), q.in["to"].(string)))
+		m.audit("user", q.user, q.op, "instance", inst, "succeeded")
+		return nil
 	}
 	h["changeFiles"] = func(q *req) any {
 		inst := m.find("instances", q.id())

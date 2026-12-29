@@ -134,7 +134,7 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 
 ### Files
 
-`listFiles`, `changeFiles`, `downloadFile` and `uploadFile` work on everything in the data volume, for servers and proxies, running or not. They are plain requests and no operations, because none of them restarts anything.
+`listFiles`, `changeFiles`, `downloadFile`, `uploadFile` and `unzipFile` work on everything in the data volume, for servers and proxies, running or not. They are plain requests and no operations, because none of them restarts anything.
 
 - **Paths:** the agent resolves the real path and never follows a link. A link itself can be moved or deleted.
 - **Access:** the agent decides for each path, and checks it again for each request. A folder cannot be moved or deleted while it holds a file with less than `full` access from this table.
@@ -151,6 +151,7 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 
 - **Secrets:** Paper and the forwarding mods keep the forwarding secret in a settings file. When a file of up to 1 MB leaves the host, the agent replaces that secret and the RCON password in `server.properties` with a marker. When such a text comes back, the agent puts the secret back.
 - **Uploads:** the agent streams the file into the volume under a hidden name, checks its length, and then renames it. A broken upload leaves nothing behind. At least 2 GB of the disk stay free.
+- **Unzipping:** the archive can come from anyone. The agent first reads its list of files, and refuses links, unsafe paths and more than fits on the disk before it writes anything. It then unpacks into a hidden folder, and counts what really comes out. 2 GB of the disk stay free, also if a server fills it meanwhile. The folder gets its name at the end, and only if that is free. Until then, operations do not have to wait.
 - **Ownership:** new files and folders belong to the server's user.
 - **Waiting texts:** they follow a file that is moved, and are dropped when it is deleted or replaced.
 - **Busy:** the agent refuses a change with `instance_busy` while an operation changes the instance. An operation that starts during a change waits for it for up to 30 seconds. Changes are also refused while the files from before a restore or a new world are not back yet, because they would be lost.

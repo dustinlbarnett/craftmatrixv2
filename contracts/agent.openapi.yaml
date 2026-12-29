@@ -266,6 +266,27 @@ paths:
       responses:
         '204': {description: Done}
         default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/files/unzip:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: unzipFile
+      x-module: M5
+      summary: Unpack a .zip file into a new folder, without a restart
+      description: |
+        For every file in that format, such as .mcworld, .mcpack and .mcaddon. The
+        folder must not exist yet, so nothing is ever replaced: `file_exists` means
+        that something has the name already. It appears when everything is unpacked,
+        and nothing is left after a failure. An archive that only holds one folder
+        with its own name or the new one is unpacked without that folder.
+
+        Fails with `archive_invalid` if the archive is damaged, has a password, or
+        holds links or paths that lead out of the folder, and with
+        `not_enough_disk` if less than 2 GB of the disk would stay free. The
+        answer can take up to 10 minutes. The host goes on without the caller.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/FileUnzip'}}}}
+      responses:
+        '204': {description: Done}
+        default: {$ref: '#/components/responses/Error'}
   /instances/{id}/files/content:
     parameters: [{$ref: '#/components/parameters/Id'}]
     get:
@@ -816,6 +837,13 @@ components:
         action: {type: string, enum: [create_folder, move, delete]}
         path: {$ref: '#/components/schemas/FilePath'}
         to: {type: string, minLength: 1, maxLength: 1000, description: 'The new path, only for `move`'}
+    FileUnzip:
+      type: object
+      additionalProperties: false
+      required: [path, to]
+      properties:
+        path: {$ref: '#/components/schemas/FilePath'}
+        to: {type: string, minLength: 1, maxLength: 1000, description: 'The new folder, such as worlds/Castle'}
     ConfigFileSave:
       type: object
       additionalProperties: false
