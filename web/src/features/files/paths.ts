@@ -11,11 +11,18 @@ export const largestText = 1024 * 1024;
 /** The largest file the control plane takes. */
 export const largestUpload = 4 * 1024 ** 3;
 
-const notText = new Set("jar zip gz tgz tar xz bz2 7z rar mca mcr dat dat_old nbt schem schematic litematic db sqlite mv png jpg jpeg gif webp ico ogg mp3 wav class so dll exe lock".split(" "));
+/** Endings of files that are .zip files, some under the names that Bedrock gives them. */
+const archives = ["zip", "mcworld", "mcpack", "mcaddon", "mctemplate"];
+const notText = new Set([...archives, ..."jar gz tgz tar xz bz2 7z rar mca mcr dat dat_old nbt schem schematic litematic db sqlite mv png jpg jpeg gif webp ico ogg mp3 wav class so dll exe lock".split(" ")]);
+
+const endingOf = (name: string) => name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+
+/** Whether the host can probably unzip a file. */
+export const looksLikeArchive = (e: Entry) => e.type === "file" && e.name.includes(".") && archives.includes(endingOf(e.name));
 
 /** Whether the editor can probably show a file. The host decides when it is opened. */
 export const looksLikeText = (e: Entry) =>
-  e.type === "file" && (e.size_bytes ?? 0) <= largestText && !notText.has(e.name.slice(e.name.lastIndexOf(".") + 1).toLowerCase());
+  e.type === "file" && (e.size_bytes ?? 0) <= largestText && !notText.has(endingOf(e.name));
 
 const byName = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 

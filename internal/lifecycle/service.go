@@ -185,6 +185,7 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"discardConfigFile":       s.discardConfigFile,
 		"listFiles":               s.listFiles,
 		"changeFiles":             s.changeFiles,
+		"unzipFile":               s.unzipFile,
 
 		"listAddons":     s.listAddons,
 		"uploadAddon":    s.uploadAddon,

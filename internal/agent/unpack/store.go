@@ -395,7 +395,7 @@ func (s *Store) archive(f *os.File, name string) (source, error) {
 		// Headers and padding of a .tar come on top of the files.
 		return &tarSource{f, s.MaxUnpacked + s.MaxUnpacked/10 + 1<<30}, nil
 	}
-	z, err := openZip(f)
+	z, err := openZip(f, maxDirectory)
 	if err != nil {
 		f.Close()
 		return nil, err

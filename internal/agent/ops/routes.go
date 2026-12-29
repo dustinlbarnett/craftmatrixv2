@@ -34,6 +34,7 @@ func (o *Ops) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /v1/instances/{id}/config-files/content", o.forInstance(o.discardText))
 	mux.HandleFunc("GET /v1/instances/{id}/files", o.forInstance(o.listFiles))
 	mux.HandleFunc("POST /v1/instances/{id}/files", o.forInstance(o.changeFiles))
+	mux.HandleFunc("POST /v1/instances/{id}/files/unzip", o.forInstance(o.unzipFile))
 	mux.HandleFunc("GET /v1/instances/{id}/files/content", o.downloadFile)
 	mux.HandleFunc("PUT /v1/instances/{id}/files/content", o.forInstance(o.uploadFile))
 	mux.HandleFunc("GET /v1/instances/{id}/addons", o.forBedrock(o.listAddons))

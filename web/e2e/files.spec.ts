@@ -147,6 +147,29 @@ test("uploads a folder", async ({ ui, page }) => {
   await expect(ui.link("en.yml")).toBeVisible();
 });
 
+test("unzips an archive into a new folder", async ({ ui, page }) => {
+  const csrf = await ui.enter(files);
+  const at = `/api/v1/instances/${ids.lobby}/files/content`;
+  const archive = await (await page.request.get(`${at}?path=plugins`)).body(); // a folder is sent as a .zip file
+  await page.request.put(`${at}?path=worlds/Castle.mcworld`, { data: archive, headers: { "X-CSRF-Token": csrf, "Content-Type": "application/octet-stream" } });
+  await ui.open(`${files}?path=worlds`);
+  await ui.menu("Actions for Castle.mcworld", "Unzip");
+  await expect(ui.field("New folder")).toHaveValue("Castle");
+  await ui.field("New folder").fill("Castle.mcworld");
+  await expect(ui.button("Unzip")).toBeDisabled();
+  await ui.field("New folder").fill("Fort");
+  await ui.button("Unzip").click();
+  await ui.link("plugins").click();
+  await expect(ui.row(/Demo\.jar/)).toBeVisible();
+  await expect(page).toHaveURL(/worlds%2FFort%2Fplugins/);
+
+  await page.request.put(`${at}?path=bad.zip`, { data: Buffer.from("no"), headers: { "X-CSRF-Token": csrf, "Content-Type": "application/octet-stream" } });
+  await ui.open(files);
+  await ui.menu("Actions for bad.zip", "Unzip");
+  await ui.button("Unzip").click();
+  await expect(ui.text("This is not a valid .zip file")).toBeVisible();
+});
+
 test("takes files that are dropped, and goes on after a lost connection", async ({ ui, page }) => {
   await ui.enter(`${files}?path=world`);
   const data = await page.evaluateHandle(() => {

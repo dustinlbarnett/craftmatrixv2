@@ -816,7 +816,7 @@ func FuzzInspect(f *testing.F) {
 		file.Write(b)
 		var src source = &tarSource{file, 1 << 22}
 		if isZip {
-			if src, err = openZip(file); err != nil {
+			if src, err = openZip(file, maxDirectory); err != nil {
 				return
 			}
 		}

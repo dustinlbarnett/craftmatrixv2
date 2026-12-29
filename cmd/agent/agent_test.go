@@ -869,6 +869,33 @@ func TestFileManager(t *testing.T) {
 			}
 		}
 
+		// The archive goes back in as a new folder.
+		send(204, "all.mcworld", "", []byte(all))
+		unzip := func(status int, from, to string) obj {
+			t.Helper()
+			return a.call(status, "POST", files+"/unzip", obj{"path": from, "to": to})
+		}
+		unzip(204, "all.mcworld", "worlds/Castle")
+		if got := file(t, id, root+"worlds/Castle/my files/deep/large.bin"); got != string(large) {
+			t.Errorf("an unzipped file has %d bytes, want %d", len(got), len(large))
+		}
+		if got := a.exec(id, "stat", "-c", "%u %a", root+"worlds/Castle", root+"worlds/Castle/my files/deep/large.bin"); got != "1000 755\n1000 640" {
+			t.Errorf("owner and mode after unzipping: %q", got)
+		}
+		unzip(409, "all.mcworld", "worlds/Castle")
+		if e := unzip(409, "my files/deep/large.bin", "x"); e["code"] != "archive_invalid" {
+			t.Error("not an archive:", e)
+		}
+		unzip(404, "none.zip", "x")
+		for _, p := range []string{"..", "forwarding.secret", "my files/link/x"} {
+			unzip(403, "all.mcworld", p)
+		}
+		unzip(403, "forwarding.secret", "x")
+		if top := a.exec(id, "ls", "-A", root); strings.Contains(top, "craftmatrix-upload") {
+			t.Error("unzipping left something behind:", top)
+		}
+		a.call(204, "POST", files, obj{"changes": []obj{{"action": "delete", "path": "worlds"}, {"action": "delete", "path": "all.mcworld"}}})
+
 		// Links and paths out of the volume lead nowhere.
 		a.call(403, "GET", at("my files/link"), nil)
 		send(403, "my files/link", "&replace=true", []byte("x"))

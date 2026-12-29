@@ -208,7 +208,18 @@ func (c *Client) Send(ctx context.Context, v Volume, r io.Reader, size int64) (f
 	return from, err
 }
 
-// Discard deletes a file that was sent but not placed.
+// Unzip unpacks a .zip file of the volume. It returns the name of the new
+// folder for Request.From, with which `place` puts it at to, if nothing is
+// there. keep bytes of the disk stay free. After an error, nothing is left.
+func (c *Client) Unzip(ctx context.Context, v Volume, file, to string, keep int64) (from string, err error) {
+	from = fmt.Sprintf("%s%d", Incoming, time.Now().UnixNano())
+	if _, err = c.Do(ctx, v, Request{Op: "unzip", Paths: []string{file, to}, From: from, Keep: keep}, nil); err != nil {
+		c.Discard(v, from) // the tool may have been stopped midway
+	}
+	return from, err
+}
+
+// Discard deletes what was sent or unzipped but not placed.
 func (c *Client) Discard(v Volume, from string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()

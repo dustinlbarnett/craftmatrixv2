@@ -92,6 +92,39 @@ func (s *Service) changeFiles(q *httpapi.Request) (any, error) {
 	return nil, record
 }
 
+// unzipFile goes on if the browser leaves, because the host does as well, and
+// the audit log should say how it ended.
+func (s *Service) unzipFile(q *httpapi.Request) (any, error) {
+	var in struct {
+		Path string `json:"path"`
+		To   string `json:"to"`
+	}
+	if err := q.Bind(&in); err != nil {
+		return nil, err
+	}
+	for _, p := range []string{in.Path, in.To} {
+		if err := checkPath(p); err != nil {
+			return nil, err
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(q.Context()), changeTime)
+	defer cancel()
+	i, c, err := s.agentOf(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	err = agentError(c.Call(ctx, "POST", "/instances/"+i.ID+"/files/unzip", in, nil))
+	outcome := audit.Succeeded
+	if err != nil {
+		outcome = audit.Failed
+	}
+	record := audit.By(q, outcome).On("instance", i.ID, i.Name).With("path", in.Path).With("to", in.To).Write(context.WithoutCancel(ctx), s.Pool)
+	if err != nil {
+		return nil, err
+	}
+	return nil, record
+}
+
 func (s *Service) downloadFile(q *httpapi.Request) error {
 	name, err := place(q)
 	if err != nil {

@@ -9,15 +9,15 @@ import {
 import { bytes, count } from "@/lib/format";
 import { QueryView } from "../QueryView";
 import { useServer } from "../servers/ServerPage";
-import { DeleteDialog, MoveDialog, NewDialog, RenameDialog, UploadDialog } from "./dialogs";
+import { DeleteDialog, MoveDialog, NewDialog, RenameDialog, UnzipDialog, UploadDialog } from "./dialogs";
 import { ManagedBy } from "./managed";
-import { contentUrl, folderOf, folderQuery, join, looksLikeText, nameOf, show, sorted, type Entry } from "./paths";
+import { contentUrl, folderOf, folderQuery, join, looksLikeArchive, looksLikeText, nameOf, show, sorted, type Entry } from "./paths";
 import { UploadPanel } from "./UploadPanel";
 import { plan, startUploads, type Plan } from "./uploads";
 
 const iconOf: Record<Entry["type"], IconName> = { folder: "folder", file: "file", link: "link", other: "ban" };
 
-type Open = { what: "folder" | "file" } | { what: "rename"; entry: Entry } | { what: "move" | "delete"; entries: Entry[] } | { what: "upload"; plan: Plan };
+type Open = { what: "folder" | "file" } | { what: "rename" | "unzip"; entry: Entry } | { what: "move" | "delete"; entries: Entry[] } | { what: "upload"; plan: Plan };
 
 /** The folders and files of a server or proxy. */
 export function Explorer({ path }: { path: string }) {
@@ -65,6 +65,7 @@ function Folder({ path, list }: { path: string; list: Schema["FileList"] }) {
     return [
       ...(to ? [{ label: e.type === "folder" ? "Open" : free || e.access === "edit" ? "Edit" : "View", icon: e.type === "folder" ? "folder" : "edit", onSelect: () => void navigate(to) } as const] : []),
       ...(e.access !== "none" && (e.type === "file" || e.type === "folder") ? [{ label: e.type === "folder" ? "Download as .zip" : "Download", icon: "download", onSelect: () => startDownload(contentUrl(server.id, join(path, e.name))) } as const] : []),
+      ...(e.access !== "none" && looksLikeArchive(e) ? [{ label: "Unzip", icon: "newFolder", onSelect: () => setOpen({ what: "unzip", entry: e }) } as const] : []),
       ...(free ? [
         { label: "Rename", icon: "file", onSelect: () => setOpen({ what: "rename", entry: e }) } as const,
         { label: "Move", icon: "move", onSelect: () => setOpen({ what: "move", entries: [e] }) } as const,
@@ -115,6 +116,7 @@ function Folder({ path, list }: { path: string; list: Schema["FileList"] }) {
       </DropArea>
       {(open?.what === "folder" || open?.what === "file") && <NewDialog kind={open.what} folder={path} items={items} onClose={close} />}
       {open?.what === "rename" && <RenameDialog folder={path} entry={open.entry} items={items} onClose={close} onDone={done} />}
+      {open?.what === "unzip" && <UnzipDialog folder={path} entry={open.entry} items={items} onClose={close} />}
       {open?.what === "move" && <MoveDialog folder={path} entries={open.entries} onClose={close} onDone={done} />}
       {open?.what === "delete" && <DeleteDialog folder={path} entries={open.entries} onClose={close} onDone={done} />}
       {open?.what === "upload" && <UploadDialog plan={open.plan} onClose={close} />}

@@ -16,6 +16,8 @@ store.Close()
 - Refusals are an `*unpack.Error` with a code of the contract. Any other error means that the stream could not be written. After any error the volume must be thrown away. The upload stays.
 - The caller checks who may use the routes.
 
+The volume tool of [internal/agent/ops](../ops/README.md) unzips files in the file manager with `OpenZip`, by the same rules but with a shorter list of files.
+
 ## What is refused
 
 All files are read once during the inspection, and checked again while they are unpacked, because the import folder can change in between.
