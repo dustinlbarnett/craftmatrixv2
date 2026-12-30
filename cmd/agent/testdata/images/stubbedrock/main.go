@@ -83,6 +83,9 @@ func main() {
 			w.WriteHeader(404)
 			return
 		}
+		if set["enable-lan-visibility"] == "false" {
+			return // Mojang's server says nothing then
+		}
 		json.NewEncoder(w).Encode(map[string]any{"name": set["server-name"], "protocol": 1, "version": "1.26.71", "level": set["level-name"], "players": 0, "maxPlayers": most, "gameType": 0})
 	}))
 	if set["enable-lan-visibility"] == "true" {
