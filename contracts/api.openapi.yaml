@@ -782,9 +782,13 @@ paths:
         with `wrong_state` for a Java server.
       parameters:
         - {name: file_name, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 200}}
+        - {$ref: '#/components/parameters/UploadId'}
+        - {$ref: '#/components/parameters/UploadOffset'}
+        - {$ref: '#/components/parameters/UploadLength'}
       requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
       responses:
         '200': {description: The list after the change, content: {application/json: {schema: {$ref: '#/components/schemas/AddonList'}}}}
+        '202': {$ref: '#/components/responses/PieceStored'}
         default: {$ref: '#/components/responses/Error'}
   /instances/{id}/addon-downloads:
     parameters: [{$ref: '#/components/parameters/Id'}]
@@ -1005,9 +1009,13 @@ paths:
       parameters:
         - {name: path, in: query, required: true, schema: {$ref: '#/components/schemas/FilePath'}}
         - {name: replace, in: query, description: Otherwise a file with this name leads to `name_taken`, schema: {type: boolean, default: false}}
+        - {$ref: '#/components/parameters/UploadId'}
+        - {$ref: '#/components/parameters/UploadOffset'}
+        - {$ref: '#/components/parameters/UploadLength'}
       requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
       responses:
         '204': {description: Stored}
+        '202': {$ref: '#/components/responses/PieceStored'}
         default: {$ref: '#/components/responses/Error'}
 
   # -------------------------------------------------------------- M3 volumes
@@ -1981,9 +1989,13 @@ paths:
         Fails with `archive_invalid` if the file is not an add-on.
       parameters:
         - {name: file_name, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 200}}
+        - {$ref: '#/components/parameters/UploadId'}
+        - {$ref: '#/components/parameters/UploadOffset'}
+        - {$ref: '#/components/parameters/UploadLength'}
       requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
       responses:
         '201': {description: Stored, content: {application/json: {schema: {$ref: '#/components/schemas/AddonFile'}}}}
+        '202': {$ref: '#/components/responses/PieceStored'}
         default: {$ref: '#/components/responses/Error'}
   /addon-file-downloads:
     post:
@@ -2032,9 +2044,13 @@ paths:
       description: Kept for 24 hours. Install it with source `manual` and the returned ids.
       parameters:
         - {name: file_name, in: query, required: true, schema: {$ref: '#/components/schemas/PluginFileName'}}
+        - {$ref: '#/components/parameters/UploadId'}
+        - {$ref: '#/components/parameters/UploadOffset'}
+        - {$ref: '#/components/parameters/UploadLength'}
       requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
       responses:
         '201': {description: Stored, content: {application/json: {schema: {$ref: '#/components/schemas/PluginUpload'}}}}
+        '202': {$ref: '#/components/responses/PieceStored'}
         default: {$ref: '#/components/responses/Error'}
 
   /instances/{id}/data-packs:
@@ -2075,9 +2091,13 @@ paths:
       summary: Add a data pack from a .zip file of up to 250 MB. It replaces one with the same file name
       parameters:
         - {name: file_name, in: query, required: true, schema: {$ref: '#/components/schemas/PackFileName'}}
+        - {$ref: '#/components/parameters/UploadId'}
+        - {$ref: '#/components/parameters/UploadOffset'}
+        - {$ref: '#/components/parameters/UploadLength'}
       requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
       responses:
         '200': {description: The list after the change, content: {application/json: {schema: {$ref: '#/components/schemas/DataPackList'}}}}
+        '202': {$ref: '#/components/responses/PieceStored'}
         default: {$ref: '#/components/responses/Error'}
     patch:
       operationId: updateDataPack
@@ -2146,9 +2166,13 @@ paths:
       description: Kept for 24 hours. Choose it with `saveResourcePack`, source `manual` and the returned ids.
       parameters:
         - {name: file_name, in: query, required: true, schema: {$ref: '#/components/schemas/PackFileName'}}
+        - {$ref: '#/components/parameters/UploadId'}
+        - {$ref: '#/components/parameters/UploadOffset'}
+        - {$ref: '#/components/parameters/UploadLength'}
       requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
       responses:
         '201': {description: Stored, content: {application/json: {schema: {$ref: '#/components/schemas/ResourcePackUpload'}}}}
+        '202': {$ref: '#/components/responses/PieceStored'}
         default: {$ref: '#/components/responses/Error'}
   /resource-packs/{file}:
     get:
@@ -2408,7 +2432,25 @@ components:
       required: true
       description: Must equal the instance name or volume label
       schema: {type: string}
+    UploadId:
+      name: Upload-Id
+      in: header
+      description: |
+        For a file in pieces, since proxies often limit the size of a request. All
+        pieces go to the same URL, in order, with the same new UUID here. Without
+        it, the body is the whole file.
+      schema: {type: string, format: uuid}
+    UploadOffset: {name: Upload-Offset, in: header, description: Where the piece begins in the file. Needed with Upload-Id, schema: {type: integer, format: int64, minimum: 0}}
+    UploadLength: {name: Upload-Length, in: header, description: Size of the whole file in bytes. Needed with Upload-Id, schema: {type: integer, format: int64, minimum: 1}}
   responses:
+    PieceStored:
+      description: |
+        Only with `Upload-Id`. The piece has arrived, so send the next one. After
+        the last one, the file is still worked on: send an empty piece at its end to
+        go on waiting. A piece may be sent again after a lost connection. A failure
+        ends the upload, and it is `offset_mismatch` if no piece came for 2 minutes.
+      headers:
+        Upload-Offset: {schema: {type: integer, format: int64}}
     Error:
       description: Any failure
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}

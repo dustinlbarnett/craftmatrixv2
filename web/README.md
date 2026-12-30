@@ -29,8 +29,8 @@ Set `CRAFTMATRIX_API` to use a real control plane instead, such as `CRAFTMATRIX_
 - The API at `/api/v1` on the same origin, because the session is a `SameSite=Strict` cookie. Each change sends the
   session's token in `X-CSRF-Token`.
 - `GET /api/v1/events` and `/api/v1/log-sets/{id}/stream` without buffering, as server-sent events.
-- `PUT /api/v1/instances/{id}/files/content` for files of up to 4 GB in one request. A reverse proxy in front must allow that size.
-- `PATCH /api/v1/uploads/{id}` for resumable uploads (tus 1.0.0), sent in pieces.
+- Uploads in pieces of 32 MB, so a reverse proxy in front must allow requests of that size. Imports and server packs use tus 1.0.0,
+  and `src/api/upload.ts` sends all other files.
 
 - `sw.js` and `manifest.webmanifest` from `public/` at `/`, also not cached, and HTTPS with a certificate that the browser trusts.
   Without that the console works, but cannot be installed as an app.

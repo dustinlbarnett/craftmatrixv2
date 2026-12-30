@@ -50,6 +50,18 @@ test("edits a file and saves it at once", async ({ ui, page }) => {
   await expect(editor).toContainText("greeting: Hello");
 });
 
+test("sends a large file in pieces", async ({ ui, page }) => {
+  await ui.enter(files);
+  const sizes: number[] = [];
+  page.on("request", (r) => { if (r.method() === "PUT") sizes.push(Number(r.headers()["upload-offset"])); });
+  await choose(page, () => ui.menu("Upload", "Upload files"), { name: "large.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(40 * 1024 * 1024) });
+  await expect(ui.text("large.bin").first()).toBeVisible();
+  await expect(ui.text("Uploaded 1 file")).toBeVisible({ timeout: 15_000 });
+  const stored = await page.request.get(`/api/v1/instances/${ids.lobby}/files/content?path=large.bin`);
+  expect((await stored.body()).length).toBe(40 * 1024 * 1024);
+  expect(sizes).toEqual([0, 32 * 1024 * 1024]);
+});
+
 test("keeps Windows line ends", async ({ ui, page }) => {
   const csrf = await ui.enter(files);
   await page.request.put(`/api/v1/instances/${ids.lobby}/files/content?path=win.txt`, { data: Buffer.from("a\r\nb\r\n"), headers: { "X-CSRF-Token": csrf, "Content-Type": "application/octet-stream" } });

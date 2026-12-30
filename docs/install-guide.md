@@ -117,7 +117,7 @@ The console works behind Cloudflare's proxy, the orange cloud, and needs no sett
 - **Ports:** keep 80 and 443 open. Cloudflare and the renewal of the certificate need them.
 - **Hosts behind a firewall:** the proxy does not carry WireGuard. Add a second name such as `direct.example.com` that stays **DNS only**, and enter it with the port under **Settings**, **Hosts behind a firewall**: `direct.example.com:51821`.
 - **Players:** the address that players join with must stay **DNS only**, because this proxy does not carry Minecraft. Also give each game host its IP address in the console, and not a proxied name.
-- **Large files:** Cloudflare refuses [uploads over 100 MB](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/) with the Free and Pro plans. This affects single files in the file manager and uploaded packs. Worlds and servers that you import are sent in smaller pieces, so they can be larger.
+- **Large files:** Cloudflare refuses [uploads over 100 MB](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/) with the Free and Pro plans. The console sends large files in pieces of 32 MB, so this limit does not affect it.
 
 ### Install the console as an app
 
