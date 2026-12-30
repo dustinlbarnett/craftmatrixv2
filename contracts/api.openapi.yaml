@@ -774,7 +774,7 @@ paths:
       tags: [addons]
       x-module: M3
       x-min-role: admin
-      summary: Add a .mcaddon, .mcpack or .zip file of up to 250 MB
+      summary: Add a .mcaddon, .mcpack or .zip file of up to 1 GB
       description: |
         The add-on is in the world at once, and the server loads it at its next
         start. Packs that the world has already are replaced, and stay off if they
@@ -1975,7 +1975,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
-      summary: Upload an add-on of up to 250 MB for a new Bedrock server
+      summary: Upload an add-on of up to 1 GB for a new Bedrock server
       description: |
         Read and kept for 24 hours. `deployInstance` takes it as one of `addons`.
         Fails with `archive_invalid` if the file is not an add-on.

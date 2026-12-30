@@ -340,7 +340,7 @@ paths:
         Fails with `archive_invalid` if the file is not an add-on.
       parameters:
         - {name: file_name, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 200}}
-        - {name: size_bytes, in: query, required: true, description: The exact length of the body, schema: {type: integer, format: int64, minimum: 1, maximum: 268435456}}
+        - {name: size_bytes, in: query, required: true, description: The exact length of the body, schema: {type: integer, format: int64, minimum: 1, maximum: 1073741824}}
       requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
       responses:
         '200': {description: All add-ons, content: {application/json: {schema: {$ref: '#/components/schemas/AddonList'}}}}
@@ -489,7 +489,7 @@ paths:
     put:
       operationId: storeAddonFile
       x-module: M5
-      summary: Send an add-on of up to 256 MB before a `deploy` with `addons` uses it
+      summary: Send an add-on of up to 1 GB before a `deploy` with `addons` uses it
       description: Safe to repeat, and kept like a plugin file.
       requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
       responses:

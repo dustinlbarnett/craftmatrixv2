@@ -572,6 +572,13 @@ func TestFileManager(t *testing.T) {
 
 func TestOldAgentError(t *testing.T) {
 	var e *httpapi.Error
+	old := &agentapi.Error{Status: 400, Code: "invalid_request", Message: "size_bytes: number must be at most 2.68435456e+08"}
+	if err := refusedAddon(old, 300<<20); !errors.As(err, &e) || e.Code != "agent_outdated" {
+		t.Errorf("an older agent and a large add-on: %v", err)
+	}
+	if err := refusedAddon(old, 1); !errors.As(err, &e) || e.Code != "invalid_request" {
+		t.Errorf("a small add-on: %v", err)
+	}
 	if err := agentError(&agentapi.Error{Status: 404, Code: "not_found", Message: "The agent has no such function"}); !errors.As(err, &e) || e.Code != "agent_outdated" {
 		t.Error(err)
 	}

@@ -105,7 +105,7 @@ function Upload() {
   return (
     <Section title="Upload an add-on" description={<>For a file from another site, such as <Sites />, or one of your own. A newer version of an add-on replaces the old one. Only use files you trust.</>}>
       <Form onSubmit={() => upload.mutate(file!, { onSuccess: () => setFile(null) })}>
-        <FileField label="File" accept=".mcaddon,.mcpack,.zip" file={file} onChange={setFile} hint={`A .mcaddon, .mcpack or .zip file up to ${largest} MB. Players get what they need when they join`} />
+        <FileField label="File" accept=".mcaddon,.mcpack,.zip" file={file} onChange={setFile} hint={`A .mcaddon, .mcpack or .zip file up to ${largest}. Players get what they need when they join`} />
         {(problem || upload.error) && <Notice tone="bad">{problem ?? messageOf(upload.error)}</Notice>}
         <FormActions><Button submit icon="import" disabled={!file || Boolean(problem) || server.active_job_id !== null} busy={upload.isPending}>Upload and add</Button></FormActions>
       </Form>

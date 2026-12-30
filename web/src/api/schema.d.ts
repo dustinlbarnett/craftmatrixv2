@@ -854,7 +854,7 @@ export interface paths {
         get: operations["listAddons"];
         put?: never;
         /**
-         * Add a .mcaddon, .mcpack or .zip file of up to 250 MB
+         * Add a .mcaddon, .mcpack or .zip file of up to 1 GB
          * @description The add-on is in the world at once, and the server loads it at its next
          *     start. Packs that the world has already are replaced, and stay off if they
          *     were off. Fails with `archive_invalid` if the file is not an add-on, and
@@ -2260,7 +2260,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Upload an add-on of up to 250 MB for a new Bedrock server
+         * Upload an add-on of up to 1 GB for a new Bedrock server
          * @description Read and kept for 24 hours. `deployInstance` takes it as one of `addons`.
          *     Fails with `archive_invalid` if the file is not an add-on.
          */

@@ -1,11 +1,12 @@
 import type { Schema } from "@/api";
 
-/** The largest file in MB. */
-export const largest = 250;
+/** The largest file. */
+export const largest = "1 GB";
+const most = 1024 ** 3;
 
 export function fileProblem(file: Pick<File, "name" | "size">): string | null {
   if (!/\.(mcaddon|mcpack|zip)$/i.test(file.name)) return "Choose a .mcaddon, .mcpack or .zip file.";
-  return file.size === 0 ? "The file is empty." : file.size > largest * 1024 * 1024 ? `The file is over ${largest} MB.` : null;
+  return file.size === 0 ? "The file is empty." : file.size > most ? `The file is over ${largest}.` : null;
 }
 
 /** Add-ons that are on and only work with the experiment. */
@@ -19,7 +20,7 @@ export function namesOf(items: { name: string }[]): string {
 
 type Version = Schema["AddonVersion"];
 
-const problems: Record<NonNullable<Version["problem"]>, string> = { not_an_addon: "not an add-on file", too_large: `over ${largest} MB` };
+const problems: Record<NonNullable<Version["problem"]>, string> = { not_an_addon: "not an add-on file", too_large: `over ${largest}` };
 
 export function versionLabel(v: Pick<Version, "name" | "minecraft_versions" | "channel" | "problem">): string {
   const game = v.minecraft_versions[0];

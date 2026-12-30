@@ -267,6 +267,8 @@ Minecraft on phones, consoles and Windows is the Bedrock edition. It has its own
 
 A new server can also start with add-ons: choose files or paste a link right below the template **Bedrock**, or choose **A new Bedrock server** when you pick an add-on.
 
+A file can have up to 1 GB. Every player downloads the resource packs before joining, so large ones make the first join slow and use the upload bandwidth of the host.
+
 **Open add-ons from your computer.** If you [installed the console as an app](#install-the-console-as-an-app) with Chrome or Edge, it can open the files that you downloaded: open the file with CraftMatrix, for example with a right click and **Open with**. The browser asks once if CraftMatrix may do that. An app that you installed earlier learns this some time after an update.
 
 **An API key from CurseForge is optional.** With one, you can search CurseForge in the console and add files without a download. Without one, everything works with files that you download yourself. For modpacks, that is the [server pack](#a-server-from-a-curseforge-modpack).

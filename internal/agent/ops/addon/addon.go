@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	maxBytes    = 2 << 30 // unpacked
+	maxBytes    = 4 << 30 // unpacked, where packs inside other files count twice
 	maxEntries  = 100_000
 	maxPacks    = 40
 	maxManifest = 1 << 20
