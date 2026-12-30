@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -694,9 +696,16 @@ func TestUploads(t *testing.T) {
 	f.state(t, id, "running")
 	f.Fails(t, "wrong_state", "POST", post, changes(change1("install", "manual", "worldedit-7.jar", version(one))))
 
-	// Uploads end after a day.
+	// Uploads end after a day, and so does what a stop left of an add-on.
+	left := filepath.Join(f.files.dir, "addon-123")
+	if err := errors.Join(os.Mkdir(left, 0o700), os.WriteFile(filepath.Join(left, "1.zip"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.files.clean(time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Error("the folder is still there")
 	}
 	f.Fails(t, "not_found", "POST", post, changes(change1("update", "manual", "worldedit-7.jar", version(one))))
 }

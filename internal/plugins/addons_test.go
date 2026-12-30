@@ -61,7 +61,7 @@ func TestAddons(t *testing.T) {
 	if b, _ := os.ReadFile(path); name != "Dragons.mcaddon" || string(b) != string(jar("7001")) {
 		t.Error("another file arrived:", name)
 	}
-	for version, want := range map[string]string{"7002": "only allows downloads on CurseForge", "7003": "neither a .mcaddon", "7004": "checksum", "7005": "over 250 MB"} {
+	for version, want := range map[string]string{"7002": "only allows downloads on CurseForge", "7003": "neither a .mcaddon", "7004": "checksum", "7005": "over 1 GB"} {
 		if _, _, err := f.FetchAddon(ctx, lifecycle.AddonDownload{ProjectID: "70", VersionID: version}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", version, err)
 		}

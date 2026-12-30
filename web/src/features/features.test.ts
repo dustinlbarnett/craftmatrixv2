@@ -89,7 +89,8 @@ describe("add-ons", () => {
     expect(firstFile([{ ...file, problem: "too_large" }])).toBeUndefined();
     expect(addonLabel({ ...file, channel: "beta", problem: "not_an_addon" })).toBe("A, Minecraft 26.70, beta (not an add-on file)");
     expect(fileProblem({ name: "a.jar", size: 1 })).toMatch(/Choose/);
-    expect(fileProblem({ name: "a.zip", size: 300 * 1024 * 1024 })).toMatch(/over 250 MB/);
+    expect(fileProblem({ name: "a.zip", size: 1024 ** 3 })).toBeNull();
+    expect(fileProblem({ name: "a.zip", size: 1024 ** 3 + 1 })).toMatch(/over 1 GB/);
   });
   test("names what needs the experiment", () => {
     const addon = (name: string, enabled: boolean, needs_beta_apis: boolean) => ({ name, enabled, needs_beta_apis }) as Schema["Addon"];

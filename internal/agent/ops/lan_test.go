@@ -121,7 +121,8 @@ func TestLANSpec(t *testing.T) {
 	ports := func(e engine.Info) map[string]any {
 		return s.container("id", "", e)["HostConfig"].(map[string]any)["PortBindings"].(map[string]any)
 	}
-	if !slices.Contains(s.env(), "ENABLE_LAN_VISIBILITY=false") || ports(engine.Info{Rootless: true})["7551/udp"] != nil {
+	// The server itself always answers, because its status is empty otherwise.
+	if !slices.Contains(s.env(), "ENABLE_LAN_VISIBILITY=true") || ports(engine.Info{Rootless: true})["7551/udp"] != nil {
 		t.Error("it is on without being asked for")
 	}
 	s.Settings.LANVisible = new(true)

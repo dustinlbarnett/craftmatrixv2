@@ -47,8 +47,9 @@ func (s *store) pack(source, version string) string {
 func (s *store) clean(before time.Time) error {
 	all, err := os.ReadDir(s.dir)
 	for _, f := range all {
-		if info, e := f.Info(); e == nil && info.Mode().IsRegular() && info.ModTime().Before(before) {
-			err = errors.Join(err, os.Remove(filepath.Join(s.dir, f.Name())))
+		// The folders are what a stop left of an add-on that was being read.
+		if info, e := f.Info(); e == nil && (info.Mode().IsRegular() || f.IsDir() && strings.HasPrefix(f.Name(), "addon-")) && info.ModTime().Before(before) {
+			err = errors.Join(err, os.RemoveAll(filepath.Join(s.dir, f.Name())))
 		}
 	}
 	return err
@@ -65,7 +66,11 @@ type received struct {
 func (r received) drop() { os.Remove(r.path) }
 
 func tooLarge(limit int64) error {
-	return httpapi.Fail(http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("The file is over %d MB", limit>>20))
+	most := fmt.Sprintf("%d MB", limit>>20)
+	if limit >= 1<<30 && limit%(1<<30) == 0 {
+		most = fmt.Sprintf("%d GB", limit>>30)
+	}
+	return httpapi.Fail(http.StatusRequestEntityTooLarge, "too_large", "The file is over "+most)
 }
 
 // receive stores a file of up to limit bytes.
@@ -188,7 +193,11 @@ func (s *Service) sendTo(ctx context.Context, hostID, call, path string) error {
 		return err
 	}
 	defer f.Close()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute+time.Duration(info.Size()>>20)*time.Second)
 	defer cancel()
 	res, err := c.Send(ctx, "PUT", call, f, http.Header{"Content-Type": {"application/octet-stream"}})
 	if err != nil {

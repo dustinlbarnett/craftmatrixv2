@@ -28,7 +28,7 @@ import (
 // that are no longer needed are deleted before the next start.
 
 const (
-	maxAddon = 256 << 20 // leaves room above what the console allows
+	maxAddon = 1 << 30 // the control plane has the same limit
 	// addonsFile records which packs came together. The server ignores it.
 	addonsFile = "craftmatrix-addons.json"
 	levelFile  = "level.dat"
@@ -369,6 +369,27 @@ func (o *Ops) changeWorld(r *http.Request, i Record, f func(ctx context.Context,
 	return o.addonAnswer(ctx, i, w), nil
 }
 
+// addonSpace refuses what would fill the disk of the host.
+func (o *Ops) addonSpace(ctx context.Context, need int64) error {
+	dirs := []string{o.StateDir}
+	if e, err := o.engineInfo(ctx); err == nil {
+		dirs = append(dirs, e.DataDir)
+	}
+	if _, free, err := core.DiskSpace(dirs...); err == nil && need > free<<20-keepFree {
+		return core.Refusef(507, "not_enough_disk", "The host does not have enough free disk space for this add-on")
+	}
+	return nil
+}
+
+// storeAddon is storeFile for add-ons, which can be large.
+func (o *Ops) storeAddon(w http.ResponseWriter, r *http.Request) {
+	if err := o.addonSpace(r.Context(), max(r.ContentLength, 0)); err != nil {
+		core.WriteError(w, err)
+		return
+	}
+	o.receive(w, r, maxAddon)
+}
+
 func (o *Ops) addAddon(r *http.Request, i Record) (any, error) {
 	q := r.URL.Query()
 	name := q.Get("file_name")
@@ -379,17 +400,7 @@ func (o *Ops) addAddon(r *http.Request, i Record) (any, error) {
 	if size > maxAddon {
 		return nil, core.Refusef(413, "too_large", "The file is larger than %d MB", maxAddon>>20)
 	}
-	space := func(need int64) error {
-		dirs := []string{o.StateDir}
-		if e, err := o.engineInfo(r.Context()); err == nil {
-			dirs = append(dirs, e.DataDir)
-		}
-		if _, free, err := core.DiskSpace(dirs...); err == nil && need > free<<20-keepFree {
-			return core.Refusef(507, "not_enough_disk", "The host does not have enough free disk space for this add-on")
-		}
-		return nil
-	}
-	if err := space(2 * size); err != nil {
+	if err := o.addonSpace(r.Context(), 2*size); err != nil {
 		return nil, err
 	}
 	dir, err := os.MkdirTemp(o.store.dir, "addon-")
@@ -414,7 +425,7 @@ func (o *Ops) addAddon(r *http.Request, i Record) (any, error) {
 		return nil, addonError(err)
 	}
 	defer a.Close()
-	if err := space(a.Bytes()); err != nil {
+	if err := o.addonSpace(r.Context(), a.Bytes()); err != nil {
 		return nil, err
 	}
 	return o.changeWorld(r, i, func(ctx context.Context, w *world) error {
@@ -469,6 +480,9 @@ func (o *Ops) firstAddons(ctx context.Context, r Record, files []addonUpload, be
 				return err
 			}
 			defer a.Close()
+			if o.addonSpace(ctx, a.Bytes()) != nil {
+				return core.Failf("not_enough_disk", "The host does not have enough free disk space for %s", f.FileName)
+			}
 			// Each has another time, because it is in the names of the folders.
 			place, _ := w.add(a, f.FileName, now.Add(time.Duration(n)*time.Millisecond))
 			return o.putFiles(ctx, r, func(to io.Writer) error {

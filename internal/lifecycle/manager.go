@@ -161,9 +161,21 @@ func (s *Service) downloadFile(q *httpapi.Request) error {
 	return nil
 }
 
-// MaxAddon is the largest add-on. The packs are sent to every player, so a
-// larger one would not be usable.
-const MaxAddon = 250 << 20
+// MaxAddon is the largest add-on. It is our own limit: every player downloads
+// the resource packs before joining, so size costs time and traffic.
+const MaxAddon = 1 << 30
+
+// oldMaxAddon is what agents took before MaxAddon was raised.
+const oldMaxAddon = 256 << 20
+
+// refusedAddon is agentError for an add-on, which an older agent may find too
+// large.
+func refusedAddon(err error, size int64) error {
+	if size > oldMaxAddon && (agentapi.HasCode(err, "too_large") || agentapi.HasCode(err, "invalid_request")) {
+		return httpapi.Conflict("agent_outdated", "The agent on this host only takes add-ons of up to 250 MB. Update it on the host's page")
+	}
+	return agentError(err)
+}
 
 func (s *Service) listAddons(q *httpapi.Request) (any, error) {
 	i, c, err := s.bedrockAgent(q)
@@ -196,7 +208,7 @@ func (s *Service) uploadAddon(q *httpapi.Request) (any, error) {
 	case q.ContentLength <= 0:
 		return nil, httpapi.Invalid("The file is empty, or its length is missing")
 	case q.ContentLength > MaxAddon:
-		return nil, httpapi.Fail(http.StatusRequestEntityTooLarge, "too_large", "An add-on may have at most 250 MB")
+		return nil, httpapi.Fail(http.StatusRequestEntityTooLarge, "too_large", "An add-on may have at most 1 GB")
 	}
 	i, c, err := s.bedrockAgent(q)
 	if err != nil {
@@ -257,7 +269,7 @@ func sendAddon(ctx context.Context, c *agentapi.Client, id, name string, size in
 	res, err := c.Send(ctx, "POST", "/instances/"+id+"/addons?"+to.Encode(), body,
 		http.Header{"Content-Type": {"application/octet-stream"}, "Expect": {"100-continue"}})
 	if err != nil {
-		return nil, agentError(err)
+		return nil, refusedAddon(err, size)
 	}
 	defer res.Body.Close()
 	var out json.RawMessage

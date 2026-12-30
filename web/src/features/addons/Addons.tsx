@@ -71,7 +71,7 @@ function FromSite({ servers, serverId }: { servers: Schema["Instance"][]; server
             }))} />
           )}
           <FileField label={files.length > 0 ? "Another file" : "File that you downloaded"} accept=".mcaddon,.mcpack,.zip" file={null} disabled={add.isPending || files.length >= 10} onChange={(file) => file && take([file])}
-            hint={`A .mcaddon, .mcpack or .zip file up to ${largest} MB. Some add-ons come as two files. Only use files you trust`} />
+            hint={`A .mcaddon, .mcpack or .zip file up to ${largest}. Some add-ons come as two files. Only use files you trust`} />
           {problem && <Notice tone="bad">{problem}</Notice>}
           <ServerField servers={servers} value={picked} onChange={setPicked} />
           {add.error && <Notice tone="bad">{messageOf(add.error)}</Notice>}

@@ -112,7 +112,7 @@ func (s *Service) fetchLink(ctx context.Context, link string) (got received, nam
 	if err := checkLink(u); err != nil {
 		return got, "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute+lifecycle.MaxAddon>>20*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {

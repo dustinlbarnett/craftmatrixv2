@@ -32,7 +32,7 @@ export function AddonPage() {
               {(all) => <Choose id={id} versions={list} servers={onBedrock(all)} serverId={serverId} back={back} />}
             </QueryView>
           )
-          : <Section><EmptyState title="No file of this add-on can be used" actions={<LinkButton to={back} kind="primary">Other add-ons</LinkButton>}>{list.length === 0 ? "It has no files yet." : `Only .mcaddon, .mcpack and .zip files of up to ${largest} MB can.`}</EmptyState></Section>}
+          : <Section><EmptyState title="No file of this add-on can be used" actions={<LinkButton to={back} kind="primary">Other add-ons</LinkButton>}>{list.length === 0 ? "It has no files yet." : `Only .mcaddon, .mcpack and .zip files of up to ${largest} can.`}</EmptyState></Section>}
       </QueryView>
       {asked && (code === "source_key_missing" || code === "source_key_rejected") && <KeyDialog rejected={code === "source_key_rejected"} onSaved={() => void versions.refetch()} onClose={() => setAsked(false)} />}
     </Page>

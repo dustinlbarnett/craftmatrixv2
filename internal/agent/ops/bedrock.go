@@ -108,8 +108,10 @@ func (s Spec) bedrockEnv() []string {
 		// Players first ask the TCP port where to go, and play through UDP. The
 		// server cannot know how the host publishes it.
 		"server-udp-ports": fmt.Sprintf("%d:%d", port, bedrockPort),
-		// See lan.go.
-		"enable-lan-visibility": strconv.FormatBool(s.lan()),
+		// Without it, the server answers a status request with nothing, so the
+		// agent could not see that it started. Its answers to games stay in the
+		// container, unless lan.go passes them on.
+		"enable-lan-visibility": "true",
 	}
 	maps.Copy(values, set.Properties)
 	address := ownAddress()

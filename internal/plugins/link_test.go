@@ -63,7 +63,7 @@ func TestAddonLinks(t *testing.T) {
 		case "/page":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		case "/large":
-			w.Header().Set("Content-Length", "300000000")
+			w.Header().Set("Content-Length", "1100000000")
 		case "/inside":
 			http.Redirect(w, r, "https://inside.example/secret", http.StatusFound)
 		case "/plain":
@@ -94,7 +94,7 @@ func TestAddonLinks(t *testing.T) {
 		}
 	}
 	for link, want := range map[string]string{
-		"https://example.com/page": "a web page", "https://example.com/large": "over 250 MB", "https://example.com/none": "error 404", "https://example.com/loop": "without an end",
+		"https://example.com/page": "a web page", "https://example.com/large": "over 1 GB", "https://example.com/none": "error 404", "https://example.com/loop": "without an end",
 		"https://inside.example/": "private network", "https://example.com/inside": "private network", "https://example.com/plain": "https://",
 		"https://example.com/curse": "do not allow programs", "https://mcpedl.com/some-addon/": "do not allow programs", "https://WWW.curseforge.com./minecraft-bedrock": "do not allow programs",
 		"https://www.curseforge.com/api/v1/mods/70/files/7001/download": "do not allow programs",

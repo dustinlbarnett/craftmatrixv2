@@ -108,7 +108,7 @@ func (s *Service) fetchAddonFile(q *httpapi.Request) (any, error) {
 // before there is a server. It takes the file over.
 func (s *Service) keepAddon(got received, name string) (any, error) {
 	defer got.drop()
-	a, err := addon.Open(got.path, "")
+	a, err := addon.Open(got.path, s.files.dir) // /tmp is in memory
 	if e := addon.Invalid(""); errors.As(err, &e) {
 		return nil, httpapi.Conflict("archive_invalid", string(e))
 	}

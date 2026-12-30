@@ -50,7 +50,7 @@ export function AddonFields({ files, onFiles, beta, onBeta, link, onLink }: {
               if (wrong) setProblem(wrong);
               else upload.mutate(file);
             }}
-            hint={<>A .mcaddon, .mcpack or .zip file up to {largest} MB, for example from <Sites />. Only use files you trust</>} />
+            hint={<>A .mcaddon, .mcpack or .zip file up to {largest}, for example from <Sites />. Only use files you trust</>} />
           <TextField label="Or a link to the file" value={link} onChange={onLink} error={linkProblem(link)} hint={linkHint} placeholder="https://" maxLength={2000} disabled={busy} optional />
           {link.trim() !== "" && <FormActions><Button icon="import" busy={fetch.isPending} disabled={busy || linkProblem(link) !== null} onClick={() => { start(); fetch.mutate(undefined); }}>Add from link</Button></FormActions>}
         </>
