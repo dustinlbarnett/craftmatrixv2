@@ -21,7 +21,7 @@ test("has a section for each kind, by the edition that can use it", async ({ ui,
   await expect(ui.link("Browse CurseForge")).toBeVisible();
 
   await ui.button("Java only").click();
-  await expect(tabs).toHaveText(["Mods", "Modpacks", "Servers", "Resource packs", "Shaders", "Customization", "Mod add-ons"]);
+  await expect(tabs).toHaveText(["Mods", "Modpacks", "Servers", "Resource packs", "Shaders", "Skins", "Customization", "Mod add-ons"]);
   await expect(found("mods")).toHaveText(["Mighty Machines"]);
   await ui.tab("Modpacks").click();
   await expect(found("modpacks")).toHaveText(["Cobble Valley", "Hundred Nights"]);
@@ -49,6 +49,25 @@ test("marks what players must install in their own game", async ({ ui, page }) =
   await expect(tile("Potato Light")).toContainText("Players must install a shader loader, such as Iris, and this shader");
 });
 
+test("leads to every category of Planet Minecraft", async ({ ui, page }) => {
+  const at = (path: string) => `https://www.planetminecraft.com/${path}`;
+  const link = ui.link("Browse Planet Minecraft");
+  const category = ui.field("Category on Planet Minecraft");
+  await ui.enter("/browse/data-packs");
+  await expect(ui.link("Look for data packs on Planet Minecraft too")).toHaveAttribute("href", at("data-packs/"));
+  await category.selectOption("Crafting recipe");
+  await expect(link).toHaveAttribute("href", at("data-packs/crafting-recipe/"));
+  await ui.open("/browse/worlds");
+  await category.selectOption("Challenge and adventure");
+  await expect(link).toHaveAttribute("href", at("projects/challenge-adventure/?platform=1&share=world_link"));
+  await ui.open("/browse/addons");
+  await expect(link).toHaveAttribute("href", at("mods/?op1=128"));
+  await ui.open("/browse/skins");
+  const part = (title: string) => page.getByRole("region", { name: title }).getByRole("link", { name: "Browse Planet Minecraft" });
+  await expect(part("Player skins on Planet Minecraft")).toHaveAttribute("href", at("skins/?op1=1"));
+  await expect(part("Mob skins on Planet Minecraft")).toHaveAttribute("href", at("mob-skins/"));
+});
+
 test("leads to every category of MCPEDL", async ({ ui }) => {
   await ui.enter("/browse/bedrock-worlds");
   await expect(ui.link("Browse MCPEDL")).toHaveAttribute("href", "https://mcpedl.com/maps/");
@@ -59,7 +78,7 @@ test("leads to every category of MCPEDL", async ({ ui }) => {
   await ui.button("Check and save").click();
   await expect(ui.link("Look on MCPEDL too, in Parkour")).toHaveAttribute("href", "https://mcpedl.com/maps/parkour/");
   await ui.open("/browse/addons");
-  await ui.field("Category on these sites").selectOption("PvP");
+  await ui.field("Category on CurseForge and MCPEDL").selectOption("PvP");
   await expect(ui.link("Browse MCPEDL")).toHaveAttribute("href", "https://mcpedl.com/addons/texture-packs/pvp/");
 });
 
