@@ -46,6 +46,8 @@ go addons.Run(ctx) // deletes old files and pictures
 
 **MCPEDL** is only linked, by kind and category (`mcpedl_url`). It has no API, and its terms forbid programs to read the site.
 
+**Planet Minecraft** is only linked too, but by the console alone (`web/src/features/plugins/planet.ts`), because its categories are unlike those of the other sites. It has no API, and its terms forbid collecting its data.
+
 **What no server takes from here**, such as shaders, customization and most kinds for Bedrock, can be found with `browseProjects` too. The console then leads to the page of each project.
 
 **Without a server**, `browseProjects` searches for any software that runs plugins or mods, and any version. It is only for looking around: versions are always listed for the server that gets the project.

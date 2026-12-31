@@ -63,7 +63,7 @@ export function SiteLinks({ of }: { of: "world" | "addon" }) {
   const mcpedl = onMcpedl(of, category);
   return (
     <Stack>
-      <CategoryField label={mcpedl ? "Category on these sites" : "Category on CurseForge"} categories={categories} value={chosen} onChange={setChosen} />
+      <CategoryField label={mcpedl ? "Category on CurseForge and MCPEDL" : "Category on CurseForge"} categories={categories} value={chosen} onChange={setChosen} />
       <FormActions>
         {mcpedl && <LinkButton to={mcpedl}>Browse MCPEDL</LinkButton>}
         <LinkButton to={onCurseForge(of, category)} kind="primary">Browse CurseForge</LinkButton>

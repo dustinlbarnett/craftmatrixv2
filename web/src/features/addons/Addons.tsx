@@ -7,6 +7,7 @@ import { bytes } from "@/lib/format";
 import { receive } from "@/lib/handed";
 import { asFile } from "../packs/files";
 import { SiteLinks } from "../plugins/categories";
+import { PlanetMinecraftLink } from "../plugins/PlanetMinecraft";
 import { CurseForgeSearch } from "../plugins/CurseForgeSearch";
 import { ServerField } from "./AddonFields";
 import { fileProblem, fresh, largest, newBedrock, onBedrock } from "./addons";
@@ -59,8 +60,9 @@ function FromSite({ servers, serverId }: { servers: Schema["Instance"][]; server
   useEffect(() => receive(/\.(mcaddon|mcpack)$/i, take), []);
   return (
     <>
-      <Section title="1. Download an add-on" description="Both sites open in a new tab, and need no key.">
+      <Section title="1. Download an add-on" description="The sites open in a new tab, and need no key.">
         <SiteLinks of="addon" />
+        <PlanetMinecraftLink of="addon" />
       </Section>
       <Section title="2. Add it to a server">
         <Form onSubmit={() => add.mutate()}>
