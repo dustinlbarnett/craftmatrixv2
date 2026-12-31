@@ -106,3 +106,32 @@ func (c Category) CurseForgeURL(name string) string {
 	}
 	return "https://www.curseforge.com/" + game + "/search?" + url.Values{"class": {class.Slug}, "categories": slugs[:1]}.Encode()
 }
+
+// mcpedl is where MCPEDL has the kinds for Bedrock. It belongs to the owner of
+// CurseForge, gets its new projects from there, and has the same categories
+// under the same names, except for lacking. It has no API, and its terms forbid
+// programs to read it, so the console only links to it.
+var mcpedl = map[string]struct {
+	path    string
+	lacking []string
+}{
+	"addon":                 {"addons", []string{"minecraft-addon-maker"}},
+	"bedrock_world":         {"maps", nil},
+	"bedrock_resource_pack": {"texture-packs", []string{"l-3d-packs", "enhanced-visuals", "gui", "performance", "utility"}},
+	"bedrock_script":        {"scripts", nil},
+	"bedrock_skin":          {"skins", nil},
+}
+
+// MCPEDLURL is the page on MCPEDL with a category, or empty if there is none.
+func (c Category) MCPEDLURL(name string) string {
+	site, ok := mcpedl[name]
+	slugs := c.Slugs("curseforge")
+	if !ok || len(slugs) == 0 || slices.Contains(site.lacking, slugs[0]) {
+		return ""
+	}
+	path := site.path
+	if name == "addon" && c.Group != "" { // these belong to another category there
+		path += "/" + strings.ReplaceAll(strings.ToLower(c.Group), " ", "-")
+	}
+	return "https://mcpedl.com/" + path + "/" + slugs[0] + "/"
+}

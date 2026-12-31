@@ -2,27 +2,65 @@ import { expect, ids, test } from "./console";
 
 const survival = `/servers/${ids.survival}`;
 
-test("has a section for each kind, and opens on plugins", async ({ ui, page }) => {
+test("has a section for each kind, by the edition that can use it", async ({ ui, page }) => {
   await ui.enter("/servers");
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Browse" }).click();
   await expect(ui.heading("Plugins")).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link")).toHaveText(["Plugins", "Mods", "Modpacks", "Data packs", "Resource packs", "Shaders", "Customization", "Mod add-ons", "Worlds", "Servers", "Bedrock add-ons", "Bedrock worlds", "Bedrock textures", "Bedrock scripts", "Bedrock skins"]);
+  const tabs = page.getByRole("navigation", { name: "Sections" }).getByRole("link");
   const found = (label: string) => page.getByRole("list", { name: `Available ${label}` }).getByRole("heading");
+  await expect(ui.button("Java and Bedrock")).toHaveAttribute("aria-pressed", "true");
+  await expect(tabs).toHaveText(["Plugins", "Server-side mods", "Server-side modpacks", "Data packs", "Worlds"]);
   await expect(found("plugins")).toHaveText(["LuckPerms", "ViaVersion", "ViaBackwards", "ExternalOnly"]);
-  await ui.tab("Mods").click();
-  await expect(found("mods")).toHaveText(["LuckPerms", "Lithium"]);
+  await ui.tab("Server-side mods").click();
+  await expect(found("mods")).toHaveText(["LuckPerms", "Lithium", "Voices Nearby"]);
+  await ui.tab("Server-side modpacks").click();
+  await expect(found("modpacks")).toHaveText(["Quiet Hours"]);
   await ui.tab("Data packs").click();
   await expect(found("data packs")).toHaveText(["VeinMiner", "Terralith", "Better Villages"]);
-  await ui.tab("Resource packs").click();
-  await expect(found("resource packs")).toHaveText(["Fresh Animations", "Better Leaves"]);
-  await ui.tab("Modpacks").click();
-  await expect(found("modpacks")).toHaveText(["Cobble Valley", "Hundred Nights"]);
-  await ui.tab("Bedrock add-ons").click();
-  await expect(ui.link("Browse MCPEDL")).toBeVisible();
   await ui.tab("Worlds").click();
   await expect(ui.link("Browse CurseForge")).toBeVisible();
+
+  await ui.button("Java only").click();
+  await expect(tabs).toHaveText(["Mods", "Modpacks", "Servers", "Resource packs", "Shaders", "Customization", "Mod add-ons"]);
+  await expect(found("mods")).toHaveText(["Mighty Machines"]);
+  await ui.tab("Modpacks").click();
+  await expect(found("modpacks")).toHaveText(["Cobble Valley", "Hundred Nights"]);
   await ui.tab("Servers").click();
   await expect(found("servers")).toHaveText(["Nightfall Online", "Pebble Bay"]);
+  await ui.tab("Resource packs").click();
+  await expect(found("resource packs")).toHaveText(["Fresh Animations", "Better Leaves"]);
+
+  await ui.button("Bedrock only").click();
+  await expect(tabs).toHaveText(["Add-ons", "Worlds", "Texture packs", "Scripts", "Skins"]);
+  await expect(ui.heading("Bedrock add-ons")).toBeVisible();
+});
+
+test("marks what players must install in their own game", async ({ ui, page }) => {
+  const tile = (name: string) => page.getByRole("listitem").filter({ has: page.getByRole("heading", { name, exact: true }) });
+  await ui.enter("/browse/mods");
+  await expect(tile("Mighty Machines")).toContainText("Players must install Fabric or Forge and this mod");
+  await page.getByRole("link", { name: "Server-side mods" }).click();
+  await expect(tile("Lithium")).toContainText("Players install nothing");
+  await expect(tile("Voices Nearby")).toContainText("Players can join without it, and get more with it");
+  await ui.open("/browse/modpacks");
+  await expect(tile("Cobble Valley")).toContainText("Players must install this modpack for Fabric");
+  await ui.open("/browse/shaders");
+  await expect(tile("Complementary")).toContainText("Players must install Iris or OptiFine and this shader");
+  await expect(tile("Potato Light")).toContainText("Players must install a shader loader, such as Iris, and this shader");
+});
+
+test("leads to every category of MCPEDL", async ({ ui }) => {
+  await ui.enter("/browse/bedrock-worlds");
+  await expect(ui.link("Browse MCPEDL")).toHaveAttribute("href", "https://mcpedl.com/maps/");
+  await ui.field("Category").selectOption("Parkour");
+  await expect(ui.link("Browse MCPEDL")).toHaveAttribute("href", "https://mcpedl.com/maps/parkour/");
+  await ui.button("Add key").click();
+  await ui.field("API key").fill("good-key");
+  await ui.button("Check and save").click();
+  await expect(ui.link("Look on MCPEDL too, in Parkour")).toHaveAttribute("href", "https://mcpedl.com/maps/parkour/");
+  await ui.open("/browse/addons");
+  await ui.field("Category on these sites").selectOption("PvP");
+  await expect(ui.link("Browse MCPEDL")).toHaveAttribute("href", "https://mcpedl.com/addons/texture-packs/pvp/");
 });
 
 test("asks which server gets a plugin, and shows only what fits a chosen one", async ({ ui, page }) => {
@@ -57,7 +95,7 @@ test("leads to the upload when only the author has the file", async ({ ui }) => 
 });
 
 test("says what a mod needs when no server can use it", async ({ ui }) => {
-  await ui.enter("/browse/mods");
+  await ui.enter("/browse/server-mods");
   await ui.button("Choose version of Lithium").click();
   await expect(ui.text("It needs a Fabric or Forge server.")).toBeVisible();
   await expect(ui.link("New server")).toHaveAttribute("href", "/deploy");
@@ -70,7 +108,7 @@ test("adds a data pack and a resource pack", async ({ ui, page }) => {
   await ui.button("Continue").click();
   await ui.button("Add").click();
   await expect(ui.text(/^Data pack added/)).toBeVisible();
-  await ui.tab("Resource packs").click();
+  await ui.open("/browse/resource-packs");
   await ui.button("Choose version of Better Leaves").click();
   await ui.dialog("Add Better Leaves").getByLabel("Server").selectOption(ids.survival);
   await ui.button("Continue").click();
@@ -127,10 +165,10 @@ test("leads to a category on CurseForge without a key, and searches it with one"
   await ui.field("API key").fill("good-key");
   await ui.button("Check and save").click();
   await expect(page.getByRole("list", { name: "Available customizations" }).getByRole("heading")).toHaveText(["Better Recipes"]);
-  await ui.tab("Bedrock skins").click();
+  await ui.open("/browse/bedrock-skins");
   await expect(page.getByRole("list", { name: "Available Bedrock skins" }).getByRole("heading")).toHaveText(["Knights"]);
   // Only CurseForge has skyblock packs, so no other site is asked.
-  await ui.tab("Modpacks").click();
+  await ui.open("/browse/modpacks");
   await ui.field("Category").selectOption("Skyblock");
   await expect(page.getByRole("list", { name: "Available modpacks" }).getByRole("heading")).toHaveText(["Sky Factory Mock"]);
   await expect(ui.text("has no such category")).toBeHidden();
@@ -140,7 +178,7 @@ test("filters servers, and opens a category of worlds on CurseForge", async ({ u
   await ui.enter("/browse/servers");
   await ui.field("Category").selectOption("SMP");
   await expect(page.getByRole("list", { name: "Available servers" }).getByRole("heading")).toHaveText(["Pebble Bay"]);
-  await ui.tab("Worlds").click();
+  await ui.open("/browse/worlds");
   await ui.field("Category on CurseForge").selectOption("Parkour");
   await expect(ui.link("Browse CurseForge")).toHaveAttribute("href", /categories=parkour&class=worlds$/);
 });

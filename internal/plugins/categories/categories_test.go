@@ -26,6 +26,12 @@ func TestLists(t *testing.T) {
 	if at := c.CurseForgeURL("addon"); !ok || at != "https://www.curseforge.com/minecraft-bedrock/search?categories=vanilla&class=addons" {
 		t.Error(ok, at)
 	}
+	for _, x := range [][3]string{{"addon", "vanilla", "https://mcpedl.com/addons/vanilla/"}, {"addon", "pvp", "https://mcpedl.com/addons/texture-packs/pvp/"},
+		{"bedrock_world", "custom-terrain", "https://mcpedl.com/maps/custom-terrain/"}, {"bedrock_resource_pack", "gui", ""}, {"world", "parkour", ""}} {
+		if c, ok := Find(x[0], x[1]); !ok || c.MCPEDLURL(x[0]) != x[2] {
+			t.Error(x, ok, c.MCPEDLURL(x[0]))
+		}
+	}
 	if c, _ := Find("server", "anarchy"); c.CurseForgeURL("server") != "" {
 		t.Error("CurseForge has no servers")
 	}

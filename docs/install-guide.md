@@ -293,7 +293,7 @@ Xbox, PlayStation and Switch have no field for the address of a server. In the s
 
 Many authors offer a **server pack** next to their modpack, a `.zip` file with the mods inside. CraftMatrix makes a server from it, without a key or an account.
 
-1. Open **Browse**, then **Modpacks**, and choose **Browse CurseForge**. The site opens in a new tab.
+1. Open **Browse**, choose **Java only**, then **Modpacks**, and choose **Browse CurseForge**. The site opens in a new tab.
 2. Open a pack there, choose a version under **Files**, and download its server pack. The normal download of a modpack does not work here, because it only lists the mods.
 3. Choose the file on the page **Modpacks**. CraftMatrix finds out which loader and which version of Minecraft it needs, and asks you if the file does not say.
 4. Go through the steps, and create the server. Players install the same version of the modpack in their CurseForge app.

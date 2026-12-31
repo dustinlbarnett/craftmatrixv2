@@ -71,12 +71,14 @@ type project struct {
 	Downloads              int64
 	Updated                time.Time
 	Picture                string // where the console finds it, or empty
+	Players                players
 }
 
 // query is what to look for. Without a text it browses everything that fits.
 type query struct {
 	Text, Sort string
 	Category   categories.Category // without an id for all of them
+	Players    string              // needNothing or needRequired, or empty for all
 }
 
 // setCategory takes the id of a category, or nil.
@@ -152,7 +154,9 @@ type source interface {
 	// supports reports whether the source has anything for this software.
 	supports(t target) bool
 	// search returns a page of projects, and whether there are more. It fails
-	// with errNoCategory if the source does not know the category.
+	// with errNoCategory if the source does not know the category, and with
+	// errNoPlayers if it cannot tell what players need. A result without an id
+	// only keeps the place.
 	search(ctx context.Context, t target, key string, f query, offset int) (list []project, more bool, err error)
 	// releases returns the compatible versions that have a file of the right type, newest first.
 	releases(ctx context.Context, t target, key, projectID string) ([]release, error)

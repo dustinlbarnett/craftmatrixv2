@@ -91,7 +91,7 @@ func (s *Service) browseProjects(q *httpapi.Request) (any, error) {
 func (s *Service) listProjectCategories(q *httpapi.Request) (any, error) {
 	kind, items := *q.Query("kind"), []obj{}
 	for _, c := range categories.Of(kind) {
-		items = append(items, obj{"id": c.ID, "name": c.Name, "group": null(c.Group), "sources": c.Sources(), "curseforge_url": null(c.CurseForgeURL(kind))})
+		items = append(items, obj{"id": c.ID, "name": c.Name, "group": null(c.Group), "sources": c.Sources(), "curseforge_url": null(c.CurseForgeURL(kind)), "mcpedl_url": null(c.MCPEDLURL(kind))})
 	}
 	return httpapi.List[obj]{Items: items}, nil
 }
@@ -110,7 +110,7 @@ func (s *Service) searchFor(q *httpapi.Request, t target, installed known) (any,
 		return nil, err
 	}
 	only, what := q.Query("source"), query{}
-	for name, to := range map[string]*string{"q": &what.Text, "sort": &what.Sort} {
+	for name, to := range map[string]*string{"q": &what.Text, "sort": &what.Sort, "players": &what.Players} {
 		if v := q.Query(name); v != nil {
 			*to = strings.TrimSpace(*v)
 		}
@@ -155,6 +155,10 @@ func (s *Service) searchFor(q *httpapi.Request, t target, installed known) (any,
 		if a == nil {
 			continue
 		}
+		if errors.Is(a.err, errNoPlayers) {
+			unavailable = append(unavailable, obj{"source": name, "reason": "no_players"})
+			continue
+		}
 		if errors.Is(a.err, errNoCategory) {
 			unavailable = append(unavailable, obj{"source": name, "reason": "no_category"})
 			continue
@@ -176,8 +180,11 @@ func (s *Service) searchFor(q *httpapi.Request, t target, installed known) (any,
 	}
 	list, used := mix(answers, what.Sort)
 	for _, h := range list {
+		if h.ID == "" {
+			continue
+		}
 		items = append(items, obj{"source": h.source, "project_id": h.ID, "name": h.Name, "summary": h.Summary, "url": h.URL,
-			"downloads": h.Downloads, "updated_at": h.Updated.UTC(), "picture_url": null(h.Picture), "installed": installed.refs[ref(h.source, h.ID)]})
+			"downloads": h.Downloads, "updated_at": h.Updated.UTC(), "picture_url": null(h.Picture), "players": h.players(t.kind()), "installed": installed.refs[ref(h.source, h.ID)]})
 	}
 	for name, a := range answers {
 		if a.err == nil && (a.more || used[name] < len(a.list)) {

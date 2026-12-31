@@ -940,7 +940,7 @@ func TestEveryOperation(t *testing.T) {
 	if l := c.call("GET", "/modpacks?kind=server", nil, 200)["items"].([]any); len(l) != 2 {
 		t.Errorf("servers: %v", l)
 	}
-	if l := c.call("GET", "/projects?kind=mod", nil, 200)["items"].([]any); len(l) != 3 {
+	if l := c.call("GET", "/projects?kind=mod", nil, 200)["items"].([]any); len(l) != 5 {
 		t.Errorf("mods: %v", l)
 	}
 	c.call("GET", "/projects?kind=mod&software=paper", nil, 400)

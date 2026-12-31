@@ -42,6 +42,10 @@ go addons.Run(ctx) // deletes old files and pictures
 
 **Categories** are in the package `categories`, by kind of content: every one that Hangar, Modrinth or CurseForge has, and a single entry for those that mean the same. `listProjectCategories` gives them to the console. A site without the wanted one is reported as `no_category`. The lists are part of the program, because CurseForge needs a key for its own and does not allow keeping the answer. With `CRAFTMATRIX_LIVE_SITES=1`, `TestLiveCategories` tells what Modrinth has added since, and tries the categories there and on Hangar. CurseForge only takes numbers for categories and classes, which are looked up by name each time.
 
+**What players need** in their own game is in `players`, on every project: nothing, something optional, something required, or unknown. Modrinth tells it with `environment`, and the loaders with the tags. For the other sites it follows from the kind (`usual`), and mods from CurseForge are unknown. `players=nothing` and `players=required` narrow a search. The console uses it to keep mods that only the server needs apart from those that shut Bedrock players out. A site that cannot tell is reported as `no_players`, and `TestLivePlayers` checks that Modrinth still can.
+
+**MCPEDL** is only linked, by kind and category (`mcpedl_url`). It has no API, and its terms forbid programs to read the site.
+
 **What no server takes from here**, such as shaders, customization and most kinds for Bedrock, can be found with `browseProjects` too. The console then leads to the page of each project.
 
 **Without a server**, `browseProjects` searches for any software that runs plugins or mods, and any version. It is only for looking around: versions are always listed for the server that gets the project.
