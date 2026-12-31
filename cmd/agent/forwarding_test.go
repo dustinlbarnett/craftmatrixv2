@@ -122,38 +122,44 @@ func realForwarding(t *testing.T, software string) {
 
 	// There is no Mojang account to test with, so turn the check of the proxy
 	// off behind the agent's back.
-	restart := func(change string) {
-		a.exec(proxy, "sh", "-c", change)
-		engineCall(t, "POST", "/containers/cm-"+proxy+"/restart?t=20", nil)
-		eventually(t, time.Minute, func() error {
-			if a.instance(proxy)["state"] != "running" || a.instance(proxy)["players"] == nil {
-				return errors.New("the proxy does not run")
-			}
-			c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", a.port+1), time.Second)
-			if err == nil {
-				c.Close()
-			}
-			return err
-		})
-		time.Sleep(5 * time.Second) // rootless Podman accepts before the proxy does
-	}
-	joined := func(name, line string) {
-		t.Helper()
-		eventually(t, time.Minute, func() error {
-			reason, err := login(a.port+1, name) // the proxy may still be starting
-			if log := a.logs(server); !strings.Contains(log, line) {
-				return fmt.Errorf("the server's log has no %q. The player got %q %v. Log:\n%s", line, reason, err, log[max(0, len(log)-1500):])
-			}
-			return nil
-		})
-	}
-	restart(`sed -i 's/online-mode = true/online-mode = false/' /server/velocity.toml && grep -q 'online-mode = false' /server/velocity.toml`)
-	joined("Bob", uuidOf("Bob"))
-	restart(`echo wrong > /server/forwarding.secret`)
-	joined("Carol", "Carol")
+	a.changeProxy(proxy, withoutAccounts)
+	a.joined(server, "Bob", uuidOf("Bob"))
+	a.changeProxy(proxy, `echo wrong > /server/forwarding.secret`)
+	a.joined(server, "Carol", "Carol")
 	if strings.Contains(a.logs(server), uuidOf("Carol")) {
 		t.Error("the server accepts a proxy with the wrong secret")
 	}
 	a.ok(obj{"action": "stop", "instance_id": server, "warning_seconds": 0})
 	want(t, "log", a.logs(server), "All dimensions are saved")
+}
+
+const withoutAccounts = `sed -i 's/online-mode = true/online-mode = false/' /server/velocity.toml && grep -q 'online-mode = false' /server/velocity.toml`
+
+// changeProxy changes a file of a proxy behind the agent's back, and restarts it.
+func (a *agent) changeProxy(proxy, change string) {
+	a.exec(proxy, "sh", "-c", change)
+	engineCall(a.t, "POST", "/containers/cm-"+proxy+"/restart?t=20", nil)
+	eventually(a.t, time.Minute, func() error {
+		if a.instance(proxy)["state"] != "running" || a.instance(proxy)["players"] == nil {
+			return errors.New("the proxy does not run")
+		}
+		c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", a.port+1), time.Second)
+		if err == nil {
+			c.Close()
+		}
+		return err
+	})
+	time.Sleep(5 * time.Second) // rootless Podman accepts before the proxy does
+}
+
+// joined waits for a line about a player in the log of a server behind the proxy.
+func (a *agent) joined(server, name, line string) {
+	a.t.Helper()
+	eventually(a.t, time.Minute, func() error {
+		reason, err := login(a.port+1, name) // the proxy may still be starting
+		if log := a.logs(server); !strings.Contains(log, line) {
+			return fmt.Errorf("the server's log has no %q. The player got %q %v. Log:\n%s", line, reason, err, log[max(0, len(log)-1500):])
+		}
+		return nil
+	})
 }

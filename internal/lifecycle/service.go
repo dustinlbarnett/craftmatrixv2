@@ -32,7 +32,8 @@ type ForwardingMods interface {
 	// reused volume still has from its time behind a proxy.
 	AddNew(ctx context.Context, tx pgx.Tx, volumeID, software, minecraftVersion string, behindProxy bool) error
 	// NewFiles sends the files recorded by AddNew to the host, before the
-	// deploy or import that installs them. The list can be empty.
+	// deploy or import that installs them. It also returns those of
+	// PluginLists.PrepareNewProxy. The list can be empty.
 	NewFiles(ctx context.Context, q db.Querier, hostID, volumeID string) ([]PluginFile, error)
 	// Join locks the mod of a server that joins a proxy. It returns the
 	// sync_plugins job that stages it, or nil if the mod is already installed.

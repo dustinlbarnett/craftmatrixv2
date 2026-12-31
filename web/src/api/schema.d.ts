@@ -520,7 +520,12 @@ export interface paths {
         /** Servers and proxies with current state */
         get: operations["listInstances"];
         put?: never;
-        /** Deploy a new instance, or one that uses a retained volume */
+        /**
+         * Deploy a new instance, or one that uses a retained volume
+         * @description With `new_proxy`, it also makes a proxy on the same host that players of
+         *     both editions can join, and puts the server behind it. `batch` then
+         *     starts the proxy first. If only the server fails, the proxy stays.
+         */
         post: operations["deployInstance"];
         delete?: never;
         options?: never;
@@ -3085,7 +3090,7 @@ export interface components {
             view_distance?: number;
             /** @description Only for a Bedrock server: the IP address that players reach the host at. Without it, the one that the host uses itself */
             player_address?: string;
-            /** @description Only for a Bedrock server: games in the network of the host list the server by themselves. Consoles need that, because they have no field for an address */
+            /** @description Only for a Bedrock server or a proxy: games in the network of the host list it by themselves. Consoles need that for a Bedrock server, because they have no field for an address. A proxy is listed by Java games only */
             lan_visible?: boolean;
             /** @description Any other server.properties entry of a server */
             properties?: {
@@ -3421,6 +3426,29 @@ export interface components {
              * @default false
              */
             beta_apis?: boolean;
+            new_proxy?: components["schemas"]["NewProxy"];
+        };
+        /**
+         * @description A proxy to make on the same host, with this server as the first one
+         *     behind it. Use it instead of `proxy`, with the exposure proxy_only. The
+         *     proxy gets Geyser and Floodgate, at least 768 MB of memory, and the
+         *     welcome message and player limit of the server.
+         */
+        NewProxy: {
+            name: components["schemas"]["InstanceName"];
+            /**
+             * Format: uuid
+             * @description Of a proxy
+             */
+            template_id: string;
+            /** @description For players of the Java edition */
+            host_port: number;
+            bedrock: components["schemas"]["BedrockAccess"];
+            /**
+             * @description Java games in the network of the host list the proxy by themselves
+             * @default false
+             */
+            lan_visible?: boolean;
         };
         ImportDeploy: {
             name: components["schemas"]["InstanceName"];

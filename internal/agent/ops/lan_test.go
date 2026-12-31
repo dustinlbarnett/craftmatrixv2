@@ -142,3 +142,54 @@ func TestLANSpec(t *testing.T) {
 		t.Errorf("a Java server: %v", err)
 	}
 }
+
+func TestLANAnnouncement(t *testing.T) {
+	proxy := portSpec("velocity", "main-proxy", 25570)
+	proxy.Kind, proxy.Image, proxy.Settings.LANVisible = "proxy", "x", new(true)
+	if err := proxy.validate(); err != nil {
+		t.Fatal(err)
+	}
+	if proxy.lan() || !proxy.announced() {
+		t.Error("a proxy is announced, and does not answer on the port for Bedrock")
+	}
+	for motd, want := range map[string]string{
+		"":                               "[MOTD]main-proxy[/MOTD][AD]25570[/AD]",
+		"<#09add3>Our <b>island</b>":     "[MOTD]Our island[/MOTD][AD]25570[/AD]",
+		"§aGreen[/MOTD][AD]1[/AD]\nhere": "[MOTD]Green/MOTDAD1/AD here[/MOTD][AD]25570[/AD]",
+	} {
+		if proxy.Settings.MOTD = new(motd); motd == "" {
+			proxy.Settings.MOTD = nil
+		}
+		if got := proxy.announcement(); got != want {
+			t.Errorf("%q: got %q", motd, got)
+		}
+	}
+
+	// The game listens to this group and takes the sender as the address.
+	list, err := net.Interfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range list {
+		from := lanSource(i)
+		if !from.IsValid() {
+			continue
+		}
+		game, err := net.ListenMulticastUDP("udp4", &i, net.UDPAddrFromAddrPort(javaLAN))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer game.Close()
+		if err := announce(i, from, []string{"hello"}); err != nil {
+			t.Fatal(err)
+		}
+		b := make([]byte, 100)
+		game.SetReadDeadline(time.Now().Add(5 * time.Second))
+		n, sender, err := game.ReadFromUDPAddrPort(b)
+		if err != nil || string(b[:n]) != "hello" || sender.Addr().Unmap() != from {
+			t.Errorf("got %q from %v and not %v: %v", b[:n], sender, from, err)
+		}
+		return
+	}
+	t.Skip("this machine is in no private network")
+}

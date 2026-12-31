@@ -59,7 +59,8 @@ type Settings struct {
 	Properties       map[string]string `json:"properties,omitempty"`
 	// PlayerAddress is what a Bedrock server tells players to connect to.
 	PlayerAddress *string `json:"player_address,omitempty"`
-	// LANVisible lets games in the network of the host find a Bedrock server.
+	// LANVisible lets games in the network of the host find a Bedrock server or
+	// a proxy.
 	LANVisible *bool `json:"lan_visible,omitempty"`
 }
 
@@ -188,7 +189,7 @@ func (s Spec) validate() error {
 	}
 	if set := s.Settings; s.proxy() && (set.Difficulty != nil || set.Gamemode != nil || set.PVP != nil || set.Hardcore != nil ||
 		set.WhitelistEnabled != nil || set.Seed != nil || set.ViewDistance != nil || len(set.Properties) > 0) {
-		return bad("a proxy accepts only motd and max_players as settings")
+		return bad("a proxy accepts only motd, max_players and lan_visible as settings")
 	}
 	for _, text := range []*string{s.Settings.MOTD, s.Settings.Seed} {
 		if text != nil && strings.ContainsAny(*text, "\r\n\x00") {
@@ -201,8 +202,8 @@ func (s Spec) validate() error {
 	if s.Settings.PlayerAddress != nil {
 		return bad("only a Bedrock server has a player_address")
 	}
-	if s.Settings.LANVisible != nil {
-		return bad("only a Bedrock server has lan_visible")
+	if s.Settings.LANVisible != nil && !s.proxy() {
+		return bad("only a Bedrock server or a proxy has lan_visible")
 	}
 	for k, v := range s.Settings.Properties {
 		name := strings.ToLower(k)

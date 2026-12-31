@@ -8,9 +8,9 @@ import { worldFit } from "@/lib/version";
 import { AddonFields } from "../addons/AddonFields";
 import { namesOf } from "../addons/addons";
 import { GameFields } from "../servers/GameFields";
-import { badGamertags, badNames, emptyPlan, gamertags, nameProblem, playerNames, standsAlone, toRequest, withAccess, withTemplate, type Plan } from "./plan";
+import { badGamertags, badNames, emptyPlan, gamertags, nameProblem, newProxy, playerNames, proxyNameOf, standsAlone, toRequest, withAccess, withTemplate, type Plan } from "./plan";
 import { useMissing } from "./Missing";
-import { EulaField, HostField, JoinFields, PlayerFields, ResourceFields, TemplateFields, placeProblem, usePlacement, WorldVersion } from "./PlanFields";
+import { BothFields, BothPorts, EulaField, HostField, JoinFields, PlayerFields, ResourceFields, TemplateFields, placeProblem, useBothAddress, usePlacement, WorldVersion } from "./PlanFields";
 import { useSteps } from "./useSteps";
 
 const steps = ["Template", "Access and host", "Settings", "Review"];
@@ -52,12 +52,15 @@ function Wizard({ volume, host, software, templates }: { volume: Schema["Volume"
   const template = templates.find((t) => t.id === filled.templateId);
   const plan = template && standsAlone(template) ? filled : withAccess(filled, instances.data);
   const placement = usePlacement(plan);
+  const { both } = plan;
+  const address = useBothAddress(both, hostId);
   const taken = instances.data?.map((i) => i.name) ?? [];
   const bedrock = template?.software === "bedrock";
   const wrong = bedrock ? badGamertags(gamertags(whitelist)) : [...badNames(playerNames(whitelist)), ...badNames(playerNames(operators))];
   const deploy = useAction(() => call(api.POST("/instances", {
     body: {
       ...toRequest(plan, template!), host_id: hostId, volume_id: volume?.id ?? null,
+      ...(both ? { new_proxy: newProxy(plan, both, address) } : {}),
       ...(template!.kind === "server" && !volume ? (bedrock ? { initial_whitelist: gamertags(whitelist), addons: addons.map(({ sha256, file_name }) => ({ sha256, file_name })), beta_apis: beta } : { initial_whitelist: playerNames(whitelist), initial_operators: playerNames(operators) }) : {}),
     },
   })), {
@@ -66,8 +69,8 @@ function Wizard({ volume, host, software, templates }: { volume: Schema["Volume"
   });
   const old = template && volume && worldFit(volume.minecraft_version, template.minecraft_version) === "downgrade";
   const missing = [
-    !template ? "Choose a template." : !plan.name ? "Give the server a name." : nameProblem(plan.name, taken) ?? (old ? "Choose a template with the version of the world or a newer one." : bedrock && !volume && link.trim() ? "Press Add from link, or clear the link." : null),
-    placeProblem(placement.data, hostId),
+    !template ? "Choose a template." : !plan.name ? "Give the server a name." : nameProblem(plan.name, taken) ?? (both ? nameProblem(proxyNameOf(plan), [...taken, plan.name]) : null) ?? (old ? "Choose a template with the version of the world or a newer one." : bedrock && !volume && link.trim() ? "Press Add from link, or clear the link." : null),
+    both && plan.port === both.bedrockPort ? "Choose two different ports." : placeProblem(placement.data, hostId),
     wrong.length > 0 ? "Correct the player names." : null,
     null,
   ][step] ?? null;
@@ -83,16 +86,17 @@ function Wizard({ volume, host, software, templates }: { volume: Schema["Volume"
         <Form onSubmit={send}>
           {step === 0 && (
             <>
-              <TemplateFields {...fields} fits={original && ((t) => t.kind === original.kind && (t.software === "bedrock") === (original.software === "bedrock"))} />
+              <TemplateFields {...fields} offerBoth={!volume} fits={original && ((t) => t.kind === original.kind && (t.software === "bedrock") === (original.software === "bedrock"))} />
               {bedrock && !volume && <AddonFields files={addons} onFiles={setAddons} beta={beta} onBeta={setBeta} link={link} onLink={setLink} />}
               {volume && template && <WorldVersion {...fields} world={volume.minecraft_version} template={template} />}
             </>
           )}
           {step === 1 && template && (
             <>
-              <JoinFields {...fields} kind={template.kind} bedrock={bedrock} />
+              {both ? <BothPorts {...fields} both={both} /> : <JoinFields {...fields} kind={template.kind} bedrock={bedrock} />}
               <ResourceFields {...fields} />
               <HostField plan={plan} hostId={hostId} onHost={setHostId} only={volume?.host_id} />
+              {both && hostId && <BothFields {...fields} both={both} address={address} />}
             </>
           )}
           {step === 2 && template && (
@@ -103,7 +107,7 @@ function Wizard({ volume, host, software, templates }: { volume: Schema["Volume"
           )}
           {step === 3 && template && (
             <Stack>
-              <Summary plan={plan} template={template} host={hosts.data?.find((h) => h.id === hostId)?.name ?? ""} proxy={instances.data?.find((i) => i.id === plan.proxyId)?.name} addons={bedrock ? addons : []} beta={beta} />
+              <Summary plan={plan} template={template} host={hosts.data?.find((h) => h.id === hostId)?.name ?? ""} proxy={instances.data?.find((i) => i.id === plan.proxyId)?.name} addons={bedrock ? addons : []} beta={beta} address={address} />
               {template.kind === "server" && <EulaField {...fields} />}
               {deploy.error && <Notice tone="bad">{messageOf(deploy.error)}</Notice>}
             </Stack>
@@ -119,7 +123,8 @@ function Wizard({ volume, host, software, templates }: { volume: Schema["Volume"
   );
 }
 
-export function Summary({ plan, template, label = "Template", host, proxy, addons = [], beta }: { plan: Plan; template: Pick<Schema["Template"], "name" | "memory_mb">; label?: string; host: string; proxy?: string; addons?: Schema["AddonFile"][]; beta?: boolean }) {
+export function Summary({ plan, template, label = "Template", host, proxy, addons = [], beta, address }: { plan: Plan; template: Pick<Schema["Template"], "name" | "memory_mb">; label?: string; host: string; proxy?: string; addons?: Schema["AddonFile"][]; beta?: boolean; address?: string }) {
+  const { both } = plan;
   return (
     <Facts items={[
       { label: "Name", value: plan.name },
@@ -127,7 +132,12 @@ export function Summary({ plan, template, label = "Template", host, proxy, addon
       { label: "Host", value: host },
       { label: "Memory", value: megabytes(plan.memory ?? template.memory_mb) },
       { label: "CPU limit", value: plan.cpu ? `${num(plan.cpu)} cores` : "None" },
-      { label: "Players join", value: plan.exposure === "direct" ? `Directly on port ${plan.port}` : proxy ? `Through ${proxy}, as ${plan.alias.trim() || plan.name}` : "Not yet, it has no proxy" },
+      ...(both ? [{ label: "Proxy", value: `${proxyNameOf(plan)}, with ${megabytes(both.proxyMemory)} of memory` }] : []),
+      { label: both ? "Java players join" : "Players join", value: both ? `On port ${plan.port}` : plan.exposure === "direct" ? `Directly on port ${plan.port}` : proxy ? `Through ${proxy}, as ${plan.alias.trim() || plan.name}` : "Not yet, it has no proxy" },
+      ...(both ? [
+        { label: "Bedrock players join", value: `At ${address}, port ${both.bedrockPort}${both.consoles ? ", and consoles through a friend" : ""}` },
+        { label: "Local network", value: both.lan ? "Java players there find it by themselves" : "Not shown" },
+      ] : []),
       ...(addons.length > 0 ? [{ label: "Add-ons", value: `${namesOf(addons)}${beta ? ", with Beta APIs" : ""}` }] : []),
     ]} />
   );

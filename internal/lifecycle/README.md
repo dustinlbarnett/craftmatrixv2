@@ -65,6 +65,8 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 
 **Bedrock players** (`geyser.go`) join through Geyser and Floodgate on a proxy. The change stores the port, the address and enough memory at once, and sends one batch: the plugin list of M9, then the new settings with the restart. If a job fails, all of that goes back.
 
+**A server with its own proxy** (`deploy_proxy.go`) is `deployInstance` with `new_proxy`. The files of the plugins go to the host first, and M9 records them for the empty volume of the proxy. Then one transaction stores both instances and starts one batch: deploy the proxy, deploy the server, send the server list. The proxy goes first, because a server without one is of no use. If the proxy fails, the runner cancels the job of the server, and its rows go as after any failed deployment.
+
 **Portals in a lobby** (`lobby.go`) are made by [our own plugin](../../lobby/README.md). A loop looks every 3 seconds which servers are behind the proxy of each running lobby and whether they are online, and sends the plugin the list as a file when it has changed. There is no job for it, because nothing restarts. Where the spots are is only known to the plugin.
 
 **Placement** counts the memory limits of all instances on a host, running or not, and the larger of the current and waiting limit. 400 MB of each host are left out, for Linux, the container engine, the agent and perhaps the control plane. Direct access cannot use the port range meant for servers behind a proxy.

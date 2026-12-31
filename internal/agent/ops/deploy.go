@@ -173,7 +173,10 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 		"create_container": func() (string, error) { return o.createContainer(ctx, r.ID, r.Spec, &r.Spec) },
 		"start":            func() (string, error) { return "", o.startContainer(ctx, r.ID) },
 		"health_check": func() (string, error) {
-			return "", o.waitHealthy(ctx, r, func(s string) { p.Note("health_check", s) })
+			if err := o.waitHealthy(ctx, r, func(s string) { p.Note("health_check", s) }); err != nil || r.Spec.Network.Bedrock == nil {
+				return "", err
+			}
+			return "", o.waitGeyser(ctx, r)
 		},
 		// The setting is in a file that only the first start of the server makes.
 		"turn_on_beta_apis": func() (string, error) {

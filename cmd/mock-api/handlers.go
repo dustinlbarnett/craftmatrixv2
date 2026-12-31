@@ -126,7 +126,78 @@ func (m *mock) problems(h obj, memory int, port any, diskMB int) []string {
 
 // create handles both deployInstance and deployImport.
 func (m *mock) create(q *req, hostID, kind, source string, vol obj) obj {
-	in := q.in
+	inst, proxy := m.insert(q, q.in, hostID, source, vol)
+	if proxy == nil {
+		return obj{"instance": inst, "job": m.single(q, kind, inst, nil), "batch": nil}
+	}
+	by := nameOf(q.user)
+	first := m.newJob(kind, inst, nil, by, "waiting", func() { m.lockForwardingMod(inst, true) })
+	m.audit("user", q.user, q.op, "instance", inst, "accepted")
+	second := m.proxyJob(proxy, by, func() { m.attach(proxy, inst, q.in["proxy"].(obj)) })
+	b := m.batch("deploy_with_proxy", inst["name"].(string), by, []obj{first, second})
+	return obj{"instance": inst, "job": first, "batch": b}
+}
+
+// createWithProxy also makes a proxy for the server. Everything that can fail
+// is checked before the first of them is stored.
+func (m *mock) createWithProxy(q *req, vol obj) obj {
+	n, hostID := q.in["new_proxy"].(obj), q.in["host_id"].(string)
+	host, tpl, server := m.find("hosts", hostID), m.find("templates", n["template_id"].(string)), m.find("templates", q.in["template_id"].(string))
+	bedrock := n["bedrock"].(obj)
+	switch {
+	case q.in["proxy"] != nil:
+		stop(400, "invalid_request", "Give either a proxy to join or a new one")
+	case q.in["exposure"] != "proxy_only" || tpl["kind"] != "proxy" || server["kind"] != "server":
+		stop(409, "wrong_state", "This needs a server behind a proxy, and the template of a proxy")
+	case server["software"] == "bedrock":
+		stop(409, "unsupported_software", "This server type and version cannot run behind a proxy")
+	case q.in["eula_accepted"] != true:
+		stop(409, "eula_not_accepted", "Accept the Minecraft EULA first")
+	case host["agent_outdated"] == true:
+		stop(409, "agent_outdated", "The agent on this host has to be updated before it can start a proxy for Bedrock players. Do that on the host's page")
+	case n["name"] == q.in["name"]:
+		stop(409, "name_taken", "The proxy needs another name than the server")
+	}
+	m.unique("instances", "name", q.in["name"], nil)
+	memory := max(768, toInt(tpl["memory_mb"]))
+	if slices.Contains(m.problems(host, 0, bedrock["port"], 0), "port_used") || toInt(bedrock["port"]) == toInt(n["host_port"]) {
+		stop(409, "port_unavailable", "Another server has the port for Bedrock players")
+	}
+	if len(m.problems(host, memory+toInt(orDefault(q.in, "memory_mb", server["memory_mb"])), n["host_port"], 0)) > 0 {
+		stop(409, "insufficient_capacity", "The host cannot fit both")
+	}
+	settings := obj{}
+	own, _ := q.in["settings"].(obj)
+	for _, name := range []string{"motd", "max_players"} {
+		if own[name] != nil {
+			settings[name] = own[name]
+		}
+	}
+	if n["lan_visible"] == true {
+		settings["lan_visible"] = true
+	}
+	front, _ := m.insert(q, obj{"name": n["name"], "template_id": tpl["id"], "exposure": "direct", "host_port": n["host_port"], "memory_mb": memory, "settings": settings}, hostID, "new", nil)
+	proxy := m.find("proxies", front["id"].(string))
+	proxy["bedrock"] = bedrock
+	source := "new"
+	if vol != nil {
+		source = "existing_volume"
+	}
+	inst, _ := m.insert(q, q.in, hostID, source, vol)
+	by := nameOf(q.user)
+	first := m.newJob("deploy", front, nil, by, "waiting", func() {
+		m.plugins[front["volume_id"].(string)] = geyserPlugins(bedrock["console_players"] == true)
+	})
+	second := m.newJob("deploy", inst, nil, by, "waiting", func() { m.lockForwardingMod(inst, true) })
+	third := m.proxyJob(proxy, by, func() { m.attach(proxy, inst, obj{"proxy_id": front["id"], "alias": inst["name"], "landing": true}) })
+	m.audit("user", q.user, q.op, "instance", front, "accepted")
+	m.audit("user", q.user, q.op, "instance", inst, "accepted")
+	b := m.batch("deploy_with_proxy", inst["name"].(string), by, []obj{first, second, third})
+	return obj{"instance": inst, "job": second, "batch": b}
+}
+
+// insert stores a new instance. It also returns the proxy that it joins.
+func (m *mock) insert(q *req, in obj, hostID, source string, vol obj) (obj, obj) {
 	m.unique("instances", "name", in["name"], nil)
 	tpl, host := m.find("templates", in["template_id"].(string)), m.find("hosts", hostID)
 	if tpl["kind"] == "server" && in["eula_accepted"] != true {
@@ -201,15 +272,7 @@ func (m *mock) create(q *req, hostID, kind, source string, vol obj) obj {
 	if tpl["kind"] == "proxy" {
 		m.add("proxies", obj{"id": inst["id"], "revision": 1, "applied_revision": 1, "backends": []obj{}, "forced_hosts": []any{}})
 	}
-	if proxy == nil {
-		return obj{"instance": inst, "job": m.single(q, kind, inst, nil), "batch": nil}
-	}
-	by := nameOf(q.user)
-	first := m.newJob(kind, inst, nil, by, "waiting", func() { m.lockForwardingMod(inst, true) })
-	m.audit("user", q.user, q.op, "instance", inst, "accepted")
-	second := m.proxyJob(proxy, by, func() { m.attach(proxy, inst, join) })
-	b := m.batch("deploy_with_proxy", inst["name"].(string), by, []obj{first, second})
-	return obj{"instance": inst, "job": first, "batch": b}
+	return inst, proxy
 }
 
 func (m *mock) proxyJob(proxy obj, by string, apply func()) obj {
@@ -568,6 +631,9 @@ func (m *mock) handlers() map[string]handlerFunc {
 			if len(list) > 0 && m.find("templates", q.in["template_id"].(string))["software"] != "bedrock" {
 				stop(409, "unsupported_software", "Only Bedrock servers have add-ons")
 			}
+			if q.in["new_proxy"] != nil {
+				return m.createWithProxy(q, nil)
+			}
 			out := m.create(q, q.in["host_id"].(string), "deploy", "new", nil)
 			m.firstAddons(q.in, out["job"].(obj), m.addons[out["instance"].(obj)["id"].(string)])
 			return out
@@ -577,6 +643,9 @@ func (m *mock) handlers() map[string]handlerFunc {
 			stop(409, "wrong_state", "The volume is not free on this host")
 		}
 		checkVersion(v["minecraft_version"], tpl["minecraft_version"], q.in["accept_world_upgrade"])
+		if q.in["new_proxy"] != nil {
+			return m.createWithProxy(q, v)
+		}
 		return m.create(q, q.in["host_id"].(string), "deploy", "existing_volume", v)
 	}
 	h["removeInstance"] = func(q *req) any {

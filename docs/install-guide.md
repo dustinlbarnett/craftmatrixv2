@@ -221,6 +221,20 @@ Certificates already keep everyone else out. To close the port for them as well,
 
 One server without a proxy works, too: choose **Directly** and a port for it.
 
+### One server for Java and Bedrock
+
+The template **Java and Bedrock** does all of this in one go, for players of both editions. It makes a proxy and a Paper server on the same host, puts the server behind the proxy, and installs Geyser and Floodgate on the proxy.
+
+1. Choose **New server**, then **Java and Bedrock**, and give it a name.
+2. Choose the host, and check the **Address for Bedrock players**. The game connects to exactly this address. The address of the host in your own network is enough for players at home. For players from the internet, it has to be the public address or a domain name.
+3. Accept the EULA and deploy. The proxy starts first, and then the server. If only the server fails, the proxy stays, and you can put another server behind it.
+
+The proxy needs the ports 25565 for TCP, and 19132 for TCP and UDP. For players from the internet, forward them at your router. [Let Bedrock players join](#let-bedrock-players-join) has more about what these players need.
+
+**In your own network**, Minecraft: Java Edition lists the proxy by itself, below the servers on the **Multiplayer** page. This is on unless you clear **Show on the local network**, and other proxies have it in their **Settings**. The host has to be in the same network as the players. For a virtual machine, set the network adapter to **bridged**. Guest Wi-Fi and VLANs keep the two apart.
+
+**Bedrock games do not list the proxy.** Players on phones and Windows add it once by its address and port. Consoles cannot do that, so for them, tick **Show it to Xbox, PlayStation and Switch**, which works through a [spare account](#players-on-xbox-playstation-and-switch). A [Bedrock server](#a-bedrock-server-with-add-ons) can show itself to them without one, but Java players cannot join it.
+
 ## Let Bedrock players join
 
 People with the Bedrock edition, the one for phones, tablets and the Microsoft Store, can play on your Java servers through a proxy. Open the proxy, choose **Servers**, then **Let them join**. This installs [Geyser and Floodgate](https://geysermc.org/) and sets them up. Your servers need no plugins for it.

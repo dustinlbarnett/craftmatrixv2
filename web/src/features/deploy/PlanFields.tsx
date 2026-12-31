@@ -3,26 +3,66 @@ import { api, call, queries, type Schema } from "@/api";
 import { CheckboxField, ChoiceField, EmptyState, FieldRow, LinkButton, Loading, Notice, NumberField, SelectField, Stack, TextAreaField, TextField, TextLink } from "@/components";
 import { megabytes } from "@/lib/format";
 import { worldFit } from "@/lib/version";
+import { hasPublicAddress } from "../hosts/HostParts";
+import { LanField } from "../servers/GameFields";
 import { AccessFields } from "../servers/SettingsTab";
 import { whoIsOn } from "../servers/ServerActions";
 import { softwareNames } from "../words";
-import { badGamertags, badNames, gamertags, nameProblem, playerNames, withTemplate, type Plan } from "./plan";
+import { badGamertags, badNames, bothId, forBoth, gamertags, nameProblem, playerNames, proxyNameOf, togetherFits, withBoth, withTemplate, type Both, type Plan } from "./plan";
 
 type Props = { plan: Plan; onChange: (plan: Plan) => void };
 type Template = Schema["Template"];
 
-export function TemplateFields({ plan, onChange, fits, own }: Props & { fits?: (t: Template) => boolean; /** Offered above the templates, for a world. */ own?: Template | null }) {
+export function TemplateFields({ plan, onChange, fits, own, offerBoth }: Props & {
+  fits?: (t: Template) => boolean; /** Offered above the templates, for a world. */ own?: Template | null; /** Also offers a server that comes with a proxy. */ offerBoth?: boolean;
+}) {
   const templates = useQuery(queries.templates());
   const instances = useQuery(queries.instances());
   const list = [...(own ? [own] : []), ...(templates.data?.filter((t) => !fits || fits(t)) ?? [])];
-  const problem = nameProblem(plan.name, instances.data?.map((i) => i.name) ?? []);
+  const names = instances.data?.map((i) => i.name) ?? [];
+  const both = offerBoth ? forBoth(templates.data ?? []) : null;
+  const pick = (id: string) => onChange(id === bothId ? withBoth(plan, both!.servers[0]!, both!.proxy) : withTemplate(plan, list.find((t) => t.id === id)!));
   if (templates.isPending) return <Loading />;
   if (list.length === 0) return <EmptyState title="No template fits" actions={<LinkButton to="/templates" kind="primary">Go to templates</LinkButton>}>A template sets the server type and Minecraft version.</EmptyState>;
   return (
     <Stack>
-      <ChoiceField required label="Template" value={plan.templateId || null} onChange={(id) => onChange(withTemplate(plan, list.find((t) => t.id === id)!))}
-        options={list.map((t) => ({ value: t.id, label: t.name, description: [t.kind === "proxy" ? "Proxy that leads players to your servers" : t.software === "bedrock" ? "Server for phones, consoles and Windows that runs add-ons" : `${softwareNames[t.software]} server`, megabytes(t.memory_mb), t === own ? "the version that the world is from" : null, (own ? t === own : t.software === "paper") ? "recommended" : null].filter(Boolean).join(", ") }))} />
-      <TextField label="Name" value={plan.name} onChange={(name) => onChange({ ...plan, name })} error={problem} hint="Small letters, digits and dashes, such as survival" maxLength={40} required />
+      <ChoiceField required label="Template" value={plan.both ? bothId : plan.templateId || null} onChange={pick}
+        options={[...(both ? [{ value: bothId, label: "Java and Bedrock", description: "Java server with its own proxy and Geyser, so that players of both editions join the same world" }] : []), ...list.map((t) => ({ value: t.id, label: t.name, description: [t.kind === "proxy" ? "Proxy that leads players to your servers" : t.software === "bedrock" ? "Server for phones, consoles and Windows that runs add-ons" : `${softwareNames[t.software]} server`, megabytes(t.memory_mb), t === own ? "the version that the world is from" : null, (own ? t === own : t.software === "paper") ? "recommended" : null].filter(Boolean).join(", ") }))]} />
+      {plan.both && both && both.servers.length > 1 && <SelectField label="Java server" value={plan.templateId} onChange={(id) => onChange(withBoth(plan, both.servers.find((t) => t.id === id)!, both.proxy))} options={both.servers.map((t) => ({ value: t.id, label: t.name }))} />}
+      <TextField label="Name" value={plan.name} onChange={(name) => onChange({ ...plan, name })} error={nameProblem(plan.name, names)} hint="Small letters, digits and dashes, such as survival" maxLength={40} required />
+      {plan.both && <TextField label="Name of the proxy" value={proxyNameOf(plan)} onChange={(proxyName) => onChange({ ...plan, both: { ...plan.both!, proxyName } })} error={nameProblem(proxyNameOf(plan), [...names, plan.name])} hint="Players connect to it, and it leads them to the server" maxLength={40} required />}
+    </Stack>
+  );
+}
+
+/** Where players of both editions connect to a server that brings its own proxy. */
+export function BothPorts({ plan, onChange, both }: Props & { both: Both }) {
+  const same = plan.port !== null && plan.port === both.bedrockPort;
+  return (
+    <FieldRow>
+      <NumberField label="Port for Java" value={plan.port} onChange={(port) => onChange({ ...plan, port })} min={1024} max={65535} hint="The game uses 25565 unless players type another port" required />
+      <NumberField label="Port for Bedrock" value={both.bedrockPort} onChange={(bedrockPort) => onChange({ ...plan, both: { ...both, bedrockPort } })} min={1024} max={65535} hint="The game uses 19132. It needs TCP and UDP" error={same ? "The two ports have to differ." : null} required />
+    </FieldRow>
+  );
+}
+
+/** The address for Bedrock players: what the person typed, or that of the host. */
+export function useBothAddress(both: Both | null, hostId: string): string {
+  const hosts = useQuery(queries.hosts());
+  const host = hosts.data?.find((h) => h.id === hostId);
+  return both?.address ?? (host && hasPublicAddress(host) ? host.agent_address : "");
+}
+
+/** How players find a server that brings its own proxy, once its host is known. */
+export function BothFields({ plan, onChange, both, address }: Props & { both: Both; address: string }) {
+  const set = (next: Partial<Both>) => onChange({ ...plan, both: { ...both, ...next } });
+  return (
+    <Stack>
+      <TextField label="Address for Bedrock players" value={address} onChange={(typed) => set({ address: typed })} maxLength={253} mono required
+        hint="The IP address or domain name that they reach the host at. The game connects to exactly this address. For players from the internet, it has to be the public one" />
+      <LanField checked={both.lan} onChange={(lan) => set({ lan })} />
+      <CheckboxField label="Show it to Xbox, PlayStation and Switch" checked={both.consoles} onChange={(consoles) => set({ consoles })} hint="Consoles have no button to add a server. With MCXboxBroadcast, the server appears as the game of a friend instead" />
+      {both.consoles && <Notice tone="warn" title="Use a spare Microsoft account">You sign in with it on the page of the proxy, once it runs. Microsoft may ban the account, because this is not an official way to join. Never use your own.</Notice>}
     </Stack>
   );
 }
@@ -41,8 +81,17 @@ const problems: Record<Schema["PlacementResultList"]["items"][number]["problems"
 };
 
 export function usePlacement(plan: Plan, diskMb?: number) {
-  const body = { memory_mb: Math.max(256, plan.memory ?? 256), host_port: plan.exposure === "direct" ? plan.port : null, disk_mb: diskMb ?? null };
-  return useQuery({ queryKey: ["hosts", "placement", body], queryFn: () => call(api.POST("/placement-checks", { body })), staleTime: 0 });
+  const { both } = plan;
+  const body = { memory_mb: Math.max(256, plan.memory ?? 256) + (both?.proxyMemory ?? 0), host_port: both || plan.exposure === "direct" ? plan.port : null, disk_mb: diskMb ?? null };
+  // One check is about one port.
+  const second = both && { memory_mb: 256, host_port: both.bedrockPort, disk_mb: null };
+  return useQuery({
+    queryKey: ["hosts", "placement", body, second], staleTime: 0,
+    queryFn: async () => {
+      const [first, more] = await Promise.all([body, ...(second ? [second] : [])].map((b) => call(api.POST("/placement-checks", { body: b }))));
+      return more ? togetherFits(first!, more) : first!;
+    },
+  });
 }
 
 /** What is wrong with the choice of a host, or null. */

@@ -220,7 +220,8 @@ func (s *Service) NewFiles(ctx context.Context, q db.Querier, hostID, volumeID s
 		if slices.Contains(files(r.Active), i.file()) {
 			continue
 		}
-		if !i.FromModpack && find(r.Active, i.Source, i.ProjectID) < 0 { // Prepare has sent those
+		// Preparing a modpack or a new proxy has sent its files already.
+		if !i.FromModpack && i.Source != geyserMC && find(r.Active, i.Source, i.ProjectID) < 0 {
 			if err := s.sendMod(ctx, hostID, i); err != nil {
 				return nil, err
 			}

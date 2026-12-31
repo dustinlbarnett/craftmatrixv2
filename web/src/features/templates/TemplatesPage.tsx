@@ -59,10 +59,10 @@ function EditTemplate({ template, onClose }: { template: Template | null; onClos
   // With one image of the right kind there is nothing to choose.
   const imageId = fitting.some((i) => i.id === image) ? image : fitting.length === 1 ? fitting[0]!.id : "";
   const save = useAction(() => {
-    const { motd, max_players } = settings;
+    const { motd, max_players, lan_visible } = settings;
     const body = {
       name: name.trim(), kind, software, minecraft_version: kind === "proxy" ? null : version.trim() || null, image_id: imageId, memory_mb: memory ?? 256, cpu_limit: cpu, stop_timeout_seconds: stop ?? undefined,
-      settings: tidy(kind === "proxy" ? { motd, max_players } : fittingSettings(settings, bedrock)),
+      settings: tidy(kind === "proxy" ? { motd, max_players, lan_visible } : fittingSettings(settings, bedrock)),
     } as const;
     return template ? call(api.PUT("/templates/{id}", { ...at(template), body })) : call(api.POST("/templates", { body }));
   }, { quiet: true, changes: [["templates"]], done: "Template saved", onSuccess: onClose });

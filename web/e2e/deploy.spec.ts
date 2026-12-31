@@ -33,6 +33,44 @@ test("deploys a server behind a proxy", async ({ ui, page }) => {
   await expect(ui.link("creative")).toBeVisible();
 });
 
+test("deploys a server for Java and Bedrock with its own proxy", async ({ ui, page }) => {
+  await ui.enter("/deploy");
+  await describe(ui, /^Java and Bedrock/, "island");
+  await expect(ui.field("Name of the proxy")).toHaveValue("island-proxy");
+  await ui.field("Name of the proxy").fill("lobby");
+  await expect(ui.text("Another server has this name.")).toBeVisible();
+  await ui.field("Name of the proxy").fill("island-door");
+  await ui.button("Continue").click();
+  // main-proxy has the port for Java on this host.
+  await expect(ui.choice(/host-a.*The port is in use there/)).toBeDisabled();
+  await ui.field("Port for Java").fill("25570");
+  await ui.field("Port for Bedrock").fill("25570");
+  await expect(ui.text("The two ports have to differ.")).toBeVisible();
+  await ui.field("Port for Bedrock").fill("19132");
+  await ui.choice(/host-a/).check();
+  await expect(ui.field("Address for Bedrock players")).not.toHaveValue("");
+  await ui.field("Address for Bedrock players").fill("192.168.1.20");
+  await expect(ui.check(/Show on the local network/)).toBeChecked();
+  await ui.button("Continue").click();
+  await ui.field("Welcome message (optional)").fill("Our island");
+  await ui.button("Continue").click();
+  await expect(ui.text("At 192.168.1.20, port 19132")).toBeVisible();
+  await ui.check(/Minecraft EULA/).check();
+  await ui.button("Deploy").click();
+  await expect(page.getByRole("heading", { name: "Deploy island", level: 1 })).toBeVisible();
+  await expect(ui.text("Everything is done.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Jobs" }).getByRole("listitem").first()).toContainText("island-door");
+  await ui.open("/servers");
+  await ui.link("island-door").first().click();
+  await expect(ui.link("island")).toBeVisible();
+  await expect(ui.text(/lists this proxy by itself/)).toBeVisible();
+  await ui.tab("Servers").click();
+  await expect(ui.text("192.168.1.20, port 19132")).toBeVisible();
+  await ui.tab("Settings").click();
+  await expect(ui.check(/Show on the local network/)).toBeChecked();
+  await expect(ui.field("Welcome message (optional)")).toHaveValue("Our island");
+});
+
 test("deploys a server on its own port", async ({ ui }) => {
   await ui.enter("/deploy");
   await describe(ui, /^Fabric 1.21.4/, "modded");

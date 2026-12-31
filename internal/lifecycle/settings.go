@@ -55,12 +55,12 @@ func locked(name, why string) error {
 func checkSettings(kind, software string, s Settings, old *Settings) error {
 	if kind == "proxy" {
 		rest := s
-		rest.MOTD, rest.MaxPlayers = nil, nil
+		rest.MOTD, rest.MaxPlayers, rest.LANVisible = nil, nil, nil
 		if len(rest.Properties) == 0 {
 			rest.Properties = nil
 		}
 		if !reflect.DeepEqual(rest, Settings{}) {
-			return httpapi.Conflict("locked_setting", "A proxy only has a welcome message and a player limit")
+			return httpapi.Conflict("locked_setting", "A proxy only has a welcome message, a player limit and whether the local network sees it")
 		}
 	}
 	if software == "bedrock" {
@@ -69,8 +69,8 @@ func checkSettings(kind, software string, s Settings, old *Settings) error {
 		}
 	} else if s.PlayerAddress != nil {
 		return httpapi.Invalid("Only a Bedrock server has an address for players")
-	} else if s.LANVisible != nil {
-		return httpapi.Invalid("Only a Bedrock server can be shown in the local network")
+	} else if s.LANVisible != nil && kind != "proxy" {
+		return httpapi.Invalid("Only a Bedrock server or a proxy can be shown in the local network")
 	}
 	for name := range s.Properties {
 		if strings.ContainsAny(name, "=:# \t\r\n\\") || name == "" {

@@ -35,6 +35,7 @@ go addons.Run(ctx) // deletes old files and pictures
 | The file does not match the published checksum, or there is none | Refused with `download_mismatch` |
 | The author does not allow the download | `manual_url` leads to the page. The Admin uploads the file |
 | Bedrock players may join a proxy | `PrepareBedrock` sends the newest Geyser and Floodgate from GeyserMC. They replace the same plugins from other sources, and stay locked until it is turned off. A copy that was put there by hand is refused with `conflict`. For consoles, MCXboxBroadcast from Modrinth joins them, in the folder that Geyser loads extensions from |
+| A new proxy starts with them | `PrepareNewProxy` sends the same files, and its result records them for the new volume. As for forwarding mods, the list takes effect when the deployment succeeds |
 | Portals are turned on in a lobby | It is a normal change with the source `craftmatrix`. The file comes from the control plane itself (`lobby.go`), and search does not list it |
 | CurseForge is used without a key | `source_key_missing`. The console asks an Admin for the key |
 

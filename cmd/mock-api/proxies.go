@@ -283,20 +283,14 @@ func (m *mock) proxyHandlers(h map[string]handlerFunc) {
 			stop(409, "port_unavailable", "That port is used")
 		}
 		by, vol, jobs := nameOf(q.user), inst["volume_id"].(string), []obj{}
-		names := []string{}
+		added := []obj{}
 		if on {
-			names = append(names, "Geyser", "Floodgate")
-		}
-		if on && want["console_players"] == true {
-			names = append(names, "MCXboxBroadcast")
+			added = geyserPlugins(want["console_players"] == true)
 		}
 		have := slices.DeleteFunc(slices.Clone(m.plugins[vol]), func(o obj) bool { return o["source"] != "geysermc" })
-		if len(have) != len(names) {
+		if len(have) != len(added) {
 			next := slices.DeleteFunc(slices.Clone(m.plugins[vol]), func(o obj) bool { return o["source"] == "geysermc" })
-			for _, name := range names {
-				next = append(next, obj{"source": "geysermc", "project_id": strings.ToLower(name), "name": name, "url": "https://geysermc.org/", "version_id": "2.13.0-b1358", "version_name": "2.13.0-b1358",
-					"file_name": strings.ToLower(name) + ".jar", "enabled": true, "locked": true, "required_by": []string{}, "update": nil, "from_modpack": false, "installed_at": now()})
-			}
+			next = append(next, added...)
 			jobs = append(jobs, m.newJob("sync_plugins", inst, nil, by, "waiting", func() { m.plugins[vol] = next }))
 		}
 		jobs = append(jobs, m.newJob("configure_instance", inst, nil, by, "waiting", func() {
@@ -332,6 +326,19 @@ func (m *mock) proxyHandlers(h map[string]handlerFunc) {
 		m.audit("user", q.user, q.op, "instance", m.find("instances", q.id()), "succeeded")
 		return m.proxyView(p)
 	}
+}
+
+// geyserPlugins let Bedrock players join a proxy.
+func geyserPlugins(consoles bool) []obj {
+	names, out := []string{"Geyser", "Floodgate"}, []obj{}
+	if consoles {
+		names = append(names, "MCXboxBroadcast")
+	}
+	for _, name := range names {
+		out = append(out, obj{"source": "geysermc", "project_id": strings.ToLower(name), "name": name, "url": "https://geysermc.org/", "version_id": "2.13.0-b1358", "version_name": "2.13.0-b1358",
+			"file_name": strings.ToLower(name) + ".jar", "enabled": true, "locked": true, "required_by": []string{}, "update": nil, "from_modpack": false, "installed_at": now()})
+	}
+	return out
 }
 
 // proxyBedrock is how Bedrock players join, if inst is a proxy that lets them.

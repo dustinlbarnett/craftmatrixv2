@@ -167,3 +167,84 @@ func TestExtensionFolder(t *testing.T) {
 	list := files([]item{{Source: geyserMC, ProjectID: geyser, FileName: "a.jar"}, {Source: geyserMC, ProjectID: broadcast, FileName: "b.jar"}})
 	check(t, "folders", list[0].Folder+"|"+list[1].Folder, "|Geyser-Velocity/extensions")
 }
+
+// A new server can bring its own proxy, which has the plugins from its first
+// start on.
+func TestDeployWithNewProxy(t *testing.T) {
+	f := setup(t)
+	f.deploy(t, "lobby", "paper", obj{"exposure": "direct", "host_port": 25580})
+	proxy := func(more obj) obj {
+		p := obj{"name": "both-proxy", "template_id": f.templates["velocity"], "host_port": 25565, "lan_visible": true,
+			"bedrock": obj{"address": "192.168.1.20", "port": 19132, "console_players": false}}
+		for k, v := range more {
+			p[k] = v
+		}
+		return p
+	}
+	body := func(more obj) obj {
+		b := obj{"name": "both", "template_id": f.templates["paper"], "host_id": f.host, "exposure": "proxy_only", "eula_accepted": true, "new_proxy": proxy(nil),
+			"settings": obj{"motd": "Our island", "max_players": 30}}
+		for k, v := range more {
+			b[k] = v
+		}
+		return b
+	}
+	bedrock := func(address string, port int) obj {
+		return obj{"new_proxy": proxy(obj{"bedrock": obj{"address": address, "port": port, "console_players": false}})}
+	}
+	left := func() string {
+		t.Helper()
+		return f.sql(t, `SELECT concat_ws(' ', (SELECT string_agg(name, ' ' ORDER BY name) FROM instances WHERE removed_at IS NULL), (SELECT count(*) FROM volumes WHERE state = 'attached'), (SELECT count(*) FROM instance_ports))`)
+	}
+
+	before := left()
+	for _, x := range []struct {
+		code string
+		more obj
+	}{
+		{"invalid_request", obj{"proxy": obj{"proxy_id": f.host, "alias": "x", "confirm_restarts": true}}},
+		{"wrong_state", obj{"exposure": "direct", "host_port": 25570}},
+		{"eula_not_accepted", obj{"eula_accepted": false}},
+		{"name_taken", obj{"new_proxy": proxy(obj{"name": "both"})}},
+		{"name_taken", obj{"new_proxy": proxy(obj{"name": "lobby"})}},
+		{"name_taken", obj{"name": "lobby"}},
+		{"wrong_state", obj{"new_proxy": proxy(obj{"template_id": f.templates["paper"]})}},
+		{"unsupported_software", obj{"template_id": f.templates["bedrock"]}},
+		{"port_unavailable", obj{"new_proxy": proxy(obj{"host_port": 25580})}},
+		{"port_unavailable", bedrock("a.example", 25580)},
+		{"port_unavailable", bedrock("a.example", 25565)},
+		{"invalid_request", bedrock("127.0.0.1", 19132)},
+		{"insufficient_capacity", obj{"memory_mb": 4000000}},
+	} {
+		f.Fails(t, x.code, "POST", "/instances", body(x.more))
+	}
+	f.sites.set(func() { f.sites.down["geysermc"] = 503 })
+	f.Fails(t, "source_unavailable", "POST", "/instances", body(nil))
+	f.sites.set(func() { clear(f.sites.down) })
+	check(t, "after refusals", left(), before)
+
+	// Without the proxy there is no use in the server.
+	f.agent.Control(t, "fail-next", obj{"action": "deploy", "code": "health_check_failed"})
+	out := f.Must(t, "POST", "/instances", body(nil))
+	check(t, "a proxy that fails", f.batch(t, out["batch"]), "failed")
+	check(t, "after it", f.sql(t, `SELECT string_agg(name, ' ') FROM instances WHERE removed_at IS NULL`), "lobby")
+
+	out = f.Must(t, "POST", "/instances", body(nil))
+	b := out["batch"].(obj)
+	check(t, "both", f.batch(t, b), "succeeded")
+	check(t, "jobs", f.sql(t, `SELECT string_agg(j.type || ' ' || i.name, ', ' ORDER BY j.batch_position) FROM jobs j JOIN instances i ON i.id = j.instance_id WHERE j.batch_id = $1`, b["id"]),
+		"deploy both-proxy, deploy both, configure_proxy both-proxy")
+	id := f.sql(t, `SELECT id FROM instances WHERE name = 'both-proxy' AND removed_at IS NULL`)
+	server := f.Must(t, "GET", "/instances/"+out["instance"].(obj)["id"].(string), nil)
+	check(t, "server", fmt.Sprint(server["name"], server["exposure"], server["proxy_id"]), "bothproxy_only"+id)
+	p := f.Must(t, "GET", "/instances/"+id, nil)
+	check(t, "proxy", fmt.Sprint(p["host_port"], p["exposure"], p["memory_mb"], p["settings"]), fmt.Sprint(25565, "direct", 768, obj{"lan_visible": true, "motd": "Our island", "max_players": 30}))
+	config := f.Must(t, "GET", "/instances/"+id+"/proxy", nil)
+	check(t, "bedrock", config["bedrock"], any("map[address:192.168.1.20 console_players:false port:19132]"))
+	entry := config["backends"].([]any)[0].(obj)
+	check(t, "entry", fmt.Sprint(entry["alias"], entry["default_order"], config["revision"] == config["applied_revision"]), "both1 true")
+	check(t, "plugins", f.plugins(t, id)+" | "+f.onHost(t, id), "Floodgate 2.2.5-b141!, Geyser 2.13.0-b1358! | floodgate-velocity.jar geyser-velocity.jar")
+	f.state(t, id, "running")
+	check(t, "off", f.batch(t, f.Must(t, "PUT", "/instances/"+id+"/proxy/bedrock", obj{"bedrock": nil, "confirm_restart": true})), "succeeded")
+	check(t, "without them", f.plugins(t, id), "")
+}
