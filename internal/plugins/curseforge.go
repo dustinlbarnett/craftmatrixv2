@@ -89,6 +89,14 @@ func (c *curseforge) checkKey(ctx context.Context, key string) error {
 	return httpapi.Conflict(e.Code, "CurseForge does not accept this API key. "+keyAdvice(key))
 }
 
+type curseLatest struct {
+	GameVersion string `json:"gameVersion"`
+	FileID      int64  `json:"fileId"`
+	FileName    string `json:"filename"`
+	Type        int    `json:"releaseType"`
+	Loader      *int   `json:"modLoader"`
+}
+
 type curseMod struct {
 	ID        int64     `json:"id"`
 	Name      string    `json:"name"`
@@ -102,18 +110,34 @@ type curseMod struct {
 	Links struct {
 		Website string `json:"websiteUrl"`
 	} `json:"links"`
-	Latest []struct {
-		GameVersion string `json:"gameVersion"`
-		FileID      int64  `json:"fileId"`
-		FileName    string `json:"filename"`
-		Type        int    `json:"releaseType"`
-		Loader      *int   `json:"modLoader"`
-	} `json:"latestFilesIndexes"`
+	Latest     []curseLatest `json:"latestFilesIndexes"`
+	Categories []struct {
+		Slug string `json:"slug"`
+	} `json:"categories"`
 }
 
 func (c *curseforge) convertMod(m curseMod) project {
 	id := strconv.FormatInt(m.ID, 10)
-	return project{id, m.Name, m.Summary, link(m.Links.Website, "https://www.curseforge.com/projects/"+id), m.Downloads, m.Updated, c.picture(m.Logo.Thumbnail)}
+	return project{id, m.Name, m.Summary, link(m.Links.Website, "https://www.curseforge.com/projects/"+id), m.Downloads, m.Updated, c.picture(m.Logo.Thumbnail), c.players(m)}
+}
+
+// players returns what is certain. The API only says which files are for
+// servers, but not if players need a mod too.
+func (c *curseforge) players(m curseMod) (p players) {
+	for _, l := range loaderTag {
+		if slices.ContainsFunc(m.Latest, func(f curseLatest) bool { return f.Loader != nil && *f.Loader == curseLoaders[l[0]] }) {
+			p.Loaders = append(p.Loaders, l[1])
+		}
+	}
+	for _, x := range m.Categories {
+		switch x.Slug {
+		case "modded-world": // of worlds
+			p.Needs = needRequired
+		case "mod-support": // of resource packs and data packs
+			p.Needs = needOptional
+		}
+	}
+	return p
 }
 
 type curseFile struct {
@@ -232,6 +256,9 @@ func (c *curseforge) search(ctx context.Context, t target, key string, f query, 
 func (c *curseforge) find(ctx context.Context, key, kind string, f query, offset int, more url.Values) ([]curseMod, bool, error) {
 	if offset+pageSize > curseMaxIndex {
 		return nil, false, nil
+	}
+	if f.Players == needNothing && usual(kind) != needNothing {
+		return nil, false, errNoPlayers
 	}
 	slugs, err := f.slugs("curseforge")
 	if err != nil {

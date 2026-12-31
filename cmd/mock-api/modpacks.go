@@ -19,6 +19,7 @@ type pack struct {
 var packs = []pack{
 	{"modrinth", "mockpack1", "Cobble Valley", "Catch and train creatures in a quiet valley with friends", "fabric", "1.21.4", 90000},
 	{"modrinth", "mockpack2", "Hundred Nights", "Survive a hundred nights that get worse", "forge", "1.21.4", 40000},
+	{"modrinth", "mockpack3", "Quiet Hours", "Only the server needs it, and it runs faster", "fabric", "1.21.4", 3000},
 	{"curseforge", "200001", "Sky Factory Mock", "Start with one tree on an island in the sky", "forge", "1.21.4", 700000},
 }
 
@@ -126,12 +127,12 @@ func (m *mock) modpackHandlers(h map[string]handlerFunc) {
 		for i, p := range list {
 			src := m.find("sources", p.source)
 			if only != "" && only != p.source || src["enabled"] != true || keyMissing(src) || !strings.Contains(strings.ToLower(p.name), strings.ToLower(v.Get("q"))) ||
-				category != "" && category != inCategory[p.name] ||
+				category != "" && category != inCategory[p.name] || !wantedPlayers(q, kind, p.name) ||
 				v.Get("minecraft_version") != "" && v.Get("minecraft_version") != p.minecraft {
 				continue
 			}
 			items = append(items, obj{"source": p.source, "project_id": p.id, "name": p.name, "summary": p.summary, "url": p.url(), "downloads": p.downloads,
-				"picture_url": "/api/v1/plugin-pictures?" + url.Values{"address": {p.url() + ".png"}}.Encode(), "updated_at": time.Now().UTC().AddDate(0, 0, -i)})
+				"players": playerSetup(kind, p.name), "picture_url": "/api/v1/plugin-pictures?" + url.Values{"address": {p.url() + ".png"}}.Encode(), "updated_at": time.Now().UTC().AddDate(0, 0, -i)})
 		}
 		if v.Get("sort") != "updated" {
 			slices.SortStableFunc(items, func(a, b obj) int { return b["downloads"].(int) - a["downloads"].(int) })

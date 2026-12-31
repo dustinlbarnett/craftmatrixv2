@@ -85,7 +85,7 @@ func (m *modrinth) searchPacks(ctx context.Context, _, version string, f query, 
 	if version != "" {
 		facets = append(facets, []string{"versions:" + version})
 	}
-	facets, err := f.narrow(facets)
+	facets, err := f.narrow(append(facets, playersFacets(f.Players)...))
 	if err != nil {
 		return nil, false, err
 	}
@@ -98,6 +98,8 @@ func (m *modrinth) searchPacks(ctx context.Context, _, version string, f query, 
 			Downloads   int64     `json:"downloads"`
 			Updated     time.Time `json:"date_modified"`
 			Icon        string    `json:"icon_url"`
+			Tags        []string  `json:"categories"`
+			Environment []string  `json:"environment"`
 		} `json:"hits"`
 		Total int `json:"total_hits"`
 	}
@@ -105,7 +107,10 @@ func (m *modrinth) searchPacks(ctx context.Context, _, version string, f query, 
 		"limit": {strconv.Itoa(pageSize)}}.Encode(), "", nil, &in)
 	var out []project
 	for _, h := range in.Hits {
-		out = append(out, project{h.ID, h.Title, h.Description, m.packPage(h.ID), h.Downloads, h.Updated, m.picture(h.Icon)})
+		out = append(out, project{h.ID, h.Title, h.Description, m.packPage(h.ID), h.Downloads, h.Updated, m.picture(h.Icon), playersOf("modpack", h.Environment, h.Tags)})
+		if !out[len(out)-1].matches("modpack", f.Players) {
+			out[len(out)-1].ID = "" // still counts for the place of the next page
+		}
 	}
 	return out, len(in.Hits) > 0 && offset+len(in.Hits) < in.Total, err
 }
@@ -132,6 +137,7 @@ func (m *modrinth) searchServers(ctx context.Context, version string, f query, o
 			Downloads int64     `json:"downloads"`
 			Updated   time.Time `json:"date_modified"`
 			Icon      string    `json:"icon_url"`
+			Tags      []string  `json:"categories"`
 			Server    struct {
 				Content struct {
 					Kind      string `json:"kind"`
@@ -145,7 +151,7 @@ func (m *modrinth) searchServers(ctx context.Context, version string, f query, o
 		"limit": {strconv.Itoa(pageSize)}}.Encode(), "", nil, &in)
 	var out []project
 	for _, h := range in.Hits {
-		p := project{Name: h.Name, Summary: h.Summary, URL: m.page(h.ID), Downloads: h.Downloads, Updated: h.Updated, Picture: m.picture(h.Icon)}
+		p := project{Name: h.Name, Summary: h.Summary, URL: m.page(h.ID), Downloads: h.Downloads, Updated: h.Updated, Picture: m.picture(h.Icon), Players: playersOf("modpack", []string{"client_and_server"}, h.Tags)}
 		if h.Server.Content.Kind == "modpack" {
 			p.ID = h.Server.Content.ProjectID
 		}

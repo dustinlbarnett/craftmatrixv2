@@ -4252,6 +4252,8 @@ export interface components {
             sources: components["schemas"]["PluginSourceName"][];
             /** @description Its page there, for whoever has no key */
             curseforge_url: string | null;
+            /** @description Its page on MCPEDL, which only has content for Bedrock and does not let programs search it */
+            mcpedl_url: string | null;
         };
         ProjectCategoryList: {
             items: components["schemas"]["ProjectCategory"][];
@@ -4273,6 +4275,16 @@ export interface components {
              */
             api_key?: string;
         };
+        /** @description What people have to install in their own game before they can join a server with it, or before they see it */
+        PlayerSetup: {
+            /**
+             * @description With `optional` they can join without it, but get more with it. With `unknown`, the source does not say
+             * @enum {string}
+             */
+            needs: "nothing" | "optional" | "required" | "unknown";
+            /** @description Programs that load it into the game, of which they need one, such as Fabric or Iris. Empty if the source names none */
+            loaders: string[];
+        };
         PluginProject: {
             source: components["schemas"]["PluginSourceName"];
             project_id: string;
@@ -4285,6 +4297,7 @@ export interface components {
             downloads: number;
             /** Format: date-time */
             updated_at: string;
+            players: components["schemas"]["PlayerSetup"];
             installed: boolean;
         };
         PluginSearchResult: {
@@ -4294,7 +4307,7 @@ export interface components {
             unavailable: {
                 source: components["schemas"]["PluginSourceName"];
                 /** @enum {string} */
-                reason: "key_missing" | "key_rejected" | "no_answer" | "no_category";
+                reason: "key_missing" | "key_rejected" | "no_answer" | "no_category" | "no_players";
             }[];
         };
         PluginVersion: {
@@ -4572,6 +4585,7 @@ export interface components {
             downloads: number;
             /** Format: date-time */
             updated_at: string;
+            players: components["schemas"]["PlayerSetup"];
         };
         ModpackSearchResult: {
             items: components["schemas"]["Modpack"][];
@@ -4580,7 +4594,7 @@ export interface components {
             unavailable: {
                 source: components["schemas"]["ModpackSource"];
                 /** @enum {string} */
-                reason: "key_missing" | "key_rejected" | "no_answer" | "no_category";
+                reason: "key_missing" | "key_rejected" | "no_answer" | "no_category" | "no_players";
             }[];
         };
         ModpackVersion: {
@@ -4618,6 +4632,7 @@ export interface components {
             downloads: number;
             /** Format: date-time */
             updated_at: string;
+            players: components["schemas"]["PlayerSetup"];
         };
         WorldSearchResult: {
             items: components["schemas"]["WorldProject"][];
@@ -4658,6 +4673,7 @@ export interface components {
             downloads: number;
             /** Format: date-time */
             updated_at: string;
+            players: components["schemas"]["PlayerSetup"];
         };
         AddonVersion: {
             version_id: string;
@@ -7826,6 +7842,8 @@ export interface operations {
                 content?: components["schemas"]["PackKind"];
                 /** @description One from `listProjectCategories` */
                 category?: components["schemas"]["ProjectCategoryId"];
+                /** @description Only what players need not install themselves, or only what they may have to. A source that cannot tell is `unavailable` with `no_players` */
+                players?: "nothing" | "required";
                 /** @description By default `relevance` with `q`, and `downloads` without */
                 sort?: components["schemas"]["PluginSort"];
                 /** @description next_cursor from the previous page */
@@ -7861,6 +7879,8 @@ export interface operations {
                 source?: components["schemas"]["PluginSourceName"];
                 /** @description One from `listProjectCategories` */
                 category?: components["schemas"]["ProjectCategoryId"];
+                /** @description Only what players need not install themselves, or only what they may have to. A source that cannot tell is `unavailable` with `no_players` */
+                players?: "nothing" | "required";
                 /** @description By default `relevance` with `q`, and `downloads` without */
                 sort?: components["schemas"]["PluginSort"];
                 /** @description next_cursor from the previous page */
@@ -7979,6 +7999,8 @@ export interface operations {
                 minecraft_version?: string;
                 /** @description One from `listProjectCategories` */
                 category?: components["schemas"]["ProjectCategoryId"];
+                /** @description Only what players need not install themselves, or only what they may have to. A source that cannot tell is `unavailable` with `no_players` */
+                players?: "nothing" | "required";
                 /** @description By default `relevance` with `q`, and `downloads` without */
                 sort?: components["schemas"]["PluginSort"];
                 /** @description next_cursor from the previous page */

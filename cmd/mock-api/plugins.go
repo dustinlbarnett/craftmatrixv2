@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"image"
@@ -38,6 +39,8 @@ var catalog = []project{
 	{"modrinth", "mock-lithium", "Lithium", "Server performance", []string{"fabric"}, "", false, "performance", 15000},
 	{"curseforge", "100001", "WorldEdit", "Edits many blocks at once", []string{"paper", "fabric", "forge"}, "", false, "world-management", 30000},
 	{"curseforge", "100002", "NoThirdParty", "The author does not allow other tools to distribute it", []string{"paper"}, "", true, "economy", 500},
+	{"modrinth", "mock-voice", "Voices Nearby", "Talk to players who are close", []string{"fabric", "forge"}, "", false, "social", 12000},
+	{"modrinth", "mock-machines", "Mighty Machines", "Belts, gears and engines", []string{"fabric", "forge"}, "", false, "technology", 11000},
 	{"modrinth", "mock-veinminer", "VeinMiner", "Mines a whole vein of ore at once", []string{dataPack}, "", false, "game-mechanics", 9000},
 	{"modrinth", "mock-terralith", "Terralith", "New landscapes made of vanilla blocks", []string{dataPack}, "", false, "world-generation", 8000},
 	{"modrinth", "mock-villages", "Better Villages", "Larger villages", []string{dataPack}, "mock-terralith", false, "world-generation", 700},
@@ -52,6 +55,29 @@ var catalog = []project{
 	{"curseforge", "100007", "Plain Blocks", "Calm colors at 16x", []string{"bedrock_resource_pack"}, "", false, "simplistic", 6100},
 	{"curseforge", "100008", "Quick Commands", "Short commands for operators", []string{"bedrock_script"}, "", false, "utility", 700},
 	{"curseforge", "100009", "Knights", "Ten skins with armor", []string{"bedrock_skin"}, "", false, "skin-packs", 4300},
+}
+
+// setups are what players need for some of these.
+var setups = map[string]obj{
+	"LuckPerms": {"needs": "nothing", "loaders": []string{}}, "Lithium": {"needs": "nothing", "loaders": []string{}},
+	"Voices Nearby": {"needs": "optional", "loaders": []string{"Fabric", "Forge"}}, "Mighty Machines": {"needs": "required", "loaders": []string{"Fabric", "Forge"}},
+	"Complementary": {"needs": "required", "loaders": []string{"Iris", "OptiFine"}},
+	"Cobble Valley": {"needs": "required", "loaders": []string{"Fabric"}}, "Hundred Nights": {"needs": "required", "loaders": []string{"Forge"}}, "Quiet Hours": {"needs": "nothing", "loaders": []string{}},
+	"Pebble Bay": {"needs": "required", "loaders": []string{"Fabric"}}, "Nightfall Online": {"needs": "required", "loaders": []string{"Forge"}},
+}
+
+func playerSetup(kind, name string) obj {
+	if s := setups[name]; s != nil {
+		return s
+	}
+	needs := map[string]string{"mod": "unknown", "modpack": "required", "server": "required", "shader": "required", "customization": "required", "mod_addon": "required"}[kind]
+	return obj{"needs": cmp.Or(needs, "nothing"), "loaders": []string{}}
+}
+
+// wantedPlayers reports whether a project is what a search asks for.
+func wantedPlayers(q *req, kind, name string) bool {
+	wanted, needs := q.URL.Query().Get("players"), playerSetup(kind, name)["needs"]
+	return wanted == "" || (wanted == "nothing") == (needs == "nothing" || needs == "optional")
 }
 
 func (m *mock) seedPlugins() {
@@ -197,14 +223,14 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 		}
 		for i, p := range catalog {
 			src := m.find("sources", p.source)
-			if category != "" && category != p.category {
+			if category != "" && category != p.category || !wantedPlayers(q, kind, p.name) {
 				continue
 			}
 			if only != "" && only != p.source || src["enabled"] != true || keyMissing(src) ||
 				!slices.ContainsFunc(p.software, func(s string) bool { return slices.Contains(runs, s) }) || !strings.Contains(strings.ToLower(p.name+" "+p.summary), query) {
 				continue
 			}
-			items = append(items, obj{"source": p.source, "project_id": p.id, "name": p.name, "summary": p.summary, "url": p.url(), "picture_url": p.picture(),
+			items = append(items, obj{"source": p.source, "project_id": p.id, "name": p.name, "summary": p.summary, "url": p.url(), "picture_url": p.picture(), "players": playerSetup(kind, p.name),
 				"downloads": p.downloads, "updated_at": time.Now().UTC().AddDate(0, 0, -i), "installed": has(have, p.source, p.id)})
 		}
 		// The catalog already has the last updated first.
@@ -222,7 +248,7 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 			return s
 		}
 		for _, c := range categories.Of(kind) {
-			items = append(items, obj{"id": c.ID, "name": c.Name, "group": orNil(c.Group), "sources": c.Sources(), "curseforge_url": orNil(c.CurseForgeURL(kind))})
+			items = append(items, obj{"id": c.ID, "name": c.Name, "group": orNil(c.Group), "sources": c.Sources(), "curseforge_url": orNil(c.CurseForgeURL(kind)), "mcpedl_url": orNil(c.MCPEDLURL(kind))})
 		}
 		return obj{"items": items}
 	}

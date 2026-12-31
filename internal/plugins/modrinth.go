@@ -84,7 +84,7 @@ func (m *modrinth) search(ctx context.Context, t target, _ string, f query, offs
 	if t.mods() {
 		facets = append(facets, []string{"environment!=client_only"}, []string{"environment!=singleplayer_only"})
 	}
-	facets, err := f.narrow(facets)
+	facets, err := f.narrow(append(facets, playersFacets(f.Players)...))
 	if err != nil {
 		return nil, false, err
 	}
@@ -97,6 +97,8 @@ func (m *modrinth) search(ctx context.Context, t target, _ string, f query, offs
 			Downloads   int64     `json:"downloads"`
 			Updated     time.Time `json:"date_modified"`
 			Icon        string    `json:"icon_url"`
+			Tags        []string  `json:"categories"`
+			Environment []string  `json:"environment"`
 		} `json:"hits"`
 		Total int `json:"total_hits"`
 	}
@@ -107,7 +109,10 @@ func (m *modrinth) search(ctx context.Context, t target, _ string, f query, offs
 	}
 	var out []project
 	for _, h := range in.Hits {
-		out = append(out, project{h.ID, h.Title, h.Description, m.page(h.ID), h.Downloads, h.Updated, m.picture(h.Icon)})
+		out = append(out, project{h.ID, h.Title, h.Description, m.page(h.ID), h.Downloads, h.Updated, m.picture(h.Icon), playersOf(t.kind(), h.Environment, h.Tags)})
+		if !out[len(out)-1].matches(t.kind(), f.Players) {
+			out[len(out)-1].ID = "" // still counts for the place of the next page
+		}
 	}
 	return out, len(in.Hits) > 0 && offset+len(in.Hits) < in.Total, nil
 }
@@ -305,7 +310,7 @@ func (m *modrinth) projects(ctx context.Context, _ string, ids []string) (map[st
 			return nil, err
 		}
 		for _, p := range in {
-			out[p.ID] = project{p.ID, p.Title, p.Summary, m.page(p.ID), p.Downloads, p.Updated, m.picture(p.Icon)}
+			out[p.ID] = project{p.ID, p.Title, p.Summary, m.page(p.ID), p.Downloads, p.Updated, m.picture(p.Icon), players{}}
 		}
 	}
 	return out, nil

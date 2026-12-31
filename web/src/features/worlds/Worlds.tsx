@@ -2,7 +2,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { api, call } from "@/api";
 import { FileField, Section } from "@/components";
 import { hand } from "@/lib/handed";
-import { CurseForgeLink } from "../plugins/categories";
+import { SiteLinks } from "../plugins/categories";
 import { CurseForgeSearch } from "../plugins/CurseForgeSearch";
 
 /** Finished worlds, for a new server or for the one in `?server=`. */
@@ -13,7 +13,7 @@ export function Worlds() {
   return (
     <>
       <Section title="1. Download a world" description="CurseForge opens in a new tab, and needs no key.">
-        <CurseForgeLink of="world" />
+        <SiteLinks of="world" />
       </Section>
       <Section title="2. Bring it here">
         <FileField label="File that you downloaded" accept=".zip,.gz" file={null} hint="A .zip or .tar.gz file. The next page asks where it goes"
