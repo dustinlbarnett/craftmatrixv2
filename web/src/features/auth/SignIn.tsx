@@ -106,8 +106,8 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
     <GateLayout title="Save your recovery codes" description="They let you in if you lose your phone. Each works once, and they are not shown again.">
       <Form onSubmit={onDone}>
         <CopyText label="Recovery codes" text={codes.join("\n")} secret />
-        <CheckboxField label="I saved these codes somewhere safe" checked={saved} onChange={setSaved} />
-        <Button submit kind="primary" disabled={!saved}>Go to the console</Button>
+        <CheckboxField label="I saved these codes somewhere safe" checked={saved} onChange={setSaved} required />
+        <Button submit kind="primary">Go to the console</Button>
       </Form>
     </GateLayout>
   );
@@ -123,7 +123,7 @@ function ReplacePassword({ onDone }: { onDone: () => void }) {
         <TextField label="Temporary password" type="password" value={current} onChange={setCurrent} autoComplete="current-password" autoFocus required />
         <NewPassword value={next} onChange={setNext} />
         <Failure error={change.error} />
-        <Button submit kind="primary" busy={change.isPending} disabled={next.length < 12}>Save password</Button>
+        <Button submit kind="primary" busy={change.isPending}>Save password</Button>
       </Form>
     </GateLayout>
   );
@@ -141,14 +141,14 @@ function FirstAdmin({ onDone }: { onDone: () => void }) {
         <TextField label="User name" value={username} onChange={setUsername} autoComplete="username" pattern="[A-Za-z0-9._\-]{3,32}" hint="3 to 32 letters, digits, dots, dashes or underscores" required />
         <NewPassword value={password} onChange={setPassword} />
         <Failure error={create.error} />
-        <Button submit kind="primary" busy={create.isPending} disabled={password.length < 12}>Create account</Button>
+        <Button submit kind="primary" busy={create.isPending}>Create account</Button>
       </Form>
     </GateLayout>
   );
 }
 
 export function NewPassword({ value, onChange, label = "New password" }: { value: string; onChange: (v: string) => void; label?: string }) {
-  return <TextField label={label} type="password" value={value} onChange={onChange} autoComplete="new-password" hint="At least 12 characters" maxLength={256} required />;
+  return <TextField label={label} type="password" value={value} onChange={onChange} autoComplete="new-password" hint="At least 12 characters" minLength={12} maxLength={256} required />;
 }
 
 function Failure({ error }: { error: unknown }) {

@@ -2,7 +2,8 @@ import { expect, test } from "./console";
 
 test("makes a server from a modpack", async ({ ui, page }) => {
   await ui.enter("/servers");
-  await ui.link("Browse modpacks").click();
+  await ui.link("Browse").click();
+  await ui.link("Modpacks").click();
   const tiles = page.getByRole("list", { name: "Available modpacks" });
   await expect(tiles.getByRole("heading")).toHaveText(["Cobble Valley", "Hundred Nights", "Gearworks"]);
   await expect(ui.text(/only exist for Quilt are not listed/)).toBeVisible();

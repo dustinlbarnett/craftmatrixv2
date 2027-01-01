@@ -26,5 +26,7 @@
 .itemDanger[data-highlighted] { background: var(--color-bad-soft); }
 .item[data-disabled] { opacity: 0.45; cursor: not-allowed; }
 .separator { height: 1px; margin: var(--space-1) 0; background: var(--color-border); }
-.mark { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: var(--radius-control); color: var(--color-warn); }
+/* Larger to the touch than it looks. */
+.mark::after { content: ""; position: absolute; inset: -0.625rem -0.875rem -0.625rem -0.375rem; }
+.mark { position: relative; display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: var(--radius-control); color: var(--color-warn); }
 .mark:hover { background: var(--color-surface-hover); }

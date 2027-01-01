@@ -5,6 +5,9 @@ const survival = `/servers/${ids.survival}`;
 test("has a section for each kind, by the edition that can use it", async ({ ui, page }) => {
   await ui.enter("/servers");
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Browse" }).click();
+  await expect(page.getByRole("list", { name: "Java only" }).getByRole("link", { name: "Resource packs" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Bedrock only" }).getByRole("link")).toHaveCount(5);
+  await page.getByRole("list", { name: "Java and Bedrock" }).getByRole("link", { name: "Plugins" }).click();
   await expect(ui.heading("Plugins")).toBeVisible();
   const tabs = page.getByRole("navigation", { name: "Sections" }).getByRole("link");
   const found = (label: string) => page.getByRole("list", { name: `Available ${label}` }).getByRole("heading");
@@ -33,6 +36,38 @@ test("has a section for each kind, by the edition that can use it", async ({ ui,
   await ui.button("Bedrock only").click();
   await expect(tabs).toHaveText(["Add-ons", "Worlds", "Texture packs", "Scripts", "Skins"]);
   await expect(ui.heading("Bedrock add-ons")).toBeVisible();
+});
+
+test("keeps the search after Back and in another section", async ({ ui, page }) => {
+  await ui.enter("/browse/modpacks");
+  await ui.field("Search modpacks").fill("cobble");
+  await ui.field("Minecraft version").fill("1.21.4");
+  await ui.button("Search").click();
+  const found = page.getByRole("list", { name: "Search results" }).getByRole("heading");
+  await expect(found).toHaveText(["Cobble Valley"]);
+  await ui.link("Choose Cobble Valley").click();
+  await expect(page.getByRole("main").getByRole("link", { name: "Cobble Valley", exact: true }).and(page.locator(":not(li *)"))).toBeVisible();
+  await page.goBack();
+  await expect(ui.field("Search modpacks")).toHaveValue("cobble");
+  await expect(ui.field("Minecraft version")).toHaveValue("1.21.4");
+  await expect(found).toHaveText(["Cobble Valley"]);
+  await ui.tab("Mods").click();
+  await expect(ui.field("Search mods")).toHaveValue("");
+  await ui.tab("Modpacks").click();
+  await expect(ui.field("Search modpacks")).toHaveValue("cobble");
+});
+
+test("goes back to the same place in the results", async ({ ui, page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await ui.enter("/browse/modpacks");
+  const last = page.getByRole("link", { name: /^Choose / }).last();
+  await last.scrollIntoViewIfNeeded();
+  const top = await page.evaluate(() => scrollY);
+  expect(top).toBeGreaterThan(300);
+  await last.click();
+  await expect(ui.heading("New server from a modpack")).toBeVisible();
+  await page.goBack();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(top - 60);
 });
 
 test("marks what players must install in their own game", async ({ ui, page }) => {

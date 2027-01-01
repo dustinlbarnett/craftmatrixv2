@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, queries, type Schema } from "@/api";
 import { Button, Dialog, EmptyState, Form, FormActions, LinkButton, SelectField, TextField, useToast } from "@/components";
+import { useAddress } from "@/lib/address";
 import { isRelease } from "@/lib/version";
 import { AddDataPack } from "../packs/DataPacks";
 import { AddResourcePack } from "../packs/ResourcePack";
@@ -23,9 +24,9 @@ const labelOf = (s: Instance) => `${s.name}, ${software(s)}`;
 /** Finds something for any server, or for the one that is chosen as a filter. Adding it asks which server gets it. */
 export function Projects({ kind, players }: { kind: Kind; /** Only mods that players need not install, or only the others. */ players?: "nothing" | "required" }) {
   const servers = serversFor(kind, useQuery(queries.instances()).data ?? []);
-  const [fits, setFits] = useState("");
-  const [version, setVersion] = useState("");
-  const [sent, setSent] = useState("");
+  const [{ fits, version: sent }, setAsked] = useAddress({ fits: "", version: "" });
+  const setSent = (v: string) => setAsked({ version: v });
+  const [version, setVersion] = useState(sent);
   const narrow = narrowed(fits, kind, servers);
   const { server } = narrow;
   const content = packOf(kind);
@@ -49,7 +50,7 @@ export function Projects({ kind, players }: { kind: Kind; /** Only mods that pla
       byHand={server ? `upload it on the page of ${server.name}` : "upload it on the page of the server that gets it"}
       filtered={fits !== "" || minecraft !== ""} invalid={wrong} onSend={() => setSent(version.trim())}
       filters={<>
-        <SelectField label="Fits" value={fits} onChange={setFits} placeholder="Any server"
+        <SelectField label="Fits" value={fits} onChange={(f) => setAsked({ fits: f })} placeholder="Any server"
           options={[...bySoftware(kind).map((s) => ({ value: s as string, label: s === "velocity" ? "Any Velocity proxy" : `Any ${softwareNames[s]} server` })), ...servers.map((s) => ({ value: s.id, label: labelOf(s) }))]} />
         {hasVersion && <TextField label="Minecraft version" value={version} onChange={(v) => { setVersion(v); if (!v) setSent(""); }} placeholder="Any" maxLength={20} error={wrong ? "Write it like 1.21.1" : null} />}
       </>} />
@@ -84,7 +85,7 @@ function ChooseServer({ project, kind, servers, onChoose, onClose }: { project: 
           : (
             <Form onSubmit={() => onChoose(picked)}>
               <SelectField label="Server" value={picked} onChange={setPicked} placeholder="Choose a server" required options={servers.map((s) => ({ value: s.id, label: labelOf(s) }))} />
-              <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" disabled={!picked}>Continue</Button></FormActions>
+              <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary">Continue</Button></FormActions>
             </Form>
           )}
       </QueryView>

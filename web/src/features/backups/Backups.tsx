@@ -100,7 +100,7 @@ function RestoreDialog({ backup: b, onClose }: { backup: Backup; onClose: () => 
   const stopped = target?.state === "stopped";
   return (
     <ConfirmDialog title="Restore this backup?" danger action="Replace the files" typeName={target?.name} busy={run.isPending} error={messageOf(run.error)} onClose={onClose}
-      disabled={!target || (fit === "downgrade" && !change) || (fit === "upgrade" && !upgrade && !change)} onConfirm={() => target && run.mutate(target)}
+      missing={!target ? "There is no server to restore it to." : fit === "downgrade" && !change ? `Also change ${target.name} to Minecraft ${b.minecraft_version}, or choose a newer server.` : null} onConfirm={() => target && run.mutate(target)}
       description={`The backup of ${b.name} from ${when(b.created_at)} replaces all files of the server you choose.`}>
       {instances.data && targets.length === 0
         ? <Notice tone="warn" title="Nowhere to restore it">{hasCopy(b) ? "It fits any server with the same software." : "It fits a server on the same host with the same software. With a copy in cloud storage, another host works too."} Deploy one first, or download the backup and import it.</Notice>
@@ -113,7 +113,7 @@ function RestoreDialog({ backup: b, onClose }: { backup: Backup; onClose: () => 
           {mustFetch(b, target) && b.size_bytes !== null && <Text tone="muted" size="small">{`Its host first downloads ${bytes(b.size_bytes)} from ${b.copy?.storage_name}. ${target.name} stays as it is until that is done.`}</Text>}
           {fit === "downgrade" && <Notice tone="warn" title={`It was made with Minecraft ${b.minecraft_version}`}>{`${target.name} runs ${target.minecraft_version}, which is older and cannot open this world.`}</Notice>}
           {other && <CheckboxField label={`Also change ${target.name} to Minecraft ${b.minecraft_version}`} hint={`It runs ${target.minecraft_version} now. If ${b.minecraft_version} does not start, everything goes back.`} checked={back} onChange={setBack} />}
-          {fit === "upgrade" && !change && <CheckboxField label={`Upgrade the world to Minecraft ${target.minecraft_version}`} hint={`It was made with ${b.minecraft_version}. The upgrade cannot be undone.`} checked={upgrade} onChange={setUpgrade} />}
+          {fit === "upgrade" && !change && <CheckboxField label={`Upgrade the world to Minecraft ${target.minecraft_version}`} hint={`It was made with ${b.minecraft_version}. The upgrade cannot be undone.`} checked={upgrade} onChange={setUpgrade} required />}
           <CheckboxField label={`Back up ${target.name} first`} hint={change ? "Always done with a change of the version. Kept for 7 days" : "Kept for 7 days"} checked={first || change} disabled={change} onChange={setFirst} />
           {target.kind === "server" && !stopped && <WarningFields seconds={seconds} onSeconds={setSeconds} message={message} onMessage={setMessage} />}
         </>

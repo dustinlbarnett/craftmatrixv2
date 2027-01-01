@@ -53,7 +53,7 @@ function Pick({ instance: i, title, versions, onClose }: { instance: Instance; t
   })), { quiet: true, changes: [["instances"], ["instance", i.id], ["jobs"], ["backups"]], onSuccess: (batch) => void navigate(`/activity/batches/${batch.id}`) });
   return (
     <ConfirmDialog title={title} action={`Change to ${version}`} wide busy={run.isPending} error={messageOf(run.error)} onClose={onClose} onConfirm={() => run.mutate()}
-      disabled={!upgrade || !check.data || stuck.length > 0} description={`It runs ${software(i)} now.`}>
+      missing={stuck.length > 0 ? "Choose another version, or wait for the mod." : check.isError ? "Choose another version. This one could not be checked." : !check.data ? "Wait until the version is checked." : null} description={`It runs ${software(i)} now.`}>
       <SelectField label="New version" value={version} onChange={(v) => { setVersion(v); setPicked({}); }} required
         options={versions.map((v) => ({ value: v.version, label: v.stable ? `Minecraft ${v.version}` : `Minecraft ${v.version}, test builds only` }))} />
       {versions.find((v) => v.version === version)?.stable === false && <Notice tone="warn" title="Not finished yet">{`${softwareNames[i.software]} has only test builds for this version. Expect problems.`}</Notice>}
@@ -64,7 +64,7 @@ function Pick({ instance: i, title, versions, onClose }: { instance: Instance; t
       {open.filter((p) => !stuck.includes(p)).map((p) => (
         <SelectField key={key(p)} label={p.name} value={choice(p)} onChange={(c) => setPicked({ ...picked, [key(p)]: c })} hint={hints[p.fit]} options={choicesFor(p)} />
       ))}
-      <CheckboxField label={`Upgrade the world to Minecraft ${version}`} hint="The upgrade itself cannot be undone, but the backup from before can be restored." checked={upgrade} onChange={setUpgrade} />
+      <CheckboxField label={`Upgrade the world to Minecraft ${version}`} hint="The upgrade itself cannot be undone, but the backup from before can be restored." checked={upgrade} onChange={setUpgrade} required />
       <Notice title="A backup comes first">
         {`${stopped ? "" : `${whoIsOn(i, "stops")} `}The server stays down while it is backed up and upgraded, which takes longer for a big world. If the new version does not start, everything goes back to how it was. The backup is kept for 7 days.${stopped ? " The server runs afterwards." : ""}`}
         {check.data?.new_image && " This version also brings a newer Java, which is installed with it."}

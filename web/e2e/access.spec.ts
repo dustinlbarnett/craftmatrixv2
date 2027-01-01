@@ -63,7 +63,8 @@ test("a new user picks a password, sets up codes and saves recovery codes", asyn
   await ui.field("6-digit code from the app").fill("000000");
   await ui.button("Turn on").click();
   await expect(ui.heading("Save your recovery codes")).toBeVisible();
-  await expect(ui.button("Go to the console")).toBeDisabled();
+  await ui.button("Go to the console").click();
+  await expect(ui.heading("Save your recovery codes")).toBeVisible();
   await ui.check("I saved these codes somewhere safe").check();
   await ui.button("Go to the console").click();
   await expect(ui.button("Account: robin")).toBeVisible();

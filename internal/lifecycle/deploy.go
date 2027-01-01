@@ -436,6 +436,9 @@ func (s *Service) checkJoin(ctx context.Context, tx pgx.Tx, n *join, t template)
 		}
 		return proxy, err
 	}
+	if reserved(n.Alias) {
+		return proxy, httpapi.Conflict("name_taken", reservedAlias)
+	}
 	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM proxy_backends WHERE proxy_id = $1 AND lower(alias) = lower($2))`, proxy.ID, n.Alias).Scan(&found)
 	if err == nil && found {
 		err = httpapi.Conflict("name_taken", "That name is already used on this proxy")

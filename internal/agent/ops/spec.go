@@ -12,6 +12,7 @@ import (
 	"craftmatrix/internal/agent/core"
 	"craftmatrix/internal/agent/ops/engine"
 	"craftmatrix/internal/bedrock"
+	"craftmatrix/internal/properties"
 )
 
 // Spec is the complete wanted state of one container, as in InstanceSpec.
@@ -128,18 +129,12 @@ func (s Spec) ports() []port {
 }
 
 var (
-	addressRE  = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
-	volumeRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,200}$`)
-	imageRE    = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9._/:@-]{0,300}$`)
-	versionRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$`)
-	loaderRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$`)
-	propertyRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+	addressRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
+	volumeRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,200}$`)
+	imageRE   = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9._/:@-]{0,300}$`)
+	versionRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$`)
+	loaderRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$`)
 )
-
-// lockedProperties are set by the platform. See InstanceSettings.
-var lockedProperties = []string{"online-mode", "server-ip", "server-port", "enable-status", "level-name", "enable-rcon",
-	// These have a field of their own.
-	"motd", "max-players", "difficulty", "gamemode", "pvp", "hardcore", "white-list", "enforce-whitelist", "level-seed", "view-distance"}
 
 // javaName is stricter than the contract, because names become part of commands.
 var javaName = regexp.MustCompile(`^[A-Za-z0-9_]{3,16}$`)
@@ -150,8 +145,6 @@ func (s Spec) checkName(name string) error {
 	}
 	return core.Refusef(400, "invalid_request", "%q is not the name of a player", name)
 }
-
-var lockedPrefixes = []string{"rcon.", "query.", "enable-query", "management-server-"}
 
 // newWorldOnly cannot change once the world exists.
 var newWorldOnly = []string{"level-type", "generator-settings"}
@@ -207,12 +200,11 @@ func (s Spec) validate() error {
 		return bad("only a Bedrock server or a proxy has lan_visible")
 	}
 	for k, v := range s.Settings.Properties {
-		name := strings.ToLower(k)
-		if !propertyRE.MatchString(k) || strings.ContainsAny(v, "\r\n\x00") {
+		if !properties.Valid(k) || strings.ContainsAny(v, "\r\n\x00") {
 			return bad("spec.settings.properties: %q is not a valid entry", k)
 		}
-		if slices.Contains(lockedProperties, name) || slices.ContainsFunc(lockedPrefixes, func(p string) bool { return strings.HasPrefix(name, p) }) {
-			return bad("spec.settings.properties: %q is managed by the platform", k)
+		if why := properties.Locked(k); why != "" {
+			return bad("spec.settings.properties: %q %s", k, why)
 		}
 	}
 	return nil
@@ -249,6 +241,23 @@ func heap(memoryMB int) int {
 // almost every mod that it has, and Velocity disconnects it above 64 of them.
 const manyMods = "JVM_OPTS=-Dvelocity.max-known-packs=2048"
 
+// firstHeap is what a server's heap starts with. Java keeps at least that much
+// for good, so with the whole heap an idle server would hold on to all of it.
+func firstHeap(memoryMB int) int { return min(512, heap(memoryMB)) }
+
+// javaOptions make Java use less memory. An idle server gives back the part of
+// its heap that is free beyond 40%, 5 to 10 minutes after its last work.
+//
+// The first option lets older versions of Java skip what they do not know. Java
+// 24 knows the last one, but starts with it only if the second one comes first.
+var javaOptions = "JVM_XX_OPTS=" + strings.Join([]string{
+	"-XX:+IgnoreUnrecognizedVMOptions",
+	"-XX:+UnlockExperimentalVMOptions",
+	"-XX:G1PeriodicGCInterval=300000", // milliseconds
+	"-XX:MaxHeapFreeRatio=40",
+	"-XX:+UseCompactObjectHeaders", // a normal option from Java 25 on
+}, " ")
+
 // env turns the spec into the variables that the image understands. The image
 // writes them to server.properties at each start and leaves other entries alone.
 func (s Spec) env() []string {
@@ -258,10 +267,10 @@ func (s Spec) env() []string {
 	mem := fmt.Sprintf("MEMORY=%dM", heap(s.MemoryMB))
 	if s.proxy() {
 		// A proxy starts small and takes more only when it needs it.
-		return []string{"TYPE=VELOCITY", mem, "INIT_MEMORY=64M", "ENABLE_RCON=false", fmt.Sprintf("SERVER_PORT=%d", gamePort), manyMods}
+		return []string{"TYPE=VELOCITY", mem, "INIT_MEMORY=64M", javaOptions, "ENABLE_RCON=false", fmt.Sprintf("SERVER_PORT=%d", gamePort), manyMods}
 	}
 	out := []string{
-		"EULA=TRUE", mem, "TYPE=" + strings.ToUpper(s.Software),
+		"EULA=TRUE", mem, fmt.Sprintf("INIT_MEMORY=%dM", firstHeap(s.MemoryMB)), javaOptions, "TYPE=" + strings.ToUpper(s.Software),
 		"ENABLE_RCON=true", // no password here: the image makes a new one at each start
 		// A second way to stop the server, for when RCON does not work.
 		"CREATE_CONSOLE_IN_PIPE=true",

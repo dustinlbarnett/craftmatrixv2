@@ -2,8 +2,9 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useState, type ReactNode } from "react";
 import { api, call, codeOf, messageOf, type Schema } from "@/api";
 import {
-  Button, ChoiceField, Dialog, EmptyState, EntryList, FieldRow, Filters, Form, FormActions, LinkButton, Loading, Notice, Section, SelectField, Stack, Tag, Text, TextField, TextLink, Tile, TileGrid, Time,
+  Button, ChoiceField, Dialog, EmptyState, EntryList, FieldRow, Filters, Form, FormActions, LinkButton, Loading, Notice, Section, SelectField, Stack, Tag, Text, TextField, TextLink, Tile, TileGrid, Time, useMissing,
 } from "@/components";
+import { useAddress, usePlace } from "@/lib/address";
 import { bytes, compact } from "@/lib/format";
 import { QueryView } from "../QueryView";
 import { can, StopDialog } from "../servers/ServerActions";
@@ -48,7 +49,7 @@ export function FindPlugins({ kind, content, installed, add }: FindProps) {
 const packSources: Source[] = ["modrinth", "curseforge"];
 /** The sites that have something for a kind of server, or for all of them. */
 export const sourcesFor = (of: Schema["Software"] | ""): Source[] =>
-  of === "fabric" || of === "forge" ? ["modrinth", "curseforge"] : of === "velocity" ? ["hangar", "modrinth"] : ["hangar", "modrinth", "curseforge"];
+  of === "fabric" || of === "forge" || of === "neoforge" ? ["modrinth", "curseforge"] : of === "velocity" ? ["hangar", "modrinth"] : ["hangar", "modrinth", "curseforge"];
 
 type ProjectSearchProps = {
   /** One of them, in words. */
@@ -75,8 +76,8 @@ type ProjectSearchProps = {
 
 /** Shows the most downloaded ones at first. Filters apply at once, and the text when it is sent. */
 export function ProjectSearch({ kind, of, description, sources, installed = [], add, name, ask, filters, filtered, invalid, onSend, byHand }: ProjectSearchProps) {
-  const [text, setText] = useState("");
-  const [search, setSearch] = useState<Search>({ q: "", source: "", category: "", sort: "downloads" });
+  const [search, setSearch] = useAddress<Search>({ q: "", source: "", category: "", sort: "downloads" });
+  const [text, setText] = useState(search.q);
   const [picked, setPicked] = useState<Project | null>(null);
   const [askKey, setAskKey] = useState(false);
   // Another kind of server can have fewer sites.
@@ -94,11 +95,12 @@ export function ProjectSearch({ kind, of, description, sources, installed = [], 
     // Asking again would shift a list that someone is reading.
     staleTime: Infinity,
   });
+  usePlace(results);
   const found = results.data?.pages.flatMap((p) => p.items) ?? [];
   const unavailable = results.data?.pages[0]?.unavailable ?? [];
   const isInstalled = (p: Schema["PluginProject"]) => installed.some((i) => i.source === p.source && i.project_id === p.project_id);
   // A new text starts with the best match, and no text has none.
-  const send = (q: string) => setSearch((s) => ({ ...s, q, sort: q === s.q ? s.sort : q ? "relevance" : s.sort === "relevance" ? "downloads" : s.sort }));
+  const send = (q: string) => setSearch({ q, sort: q === search.q ? search.sort : q ? "relevance" : search.sort === "relevance" ? "downloads" : search.sort });
   const sorts: { value: Sort; label: string }[] = [
     ...(search.q ? [{ value: "relevance" as const, label: "Best match" }] : []), { value: "downloads", label: "Most downloaded" }, { value: "updated", label: "Last updated" },
   ];
@@ -116,9 +118,9 @@ export function ProjectSearch({ kind, of, description, sources, installed = [], 
             <FieldRow>
               <TextField type="search" label={`Search ${kind}s`} value={text} onChange={(v) => { setText(v); if (!v) send(""); }} maxLength={100} />
               {filters}
-              {sources.length > 1 && <SelectField label="Source" value={chosen} onChange={(source) => setSearch({ ...search, source })} placeholder="All sources" options={sources.map((s) => ({ value: s, label: sourceNames[s] }))} />}
-              <CategoryField categories={categories} value={category?.id ?? ""} onChange={(category) => setSearch({ ...search, category })} />
-              <SelectField label="Sort by" value={search.sort} onChange={(sort) => setSearch({ ...search, sort })} options={sorts} />
+              {sources.length > 1 && <SelectField label="Source" value={chosen} onChange={(source) => setSearch({ source })} placeholder="All sources" options={sources.map((s) => ({ value: s, label: sourceNames[s] }))} />}
+              <CategoryField categories={categories} value={category?.id ?? ""} onChange={(category) => setSearch({ category })} />
+              <SelectField label="Sort by" value={search.sort} onChange={(sort) => setSearch({ sort })} options={sorts} />
             </FieldRow>
             <FormActions><Button submit icon="search" disabled={invalid}>Search</Button></FormActions>
           </Form>
@@ -214,17 +216,18 @@ function AddPlugin({ project, version, onDone }: { project: Project; version: Ve
   });
   const change = useChangePlugins(onDone);
   const [asking, setAsking] = useState(false);
-  const blocked = !plan.data || plan.data.missing.length > 0 || server.active_job_id !== null;
+  const { guard, notice } = useMissing(server.active_job_id !== null ? `Wait until the current change of ${server.name} is done.` : plan.data ? (plan.data.missing.length > 0 ? "Add what is missing by hand first." : null) : plan.isError ? "Close this and try again." : "Wait until it is known what else is needed.");
   return (
-    <Form onSubmit={() => change.mutate({ changes: plan.data!.changes })}>
+    <Form onSubmit={guard(() => change.mutate({ changes: plan.data!.changes }))}>
       {plan.error && <Notice tone="bad">{messageOf(plan.error)}</Notice>}
       {plan.data && plan.data.extras.length > 0 && <Notice title="It needs these too, so they are added"><EntryList label="Also added" entries={plan.data.extras.map((e) => ({ key: e.name, title: `${e.name} ${e.versionName}` }))} /></Notice>}
       {plan.data && plan.data.missing.length > 0 && <Notice tone="bad" title="Add these by hand first"><EntryList label="Missing" entries={plan.data.missing.map((m) => ({ key: m.name, title: m.url ? <TextLink to={m.url}>{m.name}</TextLink> : m.name }))} /></Notice>}
       <Text tone="muted" size="small">A plugin has full control of its server. If the server does not start with it, the earlier files are restored.</Text>
       {change.error && <Notice tone="bad">{messageOf(change.error)}</Notice>}
+      {notice}
       <FormActions>
-        {can("restart", server) && <Button onClick={() => setAsking(true)} disabled={blocked || change.isPending}>Add and restart now</Button>}
-        <Button submit kind="primary" disabled={blocked} busy={change.isPending}>{server.state === "running" ? "Add at next restart" : "Add"}</Button>
+        {can("restart", server) && <Button onClick={guard(() => setAsking(true))} disabled={change.isPending}>Add and restart now</Button>}
+        <Button submit kind="primary" busy={change.isPending}>{server.state === "running" ? "Add at next restart" : "Add"}</Button>
       </FormActions>
       {asking && (
         <StopDialog instance={server} restart onClose={(done) => { setAsking(false); if (done) onDone(); }} apply={{

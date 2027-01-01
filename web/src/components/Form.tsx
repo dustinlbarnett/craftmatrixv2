@@ -30,6 +30,7 @@ type TextFieldProps = FieldProps & {
   disabled?: boolean;
   autoFocus?: boolean;
   placeholder?: string;
+  minLength?: number;
   maxLength?: number;
   mono?: boolean;
   /** What the browser may fill in. */
@@ -41,7 +42,7 @@ export function TextField({ type = "text", inputMode, pattern, ...p }: TextField
     <Field {...p}>
       {({ id, describedBy, invalid }) => (
         <input id={id} type={type} className={`${css.input} ${p.mono ? css.mono : ""}`} value={p.value} onChange={(e) => p.onChange(e.target.value)}
-          required={p.required} disabled={p.disabled} autoFocus={p.autoFocus} placeholder={p.placeholder} maxLength={p.maxLength}
+          required={p.required} disabled={p.disabled} autoFocus={p.autoFocus} placeholder={p.placeholder} minLength={p.minLength} maxLength={p.maxLength}
           inputMode={inputMode} pattern={pattern} autoComplete={p.autoComplete ?? "off"} aria-describedby={describedBy} aria-invalid={invalid} />
       )}
     </Field>

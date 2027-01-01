@@ -110,6 +110,9 @@ function Checks({ checks }: { checks: Schema["HostCheck"][] }) {
 
 const at = (host: Schema["Host"]) => ({ params: { path: { id: host.id } } });
 
+/** Where other hosts connect to a host without an endpoint of its own. */
+const usualEndpoint = (address: string) => `${address.includes(":") ? `[${address}]` : address}:51820`;
+
 function EditHost({ host, onClose, onReconnect }: { host: Schema["Host"]; onClose: () => void; onReconnect: () => void }) {
   const wireguard = host.network.mode === "wireguard";
   const [name, setName] = useState(host.name);
@@ -117,7 +120,9 @@ function EditHost({ host, onClose, onReconnect }: { host: Schema["Host"]; onClos
   const [address, setAddress] = useState(hasPublicAddress(host) ? host.agent_address : "");
   const changed = firewalled !== host.network.behind_firewall;
   const [port, setPort] = useState<number | null>(host.agent_port);
-  const [endpoint, setEndpoint] = useState(wireguard ? (host.network.endpoint ?? "") : (host.private_address ?? ""));
+  // The usual endpoint is left out, so that it follows the address.
+  const own = host.network.endpoint === usualEndpoint(host.agent_address) ? null : host.network.endpoint;
+  const [endpoint, setEndpoint] = useState((wireguard ? own : host.private_address) ?? "");
   const [from, setFrom] = useState<number | null>(host.backend_port_min);
   const [to, setTo] = useState<number | null>(host.backend_port_max);
   const save = useAction(() => call(api.PATCH("/hosts/{id}", {
@@ -125,7 +130,7 @@ function EditHost({ host, onClose, onReconnect }: { host: Schema["Host"]; onClos
     body: {
       name, agent_address: address.trim() || (firewalled ? host.private_address ?? undefined : undefined), agent_port: port ?? undefined, backend_port_min: from ?? undefined, backend_port_max: to ?? undefined,
       ...(wireguard ? { behind_firewall: firewalled } : {}),
-      ...(wireguard ? (endpoint && !firewalled ? { wireguard_endpoint: endpoint } : {}) : { private_address: endpoint || null }),
+      ...(wireguard ? (firewalled ? {} : { wireguard_endpoint: endpoint.trim() || null }) : { private_address: endpoint || null }),
     },
   })), { quiet: true, done: "Host saved", changes: [["host", host.id], ["hosts"]], onSuccess: changed && host.status !== "pending" ? onReconnect : onClose });
   return (
@@ -141,7 +146,7 @@ function EditHost({ host, onClose, onReconnect }: { host: Schema["Host"]; onClos
           <NumberField label="Agent port" value={port} onChange={setPort} min={1} max={65535} required />
         </FieldRow>
         {firewalled ? null : wireguard
-          ? <TextField label="WireGuard address and port" value={endpoint} onChange={setEndpoint} hint="As the other hosts reach it, such as 192.0.2.10:51820" />
+          ? <TextField label="WireGuard address and port" value={endpoint} onChange={setEndpoint} hint="Only if other hosts reach it at another address than the one above. UDP port 51820 must be open" optional />
           : <TextField label="Private address" value={endpoint} onChange={setEndpoint} hint="Proxies on other hosts use it to reach servers here" optional />}
         <FieldRow>
           <NumberField label="First port for proxied servers" value={from} onChange={setFrom} min={1024} max={65535} required />
@@ -182,7 +187,7 @@ function RemoveHost({ host, onClose }: { host: Schema["Host"]; onClose: () => vo
     quiet: true, done: `${host.name} was removed`, changes: [["hosts"], ["volumes"], ["backups"]], onSuccess: () => void navigate("/hosts"),
   });
   return (
-    <ConfirmDialog title={`Remove ${host.name}?`} danger action="Remove host" busy={remove.isPending} disabled={busy || !volumes.data || !backups || (left && !abandon)}
+    <ConfirmDialog title={`Remove ${host.name}?`} danger action="Remove host" busy={remove.isPending} missing={busy ? "Remove its servers first." : !volumes.data || !backups ? "Wait until the data on this host is checked." : null}
       error={codeOf(remove.error) ? messageOf(remove.error) : null} onConfirm={() => remove.mutate()} onClose={onClose}
       description="The platform forgets the host and stops trusting its agent. Nothing on the host is deleted, but its logs can no longer be read here.">
       {busy && <Notice tone="warn">This host still has servers. Remove them first.</Notice>}
@@ -193,7 +198,7 @@ function RemoveHost({ host, onClose }: { host: Schema["Host"]; onClose: () => vo
             ...kept.map((v) => ({ key: v.id, title: v.label, end: v.size_mb !== null && <Text tone="muted">{bytes(v.size_mb * 1024 * 1024)}</Text> })),
             ...(backups.length > 0 ? [{ key: "backups", title: count(backups.length, "backup"), end: <Text tone="muted">{bytes(backups.reduce((sum, b) => sum + (b.size_bytes ?? 0), 0))}</Text> }] : []),
           ]} />
-          <CheckboxField label="Leave this data on the host" checked={abandon} onChange={setAbandon} />
+          <CheckboxField label="Leave this data on the host" checked={abandon} onChange={setAbandon} required />
         </Stack>
       )}
     </ConfirmDialog>

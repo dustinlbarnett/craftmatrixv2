@@ -4,7 +4,7 @@ import { useNavigate } from "react-router";
 import { api, call, codeOf, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import {
-  Button, CheckboxField, ChoiceField, Dialog, EmptyState, EntryList, FieldRow, FormActions, Form, LinkButton, Loading, Notice, NumberField, OrderedEditor, Row, Section, SelectField, Stack, Status, Text, TextField, TextLink,
+  Button, CheckboxField, ChoiceField, Dialog, EmptyState, EntryList, FieldRow, FormActions, Form, LinkButton, Loading, Notice, NumberField, OrderedEditor, Row, Section, SelectField, Stack, Status, Text, TextField, TextLink, useMissing,
 } from "@/components";
 import { count } from "@/lib/format";
 import { useDraft } from "../drafts";
@@ -129,18 +129,20 @@ function AddServers({ draft, onAdd, onClose }: { draft: Draft; onAdd: (entries: 
     }
     onAdd(entries);
   }
+  const { guard, notice } = useMissing(picked.length === 0 ? "Choose at least one server." : null);
   return (
     <Dialog title="Add servers to this proxy" onClose={onClose}>
       {!instances.data ? <Loading /> : free.length === 0
         ? <EmptyState title="Every server is here already" actions={<LinkButton kind="primary" to="/deploy">New server</LinkButton>} />
         : (
-          <Form onSubmit={add}>
+          <Form onSubmit={guard(add)}>
             {free.map((i) => {
               const problem = why(i);
               return <CheckboxField key={i.id} label={i.name} checked={picked.includes(i.id)} disabled={problem !== null} onChange={(on) => setPicked(on ? [...picked, i.id] : picked.filter((x) => x !== i.id))}
                 hint={problem ?? [software(i), i.proxy_id ? `Moves here from ${proxyName(i.proxy_id)}` : i.exposure === "direct" ? "Its own port will close" : null].filter(Boolean).join(". ")} />;
             })}
-            <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" disabled={picked.length === 0}>{picked.length > 1 ? `Add ${picked.length} servers` : "Add"}</Button></FormActions>
+            {notice}
+            <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary">{picked.length > 1 ? `Add ${picked.length} servers` : "Add"}</Button></FormActions>
           </Form>
         )}
     </Dialog>
@@ -161,9 +163,10 @@ function Review({ config, draft, onApplied, onClose }: { config: Config; draft: 
   const apply = useAction(() => call(api.PUT("/instances/{id}/proxy", { ...at, body })), { quiet: true, changes: [["instance"], ["instances"]], onSuccess: (batch) => { onApplied(); void navigate(`/activity/batches/${batch.id}`); } });
   const online = preview.data?.restarts.reduce((n, r) => n + r.players_online, 0) ?? 0;
   const error = apply.error ?? preview.error;
+  const { guard, notice } = useMissing(preview.data ? (preview.data.problems.length > 0 ? "Solve the problems above first." : null) : preview.isError ? "Close this and try again." : "Wait until the changes are checked.");
   return (
     <Dialog title={`Change the servers behind ${proxy.name}?`} onClose={onClose} description="The servers restart one after another. If a step fails, everything goes back to how it was.">
-      <Form onSubmit={() => apply.mutate()}>
+      <Form onSubmit={guard(() => apply.mutate())}>
         {out.map((id) => {
           const to = leave[id]!;
           const set = (change: Partial<typeof to>) => setLeave({ ...leave, [id]: { ...to, ...change } });
@@ -183,8 +186,9 @@ function Review({ config, draft, onApplied, onClose }: { config: Config; draft: 
         )}
         {preview.data?.moves.map((m) => <Notice key={m.server_id} tone="warn">{`${name(m.server_id)} moves here from ${name(m.from_proxy_id)}.`}</Notice>)}
         {error && <Notice tone="bad" title={codeOf(error) === "stale_revision" ? "Someone else changed this list" : undefined}>{codeOf(error) === "stale_revision" ? "Close this and reload the page to see their change." : messageOf(error)}</Notice>}
-        <CheckboxField label={online > 0 ? `${count(online, "player")} will be disconnected` : "These restart now"} checked={sure} onChange={setSure} />
-        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={apply.isPending} disabled={!sure || !preview.data || preview.data.problems.length > 0}>Apply</Button></FormActions>
+        <CheckboxField label={online > 0 ? `${count(online, "player")} will be disconnected` : "These restart now"} checked={sure} onChange={setSure} required />
+        {notice}
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={apply.isPending}>Apply</Button></FormActions>
       </Form>
     </Dialog>
   );
@@ -227,7 +231,7 @@ function ChooseHost({ entry, importTo, onClose }: { entry: Backend; importTo: st
         <SelectField label="Host" value={host} onChange={setHost} placeholder="Choose a host" options={(hosts.data ?? []).map((h) => ({ value: h.id, label: h.name }))} required />
         <Text tone="muted">It is not listed? <TextLink to="/hosts/new">Add that host</TextLink> first, or <TextLink to={importTo}>import the server to another host</TextLink>.</Text>
         {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
-        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending} disabled={!host}>Save</Button></FormActions>
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending}>Save</Button></FormActions>
       </Form>
     </Dialog>
   );

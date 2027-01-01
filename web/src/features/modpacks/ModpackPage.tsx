@@ -1,14 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, call, codeOf, messageOf, postFile, queries, useAction, type Schema } from "@/api";
-import { Button, DataTable, EmptyState, FieldRow, FileField, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, SwitchField, Text, TextField, TextLink, WizardSteps } from "@/components";
+import { Button, Picked, DataTable, EmptyState, FieldRow, FileField, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, SwitchField, Text, TextField, TextLink, WizardSteps, useMissing } from "@/components";
 import { bytes, count } from "@/lib/format";
 import { isRelease } from "@/lib/version";
 import { QueryView } from "../QueryView";
 import { Summary } from "../deploy/DeployPage";
 import { EulaField, HostField, JoinFields, PlayerFields, ResourceFields, placeProblem, usePlacement } from "../deploy/PlanFields";
-import { useMissing } from "../deploy/Missing";
 import { useSteps } from "../deploy/useSteps";
 import { badNames, emptyPlan, nameProblem, playerNames, toServer, withAccess, type Plan } from "../deploy/plan";
 import { useKept } from "../drafts";
@@ -121,10 +120,13 @@ export function Wizard({ from }: { from: From }) {
   const send = guard(() => (step < steps.length - 1 ? next() : deploy.mutate()));
   const setPlan = (next: Plan) => set({ plan: next });
   const fields = { plan: shown, onChange: setPlan };
+  // From the list that led here. The name also comes with the contents, but those are read later.
+  const shownPack = (useLocation().state as { pack?: { name: string; picture: string | null; url: string } } | null)?.pack;
   const fullName = pack ? [pack.name, pack.version_name].filter(Boolean).join(" ") : "";
 
   return (
-    <Page title="New server from a modpack" parent={parent} description={pack ? <>{pack.url ? <TextLink to={pack.url}>{pack.name}</TextLink> : pack.name}{`${pack.version_name && ` ${pack.version_name}`}, for ${softwareNames[pack.software]} ${pack.minecraft_version}`}</> : file ? id : undefined}>
+    <Page title="New server from a modpack" parent={parent} description={shownPack && !file ? undefined : pack ? <>{pack.url ? <TextLink to={pack.url}>{pack.name}</TextLink> : pack.name}{`${pack.version_name && ` ${pack.version_name}`}, for ${softwareNames[pack.software]} ${pack.minecraft_version}`}</> : file ? id : undefined}>
+      {shownPack && !file && <Picked title={shownPack.name} to={shownPack.url} picture={shownPack.picture} text={pack ? `${pack.version_name && `${pack.version_name}, `}for ${softwareNames[pack.software]} ${pack.minecraft_version}` : undefined} />}
       <WizardSteps steps={steps} current={step} />
       {form.notice}
       <Section>
@@ -154,7 +156,7 @@ export function Wizard({ from }: { from: From }) {
           )}
           {step === 4 && pack && (
             <Stack>
-              <Summary plan={shown} template={{ name: fullName, memory_mb: pack.memory_mb }} label="Modpack" host={hosts.data?.find((h) => h.id === hostId)?.name ?? ""} proxy={instances.data?.find((i) => i.id === plan.proxyId)?.name} />
+              <Summary plan={shown} template={{ name: fullName, memory_mb: pack.memory_mb }} label="Modpack" host={hosts.data?.find((h) => h.id === hostId)?.name ?? ""} proxy={instances.data?.find((i) => i.id === plan.proxyId)?.name} whitelist={playerNames(whitelist)} operators={playerNames(operators)} />
               <Notice title="Players need the same pack">{file ? "They have to install the modpack that this server pack belongs to, in the same version, before they can join. The CurseForge app does that." : `They have to install ${fullName} in their own game before they can join.`}</Notice>
               {pack.new_image && <Text tone="muted" size="small">{`This pack needs another version of Java. Its image ${pack.image} is added to the approved images.`}</Text>}
               <Text tone="muted" size="small">Mods have full control of their server. Only install packs that you trust.</Text>
