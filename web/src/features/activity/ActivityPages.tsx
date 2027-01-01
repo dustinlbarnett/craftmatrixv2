@@ -3,10 +3,11 @@ import { useState } from "react";
 import { useParams } from "react-router";
 import { api, call, isDone, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
-import { Button, DataTable, EmptyState, EntryList, LinkButton, Notice, Page, Section, SelectField, Stack, Status, Text, TextLink, Time, Toolbar, type Tone } from "@/components";
+import { Button, DataTable, EmptyState, EntryList, LinkButton, Notice, Page, Section, SelectField, Stack, Status, TextLink, Time, Toolbar, type Tone } from "@/components";
 import { JobStatus, JobSteps } from "../jobs/JobProgress";
 import { QueryView } from "../QueryView";
 import { jobNames, jobStates } from "../words";
+import { HowToJoin } from "./HowToJoin";
 
 type Job = Schema["Job"];
 const parent = { to: "/activity", label: "Activity" };
@@ -92,11 +93,12 @@ function BatchDetail({ batch }: { batch: Schema["Batch"] }) {
       {batch.rollback === "running" && <Notice tone="warn" title="A step failed">Everything that already changed is going back to how it was.</Notice>}
       {batch.rollback === "succeeded" && <Notice tone="warn" title="A step failed, so nothing has changed">{version ? `${batch.label} has its files and its version from before.` : "The servers and proxies have their earlier settings again."}</Notice>}
       {batch.rollback === "failed" && <Notice tone="bad" title="A step failed, and not everything could be put back">{version ? `The backup from before is on the Backups tab of ${batch.label}. Restore it before you start the server.` : "Check the servers below. A host that is offline catches up when it returns."}</Notice>}
+      {batch.state === "succeeded" && <Notice tone="good" title="Everything is done." />}
+      {batch.state === "succeeded" && batch.kind === "deploy_with_proxy" && <HowToJoin batch={batch} />}
       <Section title="In this order">
         <EntryList ordered label="Jobs" entries={batch.jobs.map((j) => ({ key: j.id, title: <TextLink to={`/activity/jobs/${j.id}`}>{`${jobName(j)} ${subject(j)}`}</TextLink>, note: j.requested_by === "system" ? "Puts it back" : undefined, end: <JobStatus job={j} /> }))} />
       </Section>
       {current && <Section title={`${jobName(current)} ${subject(current)}`}><Stack><JobSteps job={current} /></Stack></Section>}
-      {batch.state === "succeeded" && <Text tone="muted">Everything is done.</Text>}
     </Page>
   );
 }

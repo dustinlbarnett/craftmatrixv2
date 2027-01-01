@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { messageOf, useAction } from "@/api";
+import { useAction } from "@/api";
 import { useMay } from "@/app/session";
 import { Button, FileField, Form, FormActions, Notice, Section } from "@/components";
 import { can, StopDialog } from "../servers/ServerActions";
+import { useSending } from "../sending";
 import { useServer } from "../servers/ServerPage";
 import { packName } from "./files";
 
@@ -22,13 +23,16 @@ export function RestartButton() {
 
 const megabyte = 1024 * 1024;
 
-/** Uploads a pack from the computer of the person. */
-export function UploadPack({ title, description, action, limit, send, children }: {
-  title: string; description: ReactNode; action: string; /** In MB. */ limit: number; send: (name: string, file: File) => Promise<unknown>; children?: ReactNode;
+export type UploadPackSend = (name: string, file: File, options: { onProgress: (sent: number) => void; signal: AbortSignal }) => Promise<unknown>;
+
+/** Uploads a pack from the computer of the person. `of` says which kind. */
+export function UploadPack({ of, title, description, action, limit, send, children }: {
+  of: string; title: string; description: ReactNode; action: string; /** In MB. */ limit: number; send: UploadPackSend; children?: ReactNode;
 }) {
   const server = useServer();
   const [file, setFile] = useState<File | null>(null);
-  const upload = useAction((f: File) => send(packName(f.name), f), { quiet: true, onSuccess: () => setFile(null) });
+  const sending = useSending(`${of} ${server.id}`);
+  const upload = useAction((f: File) => sending.send(f, (o) => send(packName(f.name), f, o)), { quiet: true, onSuccess: () => setFile(null) });
   const problem = !file ? null
     : !/\.zip$/i.test(file.name) || packName(file.name) === ".zip" ? "Choose a .zip file with letters or digits in its name."
       : file.size > limit * megabyte ? `The file is over ${limit} MB.` : null;
@@ -36,9 +40,10 @@ export function UploadPack({ title, description, action, limit, send, children }
     <Section title={title} description={description}>
       <Form onSubmit={() => upload.mutate(file!)}>
         {children}
-        <FileField label="File" accept=".zip" file={file} onChange={setFile} hint={`A .zip file up to ${limit} MB`} />
-        {(problem || upload.error) && <Notice tone="bad">{problem ?? messageOf(upload.error)}</Notice>}
-        <FormActions><Button submit icon="import" disabled={!file || problem !== null || server.active_job_id !== null} busy={upload.isPending}>{action}</Button></FormActions>
+        <FileField label="File" accept=".zip" file={file} disabled={sending.busy} onChange={(f) => { sending.forget(); setFile(f); }} hint={`A .zip file up to ${limit} MB`} />
+        {problem && <Notice tone="bad">{problem}</Notice>}
+        {sending.notice}
+        <FormActions><Button submit icon="import" disabled={!file || problem !== null || server.active_job_id !== null} busy={sending.busy}>{action}</Button></FormActions>
       </Form>
     </Section>
   );

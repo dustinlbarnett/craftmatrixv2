@@ -1,4 +1,4 @@
-import { expect, ids, test } from "./console";
+import { expect, ids, password, test } from "./console";
 
 const lobby = `/servers/${ids.lobby}`;
 
@@ -48,8 +48,139 @@ test("goes back one step at a time with the browser, and keeps what was entered"
   await page.goBack();
   await expect(ui.heading("Servers")).toBeVisible();
   await page.goForward();
-  // The form is new, so it starts at the first step.
+  await expect(ui.field("Name")).toHaveValue("creative");
+  await ui.button("Start over").click();
   await expect(ui.field("Name")).toHaveValue("");
+});
+
+test("keeps a form while the person looks at another page", async ({ ui, page }) => {
+  await ui.enter("/deploy");
+  await ui.choice(/^Paper 1.21.4/).check();
+  await ui.field("Name").fill("creative");
+  await ui.button("Continue").click();
+  await ui.field("Memory").fill("3072");
+  await ui.link("Templates").click();
+  await expect(ui.heading("Templates")).toBeVisible();
+  await ui.link("Servers").click();
+  await ui.link("New server").click();
+  await expect(ui.text("What you entered before is still here")).toBeVisible();
+  await expect(ui.field("Name")).toHaveValue("creative");
+  await ui.button("Continue").click();
+  await expect(ui.field("Memory")).toHaveValue("3072");
+  await ui.button("Start over").click();
+  await expect(ui.field("Name")).toHaveValue("");
+  await ui.field("Name").fill("other");
+  await ui.link("Cancel").click();
+  await ui.link("New server").click();
+  await expect(ui.field("Name")).toHaveValue("");
+
+  await ui.link("Hosts").click();
+  await ui.link("Add host").click();
+  await ui.field("Name").fill("host-c");
+  await ui.link("Change the range").click();
+  await page.goBack();
+  await expect(ui.field("Name")).toHaveValue("host-c");
+});
+
+test("goes on with a form at the same step after the session ran out", async ({ ui, page }) => {
+  const csrf = await ui.enter("/deploy");
+  await ui.choice(/^Paper 1.21.4/).check();
+  await ui.field("Name").fill("creative");
+  await ui.button("Continue").click();
+  await ui.choice(/host-a/).check();
+  await ui.check(/Restart main-proxy when the server is ready/).check();
+  await ui.button("Continue").click();
+  await ui.field("Whitelist (optional)").fill("Alex");
+  await ui.button("Continue").click();
+  await ui.check(/Minecraft EULA/).check();
+  await page.request.delete("/api/v1/auth/session", { headers: { "X-CSRF-Token": csrf } });
+  await ui.button("Deploy").click();
+  await ui.field("User name").fill("admin");
+  await ui.field("Password").fill(password);
+  await ui.button("Continue").click();
+  await ui.field("6-digit code").fill("000000");
+  await ui.button("Sign in").click();
+  await expect(ui.check(/Minecraft EULA/)).toBeChecked();
+  const request = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/instances"));
+  await ui.button("Deploy").click();
+  expect((await request).postDataJSON()).toMatchObject({ name: "creative", initial_whitelist: ["Alex"] });
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Servers" }).click();
+  await ui.link("New server").click();
+  await expect(ui.field("Name")).toHaveValue("");
+});
+
+test("shows an upload again when the person comes back, and says elsewhere that it failed", async ({ ui, page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await page.route("**/data-packs?*", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    await held;
+    await route.fulfill({ status: 400, json: { code: "invalid_request", message: "This is not a data pack." } });
+  });
+  await ui.enter(`${lobby}/packs`);
+  await ui.field("File").first().setInputFiles({ name: "castle.zip", mimeType: "application/zip", buffer: Buffer.alloc(5_000) });
+  await ui.button("Upload and add").click();
+  await expect(page.getByRole("progressbar", { name: /castle\.zip/ })).toBeVisible();
+  await ui.tab("Overview").click();
+  await expect(ui.heading("Right now")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("progressbar", { name: /castle\.zip/ })).toBeVisible();
+  await ui.link("Hosts").click();
+  await expect(ui.heading("Hosts")).toBeVisible();
+  answer();
+  await expect(ui.text("castle.zip was not added. This is not a data pack.")).toBeVisible();
+  await ui.link("Open the page").click();
+  await expect(ui.text("castle.zip was not added")).toBeVisible();
+});
+
+test("goes on with the upload of an archive on other pages", async ({ ui, page }) => {
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await page.route("**/uploads/**", async (route) => { await held; await route.continue(); });
+  await ui.enter("/import");
+  await ui.field("Host").selectOption("host-a");
+  await ui.field("Archive").setInputFiles({ name: "world.zip", mimeType: "application/zip", buffer: Buffer.alloc(300_000) });
+  await ui.button("Continue").click();
+  await ui.button("Start upload").click();
+  await expect(ui.button("Pause")).toBeVisible();
+  await ui.link("Hosts").click();
+  go();
+  await expect(ui.text("world.zip is uploaded.")).toBeVisible();
+  await ui.link("Go on").click();
+  await expect(ui.heading("What was found")).toBeVisible();
+});
+
+test("keeps the account in view on a tablet on its side", async ({ ui, page }) => {
+  await page.setViewportSize({ width: 1080, height: 690 });
+  await ui.enter("/servers");
+  await expect(ui.button("Account: admin")).toBeInViewport({ ratio: 1 });
+  await ui.link("Settings").click();
+  await expect(ui.heading("Settings")).toBeVisible();
+  await expect(ui.button("Account: admin")).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 810, height: 600 });
+  await ui.button("Open menu").click();
+  await expect(ui.button("Account: admin")).toBeInViewport({ ratio: 1 });
+});
+
+test("says how players join once a server for both editions is up", async ({ ui }) => {
+  await ui.enter("/deploy");
+  await ui.choice(/^Java and Bedrock/).check();
+  await ui.field("Name").fill("family");
+  await ui.button("Continue").click();
+  await ui.field("Port for Java").fill("25570"); // main-proxy has the usual one on this host
+  await ui.choice(/host-a/).check();
+  await ui.field("Address for Bedrock players").fill("play.example.com");
+  await ui.check(/Show it to Xbox/).check();
+  await ui.button("Continue").click();
+  await ui.button("Continue").click();
+  await ui.check(/Minecraft EULA/).check();
+  await ui.button("Deploy").click();
+  await expect(ui.text("Everything is done.")).toBeVisible();
+  await expect(ui.field("Address for Java players")).toContainText(":25570");
+  await expect(ui.field("Address for Bedrock players")).toContainText("play.example.com");
+  await expect(ui.link("Sign in for consoles")).toBeVisible();
+  await ui.link("Open family").click();
+  await expect(ui.heading("family")).toBeVisible();
 });
 
 test("points at what is missing", async ({ ui, page }) => {

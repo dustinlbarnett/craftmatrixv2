@@ -8,7 +8,7 @@ import { FindPlugins, PickVersion, type Project } from "../plugins/FindPlugins";
 import { sourceNames } from "../plugins/sources";
 import { QueryView } from "../QueryView";
 import { useServer } from "../servers/ServerPage";
-import { RestartButton, UploadPack } from "./parts";
+import { RestartButton, UploadPack, type UploadPackSend } from "./parts";
 
 type Pack = Schema["DataPack"];
 
@@ -19,7 +19,7 @@ function useDataPacks() {
   const changes = [["instance", server.id]];
   return {
     install: useAction((body: Schema["PackVersion"]) => call(api.POST("/instances/{id}/data-packs", { params: at, body })), { quiet: true, changes, done: `Data pack added${later}` }),
-    upload: useAction(({ name, file }: { name: string; file: File }) => putFile("/instances/{id}/data-packs", file, { ...at, query: { file_name: name } }), { quiet: true, changes, done: `Data pack added${later}` }),
+    upload: useAction(({ name, file, options }: { name: string; file: File; options: Parameters<UploadPackSend>[2] }) => putFile("/instances/{id}/data-packs", file, { ...at, query: { file_name: name }, ...options }), { quiet: true, changes, done: `Data pack added${later}` }),
     turn: useAction((body: Schema["DataPackUpdate"]) => call(api.PATCH("/instances/{id}/data-packs", { params: at, body })), { changes, done: (_, { enabled }) => `Data pack turned ${enabled ? "on" : "off"}${later}` }),
     remove: useAction((name: string) => call(api.DELETE("/instances/{id}/data-packs", { params: { ...at, query: { file_name: name } } })), { quiet: true, changes, done: `Data pack removed${later}` }),
   };
@@ -35,7 +35,7 @@ export function DataPacks() {
       <QueryView query={query}>{(data) => <Installed data={data} />}</QueryView>
       {admin && <FindPlugins kind="data pack" content="data_pack" installed={query.data?.items ?? []} add={(project, onClose) => <AddDataPack project={project} onClose={onClose} />} />}
       {admin && (
-        <UploadPack title="Upload a data pack" action="Upload and add" limit={250} send={(name, file) => upload.mutateAsync({ name, file })}
+        <UploadPack of="data-pack" title="Upload a data pack" action="Upload and add" limit={250} send={(name, file, options) => upload.mutateAsync({ name, file, options })}
           description="A file with the same name is replaced. Only use packs you trust, because they can run any command in the game." />
       )}
     </Stack>
