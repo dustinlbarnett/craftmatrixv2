@@ -1,5 +1,5 @@
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: var(--space-4); padding: 0; list-style: none; }
-.tile { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: var(--space-3) var(--space-4); align-items: center; min-width: 0; padding: var(--space-4); background: var(--color-surface); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-panel); }
+.tile { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--space-3) var(--space-4); align-items: center; min-width: 0; padding: var(--space-4); background: var(--color-surface); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-panel); }
 .picture, .letter { width: 4rem; height: 4rem; border-radius: var(--radius-control); }
 .picture { object-fit: contain; background: var(--color-picture); }
 .letter { display: grid; place-items: center; background: var(--color-accent-soft); color: var(--color-accent); font-family: var(--font-heading); font-size: var(--text-figure); font-weight: var(--weight-strong); text-transform: uppercase; }
@@ -7,3 +7,8 @@
 .muted { color: var(--color-text-muted); font-size: var(--text-small); }
 .text { display: -webkit-box; grid-column: 1 / -1; align-self: start; overflow: hidden; overflow-wrap: anywhere; font-size: var(--text-small); -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
 .foot { display: flex; flex-wrap: wrap; grid-column: 1 / -1; justify-content: space-between; align-items: center; gap: var(--space-2) var(--space-3); }
+.mark { display: flex; grid-column: 1 / -1; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-small); font-size: var(--text-small); font-weight: var(--weight-medium); }
+.mark svg { flex: none; translate: 0 2px; }
+.good { color: var(--color-good); background: var(--color-good-soft); }
+.info { color: var(--color-accent); background: var(--color-accent-soft); }
+.warn { color: var(--color-warn); background: var(--color-warn-soft); }

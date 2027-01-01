@@ -108,7 +108,7 @@ func (m *mock) addonHandlers(h map[string]handlerFunc) {
 			}
 			if strings.Contains(strings.ToLower(x.name), strings.ToLower(q.URL.Query().Get("q"))) {
 				items = append(items, obj{"project_id": x.id, "name": x.name, "summary": x.summary, "url": x.url(), "downloads": x.downloads,
-					"picture_url": "/api/v1/plugin-pictures?" + url.Values{"address": {x.url() + ".png"}}.Encode(), "updated_at": time.Now().UTC().AddDate(0, 0, -i)})
+					"players": playerSetup("addon", x.name), "picture_url": "/api/v1/plugin-pictures?" + url.Values{"address": {x.url() + ".png"}}.Encode(), "updated_at": time.Now().UTC().AddDate(0, 0, -i)})
 			}
 		}
 		return obj{"items": items, "next_cursor": nil}

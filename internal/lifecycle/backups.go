@@ -45,6 +45,9 @@ type PluginLists interface {
 	// can join a proxy, with consoles also the one that shows the proxy as the
 	// game of a friend. The job installs them, or removes them again.
 	PrepareBedrock(ctx context.Context, instanceID string, on, consoles bool, userID string) (PluginJob, error)
+	// PrepareNewProxy does the same for a proxy that is about to be made. The
+	// deploy job installs what the result records.
+	PrepareNewProxy(ctx context.Context, hostID string, consoles bool, userID string) (AddPlugins, error)
 	// ForConsoles says whether that last one is in use.
 	ForConsoles(ctx context.Context, q db.Querier, volumeID string) (bool, error)
 	// PutBack returns the job that brings back a list from Snapshot, or nil if

@@ -359,7 +359,7 @@ func TestBrowseWithoutServer(t *testing.T) {
 	check(t, "unavailable", fmt.Sprint(r["unavailable"]), "[map[reason:no_category source:curseforge]]")
 
 	first := f.Must(t, "GET", "/project-categories?kind=plugin", nil)["items"].([]any)[0].(obj)
-	check(t, "a category", fmt.Sprint(first), "map[curseforge_url:https://www.curseforge.com/minecraft/search?categories=admin-tools&class=bukkit-plugins group:<nil> id:admin-tools name:Admin tools sources:[hangar modrinth curseforge]]")
+	check(t, "a category", fmt.Sprint(first), "map[curseforge_url:https://www.curseforge.com/minecraft/search?categories=admin-tools&class=bukkit-plugins group:<nil> id:admin-tools mcpedl_url:<nil> name:Admin tools sources:[hangar modrinth curseforge]]")
 	for _, query := range []string{"", "kind=world", "kind=mod&category=protection", "kind=shader&software=paper", "kind=mod&software=paper", "kind=plugin&software=fabric", "kind=plugin&software=bedrock", "kind=data_pack&software=paper", "kind=mod&minecraft_version=new"} {
 		f.Fails(t, "invalid_request", "GET", "/projects?"+query, nil)
 	}

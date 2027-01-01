@@ -5,6 +5,7 @@ import { Button, EmptyState, FieldRow, Filters, Form, FormActions, LinkButton, L
 import { compact } from "@/lib/format";
 import { isRelease } from "@/lib/version";
 import { CategoryField, useCategories } from "./categories";
+import { playersMark } from "./players";
 import { KeyDialog } from "./sources";
 
 type Sort = Schema["PluginSort"];
@@ -90,7 +91,7 @@ function Search({ of, what, name, byVersion, search: ask, to }: CurseForgeSearch
           {found.length > 0 && (
             <TileGrid label={search.q ? "Search results" : `Available ${what}s`}>
               {found.map((w) => (
-                <Tile key={w.project_id} title={w.name} to={w.url} picture={w.picture_url} text={w.summary}
+                <Tile key={w.project_id} title={w.name} to={w.url} picture={w.picture_url} text={w.summary} mark={playersMark(of, w.players)}
                   facts={[`${compact(w.downloads)} downloads`, <>Updated <Time value={w.updated_at} /></>]}
                   action={<LinkButton small label={`Choose ${w.name}`} to={to(w.project_id)}>Choose</LinkButton>} />
               ))}

@@ -21,7 +21,7 @@ const bySoftware = (kind: Kind) => (packOf(kind) ? [] : runs[kind]);
 const labelOf = (s: Instance) => `${s.name}, ${software(s)}`;
 
 /** Finds something for any server, or for the one that is chosen as a filter. Adding it asks which server gets it. */
-export function Projects({ kind }: { kind: Kind }) {
+export function Projects({ kind, players }: { kind: Kind; /** Only mods that players need not install, or only the others. */ players?: "nothing" | "required" }) {
   const servers = serversFor(kind, useQuery(queries.instances()).data ?? []);
   const [fits, setFits] = useState("");
   const [version, setVersion] = useState("");
@@ -39,11 +39,11 @@ export function Projects({ kind }: { kind: Kind }) {
   const minecraft = hasVersion ? sent : "";
   return (
     <ProjectSearch kind={words[kind]} of={kind} description={server ? `Shows only what fits ${labelOf(server)}.` : "Pick one, and then the server that gets it."}
-      sources={content ? ["modrinth", "curseforge"] : sourcesFor(kind === "mod" ? "fabric" : narrow.software)}
-      name={["browse", kind, narrow.software, server?.id, minecraft]}
+      sources={players === "nothing" ? ["modrinth"] : content ? ["modrinth", "curseforge"] : sourcesFor(kind === "mod" ? "fabric" : narrow.software)}
+      name={["browse", kind, players, narrow.software, server?.id, minecraft]}
       ask={(query) => server
-        ? call(api.GET("/instances/{id}/plugins/search", { params: { path: { id: server.id }, query: { content, ...query } } }))
-        : call(api.GET("/projects", { params: { query: { kind, software: content ? undefined : narrow.software || undefined, minecraft_version: minecraft || undefined, ...query } } }))}
+        ? call(api.GET("/instances/{id}/plugins/search", { params: { path: { id: server.id }, query: { content, players, ...query } } }))
+        : call(api.GET("/projects", { params: { query: { kind, players, software: content ? undefined : narrow.software || undefined, minecraft_version: minecraft || undefined, ...query } } }))}
       installed={installed}
       add={(project, onClose) => <AddTo project={project} kind={kind} servers={servers} server={server} onClose={onClose} />}
       byHand={server ? `upload it on the page of ${server.name}` : "upload it on the page of the server that gets it"}

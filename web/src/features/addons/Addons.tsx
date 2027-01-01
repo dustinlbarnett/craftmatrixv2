@@ -2,13 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { api, call, messageOf, postFile, queries, useAction, type Schema } from "@/api";
-import { Button, EntryList, FileField, Form, FormActions, IconButton, LinkButton, Loading, Notice, Section, useToast } from "@/components";
+import { Button, EntryList, FileField, Form, FormActions, IconButton, Loading, Notice, Section, useToast } from "@/components";
 import { bytes } from "@/lib/format";
 import { receive } from "@/lib/handed";
-import { CurseForgeLink } from "../plugins/categories";
+import { SiteLinks } from "../plugins/categories";
+import { PlanetMinecraftLink } from "../plugins/PlanetMinecraft";
 import { CurseForgeSearch } from "../plugins/CurseForgeSearch";
 import { ServerField } from "./AddonFields";
-import { fileProblem, fresh, largest, mcpedl, newBedrock, onBedrock } from "./addons";
+import { fileProblem, fresh, largest, newBedrock, onBedrock } from "./addons";
 
 /** Add-ons for the Bedrock server in `?server=` or for one that is chosen here. A file that is opened with the installed app comes here too. */
 export function Addons() {
@@ -58,8 +59,9 @@ function FromSite({ servers, serverId }: { servers: Schema["Instance"][]; server
   useEffect(() => receive(/\.(mcaddon|mcpack)$/i, take), []);
   return (
     <>
-      <Section title="1. Download an add-on" description="Both sites open in a new tab, and need no key.">
-        <CurseForgeLink of="addon"><LinkButton to={mcpedl}>Browse MCPEDL</LinkButton></CurseForgeLink>
+      <Section title="1. Download an add-on" description="The sites open in a new tab, and need no key.">
+        <SiteLinks of="addon" />
+        <PlanetMinecraftLink of="addon" />
       </Section>
       <Section title="2. Add it to a server">
         <Form onSubmit={() => add.mutate()}>

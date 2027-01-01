@@ -42,6 +42,24 @@ func bedrockOf(ctx context.Context, q db.Querier, id string) (*bedrockAccess, er
 	return &b, nil
 }
 
+func (b bedrockAccess) check() error {
+	if a, err := netip.ParseAddr(b.Address); err == nil && (a.IsLoopback() || a.IsUnspecified()) || b.Address == "localhost" {
+		return httpapi.Invalid("Players cannot reach the host at " + b.Address)
+	}
+	return nil
+}
+
+// portFree refuses a port that the proxy cannot have. The caller holds
+// lockHost.
+func (b bedrockAccess) portFree(ctx context.Context, tx pgx.Tx, proxy instance) error {
+	free, err := publicPortFree(ctx, tx, proxy.HostID, b.Port, proxy.ID)
+	// Java has the number of serverPort inside the container.
+	if err == nil && (!free || b.Port == serverPort || proxy.HostPort != nil && *proxy.HostPort == b.Port) {
+		err = errPort(b.Port)
+	}
+	return err
+}
+
 // store replaces the setup. Without one, it closes the port.
 func (b *bedrockAccess) store(ctx context.Context, tx pgx.Tx, id string) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM instance_ports WHERE instance_id = $1 AND purpose = 'bedrock'`, id); err != nil {
@@ -134,8 +152,8 @@ func (s *Service) setProxyBedrock(q *httpapi.Request) (any, error) {
 	}
 	ctx, on := q.Context(), in.Bedrock != nil
 	if on {
-		if a, err := netip.ParseAddr(in.Bedrock.Address); err == nil && (a.IsLoopback() || a.IsUnspecified()) || in.Bedrock.Address == "localhost" {
-			return nil, httpapi.Invalid("Players cannot reach the host at " + in.Bedrock.Address)
+		if err := in.Bedrock.check(); err != nil {
+			return nil, err
 		}
 	}
 	first, err := getInstance(ctx, s.Pool, q.ID())
@@ -191,16 +209,9 @@ func (s *Service) setProxyBedrock(q *httpapi.Request) (any, error) {
 			return err
 		}
 		if on {
-			free, err := publicPortFree(ctx, tx, i.HostID, in.Bedrock.Port, i.ID)
-			if err != nil {
+			if err := in.Bedrock.portFree(ctx, tx, i); err != nil {
 				return err
 			}
-			// Java has this number inside the container.
-			if !free || in.Bedrock.Port == serverPort || i.HostPort != nil && *i.HostPort == in.Bedrock.Port {
-				return errPort(in.Bedrock.Port)
-			}
-		}
-		if on {
 			if before.Memory, err = s.raiseMemory(ctx, tx, i); err != nil {
 				return err
 			}

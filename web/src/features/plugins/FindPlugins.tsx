@@ -10,8 +10,9 @@ import { can, StopDialog } from "../servers/ServerActions";
 import { useOnItsPage, useServer } from "../servers/ServerPage";
 import { software } from "../words";
 import { useChangePlugins } from "./PluginsTab";
+import { playersMark } from "./players";
 import { planInstall } from "./resolve";
-import { CategoryField, onCurseForge, SameOnCurseForge, sourceFor, useCategories, WithoutCategory, type ContentKind } from "./categories";
+import { CategoryField, onCurseForge, onMcpedl, SameOnCurseForge, sourceFor, useCategories, WithoutCategory, type ContentKind } from "./categories";
 import { KeyDialog, sourceNames } from "./sources";
 
 type Source = Schema["PluginSourceName"];
@@ -53,7 +54,7 @@ type ProjectSearchProps = {
   /** One of them, in words. */
   kind: string;
   of: Exclude<ContentKind, "server">;
-  description: string;
+  description: ReactNode;
   sources: Source[];
   installed?: Installed;
   /** Without it, people get each project from its own page. */
@@ -104,6 +105,7 @@ export function ProjectSearch({ kind, of, description, sources, installed = [], 
   // Whoever does not want CurseForge should not get a warning on every visit.
   const quiet = sources.includes("curseforge") && unavailable.some((u) => u.reason === "key_missing");
   const without = unavailable.filter((u) => u.reason === "no_category" && sources.includes(u.source)).map((u) => u.source);
+  const mcpedl = onMcpedl(of, category);
   const rejected = codeOf(results.error) === "source_key_rejected" || unavailable.some((u) => u.reason === "key_rejected");
 
   return (
@@ -124,20 +126,21 @@ export function ProjectSearch({ kind, of, description, sources, installed = [], 
         {quiet && <Text tone="muted" size="small">CurseForge is not included, because it needs an API key. To go on without one or to add one, choose it as the source.</Text>}
         {quiet && <SameOnCurseForge category={category} />}
         <WithoutCategory sources={without} />
-        {unavailable.filter((u) => sources.includes(u.source) && u.reason !== "no_category" && !(quiet && u.reason === "key_missing")).map((u) => (
+        {unavailable.filter((u) => sources.includes(u.source) && u.reason !== "no_category" && u.reason !== "no_players" && !(quiet && u.reason === "key_missing")).map((u) => (
           <Notice key={u.source} tone="warn" title={`${sourceNames[u.source]} is not included`} actions={u.reason.startsWith("key") && <Button small icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>
             {{ key_missing: "It needs an API key first.", key_rejected: "It refused the saved key.", no_answer: "It did not answer. Try again later." }[u.reason as "no_answer"]}
           </Notice>
         ))}
         {results.error && (needsKey(results.error)
-          ? <EmptyState title="Get it on CurseForge" actions={<><LinkButton kind="primary" to={onCurseForge(of, category)}>Browse CurseForge</LinkButton><Button icon="key" onClick={() => setAskKey(true)}>Add key</Button></>}>{`${byHand ? `Download the ${kind} there, and then ${byHand}.` : "Its site opens in a new tab, and needs no key."} With an API key, which is optional, you can search CurseForge here.`}</EmptyState>
+          ? <EmptyState title={mcpedl ? "Get it on CurseForge or MCPEDL" : "Get it on CurseForge"} actions={<>{mcpedl && <LinkButton to={mcpedl}>Browse MCPEDL</LinkButton>}<LinkButton kind="primary" to={onCurseForge(of, category)}>Browse CurseForge</LinkButton><Button icon="key" onClick={() => setAskKey(true)}>Add key</Button></>}>{`${byHand ? `Download the ${kind} there, and then ${byHand}.` : `${mcpedl ? "Both sites open" : "Its site opens"} in a new tab, and ${mcpedl ? "need" : "needs"} no key.`} With an API key, which is optional, you can search CurseForge here.`}</EmptyState>
           : <Notice tone="bad">{messageOf(results.error)}</Notice>)}
+        {results.data && mcpedl && <Text size="small"><TextLink to={mcpedl}>{`Look on MCPEDL too${category?.mcpedl_url ? `, in ${category.name}` : ""}`}</TextLink></Text>}
         {results.isPending && <Loading label="Searching" />}
-        {results.data && found.length === 0 && <EmptyState title={`No ${kind} matches`}>{search.q ? "Try a shorter name, or another source." : "Try another source or category."}</EmptyState>}
+        {results.data && found.length === 0 && !results.hasNextPage && <EmptyState title={`No ${kind} matches`}>{search.q ? "Try a shorter name, or another source." : "Try another source or category."}</EmptyState>}
         {found.length > 0 && (
           <TileGrid label={search.q ? "Search results" : `Available ${kind}s`}>
             {found.map((p) => (
-              <Tile key={`${p.source} ${p.project_id}`} title={p.name} to={p.url} picture={p.picture_url} subtitle={sourceNames[p.source]} text={p.summary}
+              <Tile key={`${p.source} ${p.project_id}`} title={p.name} to={p.url} picture={p.picture_url} subtitle={sourceNames[p.source]} text={p.summary} mark={playersMark(of, p.players)}
                 facts={[`${compact(p.downloads)} downloads`, <>Updated <Time value={p.updated_at} /></>]}
                 action={!add ? <LinkButton small label={`Open page of ${p.name}`} to={p.url}>Open page</LinkButton> : isInstalled(p) ? <Tag>Installed</Tag> : <Button small label={`Choose version of ${p.name}`} onClick={() => setPicked(p)}>Choose version</Button>} />
             ))}

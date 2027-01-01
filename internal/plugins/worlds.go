@@ -171,7 +171,7 @@ func (s *Service) searchKind(q *httpapi.Request, kind string, only url.Values) (
 	for _, m := range list {
 		p := s.curseforge.convertMod(m)
 		items = append(items, obj{"project_id": p.ID, "name": p.Name, "summary": p.Summary, "url": p.URL,
-			"downloads": p.Downloads, "updated_at": p.Updated.UTC(), "picture_url": null(p.Picture)})
+			"downloads": p.Downloads, "updated_at": p.Updated.UTC(), "picture_url": null(p.Picture), "players": p.players(kind)})
 	}
 	var next *string
 	if more {

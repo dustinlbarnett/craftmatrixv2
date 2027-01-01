@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -100,4 +101,88 @@ func TestGeyser(t *testing.T) {
 		t.Error("the port is still open")
 	}
 	want(t, "plugin files", fmt.Sprint(a.call(200, "GET", "/instances/"+id+"/plugin-files", nil)), "items:[]")
+}
+
+// TestJavaAndBedrock makes what the template of that name does: a proxy that
+// starts with the plugins, and then the first server behind it. Games in the
+// local network hear of the proxy.
+func TestJavaAndBedrock(t *testing.T) {
+	dir := os.Getenv("CM_TEST_GEYSER")
+	if dir == "" {
+		t.Skip("CM_TEST_GEYSER is not set")
+	}
+	if engineCall(t, "GET", "/images/localhost/cm-test-paper/json", nil) != 200 {
+		t.Skip("the image localhost/cm-test-paper was not built")
+	}
+	a := start(t)
+	a.slow = 3
+	proxy, server := newID(46), newID(47)
+	wipe(t, proxy, server)
+	engineCall(t, "DELETE", "/networks/cm-test-net3", nil)
+	t.Cleanup(func() { engineCall(t, "DELETE", "/networks/cm-test-net3", nil) })
+	heard, err := net.ListenMulticastUDP("udp4", privateNetwork(t), &net.UDPAddr{IP: net.IPv4(224, 0, 2, 60), Port: 4445})
+	must(t, err)
+	defer heard.Close()
+
+	plugins := []obj{}
+	for _, name := range []string{"floodgate.jar", "geyser.jar"} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		must(t, err)
+		h := sha256.Sum256(b)
+		sum := hex.EncodeToString(h[:])
+		a.call(204, "PUT", "/plugin-files/"+sum, b)
+		plugins = append(plugins, obj{"file_name": name, "sha256": sum, "enabled": true})
+	}
+	java, bedrock := a.port+1, a.port+3
+	request := deploy(proxy, obj{"name": "island-proxy", "kind": "proxy", "software": "velocity", "minecraft_version": nil, "image": "localhost/cm-test-proxy", "memory_mb": 768,
+		"cpu_limit": nil, "stop_timeout_seconds": 30, "volume_name": "cm-test-" + proxy, "forwarding_secret": secret, "settings": obj{"motd": "<green>Our island", "lan_visible": true},
+		"network": obj{"bind": "public", "host_port": java, "proxy_network": "cm-test-net3", "bedrock": obj{"port": bedrock, "addresses": []string{"192.168.1.5"}}}})
+	request["plugins"] = plugins
+	a.ok(request)
+	// The job ends only when Bedrock players can join too.
+	res, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/v1/join", bedrock))
+	must(t, err)
+	res.Body.Close()
+	want(t, "Geyser's answer", res.Status, "200")
+	want(t, "Geyser's settings", file(t, proxy, "/server/plugins/Geyser-Velocity/config.yml"), "192.168.1.5", fmt.Sprintf("port: %d", bedrock), "auth-type: floodgate")
+
+	a.ok(deploy(server, with(spec(server, 25600), func(o obj) {
+		o["software"], o["image"], o["memory_mb"], o["forwarding_secret"] = "paper", "localhost/cm-test-paper", 2048, secret
+		o["network"] = obj{"bind": "none", "host_port": nil, "proxy_network": "cm-test-net3"}
+		o["settings"].(obj)["whitelist_enabled"] = false
+	})))
+	a.ok(obj{"action": "configure_proxy", "instance_id": proxy, "revision": 1, "forwarding_secret": secret, "forced_hosts": []obj{},
+		"backends": []obj{{"alias": "island", "address": "cm-" + server, "port": 25565, "default_order": 1}}})
+
+	// A game takes the address of the sender and the port in the message.
+	b := make([]byte, 1000)
+	must(t, heard.SetReadDeadline(time.Now().Add(15*time.Second)))
+	n, from, err := heard.ReadFromUDP(b)
+	must(t, err)
+	want(t, "announcement", string(b[:n]), fmt.Sprintf("[MOTD]Our island[/MOTD][AD]%d[/AD]", java))
+	c, err := net.DialTimeout("tcp", net.JoinHostPort(from.IP.String(), fmt.Sprint(java)), 5*time.Second)
+	must(t, err)
+	c.Close()
+
+	// There is no account to test with, so the proxy stops to ask for one.
+	a.changeProxy(proxy, withoutAccounts)
+	a.joined(server, "Bob", uuidOf("Bob"))
+}
+
+// privateNetwork is an interface like that of a host at home. A machine for
+// tests may only have the one of the engine.
+func privateNetwork(t *testing.T) *net.Interface {
+	list, err := net.Interfaces()
+	must(t, err)
+	for _, i := range list {
+		addresses, err := i.Addrs()
+		must(t, err)
+		for _, a := range addresses {
+			if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsPrivate() && i.Flags&net.FlagMulticast != 0 {
+				return &i
+			}
+		}
+	}
+	t.Skip("this machine is in no private network")
+	return nil
 }

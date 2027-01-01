@@ -520,7 +520,12 @@ export interface paths {
         /** Servers and proxies with current state */
         get: operations["listInstances"];
         put?: never;
-        /** Deploy a new instance, or one that uses a retained volume */
+        /**
+         * Deploy a new instance, or one that uses a retained volume
+         * @description With `new_proxy`, it also makes a proxy on the same host that players of
+         *     both editions can join, and puts the server behind it. `batch` then
+         *     starts the proxy first. If only the server fails, the proxy stays.
+         */
         post: operations["deployInstance"];
         delete?: never;
         options?: never;
@@ -3085,7 +3090,7 @@ export interface components {
             view_distance?: number;
             /** @description Only for a Bedrock server: the IP address that players reach the host at. Without it, the one that the host uses itself */
             player_address?: string;
-            /** @description Only for a Bedrock server: games in the network of the host list the server by themselves. Consoles need that, because they have no field for an address */
+            /** @description Only for a Bedrock server or a proxy: games in the network of the host list it by themselves. Consoles need that for a Bedrock server, because they have no field for an address. A proxy is listed by Java games only */
             lan_visible?: boolean;
             /** @description Any other server.properties entry of a server */
             properties?: {
@@ -3421,6 +3426,29 @@ export interface components {
              * @default false
              */
             beta_apis?: boolean;
+            new_proxy?: components["schemas"]["NewProxy"];
+        };
+        /**
+         * @description A proxy to make on the same host, with this server as the first one
+         *     behind it. Use it instead of `proxy`, with the exposure proxy_only. The
+         *     proxy gets Geyser and Floodgate, at least 768 MB of memory, and the
+         *     welcome message and player limit of the server.
+         */
+        NewProxy: {
+            name: components["schemas"]["InstanceName"];
+            /**
+             * Format: uuid
+             * @description Of a proxy
+             */
+            template_id: string;
+            /** @description For players of the Java edition */
+            host_port: number;
+            bedrock: components["schemas"]["BedrockAccess"];
+            /**
+             * @description Java games in the network of the host list the proxy by themselves
+             * @default false
+             */
+            lan_visible?: boolean;
         };
         ImportDeploy: {
             name: components["schemas"]["InstanceName"];
@@ -4252,6 +4280,8 @@ export interface components {
             sources: components["schemas"]["PluginSourceName"][];
             /** @description Its page there, for whoever has no key */
             curseforge_url: string | null;
+            /** @description Its page on MCPEDL, which only has content for Bedrock and does not let programs search it */
+            mcpedl_url: string | null;
         };
         ProjectCategoryList: {
             items: components["schemas"]["ProjectCategory"][];
@@ -4273,6 +4303,16 @@ export interface components {
              */
             api_key?: string;
         };
+        /** @description What people have to install in their own game before they can join a server with it, or before they see it */
+        PlayerSetup: {
+            /**
+             * @description With `optional` they can join without it, but get more with it. With `unknown`, the source does not say
+             * @enum {string}
+             */
+            needs: "nothing" | "optional" | "required" | "unknown";
+            /** @description Programs that load it into the game, of which they need one, such as Fabric or Iris. Empty if the source names none */
+            loaders: string[];
+        };
         PluginProject: {
             source: components["schemas"]["PluginSourceName"];
             project_id: string;
@@ -4285,6 +4325,7 @@ export interface components {
             downloads: number;
             /** Format: date-time */
             updated_at: string;
+            players: components["schemas"]["PlayerSetup"];
             installed: boolean;
         };
         PluginSearchResult: {
@@ -4294,7 +4335,7 @@ export interface components {
             unavailable: {
                 source: components["schemas"]["PluginSourceName"];
                 /** @enum {string} */
-                reason: "key_missing" | "key_rejected" | "no_answer" | "no_category";
+                reason: "key_missing" | "key_rejected" | "no_answer" | "no_category" | "no_players";
             }[];
         };
         PluginVersion: {
@@ -4572,6 +4613,7 @@ export interface components {
             downloads: number;
             /** Format: date-time */
             updated_at: string;
+            players: components["schemas"]["PlayerSetup"];
         };
         ModpackSearchResult: {
             items: components["schemas"]["Modpack"][];
@@ -4580,7 +4622,7 @@ export interface components {
             unavailable: {
                 source: components["schemas"]["ModpackSource"];
                 /** @enum {string} */
-                reason: "key_missing" | "key_rejected" | "no_answer" | "no_category";
+                reason: "key_missing" | "key_rejected" | "no_answer" | "no_category" | "no_players";
             }[];
         };
         ModpackVersion: {
@@ -4618,6 +4660,7 @@ export interface components {
             downloads: number;
             /** Format: date-time */
             updated_at: string;
+            players: components["schemas"]["PlayerSetup"];
         };
         WorldSearchResult: {
             items: components["schemas"]["WorldProject"][];
@@ -4658,6 +4701,7 @@ export interface components {
             downloads: number;
             /** Format: date-time */
             updated_at: string;
+            players: components["schemas"]["PlayerSetup"];
         };
         AddonVersion: {
             version_id: string;
@@ -7873,6 +7917,8 @@ export interface operations {
                 content?: components["schemas"]["PackKind"];
                 /** @description One from `listProjectCategories` */
                 category?: components["schemas"]["ProjectCategoryId"];
+                /** @description Only what players need not install themselves, or only what they may have to. A source that cannot tell is `unavailable` with `no_players` */
+                players?: "nothing" | "required";
                 /** @description By default `relevance` with `q`, and `downloads` without */
                 sort?: components["schemas"]["PluginSort"];
                 /** @description next_cursor from the previous page */
@@ -7908,6 +7954,8 @@ export interface operations {
                 source?: components["schemas"]["PluginSourceName"];
                 /** @description One from `listProjectCategories` */
                 category?: components["schemas"]["ProjectCategoryId"];
+                /** @description Only what players need not install themselves, or only what they may have to. A source that cannot tell is `unavailable` with `no_players` */
+                players?: "nothing" | "required";
                 /** @description By default `relevance` with `q`, and `downloads` without */
                 sort?: components["schemas"]["PluginSort"];
                 /** @description next_cursor from the previous page */
@@ -8026,6 +8074,8 @@ export interface operations {
                 minecraft_version?: string;
                 /** @description One from `listProjectCategories` */
                 category?: components["schemas"]["ProjectCategoryId"];
+                /** @description Only what players need not install themselves, or only what they may have to. A source that cannot tell is `unavailable` with `no_players` */
+                players?: "nothing" | "required";
                 /** @description By default `relevance` with `q`, and `downloads` without */
                 sort?: components["schemas"]["PluginSort"];
                 /** @description next_cursor from the previous page */

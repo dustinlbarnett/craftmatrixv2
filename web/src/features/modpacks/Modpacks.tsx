@@ -7,6 +7,7 @@ import { compact } from "@/lib/format";
 import { hand } from "@/lib/handed";
 import { isRelease } from "@/lib/version";
 import { CategoryField, onCurseForge, SameOnCurseForge, sourceFor, useCategories, WithoutCategory } from "../plugins/categories";
+import { playersMark } from "../plugins/players";
 import { KeyDialog, sourceNames } from "../plugins/sources";
 import { curseforgePacks, packProblem } from "./choices";
 
@@ -16,7 +17,7 @@ type Search = { q: string; source: Source | ""; version: string; category: strin
 
 /** Shows the most downloaded packs at first. A pack becomes a new server. */
 export function Modpacks() {
-  return <><FromSite /><PackSearch /></>;
+  return <><FromSite /><PackSearch players="required" /></>;
 }
 
 /** Servers that people list on Modrinth, by the modpack that each runs, and the ways to bring in one that is finished. */
@@ -31,19 +32,24 @@ export function ListedServers() {
   );
 }
 
-function PackSearch({ servers = false }: { servers?: boolean }) {
+/** The packs that work without anything in the player's own game. CurseForge does not tell which these are. */
+export function ServerModpacks() {
+  return <PackSearch players="nothing" />;
+}
+
+function PackSearch({ servers = false, players }: { servers?: boolean; players?: "nothing" | "required" }) {
   const kind = servers ? "server" : "modpack";
   const [text, setText] = useState("");
   const [version, setVersion] = useState("");
   const [search, setSearch] = useState<Search>({ q: "", source: "", version: "", category: "", sort: "downloads" });
   const [askKey, setAskKey] = useState(false);
-  const sources: Source[] = servers ? ["modrinth"] : ["modrinth", "curseforge"];
+  const sources: Source[] = servers || players === "nothing" ? ["modrinth"] : ["modrinth", "curseforge"];
   const categories = useCategories(kind, search.source ? [search.source] : sources);
   const category = categories.find((c) => c.id === search.category);
-  const source = sourceFor(search.source, category, sources) as Source | "";
+  const source = sourceFor(search.source || (sources.length === 1 ? sources[0]! : ""), category, sources) as Source | "";
   const results = useInfiniteQuery({
-    queryKey: ["modpacks", "search", kind, { ...search, source, category: category?.id }],
-    queryFn: ({ pageParam }) => call(api.GET("/modpacks", { params: { query: { kind, q: search.q || undefined, source: source || undefined, category: category?.id, minecraft_version: search.version || undefined, sort: search.sort, cursor: pageParam } } })),
+    queryKey: ["modpacks", "search", kind, players, { ...search, source, category: category?.id }],
+    queryFn: ({ pageParam }) => call(api.GET("/modpacks", { params: { query: { kind, players, q: search.q || undefined, source: source || undefined, category: category?.id, minecraft_version: search.version || undefined, sort: search.sort, cursor: pageParam } } })),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     // CurseForge does not allow keeping its search results.
@@ -66,14 +72,14 @@ function PackSearch({ servers = false }: { servers?: boolean }) {
 
   return (
     <>
-      <Section title={servers ? "Servers on Modrinth" : "Search from here"} description={servers ? "Public servers and the modpack that each one runs. You get a new server of your own with the same mods and the settings from the pack. Its world, plugins and own changes are not public, so they are not included." : undefined}>
+      <Section title={servers ? "Servers on Modrinth" : players === "nothing" ? "Modpacks on Modrinth" : "Search from here"} description={servers ? "Public servers and the modpack that each one runs. You get a new server of your own with the same mods and the settings from the pack. Its world, plugins and own changes are not public, so they are not included." : undefined}>
         <Stack>
           <Filters on={search.q !== "" || search.source !== "" || search.version !== "" || category !== undefined}>
             <Form onSubmit={() => send(text.trim(), version.trim())}>
               <FieldRow>
                 <TextField type="search" label={`Search ${kind}s`} value={text} onChange={(v) => { setText(v); if (!v) send("", search.version); }} maxLength={100} />
                 <TextField label="Minecraft version" value={version} onChange={(v) => { setVersion(v); if (!v) send(search.q, ""); }} placeholder="Any" maxLength={20} error={wrongVersion ? "Write it like 1.21.1" : null} />
-                {!servers && <SelectField label="Source" value={search.source} onChange={(source) => setSearch({ ...search, source })} placeholder="All sources" options={sources.map((s) => ({ value: s, label: sourceNames[s] }))} />}
+                {sources.length > 1 && <SelectField label="Source" value={search.source} onChange={(source) => setSearch({ ...search, source })} placeholder="All sources" options={sources.map((s) => ({ value: s, label: sourceNames[s] }))} />}
                 <CategoryField categories={categories} value={category?.id ?? ""} onChange={(category) => setSearch({ ...search, category })} />
                 <SelectField label="Sort by" value={search.sort} onChange={(sort) => setSearch({ ...search, sort })} options={sorts} />
               </FieldRow>
@@ -85,7 +91,7 @@ function PackSearch({ servers = false }: { servers?: boolean }) {
           </Text>
           {quiet && !servers && <SameOnCurseForge category={category} />}
           <WithoutCategory sources={unavailable.filter((u) => u.reason === "no_category").map((u) => u.source)} />
-          {unavailable.filter((u) => u.reason !== "no_category" && !(quiet && u.reason === "key_missing")).map((u) => (
+          {unavailable.filter((u) => u.reason !== "no_category" && u.reason !== "no_players" && !(quiet && u.reason === "key_missing")).map((u) => (
             <Notice key={u.source} tone="warn" title={`${sourceNames[u.source]} is not included`} actions={u.reason.startsWith("key") && <Button small icon="key" onClick={() => setAskKey(true)}>Add key</Button>}>
               {{ key_missing: "It needs an API key first.", key_rejected: "It refused the saved key.", no_answer: "It did not answer. Try again later." }[u.reason as "no_answer"]}
             </Notice>
@@ -98,7 +104,7 @@ function PackSearch({ servers = false }: { servers?: boolean }) {
           {found.length > 0 && (
             <TileGrid label={search.q ? "Search results" : `Available ${kind}s`}>
               {found.map((p) => (
-                <Tile key={p.url} title={p.name} to={p.url} picture={p.picture_url} subtitle={sourceNames[p.source]} text={p.summary}
+                <Tile key={p.url} title={p.name} to={p.url} picture={p.picture_url} subtitle={sourceNames[p.source]} text={p.summary} mark={playersMark(kind, p.players)}
                   facts={[`${compact(p.downloads)} downloads`, <>Updated <Time value={p.updated_at} /></>]}
                   action={<LinkButton small label={`Choose ${p.name}`} to={`/browse/modpacks/${p.source}/${p.project_id}${servers ? "?from=servers" : ""}`}>Choose</LinkButton>} />
               ))}

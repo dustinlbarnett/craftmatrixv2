@@ -20,12 +20,30 @@ export type Plan = {
   eula: boolean;
   upgrade: boolean;
   forwarding: boolean;
+  /** Set if the server gets a proxy of its own, for players of both editions. */
+  both: Both | null;
+};
+
+/** The proxy that comes with a server for Java and Bedrock. */
+export type Both = {
+  templateId: string;
+  /** Null follows the name of the server. */
+  proxyName: string | null;
+  proxyMemory: number;
+  bedrockPort: number | null;
+  /** Where Bedrock players connect to. Null follows the host. */
+  address: string | null;
+  lan: boolean;
+  consoles: boolean;
 };
 
 export const emptyPlan: Plan = {
   templateId: "", name: "", memory: null, cpu: null, settings: {}, exposure: "proxy_only", accessChosen: false, port: 25565,
-  proxyId: "", alias: "", landing: false, proxyRestart: false, eula: false, upgrade: false, forwarding: false,
+  proxyId: "", alias: "", landing: false, proxyRestart: false, eula: false, upgrade: false, forwarding: false, both: null,
 };
+
+/** The oldest version with Velocity's modern forwarding, and so the oldest that runs here. */
+const oldest = "1.13";
 
 const usualPort = (software: Schema["Software"]) => (software === "bedrock" ? 19132 : 25565);
 
@@ -39,13 +57,55 @@ export function withTemplate(plan: Plan, t: Schema["Template"]): Plan {
     exposure: standsAlone(t) ? "direct" : plan.exposure, proxyId: standsAlone(t) ? "" : plan.proxyId,
     // A port that the person typed stays.
     port: plan.port === usualPort(t.software === "bedrock" ? "paper" : "bedrock") ? usualPort(t.software) : plan.port,
-    eula: t.kind === "proxy" ? false : plan.eula,
+    eula: t.kind === "proxy" ? false : plan.eula, both: null,
+  };
+}
+
+/** Stands for a server with its own proxy, among the templates. */
+export const bothId = "both";
+/** What Geyser needs. The API gives a proxy with a smaller template this much. */
+const geyserMemory = 768;
+
+/** The templates that Java and Bedrock is made of, with the best server first, or null if one is missing. */
+export function forBoth(templates: Schema["Template"][]): { servers: Schema["Template"][]; proxy: Schema["Template"] } | null {
+  const proxy = templates.find((t) => t.kind === "proxy");
+  const servers = templates.filter((t) => t.kind === "server" && t.software !== "bedrock" && t.minecraft_version !== null && compareVersions(t.minecraft_version, oldest) >= 0)
+    .sort((a, b) => Number(b.software === "paper") - Number(a.software === "paper") || compareVersions(b.minecraft_version!, a.minecraft_version!));
+  return proxy && servers.length > 0 ? { servers, proxy } : null;
+}
+
+/** Fills a plan with a server and a proxy in front of it. */
+export function withBoth(plan: Plan, server: Schema["Template"], proxy: Schema["Template"]): Plan {
+  return {
+    ...withTemplate(plan, server), exposure: "proxy_only", proxyId: "",
+    both: plan.both ?? { templateId: proxy.id, proxyName: null, proxyMemory: Math.max(geyserMemory, proxy.memory_mb), bedrockPort: usualPort("bedrock"), address: null, lan: true, consoles: false },
+  };
+}
+
+export const proxyNameOf = (plan: Plan): string => plan.both?.proxyName ?? (plan.name && `${plan.name.slice(0, 34)}-proxy`);
+
+/** A host fits if it fits both checks. */
+export function togetherFits(a: Schema["PlacementResultList"], b: Schema["PlacementResultList"]): Schema["PlacementResultList"] {
+  return {
+    items: a.items.map((x) => {
+      const other = b.items.find((y) => y.host_id === x.host_id);
+      const problems = [...new Set([...x.problems, ...(other?.problems ?? [])])];
+      return { ...x, problems, fits: problems.length === 0 };
+    }),
+  };
+}
+
+/** What the request says about the new proxy. */
+export function newProxy(plan: Plan, both: Both, address: string): Schema["NewProxy"] {
+  return {
+    name: proxyNameOf(plan), template_id: both.templateId, host_port: plan.port!, lan_visible: both.lan,
+    bedrock: { address: address.trim(), port: both.bedrockPort!, console_players: both.consoles },
   };
 }
 
 /** Starts with a way in that works: through the only proxy, or directly if there is none. With several, the person has to choose. */
 export function withAccess(plan: Plan, instances: Pick<Schema["Instance"], "id" | "kind">[] | undefined): Plan {
-  if (plan.accessChosen || !instances) return plan;
+  if (plan.accessChosen || plan.both || !instances) return plan;
   const proxies = instances.filter((i) => i.kind === "proxy");
   return { ...plan, exposure: proxies.length > 0 ? "proxy_only" : "direct", proxyId: proxies.length === 1 ? proxies[0]!.id : "" };
 }
@@ -56,9 +116,6 @@ export const nameProblem = (name: string, taken: string[]): string | null =>
 
 /** Stands for the answer that no template is used, and a world decides the version. */
 export const ownId = "own";
-/** The oldest version with Velocity's modern forwarding, and so the oldest that runs here. */
-const oldest = "1.13";
-
 /** What a new server for a world is like without a template, or null if its version cannot run here. */
 export function ownTemplate(world: string | null | undefined): Schema["Template"] | null {
   if (!isRelease(world) || compareVersions(world, oldest) < 0) return null;

@@ -11,6 +11,7 @@ import { consoleLines } from "./logs/lines";
 import { firstVersion, isOn, modsRequest, needsFile, noChoices, packProblem, versionLabel, type Mod } from "./modpacks/choices";
 import { hostOf, isPrivateAddress, largestPack, packName } from "./packs/files";
 import { adding, together } from "./players/lists";
+import { playersMark } from "./plugins/players";
 import { planInstall } from "./plugins/resolve";
 import { differs, freeAlias, leaving, toAssignment, toDraft } from "./proxies/draft";
 import { byProxy, matching } from "./servers/tree";
@@ -325,5 +326,15 @@ describe("customizations of a server", () => {
     const items = [addon("both", "behavior", "resource"), addon("rules", "behavior"), addon("looks", "resource", "resource")];
     expect((["addon", "behavior", "resource"] as const).map((k) => addonRows({ items }, k).map((r) => r.name))).toEqual([["both"], ["rules"], ["looks"]]);
     expect(addonRows({ items }, "addon")[0]!.problem).toBe("Needs 1 more pack");
+  });
+});
+
+describe("what players must install", () => {
+  test("only what someone has to install is a warning", () => {
+    expect(playersMark("mod", { needs: "required", loaders: ["Fabric", "Forge"] })).toEqual({ tone: "warn", text: "Players must install Fabric or Forge and this mod" });
+    expect(playersMark("mod", { needs: "unknown", loaders: [] }).tone).toBe("warn");
+    expect(playersMark("mod", { needs: "optional", loaders: ["Fabric"] }).tone).toBe("info");
+    expect(playersMark("plugin", { needs: "nothing", loaders: [] })).toEqual({ tone: "good", text: "Players install nothing" });
+    expect(playersMark("shader", { needs: "nothing", loaders: [] }).text).toBe("Needs no shader loader");
   });
 });

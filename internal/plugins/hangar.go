@@ -46,7 +46,7 @@ type hangarProject struct {
 
 func (h *hangar) convertProject(p hangarProject) project {
 	return project{strconv.FormatInt(p.ID, 10), p.Name, p.Description,
-		"https://hangar.papermc.io/" + url.PathEscape(p.Namespace.Owner) + "/" + url.PathEscape(p.Namespace.Slug), p.Stats.Downloads, p.Updated, h.picture(p.Avatar)}
+		"https://hangar.papermc.io/" + url.PathEscape(p.Namespace.Owner) + "/" + url.PathEscape(p.Namespace.Slug), p.Stats.Downloads, p.Updated, h.picture(p.Avatar), players{}}
 }
 
 func (h *hangar) search(ctx context.Context, t target, _ string, f query, offset int) ([]project, bool, error) {

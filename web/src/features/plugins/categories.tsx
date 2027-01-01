@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { queries, type Schema } from "@/api";
 import { FormActions, LinkButton, SelectField, Stack, Text, TextLink } from "@/components";
 import { sourceNames } from "./sources";
@@ -17,6 +17,11 @@ const places: Record<Exclude<ContentKind, "server">, string> = {
 };
 /** Where to look on CurseForge itself, which needs no key. */
 export const onCurseForge = (of: Exclude<ContentKind, "server">, category?: Category) => category?.curseforge_url ?? `https://www.curseforge.com/${places[of]}`;
+
+/** Where MCPEDL has each kind. It is for Bedrock only. Its terms do not let programs search it, so this only links to it. */
+const mcpedlPlaces: Partial<Record<ContentKind, string>> = { addon: "addons", bedrock_world: "maps", bedrock_resource_pack: "texture-packs", bedrock_script: "scripts", bedrock_skin: "skins" };
+/** Null for what is not for Bedrock. */
+export const onMcpedl = (of: ContentKind, category?: Category) => (mcpedlPlaces[of] ? (category?.mcpedl_url ?? `https://mcpedl.com/${mcpedlPlaces[of]}/`) : null);
 
 /** The categories that some of these sites have. */
 export function useCategories(of: ContentKind, sources: Source[]): Category[] {
@@ -50,16 +55,18 @@ export function SameOnCurseForge({ category }: { category?: Category }) {
   return <Text size="small"><TextLink to={category.curseforge_url}>{`Open ${category.name} on CurseForge`}</TextLink></Text>;
 }
 
-/** Leads to CurseForge, straight to a category if one is chosen. */
-export function CurseForgeLink({ of, children }: { of: "world" | "addon"; children?: ReactNode }) {
+/** Leads to the sites themselves, straight to a category if one is chosen. */
+export function SiteLinks({ of }: { of: "world" | "addon" }) {
   const categories = useCategories(of, ["curseforge"]);
   const [chosen, setChosen] = useState("");
+  const category = categories.find((c) => c.id === chosen);
+  const mcpedl = onMcpedl(of, category);
   return (
     <Stack>
-      <CategoryField label="Category on CurseForge" categories={categories} value={chosen} onChange={setChosen} />
+      <CategoryField label={mcpedl ? "Category on CurseForge and MCPEDL" : "Category on CurseForge"} categories={categories} value={chosen} onChange={setChosen} />
       <FormActions>
-        {children}
-        <LinkButton to={onCurseForge(of, categories.find((c) => c.id === chosen))} kind="primary">Browse CurseForge</LinkButton>
+        {mcpedl && <LinkButton to={mcpedl}>Browse MCPEDL</LinkButton>}
+        <LinkButton to={onCurseForge(of, category)} kind="primary">Browse CurseForge</LinkButton>
       </FormActions>
     </Stack>
   );

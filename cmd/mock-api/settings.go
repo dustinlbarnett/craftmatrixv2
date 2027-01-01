@@ -38,7 +38,7 @@ func checkSettings(s obj, kind any, old obj) {
 	locked := func(name string) { stop(409, "locked_setting", name+" cannot be changed here") }
 	if kind == "proxy" {
 		for name := range s {
-			if name != "motd" && name != "max_players" {
+			if name != "motd" && name != "max_players" && name != "lan_visible" {
 				locked(name)
 			}
 		}

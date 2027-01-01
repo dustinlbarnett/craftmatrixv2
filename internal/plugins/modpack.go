@@ -38,14 +38,15 @@ func (s *Service) searchModpacks(q *httpapi.Request) (any, error) {
 		}
 		return ""
 	}
-	only, version, what := text("source"), text("minecraft_version"), query{Text: text("q"), Sort: text("sort")}
+	only, version, what := text("source"), text("minecraft_version"), query{Text: text("q"), Sort: text("sort"), Players: text("players")}
 	if what.Text == "" && what.Sort != byUpdated {
 		what.Sort = byDownloads // nothing to be relevant to
 	}
 	what.Sort = cmp.Or(what.Sort, byRelevance)
 
 	servers := text("kind") == "server"
-	if err := what.setCategory(cmp.Or(text("kind"), "modpack"), q.Query("category")); err != nil {
+	kind := cmp.Or(text("kind"), "modpack")
+	if err := what.setCategory(kind, q.Query("category")); err != nil {
 		return nil, err
 	}
 	sources := []string{"modrinth", "curseforge"}
@@ -87,13 +88,15 @@ func (s *Service) searchModpacks(q *httpapi.Request) (any, error) {
 	for _, h := range list {
 		if h.ID != "" {
 			items = append(items, obj{"source": h.source, "project_id": h.ID, "name": h.Name, "summary": h.Summary, "url": h.URL,
-				"downloads": h.Downloads, "updated_at": h.Updated.UTC(), "picture_url": null(h.Picture)})
+				"downloads": h.Downloads, "updated_at": h.Updated.UTC(), "picture_url": null(h.Picture), "players": h.players(kind)})
 		}
 	}
 	for _, name := range sourceNames {
 		a := answers[name]
 		switch {
 		case a == nil:
+		case errors.Is(a.err, errNoPlayers):
+			unavailable = append(unavailable, obj{"source": name, "reason": "no_players"})
 		case errors.Is(a.err, errNoCategory):
 			unavailable = append(unavailable, obj{"source": name, "reason": "no_category"})
 		case a.err != nil:
