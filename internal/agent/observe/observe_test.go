@@ -310,7 +310,8 @@ func TestSamples(t *testing.T) {
 	e := newFake(t, false)
 	old := &fakeContainer{id: "c1", instance: server, state: "running", cpu: 5e12, memory: 101 << 20}
 	e.change(func() { e.containers["c1"] = old })
-	o := Options{Socket: e.socket, StateDir: t.TempDir(), VolumeSizeMB: func(string) (int64, bool) { return 77, true }}
+	o := Options{Socket: e.socket, StateDir: t.TempDir(), VolumeSizeMB: func(string) (int64, bool) { return 77, true },
+		TPS: func(id string) (float64, bool) { return 19.5, id == server }}
 	s, err := newSampler(o, newEngine(e.socket))
 	if err != nil {
 		t.Fatal(err)
@@ -339,10 +340,10 @@ func TestSamples(t *testing.T) {
 	if len(got) != 3 || h.Memory <= 0 || h.Disk == nil || *h.Disk <= 0 || h.CPU < 0 {
 		t.Fatalf("got %v", got)
 	}
-	if x := by[server]; x.CPU < 0.3 || x.CPU > 0.51 || x.Memory != 100 || *x.Disk != 77 {
+	if x := by[server]; x.CPU < 0.3 || x.CPU > 0.51 || x.Memory != 100 || *x.Disk != 77 || x.TPS == nil || *x.TPS != 19.5 {
 		t.Errorf("got %+v", x)
 	}
-	if x := by[other]; x.CPU < 0.05 || x.CPU > 0.11 {
+	if x := by[other]; x.CPU < 0.05 || x.CPU > 0.11 || x.TPS != nil {
 		t.Errorf("a new container counts from its start: %+v", x)
 	}
 	e.change(func() { old.cpu = 0 }) // rootless Podman without cgroups v2

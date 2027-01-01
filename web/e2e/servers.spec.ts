@@ -272,6 +272,10 @@ test("charts performance over time", async ({ ui, page }) => {
   await expect(ui.button("30 days")).toHaveAttribute("aria-pressed", "true");
   await ui.button("Show Memory as a table").click();
   await expect(page.getByRole("region", { name: "Memory table" })).toContainText("GB");
+  await ui.button("Show Game speed (TPS) as a table").click();
+  await expect(page.getByRole("region", { name: "Game speed (TPS) table" })).toContainText("Lowest");
+  await expect(page.getByRole("figure", { name: "Game speed (TPS)" })).toContainText("full speed 20");
   await ui.open(`/hosts/${ids.hostA}/performance`);
   await expect(page.getByRole("img", { name: /^Disk over time/ })).toBeVisible();
+  await expect(page.getByRole("figure", { name: "Game speed (TPS)" })).toHaveCount(0);
 });
