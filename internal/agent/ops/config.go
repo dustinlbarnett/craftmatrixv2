@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -158,7 +159,7 @@ func proxyConfig(s Spec, c *ProxyConfig, files map[string]string) ([]edit, error
 	doc["forwarding-secret-file"] = secretFile
 	delete(doc, "forwarding-secret") // the old place, before config version 2
 	if s.Settings.MOTD != nil {
-		doc["motd"] = *s.Settings.MOTD
+		doc["motd"] = miniMessage(*s.Settings.MOTD)
 	}
 	if s.Settings.MaxPlayers != nil {
 		doc["show-max-players"] = *s.Settings.MaxPlayers
@@ -231,6 +232,35 @@ func geyserConfig(text string, b BedrockAccess) (string, error) {
 		}
 	}
 	return text, nil
+}
+
+var (
+	// legacyCode is a color code as servers take it, and hexCode one for any color.
+	legacyCode = regexp.MustCompile(`§.?`)
+	hexCode    = regexp.MustCompile(`(?i)§x((?:§[0-9a-f]){6})`)
+	miniTags   = map[string]string{
+		"0": "black", "1": "dark_blue", "2": "dark_green", "3": "dark_aqua", "4": "dark_red", "5": "dark_purple", "6": "gold", "7": "gray",
+		"8": "dark_gray", "9": "blue", "a": "green", "b": "aqua", "c": "red", "d": "light_purple", "e": "yellow", "f": "white",
+	}
+	miniStyles = map[string]string{"k": "obfuscated", "l": "bold", "m": "strikethrough", "n": "underlined", "o": "italic", "r": "reset"}
+)
+
+// miniMessage turns color codes into the tags of Velocity, which does not start
+// with the codes. A color also ends the styles before it, as it does in a server.
+func miniMessage(text string) string {
+	text = hexCode.ReplaceAllStringFunc(text, func(code string) string {
+		return "<reset><#" + strings.ReplaceAll(code, "§", "")[1:] + ">"
+	})
+	return legacyCode.ReplaceAllStringFunc(text, func(code string) string {
+		code = strings.ToLower(strings.TrimPrefix(code, "§"))
+		if color := miniTags[code]; color != "" {
+			return "<reset><" + color + ">"
+		}
+		if style := miniStyles[code]; style != "" {
+			return "<" + style + ">"
+		}
+		return ""
+	})
 }
 
 // checkProxyConfig refuses a list that Velocity could not load.

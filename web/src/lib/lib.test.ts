@@ -82,6 +82,9 @@ describe("settings", () => {
     expect(whyLocked("online-mode", true)).toMatch(/platform/);
     expect(whyLocked("rcon.password", true)).toMatch(/platform/);
     expect(whyLocked("difficulty", true)).toMatch(/own field/);
+    expect(whyLocked("enforce-whitelist", true)).toMatch(/own field/);
+    expect(whyLocked("Online-Mode", true)).toMatch(/platform/);
+    expect(whyLocked("_foo", true)).toMatch(/letters/);
     expect(whyLocked("level-type", true)).toMatch(/new worlds/);
     expect(whyLocked("level-type", false)).toBeNull();
     expect(whyLocked("spawn-protection", true)).toBeNull();

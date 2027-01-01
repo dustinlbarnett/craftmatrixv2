@@ -544,3 +544,25 @@ func TestRestoreModpack(t *testing.T) {
 	check(t, "without the pack", loader(packed), "none")
 	check(t, "jobs", restore("plain", packed, "packed"), "restore_backup")
 }
+
+func TestDamagedPackFile(t *testing.T) {
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	w, err := z.CreateHeader(&zip.FileHeader{Name: "overrides/config/a.toml", Method: zip.Store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(w, "hello = 1")
+	z.Close()
+	for text, fine := range map[string]bool{"hello": true, "jello": false} {
+		raw := bytes.Replace(b.Bytes(), []byte("hello"), []byte(text), 1)
+		r, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &pack{inside: map[string]string{"config/a.toml": "overrides/config/a.toml"}}
+		if err := p.writeBundle(io.Discard, r, nil); (err == nil) != fine {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+}

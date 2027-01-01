@@ -168,7 +168,7 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 
 ### Replacing a world
 
-- **Which folders.** The agent reads `level-name` from the server's `server.properties` and replaces the folder of that name. On Paper these are also the two next to it that end in `_nether` and `_the_end`. The new world gets that name, so no setting changes. A server whose world is not at the top of its files is refused with `command_failed`.
+- **Which folders.** The agent reads `level-name` from the server's `server.properties` and replaces the folder of that name. On Paper these are also the two next to it that end in `_nether` and `_the_end`. The new world gets that name, so no setting changes. A server whose world is not at the top of its files is refused with `command_failed`. On Bedrock, the folder is always `worlds/world`, and its add-ons go with it. The edition of the world must match the server, otherwise it is refused with `archive_invalid`.
 - **How.** The world is unpacked beside the files in use while the server still runs, by the same rules as an import, so a damaged archive changes nothing (`archive_invalid`). Then the server stops, and the folders change places by renaming. The old ones are deleted only after the health check.
 - **What stays.** Everything outside these folders. Plugins and files that wait for a start are applied, as at any other start.
 - **The upload** is deleted on success, and stays for another try after a failure.
@@ -198,7 +198,8 @@ Bedrock servers run Mojang's own program. The host downloads it from Mojang when
 - **Commands.** There is no RCON. The agent writes to the server's console with the image's `send-command`, and reads the answer in the log. It uses `list`, `say`, `stop`, `save hold`, `save query`, `save resume`, `allowlist reload` and `permission reload`.
 - **Players.** The agent edits `allowlist.json` and `permissions.json`. The second one needs the number that Microsoft gave a player, so a player can only become an operator after joining once. There are no bans.
 - **Backups.** `save hold` and `save query` list the files of the world with the length that is complete, and only that much is copied. `save resume` always follows.
-- **Not there:** plugins, proxies, imports and replacing the world. The agent refuses them with `invalid_request`.
+- **Worlds.** `import` and `replace_world` take a world of the Bedrock game, from a `.mcworld` file or any other archive. A whole Bedrock server is not taken over.
+- **Not there:** plugins and proxies. The agent refuses them with `invalid_request`.
 
 **Add-ons** are plain requests, like files. `uploadAddon` takes a `.mcaddon`, `.mcpack` or `.zip` file and puts its packs into the world. A pack with an id that the world has already replaces the old one. The running server keeps its files: a change writes new folders and the lists of the world, and the next start deletes what is no longer used. `turnOnBetaApis` changes `level.dat` at the next start, and nothing can turn it off again. A new server can start with add-ons: `storeAddonFile` brings each file first, and `deploy` unpacks them into the new volume. The game makes `level.dat` only at its first start, so with `beta_apis` the deploy ends with one more restart.
 

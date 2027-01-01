@@ -540,7 +540,8 @@ func (p *pack) writeBundle(w io.Writer, z *zip.Reader, extra map[string]string) 
 		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o644, Size: size}); err != nil {
 			return err
 		}
-		_, err := io.CopyN(tw, from, size)
+		// To the end, because a zip file only compares its checksum there.
+		_, err := io.Copy(tw, from)
 		return err
 	}
 	byName := map[string]*zip.File{}

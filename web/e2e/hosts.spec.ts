@@ -15,6 +15,14 @@ test("adds a host and waits until it is connected", async ({ ui, page }) => {
   await ui.link("Open host").click();
   await expect(ui.heading("host-c")).toBeVisible();
   await expect(ui.text("WireGuard").first()).toBeVisible();
+
+  // Without one of its own, the endpoint follows the address.
+  await ui.menu("More actions for host-c", "Edit");
+  await ui.field("Address").first().fill("203.0.113.50");
+  const sent = page.waitForRequest((r) => r.method() === "PATCH");
+  await ui.button("Save").click();
+  expect((await sent).postDataJSON()).toMatchObject({ agent_address: "203.0.113.50", wireguard_endpoint: null }); // it follows the address
+  await expect(ui.text("203.0.113.50:9443")).toBeVisible();
 });
 
 test("adds a host on an existing private network", async ({ ui }) => {
@@ -99,7 +107,8 @@ test("removes only an empty host", async ({ ui }) => {
   await ui.enter(`/hosts/${ids.hostB}`);
   await ui.menu("More actions for host-b", "Remove host");
   await expect(ui.text("This host still has servers.")).toBeVisible();
-  await expect(ui.button("Remove host")).toBeDisabled();
+  await ui.button("Remove host").click();
+  await expect(ui.text("Remove its servers first.")).toBeVisible();
   await ui.button("Cancel").click();
 
   await ui.link("survival").click();

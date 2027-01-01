@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, messageOf, putFile, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
-import { Button, ConfirmDialog, DataTable, EmptyState, EntryList, Form, FormActions, IconButton, Notice, Section, Stack, Status, SwitchField, Tag, Text, TextLink } from "@/components";
+import { Button, ConfirmDialog, DataTable, EmptyState, EntryList, Form, FormActions, IconButton, Notice, Section, Stack, Status, SwitchField, Tag, Text, TextLink, useMissing } from "@/components";
 import { bytes, count } from "@/lib/format";
 import { FindPlugins, PickVersion, type Project } from "../plugins/FindPlugins";
 import { sourceNames } from "../plugins/sources";
@@ -45,16 +45,18 @@ export function DataPacks() {
 export function AddDataPack({ project, onClose }: { project: Project; onClose: () => void }) {
   const server = useServer();
   const { install } = useDataPacks();
+  const { guard, notice } = useMissing(server.active_job_id !== null ? `Wait until the current change of ${server.name} is done.` : null);
   return (
     <PickVersion project={project} content="data_pack" onClose={onClose}>
       {(version) => {
         const needs = version.dependencies.filter((d) => d.required && !d.installed);
         return (
-          <Form onSubmit={() => install.mutate({ source: project.source as Schema["PackVersion"]["source"], project_id: project.project_id, version_id: version.version_id }, { onSuccess: onClose })}>
+          <Form onSubmit={guard(() => install.mutate({ source: project.source as Schema["PackVersion"]["source"], project_id: project.project_id, version_id: version.version_id }, { onSuccess: onClose }))}>
             {needs.length > 0 && <Notice tone="warn" title="It needs these too, so add them as well"><EntryList label="Also needed" entries={needs.map((d) => ({ key: d.name, title: d.name }))} /></Notice>}
             <Text tone="muted" size="small">A data pack can change the world for good. Back up the world first if it matters to you.</Text>
             {install.error && <Notice tone="bad">{messageOf(install.error)}</Notice>}
-            <FormActions><Button submit kind="primary" disabled={server.active_job_id !== null} busy={install.isPending}>{project.update ? "Update" : "Add"}</Button></FormActions>
+            {notice}
+            <FormActions><Button submit kind="primary" busy={install.isPending}>{project.update ? "Update" : "Add"}</Button></FormActions>
           </Form>
         );
       }}

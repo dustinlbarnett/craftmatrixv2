@@ -82,7 +82,7 @@ export const screens: Screen[] = [
     ),
   },
   { path: "/deploy", role: "admin", element: later(() => import("@/features/deploy/DeployPage"), "DeployPage") },
-  { path: "/browse", role: "admin", element: <Navigate to="/browse/plugins" replace /> },
+  { path: "/browse", role: "admin", element: later(() => import("@/features/browse/BrowsePage"), "BrowseStart") },
   { path: "/browse/:section", role: "admin", element: later(() => import("@/features/browse/BrowsePage"), "BrowsePage") },
   { path: "/browse/modpacks/upload", role: "admin", element: later(() => import("@/features/modpacks/ServerPackPage"), "ServerPackPage") },
   { path: "/browse/modpacks/:source/:id", role: "admin", element: later(() => import("@/features/modpacks/ModpackPage"), "ModpackPage") },

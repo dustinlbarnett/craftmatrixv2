@@ -26,6 +26,18 @@ function say(value: unknown): string {
   return String(value);
 }
 
+const settingNames = Object.keys(names) as (keyof typeof names)[];
+
+/** What a person has set for a new server, in words. */
+export function inWords(settings: Settings): { label: string; value: string }[] {
+  const set = tidy(settings);
+  return [
+    ...settingNames.filter((key) => set[key] !== undefined).map((key) => ({ label: names[key], value: capital(say(set[key])) })),
+    ...Object.entries(set.properties ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([label, value]) => ({ label, value: value || "Empty" })),
+  ];
+}
+const capital = (text: string) => text.slice(0, 1).toUpperCase() + text.slice(1);
+
 /** Every setting that differs, in words. */
 export function changesBetween(before: Config, after: Config): Change[] {
   const out: Change[] = [];
@@ -35,19 +47,21 @@ export function changesBetween(before: Config, after: Config): Change[] {
   add("Memory", before.memory_mb, after.memory_mb, (v) => megabytes(v as number));
   add("CPU limit", before.cpu_limit, after.cpu_limit, (v) => (v == null ? "no limit" : `${String(v)} cores`));
   add("Time to stop", before.stop_timeout_seconds, after.stop_timeout_seconds, (v) => `${String(v)} seconds`);
-  for (const key of Object.keys(names) as (keyof typeof names)[]) add(names[key], before.settings[key], after.settings[key]);
+  for (const key of settingNames) add(names[key], before.settings[key], after.settings[key]);
   const [a, b] = [before.settings.properties ?? {}, after.settings.properties ?? {}];
   for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) add(key, a[key], b[key]);
   return out;
 }
 
-const own = ["motd", "max-players", "difficulty", "gamemode", "pvp", "hardcore", "white-list", "view-distance"];
+const own = ["motd", "max-players", "difficulty", "gamemode", "pvp", "hardcore", "white-list", "enforce-whitelist", "view-distance"];
 const locked = ["online-mode", "server-ip", "server-port", "enable-status", "level-name", "enable-rcon", "enable-query"];
 const lockedStarts = ["rcon.", "query.", "management-server-"];
 const newWorldOnly = ["level-seed", "level-type", "generator-settings"];
 
 /** Why an entry cannot be set by hand, or null if it can. The API has the last word. */
-export function whyLocked(name: string, deployed: boolean): string | null {
+export function whyLocked(entry: string, deployed: boolean): string | null {
+  if (!/^[a-z0-9][a-z0-9._-]{0,99}$/i.test(entry)) return "Use only letters, digits, dots, dashes and underscores.";
+  const name = entry.toLowerCase();
   if (own.includes(name)) return "This has its own field above.";
   if (locked.includes(name) || lockedStarts.some((s) => name.startsWith(s))) return "The platform sets this itself.";
   if (name === "level-seed") return deployed ? "The seed cannot change after deployment." : "Use the world seed field above.";

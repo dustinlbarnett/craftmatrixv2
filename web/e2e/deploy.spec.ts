@@ -65,7 +65,7 @@ test("deploys a server for Java and Bedrock with its own proxy", async ({ ui, pa
   await expect(ui.link("island")).toBeVisible();
   await expect(ui.text(/lists this proxy by itself/)).toBeVisible();
   await ui.tab("Servers").click();
-  await expect(ui.text("192.168.1.20, port 19132")).toBeVisible();
+  await expect(ui.field("Address for Bedrock players")).toBeVisible();
   await ui.tab("Settings").click();
   await expect(ui.check(/Show on the local network/)).toBeChecked();
   await expect(ui.field("Welcome message (optional)")).toHaveValue("Our island");

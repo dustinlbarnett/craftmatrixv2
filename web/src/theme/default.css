@@ -67,6 +67,7 @@
   --font-heading: "Schibsted Grotesk Variable", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
   --text-small: 0.8125rem;
+  --text-touch: 1rem;
   --text-body: 0.9375rem;
   --text-large: 1.0625rem;
   --text-title: 1.75rem;

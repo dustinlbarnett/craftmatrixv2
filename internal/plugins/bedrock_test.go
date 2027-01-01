@@ -208,6 +208,7 @@ func TestDeployWithNewProxy(t *testing.T) {
 		{"name_taken", obj{"new_proxy": proxy(obj{"name": "both"})}},
 		{"name_taken", obj{"new_proxy": proxy(obj{"name": "lobby"})}},
 		{"name_taken", obj{"name": "lobby"}},
+		{"name_taken", obj{"name": "try"}},
 		{"wrong_state", obj{"new_proxy": proxy(obj{"template_id": f.templates["paper"]})}},
 		{"unsupported_software", obj{"template_id": f.templates["bedrock"]}},
 		{"port_unavailable", obj{"new_proxy": proxy(obj{"host_port": 25580})}},

@@ -87,14 +87,14 @@ function RemoveStorage({ storage: s, onClose }: { storage: Storage; onClose: () 
     quiet: true, changes: [["backup-storage"], ["backups"]], done: `${s.name} was removed`, onSuccess: onClose,
   });
   return (
-    <ConfirmDialog title={`Remove ${s.name}?`} danger action="Remove storage" busy={remove.isPending} disabled={s.copies > 0 && !abandon} error={messageOf(remove.error)} onConfirm={() => remove.mutate()} onClose={onClose}
+    <ConfirmDialog title={`Remove ${s.name}?`} danger action="Remove storage" busy={remove.isPending} error={messageOf(remove.error)} onConfirm={() => remove.mutate()} onClose={onClose}
       description="The platform forgets the bucket and its key. Nothing in the bucket is deleted.">
       {s.copies > 0 && (
         <>
           <Notice tone="warn" title={`${count(s.copies, "backup has", "backups have")} a copy there`}>
             {only > 0 ? `${count(only, "backup is", "backups are")} nowhere else, and will leave the list here. ` : ""}You can still download the files from the bucket yourself.
           </Notice>
-          <CheckboxField label="Leave these copies in the bucket" checked={abandon} onChange={setAbandon} />
+          <CheckboxField label="Leave these copies in the bucket" checked={abandon} onChange={setAbandon} required />
         </>
       )}
     </ConfirmDialog>
