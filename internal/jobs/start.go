@@ -29,7 +29,7 @@ func BySystem() Requester { return Requester{Name: "system"} }
 type NewJob struct {
 	Type       string
 	HostID     string
-	InstanceID string // empty only for delete_volume and upload_backup
+	InstanceID string // empty only for delete_volume, upload_backup, and a remove of what a move left
 	VolumeID   string
 	// Params is stored with the job for Action.Request and Action.Done. It
 	// must not hold secrets.

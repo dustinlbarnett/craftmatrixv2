@@ -65,8 +65,8 @@ type mock struct {
 	volumes    map[string]bool
 	ops        map[string]*operation
 	uploads    map[string]*upload
-	logged     map[string]bool   // instances that ever ran, also removed ones
-	backups    map[string]obj    // what a restore brings back
+	logged     map[string]bool // instances that ever ran, also removed ones
+	backups    map[string]obj  // what a restore brings back
 	received   map[string]*received
 	files      map[string]bool   // SHA-256 of stored plugin files
 	addonFiles map[string][]byte // by SHA-256
@@ -451,7 +451,9 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 		code = "upload_failed"
 	case action == "restore_backup" && in["download"] == nil && m.backup(in["backup_id"].(string)) == nil:
 		code = "backup_missing"
-	case action == "sync_plugins" && !m.have(in["plugins"]):
+	case action == "sync_plugins" && !m.have(slices.DeleteFunc(slices.Clone(in["plugins"].([]any)), func(p any) bool {
+		return slices.ContainsFunc(inst.Plugins, func(q any) bool { return q.(obj)["sha256"] == p.(obj)["sha256"] }) // it is there
+	})):
 		code = "plugin_file_missing"
 	case action == "replace_world":
 		if u := m.uploads[in["upload_id"].(string)]; u == nil || u.view["state"] != "ready" {

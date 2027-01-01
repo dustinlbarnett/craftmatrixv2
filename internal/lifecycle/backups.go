@@ -85,10 +85,10 @@ const selectBackups = `SELECT b.id, b.host_id, b.instance_id, b.volume_id, b.nam
 // inUse is true for a backup that an open job still needs, or that a version
 // change may have to go back to.
 const inUse = `EXISTS (SELECT FROM jobs j LEFT JOIN job_batches x ON x.id = j.batch_id AND x.kind = 'change_version' AND x.state = 'running'
-	WHERE (j.finished_at IS NULL OR x.id IS NOT NULL) AND j.type IN ('backup', 'restore_backup', 'upload_backup') AND j.params ->> 'backup_id' = b.id::text)`
+	WHERE (j.finished_at IS NULL OR x.id IS NOT NULL) AND j.type IN ('backup', 'restore_backup', 'upload_backup', 'deploy') AND j.params ->> 'backup_id' = b.id::text)`
 
 func (s *Service) listBackups(q *httpapi.Request) (any, error) {
-	return items(collect[backup](q.Context(), s.Pool, selectBackups+` ORDER BY b.created_at DESC, b.id`))
+	return items(collect[backup](q.Context(), s.Pool, selectBackups+` WHERE NOT b.transfer ORDER BY b.created_at DESC, b.id`))
 }
 
 // copyTo says where else a new backup goes. The zero value is nowhere.
@@ -355,8 +355,13 @@ func (s *Service) restoreBackup(q *httpapi.Request) (any, error) {
 		if in.ConfirmName != i.Name {
 			return httpapi.Conflict("confirmation_mismatch", "The name does not match")
 		}
-		if (i.HostID != b.HostID || !b.OnHost) && (b.Copy == nil || b.Copy.State != "ready") {
-			return httpapi.Conflict("wrong_state", "The backup is on another host than "+i.Name+", and has no copy in a storage")
+		if !b.stored() && !b.OnHost {
+			return httpapi.Conflict("wrong_state", "The host no longer has this backup")
+		}
+		if !b.stored() && b.HostID != i.HostID {
+			if err := s.canCarry(ctx, tx, b.HostID, i.HostID); err != nil {
+				return err
+			}
 		}
 		if i.Software != b.Software {
 			return httpapi.Conflict("unsupported_software", "The backup is of a "+b.Software+" server, and "+i.Name+" runs "+i.Software)
@@ -473,7 +478,7 @@ func (s *Service) requestRestore(ctx context.Context, q db.Querier, j jobs.Job, 
 	if err != nil {
 		return nil, err
 	}
-	if b.HostID != j.HostID || !b.OnHost {
+	if (b.HostID != j.HostID || !b.OnHost) && b.stored() { // or else prepareRestore has sent it
 		if body["download"], err = s.download(ctx, q, b.ID); err != nil {
 			return nil, err
 		}

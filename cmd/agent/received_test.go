@@ -145,6 +145,14 @@ func TestBackupFromAnotherHost(t *testing.T) {
 		t.Error("the backup of the first host:", got)
 	}
 
+	// A plugin that only came with the backup can be changed too.
+	to.ok(with(obj{"action": "sync_plugins", "instance_id": moved, "revision": 5, "restart": true, "warning_seconds": 0}, func(o obj) {
+		o["plugins"] = []obj{{"file_name": "Good.jar", "sha256": oneSum, "enabled": false}}
+	}))
+	if got := file(t, moved, "/data/plugins/Good.jar.disabled"); got != "one" {
+		t.Error("plugin turned off:", got)
+	}
+
 	// A server that was stopped stays so.
 	at(0)
 	to.patch(b, 0, whole, 0)

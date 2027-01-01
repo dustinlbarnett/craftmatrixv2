@@ -158,6 +158,9 @@ func (r *Runner) cancelBatch(q *httpapi.Request) (any, error) {
 				// Half of the servers would be left with the wrong proxy.
 				return httpapi.Conflict("wrong_state", "A change to a proxy's servers cannot be stopped halfway")
 			}
+			if b.Kind == MoveServer {
+				return httpapi.Conflict("wrong_state", "A move to another host cannot be stopped halfway")
+			}
 			if b.Kind == ChangeVersion {
 				return httpapi.Conflict("wrong_state", "A change of the version cannot be stopped halfway")
 			}

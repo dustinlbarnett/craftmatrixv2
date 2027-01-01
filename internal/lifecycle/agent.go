@@ -41,7 +41,12 @@ type params struct {
 	Changes []playerChange `json:"changes,omitempty"`
 	Shared  bool           `json:"shared,omitempty"`
 
-	BackupID string `json:"backup_id,omitempty"` // backup, restore_backup and upload_backup
+	// backup, restore_backup and upload_backup. Also deploy, for a server that
+	// gets its files from a backup: a copy, or with Move one that moves here.
+	BackupID string  `json:"backup_id,omitempty"`
+	Move     *moveTo `json:"move,omitempty"`
+	// remove takes away the container of this instance, which runs elsewhere now.
+	Leftover string `json:"leftover,omitempty"`
 
 	// A change_version batch
 	Version      string `json:"version,omitempty"` // configure_instance
@@ -83,8 +88,11 @@ func (s *Service) registerJobs() {
 		"replace_world":      requestWorld,
 	} {
 		var prepare func(context.Context, jobs.Job, func(string)) error
-		if name == "deploy" {
+		switch name {
+		case "deploy":
 			prepare = s.prepareDeploy
+		case "restore_backup":
+			prepare = s.prepareRestore
 		}
 		s.Runner.Register(name, jobs.Action{
 			Prepare: prepare,
@@ -103,6 +111,9 @@ func (s *Service) registerJobs() {
 
 func requestSimple(_ context.Context, _ db.Querier, j jobs.Job, p params) (any, error) {
 	body := obj{"action": j.Type, "instance_id": j.InstanceID}
+	if p.Leftover != "" {
+		body["instance_id"] = p.Leftover
+	}
 	if j.Type != "kill" {
 		body["warning_seconds"] = p.WarningSeconds
 		if p.Message != nil {
@@ -182,6 +193,9 @@ func (s *Service) prepareDeploy(ctx context.Context, j jobs.Job, note func(strin
 	if err != nil {
 		return err
 	}
+	if p.BackupID != "" {
+		return s.bringBackup(ctx, p.BackupID, j.HostID, note)
+	}
 	if len(p.Addons) > 0 {
 		return s.Addons.SendAddons(ctx, j.HostID, p.Addons)
 	}
@@ -196,11 +210,14 @@ func (s *Service) requestCreate(ctx context.Context, q db.Querier, j jobs.Job, p
 	if p.Join != nil {
 		proxy = &p.Join.ProxyID
 	}
-	spec, err := s.spec(ctx, q, *j.InstanceID, 0, proxy)
+	spec, err := s.specAt(ctx, q, *j.InstanceID, 0, proxy, p.Move)
 	if err != nil {
 		return nil, err
 	}
 	body := obj{"action": j.Type, "instance_id": j.InstanceID, "spec": spec, "eula_accepted": true}
+	if p.BackupID != "" {
+		return s.fromBackup(ctx, q, body, *j.VolumeID, p)
+	}
 	if p.Join != nil && needsMod(spec.Software) && s.Mods == nil {
 		return nil, errNoMod(spec.Software)
 	}
@@ -276,6 +293,11 @@ func proxyNetwork(proxyID string) string { return "cm-net-" + proxyID }
 // revision 0 means the settings in use. proxyID is only given for a server
 // that is not yet listed behind that proxy.
 func (s *Service) spec(ctx context.Context, q db.Querier, id string, revision int, proxyID *string) (*instanceSpec, error) {
+	return s.specAt(ctx, q, id, revision, proxyID, nil)
+}
+
+// specAt is spec for a server that is about to run on another host, if to is set.
+func (s *Service) specAt(ctx context.Context, q db.Querier, id string, revision int, proxyID *string, to *moveTo) (*instanceSpec, error) {
 	var x instanceSpec
 	var hostID string
 	var proxy, proxyHost *string
@@ -291,6 +313,9 @@ func (s *Service) spec(ctx context.Context, q db.Querier, id string, revision in
 			&x.Network.Bind, &x.Network.HostPort, &hostID, &proxy, &proxyHost, &x.LoaderVersion)
 	if err != nil {
 		return nil, err
+	}
+	if to != nil {
+		hostID, x.VolumeName, x.Network.Bind, x.Network.HostPort = to.HostID, to.Volume, to.Bind, to.HostPort
 	}
 	if !x.Settings.lanVisible() {
 		x.Settings.LANVisible = nil // older agents do not know it
@@ -435,8 +460,13 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 	switch j.Type {
 	case "deploy", "import":
 		exec(comparePlayers, j.InstanceID) // a reused volume has been elsewhere
-		if err == nil {
+		if err == nil && p.Move != nil {
+			err = s.doneMove(ctx, tx, j, p, o)
+		} else if err == nil {
 			err = s.doneCreate(ctx, tx, j, p, o)
+		}
+		if p.BackupID != "" {
+			exec(`UPDATE backups SET state = 'deleting' WHERE id = $1`, p.BackupID)
 		}
 	case "start", "restart", "configure_instance":
 		if p.Revision > 0 {
@@ -474,6 +504,10 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 	case "remove":
 		// A host that does not know the container has nothing left to remove.
 		if worked || o.Code == "not_found" || o.Code == "container_missing" {
+			if p.Leftover != "" {
+				exec(`UPDATE volumes SET left_by = NULL WHERE id = $1`, j.VolumeID)
+				break
+			}
 			exec(`UPDATE volumes SET state = 'retained', retained_at = now() WHERE id = (SELECT volume_id FROM instances WHERE id = $1)`, j.InstanceID)
 			if err == nil {
 				err = forget(ctx, tx, *j.InstanceID)
@@ -514,6 +548,9 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 	if s.Started != nil {
 		switch j.Type {
 		case "deploy", "import":
+			if p.BackupID != "" {
+				return nil // the list is that of the files, and nothing of it waited
+			}
 			return s.Started(ctx, tx, j, o)
 		case "start", "restart", "configure_instance", "configure_proxy", "replace_world":
 			if worked || o.State == jobs.Failed {
@@ -558,6 +595,11 @@ func (s *Service) doneCreate(ctx context.Context, tx pgx.Tx, j jobs.Job, p param
 		}
 		if p.Join != nil {
 			if err := p.Join.store(ctx, tx, *j.InstanceID); err != nil {
+				return err
+			}
+		}
+		if p.BackupID != "" {
+			if err := s.copied(ctx, tx, j, p); err != nil {
 				return err
 			}
 		}

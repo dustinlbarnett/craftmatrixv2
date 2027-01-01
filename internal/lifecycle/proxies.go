@@ -630,6 +630,9 @@ func (s *Service) rollback(ctx context.Context, tx pgx.Tx, b jobs.Batch, done []
 	if b.Kind == jobs.ChangeVersion {
 		return rollbackVersion(b, done)
 	}
+	if b.Kind == jobs.MoveServer {
+		return rollbackMove(b, done)
+	}
 	if b.Kind == jobs.BedrockPlayers {
 		return s.rollbackBedrock(ctx, tx, b, done)
 	}
