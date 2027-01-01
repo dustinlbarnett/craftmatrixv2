@@ -18,7 +18,9 @@ test("backs up a server, restores it and deletes the backup", async ({ ui, page 
   await row.getByRole("button", { name: /^Restore/ }).click();
   await expect(ui.field("Restore to")).toHaveValue(ids.lobby);
   await expect(ui.dialog("Restore this backup?")).toContainText("3 players are online");
-  await expect(ui.button("Replace the files")).toBeDisabled();
+  await ui.field("Type lobby to confirm").fill("lob");
+  await ui.button("Replace the files").click();
+  await expect(ui.text("Type lobby exactly as it is written here.")).toBeVisible();
   await ui.field("Type lobby to confirm").fill("lobby");
   await ui.button("Replace the files").click();
   await expect(ui.heading("Restore a backup to lobby")).toBeVisible();
@@ -35,7 +37,8 @@ test("asks before a world is upgraded, and says when a restore failed", async ({
   await ui.enter(tab);
   await ui.row(/Before the new spawn/).getByRole("button", { name: /^Restore/ }).click();
   await ui.field("Type lobby to confirm").fill("lobby");
-  await expect(ui.button("Replace the files")).toBeDisabled();
+  await ui.button("Replace the files").click();
+  await expect(ui.check(/Upgrade the world to Minecraft 1.21.4/)).toBeFocused();
   await ui.check(/Upgrade the world to Minecraft 1.21.4/).check();
   await ui.check(/Back up lobby first/).uncheck();
   await ui.failNext("restore_backup", "config_rolled_back");
@@ -107,7 +110,8 @@ test("adds cloud storage, copies backups to it and restores one on another host"
   await ui.open("/settings");
   await ui.button("Remove Cloudflare").click();
   await expect(ui.text("1 backup is nowhere else")).toBeVisible();
-  await expect(ui.button("Remove storage")).toBeDisabled();
+  await ui.button("Remove storage").click();
+  await expect(ui.check("Leave these copies in the bucket")).toBeFocused();
   await ui.check("Leave these copies in the bucket").check();
   await ui.button("Remove storage").click();
   await expect(ui.text(/bucket my-backups/)).toBeHidden();

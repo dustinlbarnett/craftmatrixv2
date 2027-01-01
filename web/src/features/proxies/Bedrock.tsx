@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
-import { Button, CheckboxField, Dialog, Form, FormActions, LinkButton, Loading, Notice, NumberField, Row, Section, Stack, Text, TextField } from "@/components";
+import { Button, CheckboxField, Dialog, Form, FormActions, LinkButton, Loading, Notice, NumberField, Row, Section, Stack, Text, TextField, CopyText } from "@/components";
 import { hasPublicAddress } from "../hosts/HostParts";
 import { useServer } from "../servers/ServerPage";
 import { searches, signIn } from "./consoles";
@@ -27,8 +27,8 @@ export function BedrockPlayers({ bedrock }: { bedrock: Bedrock | null }) {
       actions={admin && bedrock && <><Button onClick={() => setOpen("edit")} disabled={busy}>Change</Button><Button onClick={() => setOpen("off")} disabled={busy}>Turn off</Button></>}>
       {bedrock ? (
         <Stack gap="tight">
-          <Text>They add a server with this address and port:</Text>
-          <Text mono strong>{`${bedrock.address}, port ${bedrock.port}`}</Text>
+          <Text>{`They add a server with this address and port ${bedrock.port}:`}</Text>
+          <CopyText label="Address for Bedrock players" text={bedrock.address} />
           <Text tone="muted" size="small">{`They need no Java account. A dot in front of a name, as in .Steve, marks a Bedrock player. If nobody can join, check that your router and firewall let TCP and UDP port ${bedrock.port} through.`}</Text>
           {admin && bedrock.console_players && <ConsoleAccount />}
         </Stack>
@@ -97,9 +97,9 @@ function Edit({ bedrock, onClose }: { bedrock: Bedrock | null; onClose: () => vo
         {consoles && !bedrock?.console_players && <Notice tone="warn" title="Use a spare Microsoft account">You sign in with it after the restart. Microsoft may ban the account, because this is not an official way to join. Never use your own.</Notice>}
         <Notice>iPhones and iPads may not be able to join. Their game can ask for a domain name with a certificate, which is not set up here.</Notice>
         {!bedrock && proxy.memory_mb < neededMemory && <Notice>{`Geyser needs more memory, so ${proxy.name} gets ${neededMemory} MB instead of ${proxy.memory_mb} MB.`}</Notice>}
-        {!stopped && <CheckboxField label={`Restart ${proxy.name} now. This disconnects everyone who plays through it`} checked={sure} onChange={setSure} />}
+        {!stopped && <CheckboxField label={`Restart ${proxy.name} now. This disconnects everyone who plays through it`} checked={sure} onChange={setSure} required />}
         {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
-        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending} disabled={!stopped && !sure}>{bedrock ? "Save" : "Let them join"}</Button></FormActions>
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending}>{bedrock ? "Save" : "Let them join"}</Button></FormActions>
       </Form>
     </Dialog>
   );

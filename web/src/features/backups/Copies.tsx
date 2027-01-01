@@ -55,7 +55,7 @@ export function CopyDialog({ backup: b, onClose }: { backup: Backup; onClose: ()
     quiet: true, changes: [["backups"], ["backup-storage"]], done: "The copy starts in a moment", onSuccess: onClose,
   });
   return (
-    <ConfirmDialog title={b.copy ? "Try this copy again?" : "Copy this backup?"} action="Copy" busy={run.isPending} disabled={!to.storage_id} error={messageOf(run.error)} onConfirm={() => run.mutate()} onClose={onClose}
+    <ConfirmDialog title={b.copy ? "Try this copy again?" : "Copy this backup?"} action="Copy" busy={run.isPending} error={messageOf(run.error)} onConfirm={() => run.mutate()} onClose={onClose}
       description={`The backup of ${b.name} from ${when(b.created_at)} is sent straight from its host.`}>
       <CopyFields required value={to} onChange={setTo} />
     </ConfirmDialog>

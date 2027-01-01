@@ -21,7 +21,8 @@ test("stops, starts and kills a server with live progress", async ({ ui, page })
 
   await ui.menu("More actions for lobby", "Force kill");
   const kill = ui.dialog("Force kill lobby?");
-  await expect(kill.getByRole("button", { name: "Force kill" })).toBeDisabled();
+  await kill.getByRole("button", { name: "Force kill" }).click();
+  await expect(kill.getByRole("checkbox")).toBeFocused();
   await kill.getByRole("checkbox").check();
   await kill.getByRole("button", { name: "Force kill" }).click();
   await expect(ui.button("Start")).toBeVisible();
@@ -52,7 +53,8 @@ test("removes a server, keeps its data and deploys it again", async ({ ui }) => 
   await ui.menu("More actions for survival", "Remove server");
   const remove = ui.button("Remove server");
   await ui.field("Type survival to confirm").fill("survival");
-  await expect(remove).toBeDisabled();
+  await remove.click();
+  await expect(ui.check(/Also restart main-proxy/)).toBeFocused();
   await ui.check(/Also restart main-proxy/).check();
   await remove.click();
   await expect(ui.heading("Servers")).toBeVisible();
@@ -97,7 +99,8 @@ test("deletes stored data only after a waiting time or a second confirmation", a
   await ui.button("Delete in 7 days").click();
   await ui.button("Delete survival now").click();
   await ui.field("Type survival to confirm").fill("survival");
-  await expect(ui.button("Delete for good")).toBeDisabled();
+  await ui.button("Delete for good").click();
+  await expect(ui.check(/cannot be undone/)).toBeFocused();
   await ui.check(/cannot be undone/).check();
   await ui.button("Delete for good").click();
   await expect(ui.row(/^survival/)).toBeHidden();

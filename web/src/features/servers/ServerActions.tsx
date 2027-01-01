@@ -131,10 +131,10 @@ function KillDialog({ instance: i, onClose }: { instance: Instance; onClose: () 
   const [sure, setSure] = useState(false);
   const run = useAction(() => call(api.POST("/instances/{id}/kill", { ...at(i), body: { confirm_data_loss: true } })), { quiet: true, changes: changes(i), onSuccess: onClose });
   return (
-    <ConfirmDialog title={`Force kill ${i.name}?`} danger action="Force kill" busy={run.isPending} disabled={!sure} error={messageOf(run.error)} onConfirm={() => run.mutate()} onClose={onClose}
+    <ConfirmDialog title={`Force kill ${i.name}?`} danger action="Force kill" busy={run.isPending} error={messageOf(run.error)} onConfirm={() => run.mutate()} onClose={onClose}
       description="Use this only when a normal stop does not work.">
       <Notice tone="bad" title="The world is not saved">Everything since the last save is lost, and the world can be damaged.</Notice>
-      <CheckboxField label="I accept that data can be lost" checked={sure} onChange={setSure} />
+      <CheckboxField label="I accept that data can be lost" checked={sure} onChange={setSure} required />
     </ConfirmDialog>
   );
 }
@@ -147,10 +147,10 @@ function RemoveDialog({ instance: i, onClose }: { instance: Instance; onClose: (
     quiet: true, changes: changes(i), done: `Removing ${i.name}`, onSuccess: () => void navigate("/servers"),
   });
   return (
-    <ConfirmDialog title={`Remove ${i.name}?`} danger action={`Remove ${i.kind}`} typeName={i.name} busy={run.isPending} disabled={i.proxy_id !== null && !sure} error={messageOf(run.error)}
+    <ConfirmDialog title={`Remove ${i.name}?`} danger action={`Remove ${i.kind}`} typeName={i.name} busy={run.isPending} missing={i.proxy_id !== null && !proxy.data ? "Wait until its proxy is checked." : null} error={messageOf(run.error)}
       onConfirm={() => run.mutate()} onClose={onClose}
       description="It stops and leaves its proxy, groups and schedules. Its world, files and backups are kept, so you can deploy it again.">
-      {proxy.data && <CheckboxField label={`Also restart ${proxy.data.name}`} hint={whoIsOn(proxy.data, "restarts")} checked={sure} onChange={setSure} />}
+      {proxy.data && <CheckboxField label={`Also restart ${proxy.data.name}`} hint={whoIsOn(proxy.data, "restarts")} checked={sure} onChange={setSure} required />}
     </ConfirmDialog>
   );
 }

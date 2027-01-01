@@ -1047,8 +1047,8 @@ func TestProxy(t *testing.T) {
 	t.Cleanup(func() { engineCall(t, "DELETE", "/networks/cm-test-net", nil) })
 	ps := obj{"name": "proxy", "kind": "proxy", "software": "velocity", "minecraft_version": nil, "image": "localhost/cm-test-proxy", "memory_mb": 512,
 		"cpu_limit": nil, "stop_timeout_seconds": 30, "volume_name": "cm-test-" + proxy, "forwarding_secret": secret,
-		"settings": obj{"motd": "Hi", "max_players": 77}, "network": obj{"bind": "public", "host_port": a.port + 1, "proxy_network": "cm-test-net"}}
-	a.ok(deploy(proxy, ps))
+		"settings": obj{"motd": "§aHi §lthere", "max_players": 77}, "network": obj{"bind": "public", "host_port": a.port + 1, "proxy_network": "cm-test-net"}}
+	a.ok(deploy(proxy, ps)) // Velocity does not start with color codes, so they must be tags by then
 	if p := a.instance(proxy)["players"].(obj); p["max"] != 77.0 {
 		t.Error("players", p)
 	}

@@ -27,7 +27,7 @@ const colors = HighlightStyle.define([
 ]);
 
 const look = EditorView.theme({
-  "&": { height: "100%", backgroundColor: "var(--color-surface-sunken)", color: "var(--color-text)", fontSize: "var(--text-small)" },
+  "&": { height: "100%", backgroundColor: "var(--color-surface-sunken)", color: "var(--color-text)", fontSize: "inherit" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6" },
   ".cm-content": { caretColor: "var(--color-text)", padding: "var(--space-3) 0" },
@@ -35,7 +35,7 @@ const look = EditorView.theme({
   ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "var(--color-surface-hover)" },
   ".cm-panels": { backgroundColor: "var(--color-surface)", color: "var(--color-text)" },
   ".cm-panels.cm-panels-top": { borderBottom: "var(--border-width) solid var(--color-border)" },
-  ".cm-textfield, .cm-button": { background: "var(--color-surface)", border: "var(--border-width) solid var(--color-border-strong)", borderRadius: "var(--radius-small)", color: "var(--color-text)" },
+  ".cm-textfield, .cm-button": { fontSize: "inherit", background: "var(--color-surface)", border: "var(--border-width) solid var(--color-border-strong)", borderRadius: "var(--radius-small)", color: "var(--color-text)" },
   ".cm-searchMatch, .cm-selectionMatch": { backgroundColor: "var(--color-warn-soft)" },
   ".cm-searchMatch-selected": { backgroundColor: "var(--color-accent-soft)", outline: "var(--border-width) solid var(--color-accent)" },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": { backgroundColor: "var(--color-accent-soft)", color: "inherit" },
