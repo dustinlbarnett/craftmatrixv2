@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"craftmatrix/internal/mocklog"
@@ -219,8 +220,8 @@ func (m *mock) insert(q *req, in obj, hostID, source string, vol obj) (obj, obj)
 		if version == nil {
 			version = newestBedrock
 		}
-		if !direct || source == "imported" {
-			stop(409, "unsupported_software", "A Bedrock server needs direct exposure, and cannot be imported")
+		if !direct {
+			stop(409, "unsupported_software", "A Bedrock server needs direct exposure")
 		}
 		if host["agent_outdated"] == true {
 			stop(409, "agent_outdated", "The agent on this host has to be updated before it can run Bedrock servers. Do that on the host's page")
@@ -853,6 +854,9 @@ func (m *mock) handlers() map[string]handlerFunc {
 		if q.in["filename"] == nil || q.in["size_bytes"] == nil {
 			stop(400, "invalid_request", "Give filename and size_bytes, or folder_item")
 		}
+		if strings.HasSuffix(q.in["filename"].(string), ".mcworld") && host["agent_outdated"] == true {
+			stop(409, "agent_outdated", "The agent on this host has to be updated before it can import Bedrock worlds. Do that on the host's page")
+		}
 		size, limit := int64(q.in["size_bytes"].(float64)), int64(20<<30)
 		if q.in["content"] == "world" {
 			limit = 4 << 30
@@ -911,12 +915,22 @@ func (m *mock) handlers() map[string]handlerFunc {
 			stop(409, "wrong_state", "The archive is not ready")
 		}
 		if q.in["template_id"] == nil {
+			if isBedrock(i["inspection"].(obj)["worlds"].([]obj)) {
+				stop(400, "invalid_request", "Pick a template for a Bedrock server")
+			}
 			q.in["template_id"] = m.ownTemplate(i)["id"]
 		}
 		tpl := m.find("templates", q.in["template_id"].(string))
 		worlds := i["inspection"].(obj)["worlds"].([]obj)
+		if tpl["kind"] != "proxy" {
+			checkEdition(worlds, tpl["software"])
+		}
 		if len(worlds) > 0 {
-			checkVersion(worlds[0]["minecraft_version"], tpl["minecraft_version"], q.in["accept_world_upgrade"])
+			version := tpl["minecraft_version"]
+			if tpl["software"] == "bedrock" && version == nil {
+				version = newestBedrock
+			}
+			checkVersion(worlds[0]["minecraft_version"], version, q.in["accept_world_upgrade"])
 		}
 		if (i["content"] == "proxy") != (tpl["kind"] == "proxy") {
 			stop(409, "wrong_state", "The template does not fit the imported files")
@@ -957,6 +971,14 @@ func (m *mock) inspect(i obj, size int64) {
 		}
 		m.publish("import", i)
 	})
+}
+
+func isBedrock(worlds []obj) bool { return len(worlds) > 0 && worlds[0]["edition"] == "bedrock" }
+
+func checkEdition(worlds []obj, software any) {
+	if isBedrock(worlds) != (software == "bedrock") {
+		stop(409, "unsupported_software", "The world is from the other edition of Minecraft than the server")
+	}
 }
 
 func checkVersion(world, target, accepted any) {

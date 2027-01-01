@@ -60,6 +60,10 @@ func main() {
 	if err := os.MkdirAll(world+"/db", 0o755); err != nil {
 		panic(err)
 	}
+	if _, err := os.Stat(world + "/crash"); err == nil {
+		say("This world does not open")
+		os.Exit(3)
+	}
 	if _, err := os.Stat(world + "/level.dat"); err != nil {
 		os.WriteFile(world+"/level.dat", level, 0o644)
 	}

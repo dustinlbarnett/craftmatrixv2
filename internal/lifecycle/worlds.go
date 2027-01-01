@@ -35,7 +35,7 @@ type NewWorld struct {
 	HostID       string // that has the upload
 	World        string
 	WorldVersion *string
-	Check        func(version *string) error // fails if the server must not load it
+	Check        func(software string, version *string) error // fails if the server must not load it
 
 	InstanceID     string
 	ConfirmName    string
@@ -63,13 +63,19 @@ func (s *Service) ReplaceWorld(q *httpapi.Request, tx pgx.Tx, in NewWorld) (out 
 		return out, httpapi.Conflict("confirmation_mismatch", "The name does not match")
 	case i.Kind == "proxy":
 		return out, httpapi.Conflict("unsupported_software", i.Name+" is a proxy, which has no world")
-	case i.Software == "bedrock":
-		return out, httpapi.Conflict("unsupported_software", "The world of a Bedrock server cannot be replaced yet")
 	case i.HostID != in.HostID:
 		return out, httpapi.Conflict("wrong_state", "The files are on another host than "+i.Name)
 	}
-	if err := in.Check(i.Version); err != nil {
+	if err := in.Check(i.Software, i.Version); err != nil {
 		return out, err
+	}
+	if i.Software == "bedrock" {
+		if err := s.requireAgent(ctx, tx, i.HostID, "replace the world of a Bedrock server"); err != nil {
+			return out, err
+		}
+		// A world can name a correction that the server does not have, and that
+		// must not look as if the data were from a newer version.
+		in.WorldVersion = i.Version
 	}
 	if err := i.available(); err != nil {
 		return out, err

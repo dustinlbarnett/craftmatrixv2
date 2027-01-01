@@ -1235,7 +1235,7 @@ components:
       required: [content]
       properties:
         content: {type: string, enum: [world, server, proxy]}
-        filename: {type: string, pattern: '\.(zip|tar\.gz)$'}
+        filename: {type: string, pattern: '\.(zip|tar\.gz|mcworld)$'}
         size_bytes: {type: integer, format: int64, minimum: 1}
         folder_item: {$ref: '#/components/schemas/FolderItem'}
     Upload:
@@ -1258,7 +1258,10 @@ components:
               items:
                 type: object
                 required: [path, minecraft_version]
-                properties: {path: {type: string}, minecraft_version: {type: string, nullable: true}}
+                properties:
+                  path: {type: string}
+                  edition: {type: string, enum: [java, bedrock]}
+                  minecraft_version: {type: string, nullable: true, description: 'Of a Bedrock world, the first three numbers'}
             warnings: {type: array, items: {type: string}}
         error:
           type: object

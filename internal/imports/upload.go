@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"craftmatrix/internal/identity/audit"
@@ -69,6 +70,11 @@ func (s *Service) create(q *httpapi.Request) (any, error) {
 	if _, err := s.agent(ctx, in.HostID); err != nil {
 		return nil, err
 	}
+	if strings.HasSuffix(name, ".mcworld") {
+		if err := s.knowsBedrock(ctx, in.HostID); err != nil {
+			return nil, err
+		}
+	}
 	// The row comes first. If the control plane stops now, its expiry still
 	// deletes what the agent has.
 	var id string
@@ -94,6 +100,18 @@ func (s *Service) create(q *httpapi.Request) (any, error) {
 	}
 	s.changed(id)
 	return get(ctx, s.Pool, id, "")
+}
+
+// knowsBedrock refuses a host whose agent may be from before Bedrock worlds.
+func (s *Service) knowsBedrock(ctx context.Context, hostID string) error {
+	var version *string
+	if err := s.Pool.QueryRow(ctx, `SELECT agent_version FROM hosts WHERE id = $1`, hostID).Scan(&version); err != nil {
+		return err
+	}
+	if s.AgentOutdated != nil && s.AgentOutdated(version) {
+		return httpapi.Conflict("agent_outdated", "The agent on this host has to be updated before it can import Bedrock worlds. Do that on the host's page")
+	}
+	return nil
 }
 
 // discard marks an import for deletion and tries that at once. If the host is

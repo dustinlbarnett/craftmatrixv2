@@ -321,9 +321,6 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 		if r.Spec.proxy() {
 			return nil, core.Refusef(400, "invalid_request", "A proxy has no world")
 		}
-		if r.Spec.bedrock() {
-			return nil, core.Refusef(400, "invalid_request", "The world of a Bedrock server cannot be replaced yet")
-		}
 		if o.Import == nil || !core.ValidID(in.UploadID) {
 			return nil, core.Refusef(400, "invalid_request", "upload_id must be a lower case UUID")
 		}
