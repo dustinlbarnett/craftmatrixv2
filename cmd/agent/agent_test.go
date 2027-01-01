@@ -521,6 +521,14 @@ func TestLifecycle(t *testing.T) {
 	want(t, "players", fmt.Sprint(a.call(200, "GET", "/instances/"+id+"/players", nil)), "Mallory", "whitelist:[]")
 	a.fails("command_failed", obj{"action": "manage_players", "instance_id": id, "changes": []obj{{"action": "whitelist_add", "name": "Nobody"}}})
 
+	say := func(status int, command string) obj {
+		return a.call(status, "POST", "/instances/"+id+"/command", obj{"command": command})
+	}
+	want(t, "answer", fmt.Sprint(say(200, "whitelist add Bob")["output"]), "Bob")
+	want(t, "whitelist", fmt.Sprint(a.call(200, "GET", "/instances/"+id+"/players", nil)), "whitelist:[Bob]")
+	say(400, "--host example.com")
+	say(400, "say one\nstop")
+
 	a.wantSteps(a.ok(obj{"action": "restart", "instance_id": id, "warning_seconds": 2}), "warn_players save_world stop start health_check")
 	if got := file(t, id, "/data/stub-state"); got != "running" {
 		t.Error("state", got)
@@ -537,6 +545,9 @@ func TestLifecycle(t *testing.T) {
 	a.wantState(id, "stopped", "stopped")
 	time.Sleep(2 * time.Second) // the restart policy must not bring it back
 	a.wantState(id, "stopped", "stopped")
+	if e := say(409, "list"); e["code"] != "not_running" {
+		t.Error("a command to a stopped server", e)
+	}
 	a.fails("not_running", obj{"action": "manage_players", "instance_id": id, "changes": []obj{{"action": "unban", "name": "Mallory"}}})
 
 	a.wantSteps(a.ok(obj{"action": "start", "instance_id": id}), "start health_check")

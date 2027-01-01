@@ -592,6 +592,23 @@ paths:
       responses:
         '202': {$ref: '#/components/responses/JobAccepted'}
         default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/commands:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: sendCommand
+      tags: [instances]
+      x-module: M3
+      x-min-role: admin
+      summary: Run a command in the console of a running server
+      description: |
+        Answers when the server has, and is not a job. Fails with `wrong_state` if the
+        server is not running or takes no commands, and for a proxy. `stop` and `restart`
+        are refused with `invalid_request`, because they have operations of their own.
+        The audit log records the command.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CommandInput'}}}}
+      responses:
+        '200': {description: The server took the command, content: {application/json: {schema: {$ref: '#/components/schemas/CommandAnswer'}}}}
+        default: {$ref: '#/components/responses/Error'}
   /instances/{id}/exposure:
     parameters: [{$ref: '#/components/parameters/Id'}]
     put:
@@ -2882,6 +2899,18 @@ components:
           minItems: 1
           maxItems: 100
           items: {$ref: '#/components/schemas/PlayerChange'}
+    ServerCommand: {type: string, minLength: 1, maxLength: 1000, pattern: '^[^\x00-\x1f\x7f]+$', description: 'One line, with or without a slash in front'}
+    CommandInput:
+      type: object
+      additionalProperties: false
+      required: [command]
+      properties:
+        command: {$ref: '#/components/schemas/ServerCommand'}
+    CommandAnswer:
+      type: object
+      required: [output]
+      properties:
+        output: {type: string, nullable: true, description: 'What the server answered. Null for a Bedrock server, which answers only in its log'}
     AddonChange:
       type: object
       additionalProperties: false

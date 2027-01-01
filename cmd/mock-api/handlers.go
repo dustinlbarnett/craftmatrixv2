@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"craftmatrix/internal/mocklog"
@@ -690,6 +691,22 @@ func (m *mock) handlers() map[string]handlerFunc {
 	h["stopInstance"] = action("stop", "running", "unhealthy", "starting", "crashed")
 	h["restartInstance"] = action("restart", "running", "unhealthy")
 	h["killInstance"] = action("kill", "running", "unhealthy", "starting", "stopping", "crashed")
+	h["sendCommand"] = func(q *req) any {
+		inst := m.find("instances", q.id())
+		command := strings.TrimPrefix(strings.TrimSpace(q.in["command"].(string)), "/")
+		switch {
+		case inst["kind"] != "server":
+			stop(409, "wrong_state", "A proxy takes no commands")
+		case m.find("hosts", inst["host_id"].(string))["status"] != "online":
+			stop(409, "host_offline", "The host is not reachable")
+		case inst["state"] != "running":
+			stop(409, "wrong_state", "The server takes commands only while it is running")
+		case command == "stop":
+			stop(400, "invalid_request", "Use the Stop button of the server instead of this command")
+		}
+		m.audit("user", q.user, q.op, "instance", inst, "succeeded")["details"] = obj{"command": command}
+		return mocklog.Answer(inst["software"], command)
+	}
 	h["setInstanceExposure"] = func(q *req) any {
 		inst := m.find("instances", q.id())
 		direct := q.in["exposure"] == "direct"

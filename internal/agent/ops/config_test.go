@@ -49,6 +49,14 @@ func has(t *testing.T, text string, parts ...string) {
 	}
 }
 
+func TestChangesSaving(t *testing.T) {
+	for line, want := range map[string]bool{"save-on": true, "/minecraft:save-all flush": true, "SAVE resume": true, "say save-on": false, "savefile": false, "list": false} {
+		if changesSaving(line) != want {
+			t.Errorf("%q: want %v", line, want)
+		}
+	}
+}
+
 func TestServerConfig(t *testing.T) {
 	behind := Spec{Kind: "server", Software: "paper", MinecraftVersion: ptr("1.21.4"), ForwardingSecret: ptr(testSecret)}
 	alone := behind
