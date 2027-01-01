@@ -270,6 +270,22 @@ test("adds downloaded files without a key", async ({ ui, page }) => {
   await expect(page.getByRole("table", { name: "Add-ons" }).getByRole("row", { name: /^Dragons/ })).toContainText("1.3.0");
 });
 
+test("lets an iPad choose add-on files", async ({ ui, page }) => {
+  // Safari there hides files with an ending that it does not know.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15" });
+    Object.defineProperty(navigator, "maxTouchPoints", { value: 5 });
+  });
+  await deploy(ui);
+  await openAddons(ui);
+  await expect(ui.field("File")).not.toHaveAttribute("accept");
+  await ui.field("File").setInputFiles({ ...addon([1, 2, 0]), name: "dragons.rar" });
+  await expect(ui.text("Choose a .mcaddon, .mcpack or .zip file.")).toBeVisible();
+  await ui.field("File").setInputFiles(addon([1, 2, 0]));
+  await ui.button("Upload and add").click();
+  await expect(page.getByRole("table", { name: "Add-ons" }).getByRole("row", { name: /^Dragons/ })).toBeVisible();
+});
+
 test("takes a file that was opened with the app", async ({ ui, page }) => {
   // Stands in for the browser of an installed app.
   await page.addInitScript((data) => {

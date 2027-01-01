@@ -1,5 +1,6 @@
 import { Switch } from "radix-ui";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { fileFilter } from "@/lib/device";
 import { icons } from "./icons";
 import css from "./Form.module.css";
 
@@ -164,7 +165,7 @@ export function FileField({ label, hint, accept, file, onChange, disabled, requi
         <div className={css.drop} data-disabled={disabled || undefined}>
           <Upload size={20} aria-hidden="true" />
           <span>{file ? file.name : "Drop a file here or choose one"}</span>
-          <input id={id} type="file" accept={accept} disabled={disabled} required={required && !file} onChange={(e) => onChange(e.target.files?.[0] ?? null)} aria-describedby={describedBy} />
+          <input id={id} type="file" accept={fileFilter(accept, navigator.userAgent, navigator.maxTouchPoints)} disabled={disabled} required={required && !file} onChange={(e) => onChange(e.target.files?.[0] ?? null)} aria-describedby={describedBy} />
         </div>
       )}
     </Field>
