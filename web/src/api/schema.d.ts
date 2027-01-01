@@ -634,6 +634,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a command in the console of a running server
+         * @description Answers when the server has, and is not a job. Fails with `wrong_state` if the
+         *     server is not running or takes no commands, and for a proxy. `stop` and `restart`
+         *     are refused with `invalid_request`, because they have operations of their own.
+         *     The audit log records the command.
+         */
+        post: operations["sendCommand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instances/{id}/exposure": {
         parameters: {
             query?: never;
@@ -3157,6 +3182,15 @@ export interface components {
         };
         PlayerChanges: {
             changes: components["schemas"]["PlayerChange"][];
+        };
+        /** @description One line, with or without a slash in front */
+        ServerCommand: string;
+        CommandInput: {
+            command: components["schemas"]["ServerCommand"];
+        };
+        CommandAnswer: {
+            /** @description What the server answered. Null for a Bedrock server, which answers only in its log */
+            output: string | null;
         };
         AddonChange: {
             enabled: boolean;
@@ -6099,6 +6133,33 @@ export interface operations {
         };
         responses: {
             202: components["responses"]["JobAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    sendCommand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommandInput"];
+            };
+        };
+        responses: {
+            /** @description The server took the command */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandAnswer"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

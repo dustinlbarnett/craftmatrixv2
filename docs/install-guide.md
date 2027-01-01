@@ -314,6 +314,14 @@ Many authors offer a **server pack** next to their modpack, a `.zip` file with t
 
 Packs for Fabric and Forge can run, but not those for NeoForge or Quilt. Some server packs only contain a script that downloads the mods. They do not work, because CraftMatrix never runs scripts from a pack. If a pack has no server pack that works, look for it in the search on the same page, or add a CurseForge key.
 
+## Send commands to a server
+
+Open a server and choose **Console**. Type a command under the log and press Enter, for example `time set day`. The answer appears in the log, and the up arrow brings back earlier commands.
+
+- **Only Admins can send commands**, because a command can make anyone an operator in the game. Operators see the same page as **Logs**, without the field. The audit log shows each command, so do not type passwords.
+- **Stop and restart with the buttons.** The console refuses these two commands, because CraftMatrix would take the server for crashed.
+- **Proxies take no commands.**
+
 ## Ban or whitelist players on all servers
 
 Open **Bans and whitelist** to ban a player everywhere, or to let someone join every server whose whitelist is on. Running servers follow within seconds, and the others once they run. New and imported servers get the lists too.

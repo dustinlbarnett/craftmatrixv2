@@ -1065,6 +1065,9 @@ func TestEveryOperation(t *testing.T) {
 		t.Fatal(a)
 	}
 	c.call("DELETE", one, nil, 200)
+	if a := c.call("POST", strings.TrimSuffix(addons, "addons")+"commands", obj{"command": "list"}, 200); a["output"] != nil {
+		t.Fatal(a)
+	}
 
 	// Every operation in the contract must have been called.
 	k, _ := speccheck.New(contracts.API)

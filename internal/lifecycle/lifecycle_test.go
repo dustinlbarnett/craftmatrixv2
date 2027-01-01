@@ -472,6 +472,22 @@ func TestPlayersAndFiles(t *testing.T) {
 	equal(t, "audit", f.sql(t, `SELECT string_agg(action, ' ' ORDER BY id) FROM audit_events WHERE details ? 'path'`), "saveConfigFile discardConfigFile saveConfigFile")
 }
 
+func TestCommands(t *testing.T) {
+	f := setup(t)
+	host, _ := f.host(t, "one", "10.0.0.1")
+	id := f.deploy(t, "lobby", f.paper, host, nil)
+	f.waitState(t, id, "running")
+	path := "/instances/" + id + "/commands"
+	equal(t, "answer", f.Must(t, "POST", path, obj{"command": " /list "})["output"], any("There are 1 of a max of 20 players online: Alex"))
+	for _, c := range []string{"stop", "/minecraft:stop", "Restart now", "-h", " / ", "say a\nstop", strings.Repeat("\u00e9", 900)} {
+		f.Fails(t, "invalid_request", "POST", path, obj{"command": c})
+	}
+	f.do(t, "succeeded", "POST", "/instances/"+id+"/stop", obj{})
+	f.waitState(t, id, "stopped")
+	f.Fails(t, "wrong_state", "POST", path, obj{"command": "say hi"})
+	equal(t, "audit", f.sql(t, `SELECT string_agg(outcome || ' ' || (details ->> 'command'), ', ' ORDER BY id) FROM audit_events WHERE action = 'sendCommand'`), "succeeded list, failed say hi")
+}
+
 // raw sends a request whose body or answer is not JSON.
 func (f *fixture) raw(t *testing.T, method, path, body string, header ...string) (*http.Response, string) {
 	t.Helper()

@@ -62,6 +62,17 @@ func TestBedrock(t *testing.T) {
 	})
 	a.wantState(id, "running", "running")
 
+	// Commands. The answer is only in the log.
+	if o := a.call(200, "POST", "/instances/"+id+"/command", obj{"command": "time set day"}); o["output"] != nil {
+		t.Error("answer", o)
+	}
+	eventually(t, 15*time.Second, func() error {
+		if log := a.logs(id); !strings.Contains(log, "Command: time set day") {
+			return errors.New("the command did not arrive: " + log)
+		}
+		return nil
+	})
+
 	// Players.
 	players := func() obj { return a.call(200, "GET", "/instances/"+id+"/players", nil) }
 	change := func(action, name string) obj {
