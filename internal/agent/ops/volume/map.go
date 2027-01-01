@@ -1,6 +1,7 @@
 package volume
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,10 +44,14 @@ var mapFiles = map[string]string{
 const managedNote = "# CraftMatrix writes this file again at each start.\n"
 
 // prepareMap writes all settings of BlueMap to in.Dir. in.Names has the folder
-// of the server's world.
+// of the server's world, and in.File is BlueMap itself.
 func prepareMap(root *os.Root, job string, in Request) error {
-	if len(in.Names) != 1 || !Clean(in.Dir) || !Clean(in.Names[0]) {
+	if len(in.Names) != 1 || !Clean(in.Dir) || !Clean(in.Names[0]) || !Clean(in.File) {
 		return errors.New("unsafe path")
+	}
+	masks, err := hasMasks(root, in.File)
+	if err != nil {
+		return err
 	}
 	// What is no longer a world must not stay.
 	if err := removeFolder(root, in.Dir); err != nil {
@@ -65,7 +70,7 @@ func prepareMap(root *os.Root, job string, in Request) error {
 		writes = append(writes, Write{Path: in.Dir + "/" + name, Text: managedNote + text})
 	}
 	for n, w := range worlds {
-		writes = append(writes, Write{Path: in.Dir + "/maps/" + w.ID + ".conf", Text: managedNote + w.settings(n)})
+		writes = append(writes, Write{Path: in.Dir + "/maps/" + w.ID + ".conf", Text: managedNote + w.settings(n, masks)})
 	}
 	for _, w := range writes {
 		if err := write(root, job, w); err != nil {
@@ -75,7 +80,26 @@ func prepareMap(root *os.Root, job string, in Request) error {
 	return nil
 }
 
-func (w World) settings(sorting int) string {
+// hasMasks tells the two ways apart to leave out a part of a world. BlueMap has
+// masks since 5.11, and no longer starts with the setting from before.
+func hasMasks(root *os.Root, jar string) (bool, error) {
+	f, err := root.Open(jar)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return false, err
+	}
+	z, err := zip.NewReader(f, info.Size())
+	if err != nil {
+		return false, fmt.Errorf("read %s: %w", jar, err)
+	}
+	return slices.ContainsFunc(z.File, func(f *zip.File) bool { return strings.HasPrefix(f.Name, "de/bluecolored/bluemap/common/config/mask/") }), nil
+}
+
+func (w World) settings(sorting int, masks bool) string {
 	quote := func(s string) string { b, _ := json.Marshal(s); return string(b) }
 	s := fmt.Sprintf("world: %s\ndimension: %s\nname: %s\nsorting: %d\nenable-hires: false\nstorage: \"file\"\n", quote(w.folder), quote(w.Dimension), quote(w.ID), sorting)
 	switch w.Dimension {
@@ -83,7 +107,11 @@ func (w World) settings(sorting int) string {
 		return s + "remove-caves-below-y: 55\n"
 	case "minecraft:the_nether":
 		// Without the roof, which is all that could be seen from above.
-		return s + "remove-caves-below-y: -10000\nambient-light: 0.6\nmax-y: 89\n"
+		s += "remove-caves-below-y: -10000\nambient-light: 0.6\n"
+		if masks {
+			return s + "render-mask: [ {}, { subtract: true, min-y: 90, max-y: 127 } ]\n"
+		}
+		return s + "max-y: 89\n"
 	}
 	return s + "remove-caves-below-y: -10000\nambient-light: 0.6\n"
 }

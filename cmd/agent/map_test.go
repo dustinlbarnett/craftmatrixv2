@@ -88,8 +88,16 @@ func realMap(t *testing.T, software, id string) {
 		}
 		return nil
 	}
-	a.exec(id, "rcon-cli", "save-all flush")
-	eventually(t, 2*time.Minute, func() error { return errors.Join(tile(1), tile(2), tile(3)) })
+	// Paper makes the chunks later than it says. BlueMap waits for files to be
+	// left alone, so they are not saved all the time.
+	saved := time.Time{}
+	eventually(t, 3*time.Minute, func() error {
+		if time.Since(saved) > 20*time.Second {
+			a.exec(id, "rcon-cli", "save-all flush")
+			saved = time.Now()
+		}
+		return errors.Join(tile(1), tile(2), tile(3))
+	})
 	if s := a.exec(id, "sh", "-c", "cat .craftmatrix-map/maps/overworld/live/players.json"); !strings.HasPrefix(s, "{") {
 		t.Error("players", s)
 	}

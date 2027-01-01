@@ -54,7 +54,7 @@ func (o *Ops) prepareMap(ctx context.Context, r Record) {
 	}
 	if err == nil {
 		level := o.Import.LevelName(files["server.properties"])
-		_, err = o.files.Do(ctx, r.volume(), volume.Request{Op: "map", Dir: r.Spec.mapSettings(), Names: []string{level}}, nil)
+		_, err = o.files.Do(ctx, r.volume(), volume.Request{Op: "map", Dir: r.Spec.mapSettings(), File: r.Spec.pluginDir() + "/" + worldmap.FileName, Names: []string{level}}, nil)
 	}
 	if err != nil {
 		slog.Warn("the settings of the map could not be written", "instance", r.ID, "error", err)
