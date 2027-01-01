@@ -12,7 +12,7 @@ export const actions: Record<string, string> = {
   createBackup: "Back up", deleteBackup: "Delete backup", downloadBackup: "Download backup", restoreBackup: "Restore backup", copyBackup: "Copy backup",
   createBackupStorage: "Add cloud storage", replaceBackupStorage: "Change cloud storage", deleteBackupStorage: "Remove cloud storage",
   assignProxyServers: "Change servers behind proxy", setProxyBedrock: "Change access for Bedrock players", updateLobby: "Choose portals of lobby", setProxyAddressHost: "Match address to host",
-  createGroup: "Create group", replaceGroup: "Change group", deleteGroup: "Delete group", restartGroup: "Restart group",
+  createGroup: "Create group", replaceGroup: "Change group", deleteGroup: "Delete group", restartGroup: "Restart group", startGroup: "Start group", stopGroup: "Stop group",
   createSchedule: "Create schedule", replaceSchedule: "Change schedule", deleteSchedule: "Delete schedule", cancelBatch: "Cancel the rest",
   changeInstanceVersion: "Change Minecraft version",
   createImport: "Start import", cancelImport: "Cancel import", deployImport: "Import server", replaceWorld: "Replace world",

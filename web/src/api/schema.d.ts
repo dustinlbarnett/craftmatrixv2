@@ -1587,10 +1587,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Scheduled restarts and backups */
+        /** Scheduled starts, stops, restarts, backups and commands */
         get: operations["listSchedules"];
         put?: never;
-        /** Schedule restarts or backups of one instance or one group */
+        /**
+         * Start, stop, restart, back up or send a command to one instance or one group at set times
+         * @description Only Admins can save a schedule that sends a command, because a command can make anyone an operator.
+         */
         post: operations["createSchedule"];
         delete?: never;
         options?: never;
@@ -1608,7 +1611,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Change, pause or resume a schedule */
+        /**
+         * Change, pause or resume a schedule
+         * @description Only Admins can save a schedule that sends a command.
+         */
         put: operations["replaceSchedule"];
         post?: never;
         /** Delete a schedule */
@@ -4166,11 +4172,13 @@ export interface components {
             id: string;
         };
         /** @enum {string} */
-        ScheduleAction: "restart" | "backup";
+        ScheduleAction: "restart" | "backup" | "start" | "stop" | "command";
         ScheduleWrite: {
             name: string;
             /** @default restart */
             action?: components["schemas"]["ScheduleAction"];
+            /** @description Needed for the action command. It goes to the server, or to each server of the group that runs */
+            command?: string | null;
             /** @description Needed for a backup. How many of its newest backups are kept of each instance */
             keep?: number | null;
             /**
@@ -4189,7 +4197,7 @@ export interface components {
             /** @description IANA name */
             timezone: string;
             /**
-             * @description The countdown starts at the scheduled time. A backup needs none
+             * @description Before a stop or restart. The countdown starts at the scheduled time
              * @default 300
              */
             warning_seconds?: number;
@@ -4201,6 +4209,8 @@ export interface components {
             id: string;
             name: string;
             action: components["schemas"]["ScheduleAction"];
+            /** @description For the action command */
+            command: string | null;
             keep: number | null;
             /** Format: uuid */
             storage_id: string | null;
@@ -4222,9 +4232,14 @@ export interface components {
             items: {
                 /** Format: date-time */
                 due_at: string;
-                /** @enum {string} */
-                outcome: "started" | "skipped";
+                /**
+                 * @description Only a command can be failed. Anything else has a job or batch that says so
+                 * @enum {string}
+                 */
+                outcome: "started" | "skipped" | "failed";
                 reason: string | null;
+                /** @description What went wrong with a command */
+                message: string | null;
                 /** Format: uuid */
                 job_id: string | null;
                 /** Format: uuid */
@@ -4284,7 +4299,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "group_restart" | "proxy_assignment" | "deploy_with_proxy" | "remove_with_proxy" | "group_backup" | "restore_backup" | "change_version" | "replace_world" | "bedrock_players";
+            kind: "group_restart" | "proxy_assignment" | "deploy_with_proxy" | "remove_with_proxy" | "group_backup" | "restore_backup" | "change_version" | "replace_world" | "bedrock_players" | "group_start" | "group_stop";
             label: string;
             /** @enum {string} */
             state: "running" | "succeeded" | "failed" | "canceled";
