@@ -134,7 +134,9 @@ test("shows an upload again when the person comes back, and says elsewhere that 
   answer();
   await expect(ui.text("castle.zip was not added. This is not a data pack.")).toBeVisible();
   await ui.link("Open the page").click();
-  await expect(ui.text("castle.zip was not added")).toBeVisible();
+  await expect(page.getByText("castle.zip was not added", { exact: true })).toBeVisible();
+  // The message is gone, because the page says it now.
+  await expect(ui.text("castle.zip was not added")).toHaveCount(1);
 });
 
 test("goes on with the upload of an archive on other pages", async ({ ui, page }) => {
