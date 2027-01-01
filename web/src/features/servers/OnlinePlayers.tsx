@@ -47,13 +47,13 @@ function KickDialog({ name, onClose }: { name: string; onClose: () => void }) {
   const server = useServer();
   const admin = useMay("admin");
   const [reason, setReason] = useState("");
-  const instead = server.software === "bedrock" ? "the whitelist keeps them out" : admin ? "a ban keeps them out" : "only a ban by an Admin keeps them out";
+  const instead = server.software === "bedrock" ? "Use the whitelist to keep them out." : admin ? "Ban them to keep them out." : "An Admin can ban them to keep them out.";
   const kick = useAction(() => call(api.POST("/instances/{id}/kick", { params: { path: { id: server.id } }, body: { name, ...(reason ? { reason } : {}) } })), {
     quiet: true, done: `${name} was kicked`, changes: [["instance", server.id, "online"]], onSuccess: onClose,
   });
   return (
     <ConfirmDialog title={`Kick ${name}?`} action="Kick" danger busy={kick.isPending} error={messageOf(kick.error)} onConfirm={() => kick.mutate()} onClose={onClose}
-      description={`They are disconnected${server.proxy_id ? ", or moved to another server of the proxy," : ""} but can join again. For good, ${instead}.`}>
+      description={`They are disconnected${server.proxy_id ? ", or moved to another server of the proxy," : ","} but can join again. ${instead}`}>
       <TextField label="Reason" value={reason} onChange={setReason} maxLength={100} hint="Shown to the player" optional />
     </ConfirmDialog>
   );
