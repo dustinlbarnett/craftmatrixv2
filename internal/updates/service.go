@@ -202,7 +202,8 @@ func (s *Service) view(ctx context.Context) (view, error) {
 		out.Unavailable = []string{}
 	}
 	if newerThan(s.own, s.Version) {
-		out.ControlPlane.Latest = &s.own
+		own := s.own // the answer is read after the lock is gone
+		out.ControlPlane.Latest = &own
 	}
 	for _, i := range list {
 		f, version := s.found[i.ID], i.version()
