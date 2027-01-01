@@ -45,13 +45,15 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 | Copy of a backup fails | It waits 15 minutes, 1 hour and 4 hours, then it is `failed` until a person tries again. The parts that were sent are dropped |
 | Host or storage cannot be reached when a backup is deleted | Its entry stays as `deleting` until both have deleted their file |
 | Host removed | Backups with a ready copy stay in the list, and can be restored on another host |
-| One backup of a group fails | The others still run |
+| One backup, scheduled start or scheduled stop of a group fails | The others still run |
 | Backup before a restore | It is deleted after 7 days. If it fails, the restore does not start |
 | World replaced | Its version is stored with the volume. A running server is upgraded at once, and a stopped one keeps the version of the world until it starts |
 | Replacing a world fails | The host puts the old world back, and nothing changes in the database. The backup from before stays for 7 days |
 | Restore fails | The files and plugins from before are back, and nothing changes in the database |
 | Server removed, or schedule deleted | The backups stay until someone deletes them |
 | Schedule is more than 10 minutes late | That run is skipped as `missed` |
+| Scheduled start or stop has nothing to do | That run is skipped as `wrong_state`, which is no alert |
+| Scheduled command is due | The run is stored first and the command is sent after that, without a job. So it is never sent twice, but is lost if the control plane ends at that moment. In a group, it goes to all servers that run at once |
 
 **Copies of backups** (`copies.go`, `storage.go`) go straight from the host to the storage. The control plane starts a multipart upload, sends the host one signed link for each part with an `upload_backup` job, and finishes the upload itself. So a host never has the keys. The job has no instance, and the server can be used meanwhile. Each host sends one copy at a time. A restore on a host without the file gets a signed link to the copy.
 

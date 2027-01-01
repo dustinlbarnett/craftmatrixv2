@@ -894,7 +894,7 @@ func TestBackupsKeepTheList(t *testing.T) {
 func TestChangeWhileGroupJobWaits(t *testing.T) {
 	f := setup(t)
 	id := f.deploy(t, "lobby", "paper", nil)
-	for _, kind := range []string{"group_restart", "group_backup"} {
+	for _, kind := range []string{"group_restart", "group_backup", "group_start", "group_stop"} {
 		batch := f.sql(t, `INSERT INTO job_batches (kind, label, requester_name) VALUES ($1, 'All', 'Night') RETURNING id::text`, kind)
 		f.sql(t, `INSERT INTO jobs (type, host_id, instance_id, batch_id, batch_position, requester_name, state)
 			SELECT 'restart', host_id, id, $1, 1, 'Night', 'waiting' FROM instances WHERE id = $2 RETURNING id::text`, batch, id)

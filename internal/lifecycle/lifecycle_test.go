@@ -1161,6 +1161,62 @@ func TestGroupsAndSchedules(t *testing.T) {
 	equal(t, "schedules", len(f.list(t, "/schedules")), 1)
 }
 
+// Servers can run only at certain times.
+func TestScheduledStartsAndStops(t *testing.T) {
+	f := setup(t)
+	host, agent := f.host(t, "one", "10.0.0.1")
+	a, b := f.deploy(t, "a1", f.paper, host, nil), f.deploy(t, "b1", f.paper, host, nil)
+	both := func(state string) {
+		t.Helper()
+		f.waitState(t, a, state)
+		f.waitState(t, b, state)
+	}
+	both("running")
+	group := f.Must(t, "POST", "/groups", obj{"name": "All", "instance_ids": []string{b, a}})
+	day := time.Now()
+	run := func(action, kind string, id any) obj {
+		t.Helper()
+		f.Must(t, "POST", "/schedules", obj{"name": action, "action": action, "target": obj{"type": kind, "id": id}, "cron": "0 4 * * *", "timezone": "UTC", "warning_seconds": 0})
+		s := f.list(t, "/schedules")[0]
+		day, _ = time.Parse(time.RFC3339, s["next_run_at"].(string))
+		if err := f.runSchedules(context.Background(), day.Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		r := f.list(t, "/schedules/"+s["id"].(string)+"/runs")[0]
+		f.Must(t, "DELETE", "/schedules/"+s["id"].(string), nil)
+		return r
+	}
+
+	// One that fails does not keep the other from it.
+	equal(t, "nothing to start", run("start", "group", group["id"])["reason"], any("wrong_state"))
+	agent.Control(t, "fail-next", obj{"action": "stop", "code": "stop_timeout"})
+	state, done := f.batch(t, obj{"id": run("stop", "group", group["id"])["batch_id"]})
+	equal(t, "stop", fmt.Sprint(state, done), "failed[stop b1 failed stop a1 succeeded]")
+	f.waitState(t, a, "stopped")
+	if r := run("stop", "instance", b); r["job_id"] != nil {
+		equal(t, "stop one", f.job(t, obj{"id": r["job_id"]}), "succeeded")
+	}
+	both("stopped")
+	equal(t, "already stopped", run("stop", "instance", b)["reason"], any("wrong_state"))
+
+	agent.Control(t, "fail-next", obj{"action": "start", "code": "start_failed"})
+	state, done = f.batch(t, obj{"id": run("start", "group", group["id"])["batch_id"]})
+	equal(t, "start", fmt.Sprint(state, done), "failed[start b1 failed start a1 succeeded]")
+	f.waitState(t, a, "running")
+	equal(t, "start one", f.job(t, obj{"id": run("start", "instance", b)["job_id"]}), "succeeded")
+	both("running")
+	equal(t, "audit", f.sql(t, `SELECT string_agg(DISTINCT action, ' ' ORDER BY action) FROM audit_events WHERE actor_type = 'schedule' AND outcome = 'accepted'`), "startGroup startInstance stopGroup stopInstance")
+
+	// Started by hand while it waits for its turn.
+	f.do(t, "succeeded", "POST", "/instances/"+a+"/stop", obj{"warning_seconds": 0})
+	f.do(t, "succeeded", "POST", "/instances/"+b+"/stop", obj{"warning_seconds": 0})
+	both("stopped")
+	batch := run("start", "group", group["id"])["batch_id"]
+	f.Must(t, "POST", "/instances/"+a+"/start", nil)
+	_, done = f.batch(t, obj{"id": batch})
+	equal(t, "start", done, []string{"start b1 succeeded", "start a1 skipped"})
+}
+
 func TestCatalog(t *testing.T) {
 	f := setup(t)
 	images := f.list(t, "/images")
