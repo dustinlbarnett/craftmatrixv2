@@ -75,6 +75,8 @@ func (o *Ops) change(ctx context.Context, p *core.Progress, r Record, steps []st
 	}
 	if c.in.Download != nil {
 		defer os.Remove(a.fetched())
+	} else if c.in.BackupID != "" {
+		defer o.dropReceived(ctx, c.in.BackupID)
 	}
 	a.rec.Trial = &Trial{Start: c.goal}
 	if err := a.save(); err != nil {

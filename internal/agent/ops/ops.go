@@ -62,6 +62,8 @@ type Ops struct {
 	// volumes guards against two operations on one volume, which the check for
 	// busy instances does not cover.
 	volumes sync.Map
+	// receiving guards against two writers of one backup from another host.
+	receiving sync.Map
 	// recovering holds the instances that Recover has not looked at yet.
 	recovering sync.Map
 	begin      time.Time
@@ -144,33 +146,37 @@ func (r Record) volume() volume.Volume {
 
 // request holds the fields of all OperationRequest variants.
 type request struct {
-	Action           string         `json:"action"`
-	InstanceID       string         `json:"instance_id"`
-	Spec             *Spec          `json:"spec"`
-	Volume           *volumeSource  `json:"volume"`
-	UploadID         string         `json:"upload_id"`
-	World            *string        `json:"world"`
-	Plugins          []PluginFile   `json:"plugins"`
-	InitialWhitelist []string       `json:"initial_whitelist"`
-	InitialOperators []string       `json:"initial_operators"`
-	EULA             bool           `json:"eula_accepted"`
-	PackFiles        string         `json:"pack_files"`
-	Addons           []addonUpload  `json:"addons"`
-	BetaAPIs         bool           `json:"beta_apis"`
-	Warning          int            `json:"warning_seconds"`
-	Message          *string        `json:"message"`
-	Start            bool           `json:"start"`
-	Restart          bool           `json:"restart"`
-	Revision         int            `json:"revision"`
-	VolumeName       string         `json:"volume_name"`
-	Changes          []playerChange `json:"changes"`
-	BackupID         string         `json:"backup_id"`
-	Download         *download      `json:"download"`
-	PartBytes        int64          `json:"part_bytes"`
-	URLs             []string       `json:"urls"`
-	LimitMbit        *int           `json:"limit_mbit"`
+	Action           string          `json:"action"`
+	InstanceID       string          `json:"instance_id"`
+	Spec             *Spec           `json:"spec"`
+	Volume           *volumeSource   `json:"volume"`
+	UploadID         string          `json:"upload_id"`
+	World            *string         `json:"world"`
+	Plugins          []PluginFile    `json:"plugins"`
+	InitialWhitelist []string        `json:"initial_whitelist"`
+	InitialOperators []string        `json:"initial_operators"`
+	EULA             bool            `json:"eula_accepted"`
+	PackFiles        string          `json:"pack_files"`
+	Addons           []addonUpload   `json:"addons"`
+	BetaAPIs         bool            `json:"beta_apis"`
+	Warning          int             `json:"warning_seconds"`
+	Message          *string         `json:"message"`
+	Start            *bool           `json:"start"`
+	Backup           *deployedBackup `json:"backup"`
+	Restart          bool            `json:"restart"`
+	Revision         int             `json:"revision"`
+	VolumeName       string          `json:"volume_name"`
+	Changes          []playerChange  `json:"changes"`
+	BackupID         string          `json:"backup_id"`
+	Download         *download       `json:"download"`
+	PartBytes        int64           `json:"part_bytes"`
+	URLs             []string        `json:"urls"`
+	LimitMbit        *int            `json:"limit_mbit"`
 	ProxyConfig
 }
+
+// starts is true unless the request says no.
+func (r request) starts() bool { return r.Start == nil || *r.Start }
 
 type volumeSource struct {
 	Create bool `json:"create"`
@@ -286,7 +292,7 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 		}
 		c2.spec = in.Spec
 		plan.Steps = slices.Concat(stopSteps, []string{"write_config", "create_container"}, end)
-		goal = running || in.Start
+		goal = running || in.starts()
 	case "configure_proxy":
 		if !r.Spec.proxy() {
 			return nil, core.Refusef(400, "invalid_request", "This instance is not a proxy")

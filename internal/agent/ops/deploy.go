@@ -48,6 +48,14 @@ func (o *Ops) planDeploy(in request) (*core.Plan, error) {
 			return nil, core.Refusef(400, "invalid_request", "A modpack needs a new volume")
 		}
 		plan.Steps = slices.Insert(plan.Steps, 2, "unpack")
+	} else if in.Backup != nil {
+		if !in.Volume.Create || s.proxy() || len(in.Plugins) > 0 || len(in.Addons) > 0 {
+			return nil, core.Refusef(400, "invalid_request", "A backup needs a new server without other files")
+		}
+		if !core.ValidID(in.Backup.ID) {
+			return nil, core.Refusef(400, "invalid_request", "The id of the backup must be a lower case UUID")
+		}
+		plan.Steps = slices.Insert(plan.Steps, 2, "unpack")
 	} else if len(in.Addons) > 0 {
 		if !s.bedrock() || !in.Volume.Create {
 			return nil, core.Refusef(400, "invalid_request", "Add-ons need a new Bedrock server")
@@ -56,6 +64,12 @@ func (o *Ops) planDeploy(in request) (*core.Plan, error) {
 		if in.BetaAPIs {
 			plan.Steps = append(plan.Steps, "turn_on_beta_apis")
 		}
+	}
+	if !in.starts() {
+		if in.Backup == nil {
+			return nil, core.Refusef(400, "invalid_request", "Only a server from a backup can stay stopped")
+		}
+		plan.Skip = []string{"start", "health_check"}
 	}
 	plan.Run = func(ctx context.Context, p *core.Progress) (map[string]any, error) {
 		return o.deploy(ctx, p, in, plan.Steps)
@@ -67,6 +81,12 @@ var errStopped = errors.New("the engine stopped reading")
 
 func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []string) (map[string]any, error) {
 	r := Record{ID: in.InstanceID, Spec: *in.Spec, Desired: "running", Deploying: true}
+	if !in.starts() {
+		r.Desired = "stopped"
+	}
+	if in.Backup != nil {
+		defer o.dropReceived(ctx, in.Backup.ID)
+	}
 	name := r.Spec.VolumeName
 	if _, taken := o.volumes.LoadOrStore(name, true); taken {
 		return nil, core.Failf("volume_in_use", "Another operation uses the volume %s", name)
@@ -84,6 +104,11 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 			if in.PackFiles != "" {
 				if _, err := os.Stat(o.pluginPath(in.PackFiles)); err != nil {
 					return "", core.Failf("plugin_file_missing", "The agent does not have the files of the modpack. Send them first")
+				}
+			}
+			if in.Backup != nil { // before a download that can take long
+				if _, err := o.readBackupInfo(in.Backup.ID); err != nil {
+					return "", err
 				}
 			}
 			for _, a := range in.Addons {
@@ -140,6 +165,9 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 			return "Using the existing volume", nil
 		},
 		"unpack": func() (string, error) {
+			if in.Backup != nil {
+				return o.fillVolume(ctx, r, *in.Backup)
+			}
 			if len(in.Addons) > 0 {
 				return "", o.firstAddons(ctx, r, in.Addons, in.BetaAPIs)
 			}
@@ -154,7 +182,11 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 			if r.Spec.bedrock() {
 				return "", o.ownVolume(ctx, r)
 			}
-			files, err := o.readTexts(ctx, r.volume(), managedFiles(r.Spec))
+			want := managedFiles(r.Spec)
+			if in.Backup != nil {
+				want = append(slices.Clone(want), "server.properties")
+			}
+			files, err := o.readTexts(ctx, r.volume(), want)
 			if err != nil {
 				return "", err
 			}

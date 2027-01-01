@@ -432,6 +432,26 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /backups/{id}:
     parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getBackup
+      x-module: M5
+      summary: What another host has to know before it receives this backup
+      responses:
+        '200': {description: Backup, content: {application/json: {schema: {$ref: '#/components/schemas/BackupFile'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: receiveBackup
+      x-module: M5
+      summary: Reserve space for a backup from another host, and say how much of it is here
+      description: |
+        Takes the answer of `getBackup` on that host. Safe to repeat. `deploy` and
+        `restore_backup` can use the backup once all of it has arrived, and delete
+        it afterwards. The agent also deletes one that gets no more bytes for 24
+        hours. What has arrived of an incomplete one is lost when the agent restarts.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BackupFile'}}}}
+      responses:
+        '200': {description: Progress, content: {application/json: {schema: {$ref: '#/components/schemas/BackupReceived'}}}}
+        default: {$ref: '#/components/responses/Error'}
     delete:
       operationId: deleteBackup
       x-module: M5
@@ -445,8 +465,24 @@ paths:
       operationId: readBackup
       x-module: M5
       summary: The compressed archive
+      description: With a `Range` header, only the part of it that is asked for.
       responses:
         '200': {description: Gzip of a tar archive, content: {application/gzip: {schema: {type: string, format: binary}}}}
+        '206': {description: A part of it, content: {application/gzip: {schema: {type: string, format: binary}}}}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: writeBackupChunk
+      x-module: M5
+      summary: Append bytes at the current offset, after `receiveBackup`
+      description: What arrives before a broken connection is kept.
+      parameters:
+        - {name: Upload-Offset, in: header, required: true, schema: {type: integer, format: int64, minimum: 0}}
+      requestBody: {required: true, content: {application/offset+octet-stream: {schema: {type: string, format: binary}}}}
+      responses:
+        '204':
+          description: Stored
+          headers:
+            Upload-Offset: {schema: {type: integer, format: int64}}
         default: {$ref: '#/components/responses/Error'}
   /instances/{id}/plugin-files:
     parameters: [{$ref: '#/components/parameters/Id'}]
@@ -917,6 +953,15 @@ components:
           maxItems: 10
           description: For a new Bedrock server. They are in its world before the first start
           items: {$ref: '#/components/schemas/AddonFile'}
+        backup:
+          type: object
+          description: The files for a new volume, from a backup that is on this host. Its plugins become those of the volume
+          additionalProperties: false
+          required: [id, revision]
+          properties:
+            id: {type: string, format: uuid}
+            revision: {type: integer, minimum: 0, description: Plugin revision for that list}
+        start: {type: boolean, default: true, description: 'False leaves the new instance stopped. Only with `backup`'}
         beta_apis: {type: boolean, description: 'Turns the experiment on after the first start, which makes the world, and then restarts the server'}
     ImportRequest:
       type: object
@@ -1036,6 +1081,14 @@ components:
         action: {type: string, enum: [backup]}
         instance_id: {type: string, format: uuid}
         backup_id: {type: string, format: uuid}
+    BackupFile:
+      type: object
+      additionalProperties: false
+      required: [size_bytes, info]
+      properties:
+        size_bytes: {type: integer, format: int64, minimum: 1, description: Of the compressed archive}
+        info: {type: object, additionalProperties: true, description: 'What the agent knows about the backup, as in the result of `upload_backup`'}
+    BackupReceived: {type: object, required: [received_bytes], properties: {received_bytes: {type: integer, format: int64}}}
     RestoreBackupRequest:
       type: object
       description: The backup can be from another instance on this host, or from anywhere with `download`.

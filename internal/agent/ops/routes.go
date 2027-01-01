@@ -46,7 +46,10 @@ func (o *Ops) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /v1/pack-files/{sha256}", o.storeFile(maxPack))
 	mux.HandleFunc("PUT /v1/addon-files/{sha256}", o.storeAddon)
 	mux.HandleFunc("DELETE /v1/backups/{id}", o.deleteBackup)
+	mux.HandleFunc("GET /v1/backups/{id}", o.getBackup)
+	mux.HandleFunc("PUT /v1/backups/{id}", o.receiveBackup)
 	mux.HandleFunc("GET /v1/backups/{id}/content", o.readBackup)
+	mux.HandleFunc("PATCH /v1/backups/{id}/content", o.writeBackupChunk)
 }
 
 // forInstance answers 200 with what f returns, or 204 for nil.
