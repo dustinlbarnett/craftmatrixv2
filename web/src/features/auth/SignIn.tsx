@@ -7,7 +7,8 @@ import { Button, CheckboxField, CopyText, Form, GateLayout, Loading, Notice, QrC
 /** Everything between opening the console and being signed in. */
 export function SignIn() {
   const client = useQueryClient();
-  const from = (useLocation().state as { from?: string } | null)?.from ?? "/servers";
+  // The state of the page that the person was on comes back with it, such as the step of a form.
+  const { from = "/servers", state } = (useLocation().state as { from?: string; state?: unknown } | null) ?? {};
   const session = useQuery(queries.session());
   const setup = useQuery(queries.setup());
   // Recovery codes are shown once, so the person confirms before moving on.
@@ -26,7 +27,7 @@ export function SignIn() {
   // A failed refresh keeps the old data, and then the person has to start again.
   switch (session.isError ? undefined : session.data?.next_step) {
     case "none":
-      return <Navigate to={from} replace />;
+      return <Navigate to={from} state={state} replace />;
     case "enter_mfa":
       return <EnterCode onDone={enter} onBack={() => void client.resetQueries({ queryKey: ["session"] })} />;
     case "enroll_mfa":

@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { Button, Facts, Form, FormActions, LinkButton, Loading, Notice, Page, Section, Stack, WizardSteps } from "@/components";
@@ -7,12 +6,15 @@ import { megabytes, num } from "@/lib/format";
 import { worldFit } from "@/lib/version";
 import { AddonFields } from "../addons/AddonFields";
 import { namesOf } from "../addons/addons";
+import { useKept } from "../drafts";
+import { useSending } from "../sending";
 import { GameFields } from "../servers/GameFields";
 import { badGamertags, badNames, emptyPlan, gamertags, nameProblem, newProxy, playerNames, proxyNameOf, standsAlone, toRequest, withAccess, withTemplate, type Plan } from "./plan";
 import { useMissing } from "./Missing";
 import { BothFields, BothPorts, EulaField, HostField, JoinFields, PlayerFields, ResourceFields, TemplateFields, placeProblem, useBothAddress, usePlacement, WorldVersion } from "./PlanFields";
 import { useSteps } from "./useSteps";
 
+type AddonFile = Schema["AddonFile"];
 const steps = ["Template", "Access and host", "Settings", "Review"];
 
 /**
@@ -22,34 +24,36 @@ const steps = ["Template", "Access and host", "Settings", "Review"];
 export function DeployPage() {
   const [search] = useSearchParams();
   const volumeId = search.get("volume");
+  const given = (useLocation().state as { addons?: AddonFile[] } | null)?.addons ?? [];
   const volumes = useQuery({ ...queries.volumes(), enabled: volumeId !== null });
   const templates = useQuery(queries.templates());
   if (templates.isPending || (volumeId && volumes.isPending)) return <Loading />;
   const volume = volumes.data?.find((v) => v.id === volumeId && v.state === "retained");
   if (volumeId && !volume) return <Page title="New server"><Notice tone="bad" title="This data is no longer available" actions={<LinkButton small to="/data">Backups and data</LinkButton>}>It is in use, or it was deleted.</Notice></Page>;
-  return <Wizard volume={volume ?? null} host={volume?.host_id ?? search.get("host") ?? ""} software={search.get("software")} templates={templates.data ?? []} />;
+  const host = volume?.host_id ?? search.get("host") ?? "";
+  const software = search.get("software");
+  // Each way to come here has a form of its own.
+  const key = ["deploy", volumeId, host, software, ...given.map((a) => a.sha256)].join(" ");
+  return <Wizard key={key} name={key} given={given} volume={volume ?? null} host={host} software={software} templates={templates.data ?? []} />;
 }
 
-function Wizard({ volume, host, software, templates }: { volume: Schema["Volume"] | null; host: string; software: string | null; templates: Schema["Template"][] }) {
+function Wizard({ name, given, volume, host, software, templates }: { /** Names what is kept of it. */ name: string; given: AddonFile[]; volume: Schema["Volume"] | null; host: string; software: string | null; templates: Schema["Template"][] }) {
   const navigate = useNavigate();
   const instances = useQuery(queries.instances());
   const hosts = useQuery(queries.hosts());
-  const { step, next, back } = useSteps();
-  const [hostId, setHostId] = useState(host);
-  const [whitelist, setWhitelist] = useState("");
-  const [operators, setOperators] = useState("");
-  const given = (useLocation().state as { addons?: Schema["AddonFile"][] } | null)?.addons;
-  const [addons, setAddons] = useState(given ?? []);
-  const [link, setLink] = useState("");
-  const [wantsBeta, setBeta] = useState<boolean | null>(null);
-  const beta = addons.length > 0 && (wantsBeta ?? addons.some((a) => a.needs_beta_apis));
   const original = templates.find((t) => t.id === volume?.template_id);
-  const [filled, setPlan] = useState<Plan>(() => {
+  const form = useKept(name, () => {
     const start = { ...emptyPlan, name: volume?.label ?? "" };
     const first = original ?? templates.find((t) => t.software === software);
-    return first ? withTemplate(start, first) : start;
+    return { plan: first ? withTemplate(start, first) : start, hostId: host, whitelist: "", operators: "", addons: given, link: "", wantsBeta: null as boolean | null, reached: 0 };
   });
+  const { set } = form;
+  const { plan: filled, hostId, whitelist, operators, addons, link, wantsBeta } = form.value;
+  const sending = useSending(name);
+  const beta = addons.length > 0 && (wantsBeta ?? addons.some((a) => a.needs_beta_apis));
   const template = templates.find((t) => t.id === filled.templateId);
+  // The template may be gone when the person comes back.
+  const { step, next, back } = useSteps(template ? form.value.reached : 0, (reached) => set({ reached }));
   const plan = template && standsAlone(template) ? filled : withAccess(filled, instances.data);
   const placement = usePlacement(plan);
   const { both } = plan;
@@ -65,29 +69,33 @@ function Wizard({ volume, host, software, templates }: { volume: Schema["Volume"
     },
   })), {
     quiet: true, changes: [["instances"], ["hosts"], ["volumes"]],
-    onSuccess: (out) => void navigate(out.batch ? `/activity/batches/${out.batch.id}` : `/servers/${out.instance.id}`),
+    onSuccess: (out) => {
+      form.finish();
+      void navigate(out.batch ? `/activity/batches/${out.batch.id}` : `/servers/${out.instance.id}`);
+    },
   });
   const old = template && volume && worldFit(volume.minecraft_version, template.minecraft_version) === "downgrade";
   const missing = [
-    !template ? "Choose a template." : !plan.name ? "Give the server a name." : nameProblem(plan.name, taken) ?? (both ? nameProblem(proxyNameOf(plan), [...taken, plan.name]) : null) ?? (old ? "Choose a template with the version of the world or a newer one." : bedrock && !volume && link.trim() ? "Press Add from link, or clear the link." : null),
+    !template ? "Choose a template." : !plan.name ? "Give the server a name." : nameProblem(plan.name, taken) ?? (both ? nameProblem(proxyNameOf(plan), [...taken, plan.name]) : null) ?? (old ? "Choose a template with the version of the world or a newer one." : bedrock && sending.busy ? "Wait until the add-on is uploaded, or cancel it." : bedrock && !volume && link.trim() ? "Press Add from link, or clear the link." : null),
     both && plan.port === both.bedrockPort ? "Choose two different ports." : placeProblem(placement.data, hostId),
     wrong.length > 0 ? "Correct the player names." : null,
     null,
   ][step] ?? null;
   const { guard, notice } = useMissing(missing, step);
   const send = guard(() => (step < steps.length - 1 ? next() : deploy.mutate()));
-  const fields = { plan, onChange: setPlan };
+  const fields = { plan, onChange: (next: Plan) => set({ plan: next }) };
 
   return (
     <Page title={volume ? `Deploy ${volume.label} again` : "New server"} parent={volume ? { to: "/data", label: "Backups and data" } : { to: "/servers", label: "Servers" }}
       description={volume && `On the data that was kept${volume.minecraft_version ? `, from Minecraft ${volume.minecraft_version}` : ""}.`}>
       <WizardSteps steps={steps} current={step} />
+      {form.notice}
       <Section>
         <Form onSubmit={send}>
           {step === 0 && (
             <>
               <TemplateFields {...fields} offerBoth={!volume} fits={original && ((t) => t.kind === original.kind && (t.software === "bedrock") === (original.software === "bedrock"))} />
-              {bedrock && !volume && <AddonFields files={addons} onFiles={setAddons} beta={beta} onBeta={setBeta} link={link} onLink={setLink} />}
+              {bedrock && !volume && <AddonFields place={name} files={addons} onFiles={(change) => set((now) => ({ addons: change(now.addons) }))} beta={beta} onBeta={(on) => set({ wantsBeta: on })} link={link} onLink={(text) => set({ link: text })} />}
               {volume && template && <WorldVersion {...fields} world={volume.minecraft_version} template={template} />}
             </>
           )}
@@ -95,14 +103,14 @@ function Wizard({ volume, host, software, templates }: { volume: Schema["Volume"
             <>
               {both ? <BothPorts {...fields} both={both} /> : <JoinFields {...fields} kind={template.kind} bedrock={bedrock} />}
               <ResourceFields {...fields} />
-              <HostField plan={plan} hostId={hostId} onHost={setHostId} only={volume?.host_id} />
+              <HostField plan={plan} hostId={hostId} onHost={(id) => set({ hostId: id })} only={volume?.host_id} />
               {both && hostId && <BothFields {...fields} both={both} address={address} />}
             </>
           )}
           {step === 2 && template && (
             <>
-              <GameFields value={plan.settings} onChange={(settings) => setPlan({ ...plan, settings })} kind={template.kind} bedrock={bedrock} deployed={volume !== null} />
-              {template.kind === "server" && !volume && <PlayerFields bedrock={bedrock} whitelist={whitelist} onWhitelist={setWhitelist} operators={operators} onOperators={setOperators} />}
+              <GameFields value={plan.settings} onChange={(settings) => fields.onChange({ ...plan, settings })} kind={template.kind} bedrock={bedrock} deployed={volume !== null} />
+              {template.kind === "server" && !volume && <PlayerFields bedrock={bedrock} whitelist={whitelist} onWhitelist={(text) => set({ whitelist: text })} operators={operators} onOperators={(text) => set({ operators: text })} />}
             </>
           )}
           {step === 3 && template && (
@@ -114,7 +122,7 @@ function Wizard({ volume, host, software, templates }: { volume: Schema["Volume"
           )}
           {notice}
           <FormActions>
-            {step > 0 ? <Button onClick={back}>Back</Button> : <LinkButton to="/servers">Cancel</LinkButton>}
+            {step > 0 ? <Button onClick={back}>Back</Button> : <LinkButton to="/servers" onClick={form.finish}>Cancel</LinkButton>}
             <Button submit kind="primary" busy={deploy.isPending}>{step === steps.length - 1 ? "Deploy" : "Continue"}</Button>
           </FormActions>
         </Form>

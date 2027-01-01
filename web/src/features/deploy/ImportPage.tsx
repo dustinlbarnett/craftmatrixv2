@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import {
   Button, CheckboxField, ChoiceField, ConfirmDialog, EmptyState, EntryList, Facts, FileField, Form, FormActions, LinkButton, List, Loading, Notice, Page, Progress, Row, Section, SelectField, Stack, Text, Time, WizardSteps,
@@ -9,6 +9,8 @@ import { bytes, count } from "@/lib/format";
 import { receive } from "@/lib/handed";
 import { worldFit } from "@/lib/version";
 import { QueryView } from "../QueryView";
+import { transferAt } from "@/lib/transfers";
+import { useKept } from "../drafts";
 import { canBackUp } from "../backups/targets";
 import { whoIsOn, WarningFields } from "../servers/ServerActions";
 import { software } from "../words";
@@ -16,7 +18,7 @@ import { Summary } from "./DeployPage";
 import { emptyPlan, nameProblem, ownId, ownTemplate, toRequest, withAccess, withTemplate, type Plan } from "./plan";
 import { useMissing } from "./Missing";
 import { EulaField, JoinFields, ResourceFields, TemplateFields, usePlacement, WorldVersion } from "./PlanFields";
-import { useUpload } from "./upload";
+import { hint, useUpload } from "./upload";
 
 type Import = Schema["Import"];
 type Content = Import["content"];
@@ -52,18 +54,19 @@ function Start({ server, onCreated }: { /** Gets the world, instead of a new ser
   const wanted = search.get("content") as Content | null;
   const hosts = useQuery(queries.hosts());
   const imports = useQuery(queries.imports());
-  const [content, setContent] = useState<Content>(wanted && wanted in contents ? wanted : "world");
-  const [hostId, setHostId] = useState(server?.host_id ?? search.get("host") ?? "");
-  const [from, setFrom] = useState<"upload" | "folder">("upload");
-  const [file, setFile] = useState<File | null>(null);
-  useEffect(() => receive(/\.(zip|tar\.gz)$/i, (given) => setFile(given.at(-1)!)), []);
-  const [item, setItem] = useState("");
+  const form = useKept(["import", server?.id, search.get("host"), wanted, search.get("backend")].join(" "), () => ({
+    content: wanted && wanted in contents ? wanted : ("world" as Content), hostId: server?.host_id ?? search.get("host") ?? "", from: "upload" as "upload" | "folder", file: null as File | null, item: "",
+  }));
+  const { set } = form;
+  const { content, hostId, from, file, item } = form.value;
+  useEffect(() => receive(/\.(zip|tar\.gz)$/i, (given) => set({ file: given.at(-1)! })), []); // eslint-disable-line react-hooks/exhaustive-deps
   const folder = useQuery({ queryKey: ["host", hostId, "import-folder"], queryFn: () => call(api.GET("/hosts/{id}/import-folder", { params: { path: { id: hostId } } })), enabled: from === "folder" && hostId !== "" });
   const limit = contents[content].limit;
   const problem = !file ? null : !/\.(zip|tar\.gz)$/.test(file.name) ? "Pack the folder as a .zip or .tar.gz file." : file.size > limit * 1024 ** 3 ? `The file is over ${limit} GB. Put it in the import folder on the host instead.` : null;
   const create = useAction(() => call(api.POST("/imports", { body: { host_id: hostId, content, ...(from === "folder" ? { folder_item: item } : { filename: file!.name, size_bytes: file!.size }) } })), {
     quiet: true, changes: [["imports"]],
     onSuccess: (created) => {
+      form.finish();
       if (file && from === "upload") chosen = { importId: created.id, file };
       onCreated(created);
     },
@@ -80,28 +83,29 @@ function Start({ server, onCreated }: { /** Gets the world, instead of a new ser
           }))} />
         </Section>
       )}
+      {form.notice}
       <Section>
         <Form onSubmit={guard(() => create.mutate())}>
           {server && content === "world" && <Notice actions={<LinkButton small icon="world" to={`/browse/worlds?server=${server.id}`}>Browse worlds</LinkButton>}>Do you want a new one? CurseForge has adventure maps and finished worlds.</Notice>}
-          <ChoiceField label="What do you have?" value={content} onChange={setContent} options={(Object.keys(contents) as Content[]).filter((c) => !server || c !== "proxy").map((c) => ({ value: c, label: contents[c].label, description: server ? targeted[c] : contents[c].description }))} />
-          <SelectField label="Host" value={hostId} onChange={(h) => { setHostId(h); setItem(""); }} placeholder="Choose a host" hint={server ? `${server.name} runs there` : "The files go straight to it, and the server runs there"} required disabled={server !== undefined}
+          <ChoiceField label="What do you have?" value={content} onChange={(c) => set({ content: c })} options={(Object.keys(contents) as Content[]).filter((c) => !server || c !== "proxy").map((c) => ({ value: c, label: contents[c].label, description: server ? targeted[c] : contents[c].description }))} />
+          <SelectField label="Host" value={hostId} onChange={(h) => set({ hostId: h, item: "" })} placeholder="Choose a host" hint={server ? `${server.name} runs there` : "The files go straight to it, and the server runs there"} required disabled={server !== undefined}
             options={(hosts.data ?? []).map((h) => ({ value: h.id, label: h.status === "online" ? h.name : `${h.name} (not connected)`, disabled: h.status !== "online" }))} />
-          <ChoiceField inline label="Where are the files?" value={from} onChange={setFrom} options={[
+          <ChoiceField inline label="Where are the files?" value={from} onChange={(f) => set({ from: f })} options={[
             { value: "upload", label: "On this computer", description: "Upload one archive" },
             { value: "folder", label: "On the host", description: "Copied from its import folder. Best for large worlds" },
           ]} />
           {from === "upload"
-            ? <><FileField required label="Archive" accept=".zip,.gz" file={file} onChange={setFile} hint="Stop the old server first, so that the world is complete" />{problem && <Notice tone="bad">{problem}</Notice>}</>
+            ? <><FileField required label="Archive" accept=".zip,.gz" file={file} onChange={(f) => set({ file: f })} hint="Stop the old server first, so that the world is complete" />{problem && <Notice tone="bad">{problem}</Notice>}</>
             : !hostId ? <Text tone="muted">Choose a host to see its import folder.</Text> : (
               <QueryView query={folder}>
                 {(f) => f.items.length === 0
                   ? <EmptyState title="The import folder is empty">{`Copy the server's folder to ${f.path} on the host.`}</EmptyState>
-                  : <ChoiceField required label={`In ${f.path}`} value={item || null} onChange={setItem} options={f.items.map((x) => ({ value: x.name, label: x.name, description: <>{x.kind === "archive" ? "Archive" : "Folder"}, <Time value={x.modified_at} /></> }))} />}
+                  : <ChoiceField required label={`In ${f.path}`} value={item || null} onChange={(i) => set({ item: i })} options={f.items.map((x) => ({ value: x.name, label: x.name, description: <>{x.kind === "archive" ? "Archive" : "Folder"}, <Time value={x.modified_at} /></> }))} />}
               </QueryView>
             )}
           {create.error && <Notice tone="bad">{messageOf(create.error)}</Notice>}
           {!problem && notice}
-          <FormActions><LinkButton to={server ? `/servers/${server.id}` : "/servers"}>Cancel</LinkButton><Button submit kind="primary" busy={create.isPending}>Continue</Button></FormActions>
+          <FormActions><LinkButton to={server ? `/servers/${server.id}` : "/servers"} onClick={form.finish}>Cancel</LinkButton><Button submit kind="primary" busy={create.isPending}>Continue</Button></FormActions>
         </Form>
       </Section>
     </>
@@ -128,9 +132,15 @@ function Running({ id }: { id: string }) {
   );
 }
 
+/** Names the upload of an import. */
+const place = (id: string) => `import ${id}`;
+
 function useCancel(id: string) {
   const navigate = useNavigate();
-  return useAction(() => call(api.DELETE("/imports/{id}", { params: { path: { id } } })), { changes: [["imports"]], done: "The import was canceled", onSuccess: () => void navigate("/import") });
+  return useAction(() => call(api.DELETE("/imports/{id}", { params: { path: { id } } })), { changes: [["imports"]], done: "The import was canceled", onSuccess: () => {
+    transferAt(place(id))?.stop();
+    void navigate("/import");
+  } });
 }
 
 function Ended({ item, title, children }: { item: Import; title: string; children: React.ReactNode }) {
@@ -146,26 +156,28 @@ function Ended({ item, title, children }: { item: Import; title: string; childre
 }
 
 function Sending({ item }: { item: Import }) {
-  const upload = useUpload();
+  const upload = useUpload(place(item.id));
+  const { now } = upload;
+  const { search } = useLocation();
   const cancel = useCancel(item.id);
   const [file, setFile] = useState<File | null>(chosen?.importId === item.id ? chosen.file : null);
   const size = item.size_bytes ?? 1;
   const wrong = file !== null && (file.name !== item.filename || file.size !== item.size_bytes);
-  const idle = upload.state === "idle";
+  const idle = !now;
   return (
     <Section title={`Upload ${item.filename}`}>
       <Stack>
         {idle && !(chosen?.importId === item.id) && <FileField label="Choose the same file again to go on" accept=".zip,.gz" file={file} onChange={setFile} />}
         {wrong && <Notice tone="bad">{`This is not the file that you started with. That was ${item.filename} with ${bytes(size)}.`}</Notice>}
-        {upload.state !== "idle" && <Progress label={`${bytes(upload.sent)} of ${bytes(size)}`} value={(upload.sent / size) * 100} />}
+        {now && <Progress label={`${bytes(now.sent)} of ${bytes(size)}`} value={(now.sent / size) * 100} />}
         {idle && item.received_bytes > 0 && <Text tone="muted">{`${bytes(item.received_bytes)} of ${bytes(size)} is on the host already.`}</Text>}
-        {upload.state === "sending" && <Text tone="muted">Keep this page open. If the connection drops, the upload goes on where it stopped.</Text>}
-        {upload.error && <Notice tone="warn" title="The upload is paused">{upload.error}</Notice>}
+        {now?.state === "sending" && <Text tone="muted">{hint}</Text>}
+        {now?.error && <Notice tone="warn" title="The upload is paused">{now.error}</Notice>}
         <Row spread>
           <Button kind="quiet" onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel import</Button>
-          {idle && <Button kind="primary" icon="import" disabled={!file || wrong} onClick={() => upload.send(file!, item)}>Start upload</Button>}
-          {upload.state === "sending" && <Button icon="pause" onClick={upload.pause}>Pause</Button>}
-          {upload.state === "paused" && <Button kind="primary" onClick={upload.resume}>Resume</Button>}
+          {idle && <Button kind="primary" icon="import" disabled={!file || wrong} onClick={() => upload.send(file!, item, `/import${search}`)}>Start upload</Button>}
+          {now?.state === "sending" && <Button icon="pause" onClick={upload.pause}>Pause</Button>}
+          {now?.state === "paused" && <Button kind="primary" onClick={upload.resume}>Resume</Button>}
         </Row>
       </Stack>
     </Section>
@@ -194,8 +206,7 @@ const modes = { modern: "Modern", legacy: "Legacy", bungeeguard: "BungeeGuard", 
 function Configure({ item }: { item: Import }) {
   const [search] = useSearchParams();
   const found = item.inspection!;
-  const [into, setInto] = useState<"new" | "existing">(search.has("server") ? "existing" : "new");
-  const [world, setWorld] = useState("");
+  const { value: { into, world }, set } = useKept(`import ${item.id}`, () => ({ into: search.has("server") ? "existing" : "new", world: "" }));
   const used = found.worlds.find((w) => w.path === world) ?? found.worlds[0];
   // An entry of a proxy that is taken over always gets a new server.
   const choice = item.content !== "proxy" && used && !search.has("proxy");
@@ -211,8 +222,8 @@ function Configure({ item }: { item: Import }) {
           ]} />
           {found.proxy && <EntryList label="Servers behind this proxy" entries={found.proxy.backends.map((b) => ({ key: b.alias, title: b.alias, note: `${b.address}:${b.port}`, end: found.proxy!.landing[0] === b.alias && <Text tone="muted">Players land here first</Text> }))} />}
           {found.warnings.length > 0 && <Notice tone="warn" title="Check these"><List items={found.warnings} /></Notice>}
-          {found.worlds.length > 1 && <SelectField label="World to use" value={used!.path} onChange={setWorld} options={found.worlds.map((w) => ({ value: w.path, label: `${w.path}${w.minecraft_version ? `, Minecraft ${w.minecraft_version}` : ""}` }))} />}
-          {choice && <ChoiceField inline label="Where should it go?" value={into} onChange={setInto} options={[
+          {found.worlds.length > 1 && <SelectField label="World to use" value={used!.path} onChange={(w) => set({ world: w })} options={found.worlds.map((w) => ({ value: w.path, label: `${w.path}${w.minecraft_version ? `, Minecraft ${w.minecraft_version}` : ""}` }))} />}
+          {choice && <ChoiceField inline label="Where should it go?" value={into} onChange={(i) => set({ into: i })} options={[
             { value: "new", label: "A new server", description: "Nothing else changes" },
             { value: "existing", label: "A server you have", description: item.content === "server" ? "Only the world. It replaces the one that is there" : "It replaces the world that is there" },
           ]} />}
@@ -229,11 +240,9 @@ function ReplaceWorld({ item, world }: { item: Import; world: World }) {
   const [search] = useSearchParams();
   const cancel = useCancel(item.id);
   const instances = useQuery(queries.instances());
-  const [picked, setPicked] = useState(search.get("server") ?? "");
-  const [first, setFirst] = useState(true);
-  const [upgrade, setUpgrade] = useState(false);
-  const [seconds, setSeconds] = useState<number | null>(30);
-  const [message, setMessage] = useState("");
+  const form = useKept(`import ${item.id} replace`, () => ({ picked: search.get("server") ?? "", first: true, upgrade: false, seconds: 30 as number | null, message: "" }));
+  const { set } = form;
+  const { picked, first, upgrade, seconds, message } = form.value;
   const [asking, setAsking] = useState(false);
   const targets = instances.data?.filter((i) => i.kind === "server" && i.software !== "bedrock" && i.host_id === item.host_id) ?? [];
   const target = targets.find((i) => i.id === picked);
@@ -244,7 +253,10 @@ function ReplaceWorld({ item, world }: { item: Import; world: World }) {
       instance_id: into.id, confirm_name: into.name, world: item.inspection!.worlds.length > 1 ? world.path : null,
       backup_first: first, accept_world_upgrade: upgrade, warning_seconds: seconds ?? 0, ...(message ? { message } : {}),
     },
-  })), { quiet: true, changes: [["imports"], ["instances"], ["jobs"], ["backups"]], onSuccess: (batch) => void navigate(`/activity/batches/${batch.id}`) });
+  })), { quiet: true, changes: [["imports"], ["instances"], ["jobs"], ["backups"]], onSuccess: (batch) => {
+    form.finish();
+    void navigate(`/activity/batches/${batch.id}`);
+  } });
   const { guard, notice } = useMissing(!target ? "Choose a server." : !canBackUp(target) ? `${target.name} is not ready for this now.` : fit === "downgrade" ? "Choose a server with the version of the world or a newer one." : null);
   const stopped = target?.state === "stopped" || target?.state === "crashed";
   if (instances.isPending) return <Loading />;
@@ -252,15 +264,15 @@ function ReplaceWorld({ item, world }: { item: Import; world: World }) {
   return (
     <Section title="The server that gets it">
       <Form onSubmit={guard(() => setAsking(true))}>
-        <SelectField label="Server" value={target?.id ?? ""} placeholder="Choose a server" onChange={(id) => { setPicked(id); setUpgrade(false); }} hint="Only those on the host that has the files" required
+        <SelectField label="Server" value={target?.id ?? ""} placeholder="Choose a server" onChange={(id) => set({ picked: id, upgrade: false })} hint="Only those on the host that has the files" required
           options={targets.map((i) => ({ value: i.id, label: `${i.name}, ${software(i)}${canBackUp(i) ? "" : i.active_job_id ? " (busy)" : " (not ready)"}`, disabled: !canBackUp(i) }))} />
         {target && (
           <>
             {fit === "downgrade" && <Notice tone="bad" title={`This world is from Minecraft ${world.minecraft_version}`}>{`${target.name} runs ${target.minecraft_version}, which is older and cannot open it. Change its version first, or make a new server.`}</Notice>}
-            {fit === "upgrade" && <CheckboxField label={`Upgrade the world to Minecraft ${target.minecraft_version}`} hint={`It is from ${world.minecraft_version}. Adventure maps can break in another version, and then a new server is the better choice.`} checked={upgrade} onChange={setUpgrade} required />}
-            {fit === "unknown" && <CheckboxField label="Open the world anyway" hint={`It is not certain that ${target.name} can open it, because ${world.minecraft_version ? `it is from ${world.minecraft_version}, which is not a full version of Minecraft` : "it does not say which Minecraft version saved it"}.`} checked={upgrade} onChange={setUpgrade} required />}
-            <CheckboxField label={`Back up ${target.name} first`} hint="Kept for 7 days" checked={first} onChange={setFirst} />
-            {!stopped && <WarningFields seconds={seconds} onSeconds={setSeconds} message={message} onMessage={setMessage} />}
+            {fit === "upgrade" && <CheckboxField label={`Upgrade the world to Minecraft ${target.minecraft_version}`} hint={`It is from ${world.minecraft_version}. Adventure maps can break in another version, and then a new server is the better choice.`} checked={upgrade} onChange={(on) => set({ upgrade: on })} required />}
+            {fit === "unknown" && <CheckboxField label="Open the world anyway" hint={`It is not certain that ${target.name} can open it, because ${world.minecraft_version ? `it is from ${world.minecraft_version}, which is not a full version of Minecraft` : "it does not say which Minecraft version saved it"}.`} checked={upgrade} onChange={(on) => set({ upgrade: on })} required />}
+            <CheckboxField label={`Back up ${target.name} first`} hint="Kept for 7 days" checked={first} onChange={(on) => set({ first: on })} />
+            {!stopped && <WarningFields seconds={seconds} onSeconds={(s) => set({ seconds: s })} message={message} onMessage={(m) => set({ message: m })} />}
           </>
         )}
         {notice}
@@ -293,7 +305,9 @@ function NewServer({ item, used }: { item: Import; used?: World }) {
   const entry = target.data?.backends.find((b) => b.id === search.get("backend") && !b.server_id);
   const oldProxy = instances.data?.find((i) => i.id === proxyId);
   const own = item.content === "world" ? ownTemplate(used?.minecraft_version) : null;
-  const [filled, setPlan] = useState<Plan>(() => (own ? withTemplate(emptyPlan, own) : emptyPlan));
+  const form = useKept(`import ${item.id} new ${used?.path ?? ""}`, () => ({ plan: own ? withTemplate(emptyPlan, own) : emptyPlan }));
+  const filled = form.value.plan;
+  const setPlan = (next: Plan) => form.set({ plan: next });
   const plan = item.content === "proxy" ? filled : withAccess(filled, instances.data);
   const template = own && plan.templateId === own.id ? own : templates.data?.find((t) => t.id === plan.templateId);
   const kind = item.content === "proxy" ? ("proxy" as const) : ("server" as const);
@@ -312,7 +326,10 @@ function NewServer({ item, used }: { item: Import; used?: World }) {
     }));
   }, {
     quiet: true, changes: [["instances"], ["hosts"], ["imports"], ["instance"]],
-    onSuccess: (out) => void navigate(out.batch ? `/activity/batches/${out.batch.id}` : `/servers/${out.instance.id}`),
+    onSuccess: (out) => {
+      form.finish();
+      void navigate(out.batch ? `/activity/batches/${out.batch.id}` : `/servers/${out.instance.id}`);
+    },
   });
   const fields = { plan, onChange: setPlan };
   const { guard, notice } = useMissing(

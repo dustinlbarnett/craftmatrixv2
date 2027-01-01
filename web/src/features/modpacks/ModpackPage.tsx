@@ -11,7 +11,9 @@ import { EulaField, HostField, JoinFields, PlayerFields, ResourceFields, placePr
 import { useMissing } from "../deploy/Missing";
 import { useSteps } from "../deploy/useSteps";
 import { badNames, emptyPlan, nameProblem, playerNames, toServer, withAccess, type Plan } from "../deploy/plan";
+import { useKept } from "../drafts";
 import { KeyDialog } from "../plugins/sources";
+import { useSending } from "../sending";
 import { GameFields } from "../servers/GameFields";
 import { softwareNames } from "../words";
 import { firstVersion, isOn, keyOf, modsRequest, needsFile, noChoices, versionLabel, type Choices, type Mod } from "./choices";
@@ -71,15 +73,17 @@ export function Wizard({ from }: { from: From }) {
   const navigate = useNavigate();
   const instances = useQuery(queries.instances());
   const hosts = useQuery(queries.hosts());
-  const { step, next, back } = useSteps();
-  const [versionId, setVersionId] = useState(file?.fileId ?? firstVersion(versions)!.version_id);
-  const [needs, setNeeds] = useState<Needs>({ software: file?.info.software ?? "", minecraft: file?.info.minecraft_version ?? "", loader: file?.info.loader_version ?? "" });
-  const [filled, setPlan] = useState<Plan>(emptyPlan);
-  const plan = withAccess(filled, instances.data);
-  const [choices, setChoices] = useState<Choices>(noChoices);
-  const [hostId, setHostId] = useState("");
-  const [whitelist, setWhitelist] = useState("");
-  const [operators, setOperators] = useState("");
+  const form = useKept(`modpack ${source} ${file?.fileId ?? id}`, () => ({
+    versionId: file?.fileId ?? firstVersion(versions)!.version_id,
+    needs: { software: file?.info.software ?? "", minecraft: file?.info.minecraft_version ?? "", loader: file?.info.loader_version ?? "" } as Needs,
+    plan: emptyPlan, choices: noChoices, hostId: "", whitelist: "", operators: "", reached: 0,
+  }));
+  const { set } = form;
+  const { needs, choices, hostId, whitelist, operators } = form.value;
+  // The version may be gone when the person comes back.
+  const versionId = file || versions.some((v) => v.version_id === form.value.versionId) ? form.value.versionId : firstVersion(versions)!.version_id;
+  const { step, next, back } = useSteps(form.value.reached, (reached) => set({ reached }));
+  const plan = withAccess(form.value.plan, instances.data);
   const target = file ? { software: needs.software || undefined, minecraft_version: needs.minecraft.trim(), loader_version: needs.loader.trim() || undefined } : {};
   const contents = useQuery({
     queryKey: ["modpacks", "contents", source, id, versionId, target],
@@ -100,7 +104,10 @@ export function Wizard({ from }: { from: From }) {
     },
   })), {
     quiet: true, changes: [["instances"], ["hosts"], ["volumes"]],
-    onSuccess: (out) => void navigate(out.batch ? `/activity/batches/${out.batch.id}` : `/servers/${out.instance.id}`),
+    onSuccess: (out) => {
+      form.finish();
+      void navigate(out.batch ? `/activity/batches/${out.batch.id}` : `/servers/${out.instance.id}`);
+    },
   });
   const files = pack?.mods.filter((m) => needsFile(m, choices)) ?? [];
   const missing = [
@@ -112,35 +119,37 @@ export function Wizard({ from }: { from: From }) {
   ][step] ?? null;
   const { guard, notice } = useMissing(missing, step);
   const send = guard(() => (step < steps.length - 1 ? next() : deploy.mutate()));
+  const setPlan = (next: Plan) => set({ plan: next });
   const fields = { plan: shown, onChange: setPlan };
   const fullName = pack ? [pack.name, pack.version_name].filter(Boolean).join(" ") : "";
 
   return (
     <Page title="New server from a modpack" parent={parent} description={pack ? <>{pack.url ? <TextLink to={pack.url}>{pack.name}</TextLink> : pack.name}{`${pack.version_name && ` ${pack.version_name}`}, for ${softwareNames[pack.software]} ${pack.minecraft_version}`}</> : file ? id : undefined}>
       <WizardSteps steps={steps} current={step} />
+      {form.notice}
       <Section>
         <Form onSubmit={send}>
           {step === 0 && (
             <>
-              {file ? <ServerPackNeeds info={file.info} value={needs} onChange={setNeeds} /> : <SelectField label="Version" value={versionId} onChange={(v) => { setVersionId(v); setChoices(noChoices); setPlan({ ...plan, memory: null }); }} required
+              {file ? <ServerPackNeeds info={file.info} value={needs} onChange={(next) => set({ needs: next })} /> : <SelectField label="Version" value={versionId} onChange={(v) => set({ versionId: v, choices: noChoices, plan: { ...plan, memory: null } })} required
                 options={versions.map((v) => ({ value: v.version_id, label: versionLabel(v), disabled: v.problem !== null }))} />}
               <TextField label="Name" value={plan.name} onChange={(name) => setPlan({ ...plan, name })} error={nameProblem(plan.name, taken)} hint="Small letters, digits and dashes, such as survival" maxLength={40} required />
             </>
           )}
           {step === 1 && (contents.isPending ? <Loading label="Reading the pack. A large one takes a moment" />
-            : pack ? <Mods pack={pack} choices={choices} onChange={setChoices} /> : <Notice tone="bad" title="This version cannot be installed">{messageOf(contents.error)}</Notice>)}
+            : pack ? <Mods pack={pack} choices={choices} onChange={(update) => set((now) => ({ choices: update(now.choices) }))} /> : <Notice tone="bad" title="This version cannot be installed">{messageOf(contents.error)}</Notice>)}
           {step === 2 && pack && (
             <>
               <JoinFields {...fields} kind="server" />
               <ResourceFields {...fields} />
               <Text tone="muted" size="small">Modpacks need more memory than other servers. The number above suits this many mods.</Text>
-              <HostField plan={shown} hostId={hostId} onHost={setHostId} diskMb={pack.disk_mb} />
+              <HostField plan={shown} hostId={hostId} onHost={(h) => set({ hostId: h })} diskMb={pack.disk_mb} />
             </>
           )}
           {step === 3 && (
             <>
               <GameFields value={plan.settings} onChange={(settings) => setPlan({ ...plan, settings })} kind="server" deployed={false} />
-              <PlayerFields whitelist={whitelist} onWhitelist={setWhitelist} operators={operators} onOperators={setOperators} />
+              <PlayerFields whitelist={whitelist} onWhitelist={(text) => set({ whitelist: text })} operators={operators} onOperators={(text) => set({ operators: text })} />
             </>
           )}
           {step === 4 && pack && (
@@ -155,7 +164,7 @@ export function Wizard({ from }: { from: From }) {
           )}
           {notice}
           <FormActions>
-            {step > 0 ? <Button onClick={back}>Back</Button> : <LinkButton to={parent.to}>Cancel</LinkButton>}
+            {step > 0 ? <Button onClick={back}>Back</Button> : <LinkButton to={parent.to} onClick={form.finish}>Cancel</LinkButton>}
             <Button submit kind="primary" busy={deploy.isPending}>{step === steps.length - 1 ? "Deploy" : "Continue"}</Button>
           </FormActions>
         </Form>
@@ -218,16 +227,17 @@ function Mods({ pack, choices, onChange }: { pack: Contents; choices: Choices; o
 
 function ByHand({ mod, on, done, onLeave, onFile }: { mod: Mod; on: boolean; done: boolean; onLeave: (leave: boolean) => void; onFile: (sha256: string) => void }) {
   const [file, setFile] = useState<File | null>(null);
-  const upload = useAction(async (chosen: File) => {
-    const stored = await postFile("/plugin-uploads", chosen, { query: { file_name: mod.file_name } });
+  const sending = useSending(`mod ${keyOf(mod)}`);
+  const upload = useAction((chosen: File) => sending.send(chosen, async (o) => {
+    const stored = await postFile("/plugin-uploads", chosen, { query: { file_name: mod.file_name }, ...o });
     onFile(stored.version_id);
-  }, { quiet: true });
+  }), { quiet: true });
   if (!on) return <Text>{`${mod.name} is left out. `}<Button small kind="quiet" label={`Install ${mod.name} after all`} onClick={() => onLeave(false)}>Install it after all</Button></Text>;
   return (
     <Stack gap="tight">
-      <FileField label={mod.name} accept=".jar" file={file} disabled={upload.isPending} onChange={(f) => { setFile(f); if (f) upload.mutate(f); }}
-        hint={upload.isPending ? "Uploading" : done ? "Uploaded" : <><TextLink to={mod.manual_url!}>Open its page</TextLink>{` to get ${mod.file_name}`}</>} />
-      {upload.error && <Notice tone="bad">{messageOf(upload.error)}</Notice>}
+      <FileField label={mod.name} accept=".jar" file={file} disabled={sending.busy} onChange={(f) => { setFile(f); if (f) upload.mutate(f); }}
+        hint={sending.busy ? "Uploading" : done ? "Uploaded" : <><TextLink to={mod.manual_url!}>Open its page</TextLink>{` to get ${mod.file_name}`}</>} />
+      {sending.notice}
       {!done && <FormActions><Button small label={`Leave ${mod.name} out`} onClick={() => onLeave(true)}>Leave it out</Button></FormActions>}
     </Stack>
   );
