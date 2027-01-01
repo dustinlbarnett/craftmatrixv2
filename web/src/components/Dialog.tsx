@@ -21,14 +21,14 @@ function giveBack(to: Element | null) {
   if (document.activeElement === document.body || !document.activeElement) document.getElementById("content")?.focus({ preventScroll: true });
 }
 
-/** Open for as long as it is rendered. */
+/** Open for as long as it is rendered. A click outside does not close it, because what was entered would be lost. */
 export function Dialog({ title, description, wide, onClose, children }: DialogProps) {
   const [opener] = useState(openedFrom);
   return (
     <Radix.Root open onOpenChange={(open) => !open && onClose()}>
       <Radix.Portal>
         <Radix.Overlay className={css.overlay}>
-          <Radix.Content className={`${css.dialog} ${wide ? css.wide : ""}`} onCloseAutoFocus={(e) => { e.preventDefault(); giveBack(opener); }} {...(description ? {} : { "aria-describedby": undefined })}>
+          <Radix.Content className={`${css.dialog} ${wide ? css.wide : ""}`} onInteractOutside={(e) => e.preventDefault()} onCloseAutoFocus={(e) => { e.preventDefault(); giveBack(opener); }} {...(description ? {} : { "aria-describedby": undefined })}>
             <header className={css.header}>
               <Radix.Title className={css.title}>{title}</Radix.Title>
               <Radix.Close className={css.close} aria-label="Close"><X size={18} /></Radix.Close>

@@ -82,6 +82,18 @@ test("gives the focus back after a dialog", async ({ ui, page }) => {
   await expect(ui.button("More actions for lobby")).toBeFocused();
 });
 
+test("keeps a dialog and what was entered after a click outside it", async ({ ui, page }) => {
+  await ui.enter("/users");
+  await ui.button("New user").click();
+  await ui.field("User name").fill("robin");
+  await page.mouse.click(5, 5);
+  // Closing would take a moment, so a second click proves that the dialog took the first one.
+  await ui.dialog("New user").getByRole("heading", { name: "New user" }).click();
+  await expect(ui.field("User name")).toHaveValue("robin");
+  await ui.button("Close").click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+});
+
 test("searches a long list of servers", async ({ ui, page }) => {
   await page.route("**/api/v1/instances", async (route) => {
     const response = await route.fetch();
