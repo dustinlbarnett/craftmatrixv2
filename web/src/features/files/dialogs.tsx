@@ -1,13 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { api, call, codeOf, messageOf, useAction, type Schema } from "@/api";
+import { api, call, codeOf, messageOf, putFile, useAction, type Schema } from "@/api";
 import { Breadcrumbs, Button, ConfirmDialog, Dialog, EmptyState, EntryList, FileName, FormActions, List, Notice, Stack, Text, TextField } from "@/components";
 import { count } from "@/lib/format";
 import { QueryView } from "../QueryView";
 import { useServer } from "../servers/ServerPage";
-import { contentUrl, folderQuery, join, nameProblem, show, sorted, type Entry } from "./paths";
-import { putFile, startUploads, type Plan } from "./uploads";
+import { folderQuery, join, nameProblem, show, sorted, type Entry } from "./paths";
+import { startUploads, type Plan } from "./uploads";
 
 type Change = Schema["FileChange"];
 type Done = { onClose: () => void; onDone: () => void };
@@ -30,7 +30,7 @@ export function NewDialog({ kind, folder, items, onClose }: { kind: "folder" | "
   const path = join(folder, name);
   const problem = nameProblem(name, items.map((e) => e.name));
   const create = useAction(() => kind === "file"
-    ? putFile(contentUrl(server.id, path), new Blob([]))
+    ? putFile("/instances/{id}/files/content", new Blob([]), { path: { id: server.id }, query: { path } })
     : call(api.POST("/instances/{id}/files", { params: { path: { id: server.id } }, body: { changes: [{ action: "create_folder", path }] } })), {
     quiet: true, changes: [["instance", server.id, "files"]],
     onSuccess: () => { onClose(); void navigate(show(kind === "file" ? { file: path } : { path })); },

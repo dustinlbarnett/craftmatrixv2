@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,6 +16,7 @@ import (
 
 	"craftmatrix/contracts"
 	"craftmatrix/internal/mocklog"
+	"craftmatrix/internal/platform/httpapi"
 	"craftmatrix/internal/speccheck"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -244,6 +247,7 @@ func (m *mock) handler() (http.Handler, error) {
 	}
 	c.Authorize = m.authorize
 	mux := http.NewServeMux()
+	pieces := &httpapi.Pieces{}
 	handlers := m.handlers()
 	streams := map[string]http.HandlerFunc{"streamEvents": m.events, "streamLogs": m.followLogs, "downloadLogs": m.downloadLogs, "downloadFile": m.downloadFile, "downloadBackup": m.downloadBackup, "downloadInstallFile": m.installFile, "getPluginPicture": m.pluginPicture, "downloadResourcePack": m.resourcePackFile}
 	for path, item := range c.Doc.Paths.Map() {
@@ -254,12 +258,12 @@ func (m *mock) handler() (http.Handler, error) {
 			}
 			delete(handlers, op.OperationID)
 			success := 200
-			for code := range op.Responses.Map() {
-				if n, err := strconv.Atoi(code); err == nil {
+			for code, r := range op.Responses.Map() {
+				if n, err := strconv.Atoi(code); err == nil && !strings.HasSuffix(r.Ref, "/PieceStored") {
 					success = n
 				}
 			}
-			serve := m.serve(op.OperationID, success, h)
+			serve := inPieces(pieces, m.serve(op.OperationID, success, h))
 			if s := streams[op.OperationID]; s != nil {
 				serve = s
 			}
@@ -273,6 +277,26 @@ func (m *mock) handler() (http.Handler, error) {
 	root.Handle("/api/v1/", c.Wrap(mux))
 	root.Handle("/__mock/", m.controls())
 	return root, nil
+}
+
+// inPieces also takes a file in pieces. They are collected first, because
+// handlers of the mock lock everything.
+func inPieces(p *httpapi.Pieces, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !httpapi.InPieces(r) {
+			next(w, r)
+			return
+		}
+		p.Serve(w, r, "", func(w http.ResponseWriter, r *http.Request) {
+			b, err := io.ReadAll(r.Body)
+			if err != nil {
+				speccheck.WriteError(w, 400, "invalid_request", "The upload broke off")
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(b))
+			next(w, r)
+		})
+	}
 }
 
 type handlerFunc func(*req) any

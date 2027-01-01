@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
+import { api, call, messageOf, putFile, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import { Button, ConfirmDialog, DataTable, EmptyState, EntryList, Form, FormActions, IconButton, Notice, Section, Stack, Status, SwitchField, Tag, Text, TextLink } from "@/components";
 import { bytes, count } from "@/lib/format";
@@ -8,7 +8,6 @@ import { FindPlugins, PickVersion, type Project } from "../plugins/FindPlugins";
 import { sourceNames } from "../plugins/sources";
 import { QueryView } from "../QueryView";
 import { useServer } from "../servers/ServerPage";
-import { asFile } from "./files";
 import { RestartButton, UploadPack } from "./parts";
 
 type Pack = Schema["DataPack"];
@@ -20,7 +19,7 @@ function useDataPacks() {
   const changes = [["instance", server.id]];
   return {
     install: useAction((body: Schema["PackVersion"]) => call(api.POST("/instances/{id}/data-packs", { params: at, body })), { quiet: true, changes, done: `Data pack added${later}` }),
-    upload: useAction(({ name, file }: { name: string; file: File }) => call(api.PUT("/instances/{id}/data-packs", { params: { ...at, query: { file_name: name } }, ...asFile(file) })), { quiet: true, changes, done: `Data pack added${later}` }),
+    upload: useAction(({ name, file }: { name: string; file: File }) => putFile("/instances/{id}/data-packs", file, { ...at, query: { file_name: name } }), { quiet: true, changes, done: `Data pack added${later}` }),
     turn: useAction((body: Schema["DataPackUpdate"]) => call(api.PATCH("/instances/{id}/data-packs", { params: at, body })), { changes, done: (_, { enabled }) => `Data pack turned ${enabled ? "on" : "off"}${later}` }),
     remove: useAction((name: string) => call(api.DELETE("/instances/{id}/data-packs", { params: { ...at, query: { file_name: name } } })), { quiet: true, changes, done: `Data pack removed${later}` }),
   };

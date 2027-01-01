@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
+import { api, call, messageOf, postFile, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import { Button, ConfirmDialog, DataTable, EmptyState, FileField, Form, FormActions, IconButton, LinkButton, Notice, Section, Stack, Status, SwitchField, Text, TextField } from "@/components";
 import { count } from "@/lib/format";
 import { KindSwitch } from "../customizations/KindSwitch";
-import { asFile } from "../packs/files";
 import { RestartButton } from "../packs/parts";
 import { QueryView } from "../QueryView";
 import { useServer } from "../servers/ServerPage";
@@ -20,7 +19,7 @@ function useAddons() {
   const later = server.state === "running" ? ". It counts from the next restart" : "";
   const changes = [["instance", server.id]];
   return {
-    upload: useAction((file: File) => call(api.POST("/instances/{id}/addons", { params: { path: at, query: { file_name: file.name } }, ...asFile(file) })), { quiet: true, changes, done: `Add-on added${later}` }),
+    upload: useAction((file: File) => postFile("/instances/{id}/addons", file, { path: at, query: { file_name: file.name } }), { quiet: true, changes, done: `Add-on added${later}` }),
     fetch: useAction((url: string) => call(api.POST("/instances/{id}/addon-downloads", { params: { path: at }, body: { url } })), { quiet: true, changes, done: `Add-on added${later}` }),
     turn: useAction(({ id, enabled }: { id: string; enabled: boolean }) => call(api.PUT("/instances/{id}/addons/{addon_id}", { params: { path: { ...at, addon_id: id } }, body: { enabled } })), {
       changes, done: (_, { enabled }) => `Add-on turned ${enabled ? "on" : "off"}${later}`,

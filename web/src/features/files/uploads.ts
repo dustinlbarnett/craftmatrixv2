@@ -1,8 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
-import { api, ApiError, call, codeOf, csrfHeader, messageOf, type Schema } from "@/api";
+import { api, call, codeOf, messageOf, putFile } from "@/api";
 import type { LocalFile } from "@/components";
-import { contentUrl, join, largestUpload } from "./paths";
+import { join, largestUpload } from "./paths";
 
 export type Item = { path: string; file: File; replace: boolean; state: "waiting" | "sending" | "done" | "failed"; error: string | null };
 export type Uploads = { items: Item[]; sent: number; active: boolean; problem: string | null };
@@ -10,7 +10,7 @@ export type Uploads = { items: Item[]; sent: number; active: boolean; problem: s
 const none: Uploads = { items: [], sent: 0, active: false, problem: null };
 // Uploads go on while the person looks at other screens, so they do not belong to one.
 const all = new Map<string, Uploads>();
-const requests = new Map<string, XMLHttpRequest>();
+const requests = new Map<string, AbortController>();
 const listeners = new Set<() => void>();
 
 function set(server: string, change: Partial<Uploads>) {
@@ -84,36 +84,13 @@ async function run(client: QueryClient, server: string) {
   void client.invalidateQueries({ queryKey: ["instance", server, "files"] });
 }
 
-function put(server: string, item: Item): Promise<void> {
-  const url = contentUrl(server, item.path);
-  return putFile(item.replace ? `${url}&replace=true` : url, item.file, (request) => {
-    requests.set(server, request);
-    request.upload.onprogress = (e) => { if (all.get(server)?.items.includes(item)) set(server, { sent: e.loaded }); };
+async function put(server: string, item: Item): Promise<void> {
+  const stop = new AbortController();
+  requests.set(server, stop);
+  await putFile("/instances/{id}/files/content", item.file, {
+    path: { id: server }, query: { path: item.path, ...(item.replace && { replace: "true" }) }, signal: stop.signal,
+    onProgress: (sent) => { if (all.get(server)?.items.includes(item)) set(server, { sent }); },
   });
-}
-
-/** Sends one file. `watch` gets the request, because only this way of sending reports how far it is. */
-export function putFile(url: string, body: Blob, watch?: (request: XMLHttpRequest) => void): Promise<void> {
-  return new Promise((done, fail) => {
-    const request = new XMLHttpRequest();
-    watch?.(request);
-    request.open("PUT", url);
-    request.setRequestHeader("Content-Type", "application/octet-stream");
-    for (const [name, value] of Object.entries(csrfHeader())) request.setRequestHeader(name, value);
-    request.onload = () => (request.status < 300 ? done() : fail(reason(request)));
-    request.onerror = request.onabort = () => fail(new ApiError("network", "The connection was lost."));
-    request.send(body);
-  });
-}
-
-function reason(request: XMLHttpRequest): ApiError {
-  try {
-    const body = JSON.parse(request.responseText) as Schema["Error"];
-    return new ApiError(body.code, body.message, request.status);
-  } catch {
-    if (request.status === 413) return new ApiError("too_large", "A web server in front of the console refuses files of this size. Raise its limit for uploads.", 413);
-    return new ApiError("internal", `The upload failed with an error (${request.status}).`, request.status);
-  }
 }
 
 export type Plan = {

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { api, call, codeOf, messageOf, queries, useAction, type Schema } from "@/api";
+import { api, call, codeOf, messageOf, postFile, queries, useAction, type Schema } from "@/api";
 import { Button, DataTable, EmptyState, FieldRow, FileField, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, SwitchField, Text, TextField, TextLink, WizardSteps } from "@/components";
 import { bytes, count } from "@/lib/format";
 import { isRelease } from "@/lib/version";
@@ -219,9 +219,7 @@ function Mods({ pack, choices, onChange }: { pack: Contents; choices: Choices; o
 function ByHand({ mod, on, done, onLeave, onFile }: { mod: Mod; on: boolean; done: boolean; onLeave: (leave: boolean) => void; onFile: (sha256: string) => void }) {
   const [file, setFile] = useState<File | null>(null);
   const upload = useAction(async (chosen: File) => {
-    const stored = await call(api.POST("/plugin-uploads", {
-      params: { query: { file_name: mod.file_name } }, body: chosen as unknown as string, bodySerializer: (b) => b as unknown as BodyInit, headers: { "Content-Type": "application/octet-stream" },
-    }));
+    const stored = await postFile("/plugin-uploads", chosen, { query: { file_name: mod.file_name } });
     onFile(stored.version_id);
   }, { quiet: true });
   if (!on) return <Text>{`${mod.name} is left out. `}<Button small kind="quiet" label={`Install ${mod.name} after all`} onClick={() => onLeave(false)}>Install it after all</Button></Text>;

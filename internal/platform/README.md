@@ -14,7 +14,7 @@ Shared by all control plane modules, written and owned by M1.
 ## Adding a module
 
 1. Return `map[string]httpapi.Handler` with one function for each `operationId`. The contract decides the path, role and success status. Return an `*httpapi.Error` for a failure the user may see. Any other error is logged and shown as `internal`.
-2. Use `HandleStream` for uploads, downloads and event streams. Bodies that are not JSON are neither read nor limited by the checks.
+2. Use `HandleStream` for uploads, downloads and event streams. Bodies that are not JSON are neither read nor limited by the checks. A browser may send an `application/octet-stream` body in pieces (`pieces.go`). The handler still runs once and reads one body, and its context outlives each piece.
 3. Write an audit event in the transaction of every change: `audit.By(q, audit.Succeeded).On("host", id, name).Write(ctx, tx)`. Refusals because of a role are recorded for you.
 4. Encrypt with `box.Seal("table.column/"+id, value)`, so that a value copied to another row does not open.
 5. For live updates, call `hub.Register(name, minRole, load)` once, and `hub.Changed(name, id)` after a commit. `minRole` must match the object's GET operation, because every Viewer can open the stream.

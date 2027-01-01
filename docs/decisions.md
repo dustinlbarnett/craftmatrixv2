@@ -68,7 +68,7 @@ The contracts work with these guesses, and each can change without a redesign.
 | A15 | Hosts in a WireGuard network get addresses from 10.213.0.0/24 and use UDP port 51820. The range can be changed until the first such host is enrolled. A small root helper on each host applies the list of hosts | `configureNetwork` |
 | A16 | Large worlds can be copied from a fixed import folder on the host instead of uploaded | `listImportFolder` |
 | A17 | A failed change to a proxy's servers puts the servers and proxies back as they were | `Batch.rollback` |
-| A18 | An upload in the file manager can be up to 4 GB, and has to start again if the connection breaks | `uploadFile` |
+| A18 | An upload in the file manager can be up to 4 GB, and has to start again if the connection breaks for more than a minute | `uploadFile` |
 | A19 | A file deleted in the file manager is gone at once, unlike a whole server, which can be restored for 7 days | `changeFiles` |
 | A20 | High use means 90% of CPU or memory for 5 minutes, or a disk that is 90% full | `updateAlertSettings` |
 | A21 | Anyone who knows the address of a resource pack on the control plane can download it, because the games of players have no account. The address contains the hash of the file | `downloadResourcePack` |

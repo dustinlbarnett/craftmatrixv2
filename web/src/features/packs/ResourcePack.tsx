@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
+import { api, call, messageOf, postFile, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import { Button, CheckboxField, ConfirmDialog, Dialog, EmptyState, Facts, Form, FormActions, Notice, Section, Stack, Text, TextField, TextLink } from "@/components";
 import { bytes } from "@/lib/format";
@@ -9,7 +9,7 @@ import { sourceNames } from "../plugins/sources";
 import { QueryView } from "../QueryView";
 import { can, StopDialog } from "../servers/ServerActions";
 import { useServer } from "../servers/ServerPage";
-import { asFile, hostOf, isPrivateAddress, largestPack } from "./files";
+import { hostOf, isPrivateAddress, largestPack } from "./files";
 import { RestartButton, UploadPack } from "./parts";
 
 type Pack = Schema["ResourcePack"];
@@ -38,7 +38,7 @@ function Content({ view }: { view: View }) {
   const now = chosen(view);
   const save = useResourcePack(view, server.state === "running" ? "Players get the pack from the next restart on" : "Resource pack saved");
   const upload = async (name: string, file: File) => {
-    const stored = await call(api.POST("/resource-pack-uploads", { params: { query: { file_name: name } }, ...asFile(file) }));
+    const stored = await postFile("/resource-pack-uploads", file, { query: { file_name: name } });
     await save.mutateAsync({ pack: { source: "manual", project_id: stored.project_id, version_id: stored.version_id } });
   };
   return (

@@ -4987,6 +4987,19 @@ export interface components {
         };
     };
     responses: {
+        /**
+         * @description Only with `Upload-Id`. The piece has arrived, so send the next one. After
+         *     the last one, the file is still worked on: send an empty piece at its end to
+         *     go on waiting. A piece may be sent again after a lost connection. A failure
+         *     ends the upload, and it is `offset_mismatch` if no piece came for 2 minutes.
+         */
+        PieceStored: {
+            headers: {
+                "Upload-Offset"?: number;
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
         /** @description Any failure */
         Error: {
             headers: {
@@ -5022,6 +5035,16 @@ export interface components {
         Limit: number;
         /** @description Must equal the instance name or volume label */
         ConfirmName: string;
+        /**
+         * @description For a file in pieces, since proxies often limit the size of a request. All
+         *     pieces go to the same URL, in order, with the same new UUID here. Without
+         *     it, the body is the whole file.
+         */
+        UploadId: string;
+        /** @description Where the piece begins in the file. Needed with Upload-Id */
+        UploadOffset: number;
+        /** @description Size of the whole file in bytes. Needed with Upload-Id */
+        UploadLength: number;
     };
     requestBodies: never;
     headers: never;
@@ -6355,7 +6378,18 @@ export interface operations {
             query: {
                 file_name: string;
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description For a file in pieces, since proxies often limit the size of a request. All
+                 *     pieces go to the same URL, in order, with the same new UUID here. Without
+                 *     it, the body is the whole file.
+                 */
+                "Upload-Id"?: components["parameters"]["UploadId"];
+                /** @description Where the piece begins in the file. Needed with Upload-Id */
+                "Upload-Offset"?: components["parameters"]["UploadOffset"];
+                /** @description Size of the whole file in bytes. Needed with Upload-Id */
+                "Upload-Length"?: components["parameters"]["UploadLength"];
+            };
             path: {
                 id: components["parameters"]["Id"];
             };
@@ -6376,6 +6410,7 @@ export interface operations {
                     "application/json": components["schemas"]["AddonList"];
                 };
             };
+            202: components["responses"]["PieceStored"];
             default: components["responses"]["Error"];
         };
     };
@@ -6737,7 +6772,18 @@ export interface operations {
                 /** @description Otherwise a file with this name leads to `name_taken` */
                 replace?: boolean;
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description For a file in pieces, since proxies often limit the size of a request. All
+                 *     pieces go to the same URL, in order, with the same new UUID here. Without
+                 *     it, the body is the whole file.
+                 */
+                "Upload-Id"?: components["parameters"]["UploadId"];
+                /** @description Where the piece begins in the file. Needed with Upload-Id */
+                "Upload-Offset"?: components["parameters"]["UploadOffset"];
+                /** @description Size of the whole file in bytes. Needed with Upload-Id */
+                "Upload-Length"?: components["parameters"]["UploadLength"];
+            };
             path: {
                 id: components["parameters"]["Id"];
             };
@@ -6749,6 +6795,7 @@ export interface operations {
             };
         };
         responses: {
+            202: components["responses"]["PieceStored"];
             /** @description Stored */
             204: {
                 headers: {
@@ -8348,7 +8395,18 @@ export interface operations {
             query: {
                 file_name: string;
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description For a file in pieces, since proxies often limit the size of a request. All
+                 *     pieces go to the same URL, in order, with the same new UUID here. Without
+                 *     it, the body is the whole file.
+                 */
+                "Upload-Id"?: components["parameters"]["UploadId"];
+                /** @description Where the piece begins in the file. Needed with Upload-Id */
+                "Upload-Offset"?: components["parameters"]["UploadOffset"];
+                /** @description Size of the whole file in bytes. Needed with Upload-Id */
+                "Upload-Length"?: components["parameters"]["UploadLength"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8367,6 +8425,7 @@ export interface operations {
                     "application/json": components["schemas"]["AddonFile"];
                 };
             };
+            202: components["responses"]["PieceStored"];
             default: components["responses"]["Error"];
         };
     };
@@ -8426,7 +8485,18 @@ export interface operations {
             query: {
                 file_name: components["schemas"]["PluginFileName"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description For a file in pieces, since proxies often limit the size of a request. All
+                 *     pieces go to the same URL, in order, with the same new UUID here. Without
+                 *     it, the body is the whole file.
+                 */
+                "Upload-Id"?: components["parameters"]["UploadId"];
+                /** @description Where the piece begins in the file. Needed with Upload-Id */
+                "Upload-Offset"?: components["parameters"]["UploadOffset"];
+                /** @description Size of the whole file in bytes. Needed with Upload-Id */
+                "Upload-Length"?: components["parameters"]["UploadLength"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8445,6 +8515,7 @@ export interface operations {
                     "application/json": components["schemas"]["PluginUpload"];
                 };
             };
+            202: components["responses"]["PieceStored"];
             default: components["responses"]["Error"];
         };
     };
@@ -8476,7 +8547,18 @@ export interface operations {
             query: {
                 file_name: components["schemas"]["PackFileName"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description For a file in pieces, since proxies often limit the size of a request. All
+                 *     pieces go to the same URL, in order, with the same new UUID here. Without
+                 *     it, the body is the whole file.
+                 */
+                "Upload-Id"?: components["parameters"]["UploadId"];
+                /** @description Where the piece begins in the file. Needed with Upload-Id */
+                "Upload-Offset"?: components["parameters"]["UploadOffset"];
+                /** @description Size of the whole file in bytes. Needed with Upload-Id */
+                "Upload-Length"?: components["parameters"]["UploadLength"];
+            };
             path: {
                 id: components["parameters"]["Id"];
             };
@@ -8497,6 +8579,7 @@ export interface operations {
                     "application/json": components["schemas"]["DataPackList"];
                 };
             };
+            202: components["responses"]["PieceStored"];
             default: components["responses"]["Error"];
         };
     };
@@ -8657,7 +8740,18 @@ export interface operations {
             query: {
                 file_name: components["schemas"]["PackFileName"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description For a file in pieces, since proxies often limit the size of a request. All
+                 *     pieces go to the same URL, in order, with the same new UUID here. Without
+                 *     it, the body is the whole file.
+                 */
+                "Upload-Id"?: components["parameters"]["UploadId"];
+                /** @description Where the piece begins in the file. Needed with Upload-Id */
+                "Upload-Offset"?: components["parameters"]["UploadOffset"];
+                /** @description Size of the whole file in bytes. Needed with Upload-Id */
+                "Upload-Length"?: components["parameters"]["UploadLength"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8676,6 +8770,7 @@ export interface operations {
                     "application/json": components["schemas"]["ResourcePackUpload"];
                 };
             };
+            202: components["responses"]["PieceStored"];
             default: components["responses"]["Error"];
         };
     };

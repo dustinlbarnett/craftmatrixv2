@@ -471,7 +471,7 @@ func TestPlayersAndFiles(t *testing.T) {
 }
 
 // raw sends a request whose body or answer is not JSON.
-func (f *fixture) raw(t *testing.T, method, path, body string) (*http.Response, string) {
+func (f *fixture) raw(t *testing.T, method, path, body string, header ...string) (*http.Response, string) {
 	t.Helper()
 	req, err := http.NewRequest(method, f.API.URL+path, strings.NewReader(body))
 	if err != nil {
@@ -479,6 +479,9 @@ func (f *fixture) raw(t *testing.T, method, path, body string) (*http.Response, 
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("X-CSRF-Token", f.CSRF)
+	for i := 0; i < len(header); i += 2 {
+		req.Header.Set(header[i], header[i+1])
+	}
 	res, err := f.HTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -524,6 +527,26 @@ func TestFileManager(t *testing.T) {
 	send(204, "path=plugins/new/a%20b.txt&replace=true", "three")
 	send(204, "path=plugins/new/empty.txt", "")
 	send(403, "path=eula.txt&replace=true", "eula=false")
+	// In pieces, because proxies often limit the size of a request.
+	piece := func(want int, query, id string, from int, part string) {
+		t.Helper()
+		res, body := f.raw(t, "PUT", files+"/content?"+query, part, "Upload-Id", "00000000-0000-4000-8000-00000000000"+id, "Upload-Offset", fmt.Sprint(from), "Upload-Length", "9")
+		if res.StatusCode != want {
+			t.Errorf("piece at %d: %s %s", from, res.Status, body)
+		}
+	}
+	const pieces = "path=pieces/a.txt"
+	piece(202, pieces, "1", 0, "one ")
+	piece(202, pieces, "1", 4, "two")
+	f.Fails(t, "not_found", "GET", files+"?path=pieces", nil)
+	piece(202, pieces, "1", 4, "two") // the answer was lost
+	piece(204, pieces, "1", 7, " 3")
+	piece(204, pieces, "1", 7, " 3")
+	if _, body := f.raw(t, "GET", files+"/content?"+pieces, ""); body != "one two 3" {
+		t.Errorf("from pieces: %q", body)
+	}
+	piece(409, pieces, "2", 4, "two")
+	piece(400, pieces, "x", 0, "one")
 	send(403, "path=../x", "x")
 	send(400, "replace=true", "x")
 
@@ -562,7 +585,7 @@ func TestFileManager(t *testing.T) {
 	equal(t, "saved at once", fmt.Sprint(now["version"], f.Must(t, "GET", text, nil)["content"]), "currentchanged")
 
 	equal(t, "audit", f.sql(t, `SELECT string_agg(action || ' ' || outcome, ', ' ORDER BY id) FROM audit_events WHERE action IN ('uploadFile', 'changeFiles')`),
-		"uploadFile succeeded, uploadFile succeeded, uploadFile succeeded, changeFiles succeeded, changeFiles failed, changeFiles succeeded, uploadFile succeeded")
+		"uploadFile succeeded, uploadFile succeeded, uploadFile succeeded, uploadFile succeeded, changeFiles succeeded, changeFiles failed, changeFiles succeeded, uploadFile succeeded")
 	equal(t, "audit details", f.sql(t, `SELECT details #>> '{changes,1,to}' FROM audit_events WHERE action = 'changeFiles' ORDER BY id LIMIT 1`), "x/old")
 	agent.Stop()
 	f.waitHost(t, host, "offline")

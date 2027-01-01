@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { api, call, messageOf, useAction, type Schema } from "@/api";
+import { api, call, messageOf, postFile, useAction, type Schema } from "@/api";
 import { Button, CheckboxField, DataTable, FileField, FormActions, IconButton, Notice, SelectField, Stack, Text, TextField, TextLink } from "@/components";
 import { bytes } from "@/lib/format";
-import { asFile } from "../packs/files";
 import { curseforge, fileProblem, fresh, largest, linkProblem, mcpedl, namesOf } from "./addons";
 
 type AddonFile = Schema["AddonFile"];
@@ -24,7 +23,7 @@ export function AddonFields({ files, onFiles, beta, onBeta, link, onLink }: {
 }) {
   const [problem, setProblem] = useState<string | null>(null);
   const keep = (file: AddonFile) => onFiles([...files.filter((f) => f.sha256 !== file.sha256), file]);
-  const upload = useAction((file: File) => call(api.POST("/addon-files", { params: { query: { file_name: file.name } }, ...asFile(file) })), { quiet: true, onSuccess: keep });
+  const upload = useAction((file: File) => postFile("/addon-files", file, { query: { file_name: file.name } }), { quiet: true, onSuccess: keep });
   const fetch = useAction(() => call(api.POST("/addon-file-downloads", { body: { url: link.trim() } })), { quiet: true, onSuccess: (file) => { keep(file); onLink(""); } });
   const busy = upload.isPending || fetch.isPending;
   const full = files.length >= 10;
