@@ -14,7 +14,7 @@ import (
 type Request struct {
 	UploadID string
 	World    *string // a path from the inspection, or nil for the first one
-	Software string  // paper, fabric, forge or velocity
+	Software string  // paper, fabric, forge, neoforge or velocity
 	// Folder leaves out everything but the world, and gives the place in the
 	// volume where it goes. The dimensions next to a world go next to it.
 	Folder string

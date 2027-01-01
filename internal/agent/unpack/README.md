@@ -47,9 +47,9 @@ All files are read once during the inspection, and checked again while they are 
 | Old server | New server | What changes |
 | --- | --- | --- |
 | Paper, before 26.1 | Paper | Nothing. The Nether and the End stay in `world_nether` and `world_the_end` |
-| Paper, before 26.1 | Fabric or Forge | `world_nether/DIM-1` and `world_the_end/DIM1` move into the world |
-| Vanilla, Fabric or Forge | Paper | Nothing. Paper converts the world itself |
-| Paper 26.1 or newer | Fabric or Forge | Five files move, as [Paper's migration guide](https://docs.papermc.io/paper/migration/) describes |
+| Paper, before 26.1 | Fabric, Forge or NeoForge | `world_nether/DIM-1` and `world_the_end/DIM1` move into the world |
+| Vanilla, Fabric, Forge or NeoForge | Paper | Nothing. Paper converts the world itself |
+| Paper 26.1 or newer | Fabric, Forge or NeoForge | Five files move, as [Paper's migration guide](https://docs.papermc.io/paper/migration/) describes |
 
 ## Storage
 

@@ -312,7 +312,7 @@ Many authors offer a **server pack** next to their modpack, a `.zip` file with t
 3. Choose the file on the page **Modpacks**. CraftMatrix finds out which loader and which version of Minecraft it needs, and asks you if the file does not say.
 4. Go through the steps, and create the server. Players install the same version of the modpack in their CurseForge app.
 
-Packs for Fabric and Forge can run, but not those for NeoForge or Quilt. Some server packs only contain a script that downloads the mods. They do not work, because CraftMatrix never runs scripts from a pack. If a pack has no server pack that works, look for it in the search on the same page, or add a CurseForge key.
+Packs for Fabric, Forge and NeoForge can run, but not those for Quilt. Some server packs only contain a script that downloads the mods. They do not work, because CraftMatrix never runs scripts from a pack. If a pack has no server pack that works, look for it in the search on the same page, or add a CurseForge key.
 
 ## Ban or whitelist players on all servers
 

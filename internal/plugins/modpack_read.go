@@ -39,7 +39,7 @@ const (
 
 // packTarget is what a pack is made for.
 type packTarget struct {
-	Software  string `json:"software"` // fabric or forge
+	Software  string `json:"software"` // fabric, forge or neoforge
 	Minecraft string `json:"minecraft"`
 	Loader    string `json:"loader"` // its version, or empty for the newest one
 }
@@ -159,7 +159,7 @@ func damaged(why string) error {
 }
 
 func wrongLoader(name string) error {
-	return unsupportedPack("This version is made for " + name + ", which cannot run here. Packs for Fabric and Forge can")
+	return unsupportedPack("This version is made for " + name + ", which cannot run here. Packs for Fabric, Forge and NeoForge can")
 }
 
 var gameVersion = regexp.MustCompile(`^[0-9]+(\.[0-9]+){1,3}$`)
@@ -171,18 +171,16 @@ func tooOld(software, version string) bool { return lifecycle.TooOld(software, v
 
 // runsOn stores what the pack is made for. loaders are the versions by name.
 func (p *pack) runsOn(minecraft string, loaders map[string]string) error {
-	for _, name := range loaderNames[:2] {
+	for _, name := range loaderNames[:3] {
 		if v := loaders[strings.ToLower(name)]; v != "" {
 			p.Software, p.Loader = strings.ToLower(name), strings.TrimPrefix(v, minecraft+"-")
 		}
 	}
 	switch {
-	case p.Software == "" && loaders["neoforge"] != "":
-		return wrongLoader("NeoForge")
 	case p.Software == "" && loaders["quilt"] != "":
 		return wrongLoader("Quilt")
 	case p.Software == "":
-		return unsupportedPack("This version names no mod loader that can run here. Packs for Fabric and Forge can")
+		return unsupportedPack("This version names no mod loader that can run here. Packs for Fabric, Forge and NeoForge can")
 	case !loaderVersion.MatchString(p.Loader):
 		return damaged("it names no valid version of its loader")
 	}

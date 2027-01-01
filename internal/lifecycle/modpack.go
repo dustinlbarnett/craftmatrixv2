@@ -19,7 +19,7 @@ type ModpackInstance struct {
 	Operators []string `json:"initial_operators"`
 
 	Pack     string `json:"-"` // what people know it by
-	Software string `json:"-"` // fabric or forge
+	Software string `json:"-"` // fabric, forge or neoforge
 	Version  string `json:"-"` // of Minecraft
 	Image    string `json:"-"` // from ImageFor
 	DiskMB   int64  `json:"-"` // needed on the host

@@ -22,12 +22,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// ForwardingMods manages the mod that a Fabric or Forge server needs behind a
+// ForwardingMods manages the mod that a modded server needs behind a
 // proxy. M9 implements it. Paper needs none, so it never comes up there.
 type ForwardingMods interface {
 	// Available reports whether there is a mod for this server.
 	Available(ctx context.Context, q db.Querier, software, minecraftVersion string) (bool, error)
-	// AddNew runs for every new Fabric or Forge server. Behind a proxy it
+	// AddNew runs for every new server that runs mods. Behind a proxy it
 	// records the mod for the volume. Otherwise it turns off a mod that a
 	// reused volume still has from its time behind a proxy.
 	AddNew(ctx context.Context, tx pgx.Tx, volumeID, software, minecraftVersion string, behindProxy bool) error
@@ -93,7 +93,7 @@ type Config struct {
 	Runner *jobs.Runner
 	Agents jobs.Agents
 
-	// Mods may be nil. Fabric and Forge servers then cannot join a proxy.
+	// Mods may be nil. Modded servers then cannot join a proxy.
 	Mods ForwardingMods
 	// Modpacks may be nil. Servers then cannot be made from one.
 	Modpacks Modpacks

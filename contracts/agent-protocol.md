@@ -210,7 +210,7 @@ Bedrock games do not find a proxy this way. They would ask on UDP port 7551, but
 
 ### Forwarding support by server type
 
-When `forwarding_secret` is set, `write_config` turns account checks off on the server and sets up Velocity modern forwarding. Paper supports it directly. Fabric needs the FabricProxy-Lite mod and Forge needs ProxyCompatibleForge.
+When `forwarding_secret` is set, `write_config` turns account checks off on the server and sets up Velocity modern forwarding. Paper supports it directly. Fabric needs the FabricProxy-Lite mod and Forge and NeoForge need ProxyCompatibleForge.
 
 The control plane installs that mod like any other, before the server joins the proxy: in `plugins` for a new server, or with a staged `sync_plugins` that the following `configure_instance` applies. It is locked while the server is behind a proxy.
 
@@ -252,7 +252,7 @@ The control plane saves the previous settings before the first step. If a step f
 
 ### Plugins and mods
 
-Paper and Velocity load files from `plugins`. Fabric and Forge load them from `mods`. The agent picks the folder.
+Paper and Velocity load files from `plugins`. Fabric, Forge and NeoForge load them from `mods`. The agent picks the folder.
 
 1. The control plane finds the exact file on Hangar, Modrinth or CurseForge and downloads it. It checks the size and the strongest hash the source publishes, then computes a SHA-256. A file that does not match, or has no published hash, is refused with `download_mismatch`. Files an Admin uploads have only the SHA-256.
 2. The control plane sends the file with `storePluginFile`. The agent checks the SHA-256 again.

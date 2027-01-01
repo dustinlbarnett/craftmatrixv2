@@ -18,7 +18,7 @@ import (
 type Spec struct {
 	Name             string   `json:"name"`
 	Kind             string   `json:"kind"`     // server or proxy
-	Software         string   `json:"software"` // paper, fabric, forge, bedrock or velocity
+	Software         string   `json:"software"` // paper, fabric, forge, neoforge, bedrock or velocity
 	MinecraftVersion *string  `json:"minecraft_version"`
 	Image            string   `json:"image"`
 	MemoryMB         int      `json:"memory_mb"`
@@ -34,7 +34,7 @@ type Spec struct {
 		Bedrock *BedrockAccess `json:"bedrock,omitempty"`
 	} `json:"network"`
 	ForwardingSecret *string `json:"forwarding_secret"`
-	// LoaderVersion pins Fabric or Forge to what a modpack was made with.
+	// LoaderVersion pins Fabric, Forge or NeoForge to what a modpack was made with.
 	LoaderVersion string `json:"loader_version,omitempty"`
 }
 
@@ -75,7 +75,8 @@ func (s Spec) secret() string {
 
 // pluginDir is where the server loads plugins or mods from.
 func (s Spec) pluginDir() string {
-	if s.Software == "fabric" || s.Software == "forge" {
+	switch s.Software {
+	case "fabric", "forge", "neoforge":
 		return "mods"
 	}
 	return "plugins"
@@ -167,7 +168,7 @@ func (s Spec) validate() error {
 	case s.MinecraftVersion != nil && !versionRE.MatchString(*s.MinecraftVersion):
 		return bad("spec.minecraft_version is not a version")
 	case s.LoaderVersion != "" && (s.pluginDir() != "mods" || !loaderRE.MatchString(s.LoaderVersion)):
-		return bad("spec.loader_version is not a version of Fabric or Forge")
+		return bad("spec.loader_version is not a version of Fabric, Forge or NeoForge")
 	case s.CPULimit != nil && (*s.CPULimit < 0.01 || *s.CPULimit > 1024):
 		return bad("spec.cpu_limit is out of range")
 	case s.Network.ProxyNetwork != nil && !volumeRE.MatchString(*s.Network.ProxyNetwork):
@@ -244,6 +245,10 @@ func heap(memoryMB int) int {
 	return max(memoryMB-other, memoryMB/2)
 }
 
+// manyMods raises a limit of Velocity. The game of a player names a data pack for
+// almost every mod that it has, and Velocity disconnects it above 64 of them.
+const manyMods = "JVM_OPTS=-Dvelocity.max-known-packs=2048"
+
 // env turns the spec into the variables that the image understands. The image
 // writes them to server.properties at each start and leaves other entries alone.
 func (s Spec) env() []string {
@@ -253,7 +258,7 @@ func (s Spec) env() []string {
 	mem := fmt.Sprintf("MEMORY=%dM", heap(s.MemoryMB))
 	if s.proxy() {
 		// A proxy starts small and takes more only when it needs it.
-		return []string{"TYPE=VELOCITY", mem, "INIT_MEMORY=64M", "ENABLE_RCON=false", fmt.Sprintf("SERVER_PORT=%d", gamePort)}
+		return []string{"TYPE=VELOCITY", mem, "INIT_MEMORY=64M", "ENABLE_RCON=false", fmt.Sprintf("SERVER_PORT=%d", gamePort), manyMods}
 	}
 	out := []string{
 		"EULA=TRUE", mem, "TYPE=" + strings.ToUpper(s.Software),
@@ -270,7 +275,7 @@ func (s Spec) env() []string {
 		out = append(out, "VERSION="+*s.MinecraftVersion)
 	}
 	if s.LoaderVersion != "" {
-		out = append(out, map[string]string{"fabric": "FABRIC_LOADER_VERSION=", "forge": "FORGE_VERSION="}[s.Software]+s.LoaderVersion)
+		out = append(out, map[string]string{"fabric": "FABRIC_LOADER_VERSION=", "forge": "FORGE_VERSION=", "neoforge": "NEOFORGE_VERSION="}[s.Software]+s.LoaderVersion)
 	}
 	str := func(name string, v *string) {
 		if v != nil {

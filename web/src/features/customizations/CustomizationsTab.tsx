@@ -141,7 +141,7 @@ function Elsewhere({ mods, modpack }: { mods: boolean; modpack: boolean }) {
   const packs = admin ? <TextLink to="/browse/modpacks">modpack</TextLink> : "modpack";
   return (
     <Text tone="muted" size="small" block>
-      {!mods ? <>Mods need a Fabric or Forge server. A {packs} becomes a new server of its own.</>
+      {!mods ? <>Mods need a Fabric, Forge or NeoForge server. A {packs} becomes a new server of its own.</>
         : modpack ? "Plugins need a Paper server."
           : <>Plugins need a Paper server. A {packs} becomes a new server of its own.</>}
     </Text>

@@ -24,7 +24,7 @@ func gameStable(software any, version string) bool {
 // mockBuilds holds an old and the newest build of each software.
 var mockBuilds = map[string][2]string{
 	"paper": {"build 230", "build 232"}, "velocity": {"4.4.0 build 9", "4.4.1 build 1"},
-	"fabric": {"loader 0.19.5", "loader 0.20.1"}, "forge": {"54.1.0", "54.1.3"},
+	"fabric": {"loader 0.19.5", "loader 0.20.1"}, "forge": {"54.1.0", "54.1.3"}, "neoforge": {"21.4.150", "21.4.156"},
 }
 
 func (m *mock) seedUpdates() {

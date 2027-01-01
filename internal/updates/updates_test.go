@@ -55,6 +55,8 @@ func newStandIn(t *testing.T) *standIn {
 		"/fabric/versions/game":                                 `[{"version":"26.4.1","stable":true},{"version":"26w40a","stable":false},{"version":"1.21.4","stable":true}]`,
 		"/fabric/versions/loader":                               `[{"version":"0.21.0-beta.1","stable":false},{"version":"0.20.1","stable":true},{"version":"0.19.5","stable":true}]`,
 		"/forge/promotions_slim.json":                           `{"promos":{"1.21.4-latest":"54.1.6","1.21.4-recommended":"54.1.3","1.21.10-latest":"60.1.0","1.21.11-latest":"61.0.8","1.21.10-recommended":"60.1.0"}}`,
+		"/neoforge/neoforge":                                    `{"isSnapshot":false,"versions":["20.2.3-beta","20.2.93","21.0.167","21.1.9","21.1.219","21.1.77","21.9.16-beta","21.11.36-beta","21.11.42","0.25w14craftmine.5-beta","26.1.0.1-beta","26.1.0.5","26.1.2.0-alpha.4+pre-1","26.1.2.40"]}`,
+		"/neoforge/forge":                                       `{"isSnapshot":false,"versions":["1.20.1-47.1.5","1.20.1-47.1.106","1.20.1-47.1.79","47.1.3"]}`,
 		"/mojang/version_manifest_v2.json":                      `{"versions":[{"id":"26.3.1","url":"` + x.URL + `/mojang/26.3.1.json"},{"id":"1.8","url":"` + x.URL + `/mojang/1.8.json"}]}`,
 		"/mojang/26.3.1.json":                                   `{"javaVersion":{"majorVersion":25}}`,
 		"/bedrock/links": `{"result":{"links":[{"downloadType":"serverBedrockWindows","downloadUrl":"https://www.minecraft.net/bedrockdedicatedserver/bin-win/bedrock-server-1.26.71.1.zip"},
@@ -91,7 +93,7 @@ func (x *standIn) set(path, answer string) {
 }
 
 func (x *standIn) sites() Sites {
-	return Sites{Paper: x.URL + "/paper", Fabric: x.URL + "/fabric", Forge: x.URL + "/forge", Mojang: x.URL + "/mojang", Bedrock: x.URL + "/bedrock", Registry: x.URL + "/ghcr"}
+	return Sites{Paper: x.URL + "/paper", Fabric: x.URL + "/fabric", Forge: x.URL + "/forge", NeoForge: x.URL + "/neoforge", Mojang: x.URL + "/mojang", Bedrock: x.URL + "/bedrock", Registry: x.URL + "/ghcr"}
 }
 
 func show(t *testing.T, v any, err error) string {
@@ -121,6 +123,11 @@ func TestSites(t *testing.T) {
 		{"paper", "26.3", "[{26.4.1 false} {26.3.1 true}]", "build 278"},
 		{"fabric", "1.21.4", "[{26.4.1 true}]", "loader 0.20.1"},
 		{"forge", "1.21.4", "[{1.21.11 false} {1.21.10 true}]", "54.1.3"},
+		{"neoforge", "1.21", "[{26.1.2 true} {26.1 true} {1.21.11 true} {1.21.1 true}]", "21.0.167"},
+		{"neoforge", "1.21.1", "[{26.1.2 true} {26.1 true} {1.21.11 true}]", "21.1.219"},
+		{"neoforge", "26.1", "[{26.1.2 true}]", "26.1.0.5"},
+		{"neoforge", "1.21.9", "[{26.1.2 true} {26.1 true} {1.21.11 true}]", ""},
+		{"neoforge", "1.20.1", "[{26.1.2 true} {26.1 true} {1.21.11 true} {1.21.1 true} {1.21 true} {1.20.2 true}]", "47.1.106"},
 		{"velocity", "", "[{4.4.1 true} {4.4.0 true}]", "4.4.1 build 1"},
 		{"bedrock", "1.26.60.3", "[{1.26.71.1 true}]", ""},
 		{"bedrock", "1.26.71.1", "[]", ""},
@@ -159,6 +166,7 @@ func TestManifests(t *testing.T) {
 		{"fabric", `{"origin":{"game":"26.3","loader":"0.20.1","installer":"2.0.1"},"launcherPath":"x"}`, "26.3 loader 0.20.1"},
 		{"forge", `{"minecraftVersion":"1.20.1","forgeVersion":"47.4.0"}`, "1.20.1 47.4.0"},
 		{"forge", `{"minecraftVersion":"1.20.1","forgeVersion":"1.20.1-47.4.0"}`, "1.20.1 47.4.0"},
+		{"neoforge", `{"minecraftVersion":"1.21.1","forgeVersion":"21.1.219","serverEntry":"run.sh"}`, "1.21.1 21.1.219"},
 		{"paper", `{"minecraftVersion":"26.3"}`, ""},
 		{"paper", `nonsense`, ""},
 	} {

@@ -25,12 +25,13 @@ import (
 )
 
 // Sites are the addresses that are asked. Tests replace them.
-type Sites struct{ Paper, Fabric, Forge, Mojang, Bedrock, Registry string }
+type Sites struct{ Paper, Fabric, Forge, NeoForge, Mojang, Bedrock, Registry string }
 
 var RealSites = Sites{
 	Paper:    "https://fill.papermc.io/v3",
 	Fabric:   "https://meta.fabricmc.net/v2",
 	Forge:    "https://files.minecraftforge.net/net/minecraftforge/forge",
+	NeoForge: "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged",
 	Mojang:   "https://piston-meta.mojang.com/mc/game",
 	Bedrock:  "https://net-secondary.web.minecraft-services.net/api/v1.0/download",
 	Registry: "https://ghcr.io",
@@ -161,6 +162,8 @@ func siteOf(software string) string {
 		return "Fabric"
 	case "forge":
 		return "Forge"
+	case "neoforge":
+		return "NeoForge"
 	case "bedrock":
 		return "Mojang"
 	}
@@ -192,6 +195,21 @@ func (s *sites) releases(ctx context.Context, software, after string) (out []rel
 		for name := range all {
 			if v, ok := strings.CutSuffix(name, "-latest"); ok {
 				add(v, all[v+"-recommended"] != "")
+			}
+		}
+	case "neoforge":
+		// Versions that only have test builds are left out, because the image
+		// does not install those.
+		all, err := s.neoForge(ctx, "neoforge")
+		if err != nil {
+			return nil, err
+		}
+		add(lifecycle.NeoForgeFirst, true)
+		seen := map[string]bool{}
+		for _, v := range all {
+			if g := lifecycle.NeoForgeGame(v); !seen[g] {
+				seen[g] = true
+				add(g, true)
 			}
 		}
 	case "bedrock":
@@ -294,6 +312,25 @@ func (s *sites) promotions(ctx context.Context) (map[string]string, error) {
 	return in.Promos, known("Forge", err)
 }
 
+// neoForge returns the finished versions of NeoForge. Those for its first
+// version of the game are in a project of their own, which is called forge.
+func (s *sites) neoForge(ctx context.Context, project string) ([]string, error) {
+	var in struct {
+		Versions []string `json:"versions"`
+	}
+	err := s.get(ctx, "NeoForge", s.NeoForge+"/"+project, &in)
+	out := []string{}
+	for _, v := range in.Versions {
+		if project == "forge" {
+			v, _ = strings.CutPrefix(v, lifecycle.NeoForgeFirst+"-")
+		}
+		if releasePattern.MatchString(v) { // tests have a word at the end
+			out = append(out, v)
+		}
+	}
+	return out, known("NeoForge", err)
+}
+
 // build is what a server has or would get. The images install the newest one
 // for the version of the server at each start.
 type build struct {
@@ -339,6 +376,18 @@ func (s *sites) newest(ctx context.Context, software, version string) (b build, 
 		all, err := s.promotions(ctx)
 		v := cmp.Or(all[version+"-recommended"], all[version+"-latest"])
 		return build{version, v}, v != "", err
+	case "neoforge":
+		project := "neoforge"
+		if version == lifecycle.NeoForgeFirst {
+			project = "forge"
+		}
+		all, err := s.neoForge(ctx, project)
+		for _, v := range all {
+			if lifecycle.NeoForgeGame(v) == version && lifecycle.CompareVersions(v, b.Build) > 0 {
+				b = build{version, v}
+			}
+		}
+		return b, b.Build != "", err
 	case "velocity":
 		all, err := s.releases(ctx, software, "")
 		if err != nil || len(all) == 0 {
@@ -357,7 +406,7 @@ func (s *sites) newest(ctx context.Context, software, version string) (b build, 
 // installed there.
 var manifests = map[string]string{
 	"paper": ".papermc-manifest.json", "velocity": ".papermc-manifest.json",
-	"fabric": ".fabric-manifest.json", "forge": ".forge-manifest.json",
+	"fabric": ".fabric-manifest.json", "forge": ".forge-manifest.json", "neoforge": ".neoforge-manifest.json",
 }
 
 // readManifest returns false for a file that is not understood.
@@ -378,7 +427,7 @@ func readManifest(software string, body []byte) (b build, ok bool) {
 	switch software {
 	case "fabric":
 		b = build{in.Origin.Game, in.Origin.Loader}
-	case "forge":
+	case "forge", "neoforge":
 		// Older versions of the image wrote both numbers.
 		b.Build = strings.TrimPrefix(in.Forge, in.Version+"-")
 	default:

@@ -36,12 +36,14 @@ func TestFindTarget(t *testing.T) {
 		"a script":            {map[string]string{"startserver.bat": "@echo off\r\nset FORGE_VERSION=1.16.5-36.2.39\r\n"}, "forge 1.16.5 36.2.39 true"},
 		"a starter": {map[string]string{"mods/a.jar": forge, "server-setup-config.yaml": "install:\n    mcVersion: 1.19.2\n    loaderVersion: 43.1.1\n    installerUrl: 'https://files.minecraftforge.net/maven/net/minecraftforge/forge/{{@mcversion@}}'\n"},
 			"forge 1.19.2 43.1.1 true"},
-		"a manifest":       {map[string]string{"manifest.json": `{"minecraft": {"version": "1.20.1", "modLoaders": [{"id": "forge-47.4.0", "primary": true}]}}`}, "forge 1.20.1 47.4.0 true"},
-		"neoforge":         {map[string]string{"startserver.sh": "NEOFORGE_VERSION=21.1.100\n"}, "neoforge  21.1.100 false"},
-		"an old neoforge":  {map[string]string{"run.sh": "java @libraries/net/neoforged/forge/1.20.1-47.1.79/unix_args.txt\n"}, "neoforge   false"},
-		"only its mods":    {map[string]string{"mods/sodium-fabric-mc1.20.1-0.5.jar": fabric, "mods/lithium-1.20.1.jar": fabric, "mods/x-1.20.jar": fabric}, "fabric 1.20.1  false"},
-		"a misleading mod": {map[string]string{"mods/thing-forge-1.20.1-5.0.2.jar": forge}, "forge 1.20.1  false"},
-		"nothing":          {map[string]string{"README.txt": "Forge 1.20.1 - 47.2.0"}, "   false"},
+		"a manifest":            {map[string]string{"manifest.json": `{"minecraft": {"version": "1.20.1", "modLoaders": [{"id": "forge-47.4.0", "primary": true}]}}`}, "forge 1.20.1 47.4.0 true"},
+		"neoforge":              {map[string]string{"startserver.sh": "NEOFORGE_VERSION=21.1.100\n"}, "neoforge 1.21.1 21.1.100 true"},
+		"an old neoforge":       {map[string]string{"run.sh": "java @libraries/net/neoforged/forge/1.20.1-47.1.79/unix_args.txt\n"}, "neoforge 1.20.1 47.1.79 true"},
+		"a neoforge installer":  {map[string]string{"neoforge-26.1.2.7-beta-installer.jar": "x"}, "neoforge 26.1.2 26.1.2.7-beta true"},
+		"an installed neoforge": {map[string]string{"libraries/net/neoforged/neoforge/21.0.167/unix_args.txt": "x"}, "neoforge 1.21 21.0.167 true"},
+		"only its mods":         {map[string]string{"mods/sodium-fabric-mc1.20.1-0.5.jar": fabric, "mods/lithium-1.20.1.jar": fabric, "mods/x-1.20.jar": fabric}, "fabric 1.20.1  false"},
+		"a misleading mod":      {map[string]string{"mods/thing-forge-1.20.1-5.0.2.jar": forge}, "forge 1.20.1  false"},
+		"nothing":               {map[string]string{"README.txt": "Forge 1.20.1 - 47.2.0"}, "   false"},
 	} {
 		for _, folder := range []string{".", "Pack Server"} {
 			in := map[string]string{}
@@ -130,7 +132,7 @@ func TestDeployServerPack(t *testing.T) {
 		"for players":  {map[string]string{"manifest.json": "{}", "overrides/mods/a.jar": "x"}, "unsupported_software"},
 		"modrinth":     {map[string]string{"modrinth.index.json": "{}"}, "unsupported_software"},
 		"only scripts": {map[string]string{"server-setup-config.yaml": "x"}, "unsupported_software"},
-		"neoforge":     {map[string]string{"mods/a.jar": "x", "run.sh": "NEOFORGE_VERSION=21.1.1"}, "unsupported_software"},
+		"quilt":        {map[string]string{"mods/a.jar": "x", "run.sh": "QUILT_LOADER_VERSION=0.29.1"}, "unsupported_software"},
 		"too old":      {map[string]string{"mods/a.jar": "x", "forge-1.12.2-14.23.5.2859.jar": "x"}, "unsupported_software"},
 	} {
 		id := f.sendPack(t, "a.zip", zipOf(maps.Clone(c.files)))

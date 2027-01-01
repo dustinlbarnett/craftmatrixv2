@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"craftmatrix/internal/lifecycle"
 	"craftmatrix/internal/platform/httpapi"
 	"craftmatrix/internal/plugins/categories"
 )
@@ -73,7 +74,7 @@ func (s *Service) browseProjects(q *httpapi.Request) (any, error) {
 		t.Version = *v
 	}
 	if v := q.Query("software"); v != nil {
-		if (*v == "fabric" || *v == "forge") != t.mods() || t.kind() != anyMod && t.kind() != anyPlugin || *v == "bedrock" {
+		if lifecycle.RunsMods(*v) != t.mods() || t.kind() != anyMod && t.kind() != anyPlugin || *v == "bedrock" {
 			return nil, httpapi.Invalid("This software does not run what you are looking for")
 		}
 		t.Software = *v

@@ -1172,6 +1172,7 @@ func TestCatalog(t *testing.T) {
 	f.Fails(t, "invalid_request", "POST", "/templates", body("paper", "latest"))
 	tpl := f.Must(t, "POST", "/templates", body("forge", "1.20.1"))
 	equal(t, "mod", tpl["forwarding_mod"], any("proxy-compatible-forge"))
+	f.Fails(t, "unsupported_software", "POST", "/templates", body("neoforge", "1.19.2"))
 	path := "/templates/" + tpl["id"].(string)
 	f.Fails(t, "invalid_request", "PUT", path, body("paper", "1.20.1"))
 	equal(t, "version", f.Must(t, "PUT", path, body("forge", "1.20.4"))["minecraft_version"], any("1.20.4"))

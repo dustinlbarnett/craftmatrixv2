@@ -53,6 +53,7 @@ var forwardingFiles = map[string][]string{
 	"fabric": {"config/FabricProxy-Lite.toml"},
 	// The mod renamed its file in version 1.2.
 	"forge":    {"config/proxy-compatible-forge.toml", "config/pcf-common.toml"},
+	"neoforge": {"config/proxy-compatible-forge.toml", "config/pcf-common.toml"},
 	"velocity": {velocityFile, secretFile},
 }
 
@@ -122,7 +123,7 @@ func serverConfig(s Spec, files map[string]string) ([]edit, error) {
 				return nil, err
 			}
 		}
-	case "forge":
+	case "forge", "neoforge": // the same mod for both
 		for _, f := range []struct {
 			name, table string
 			values      map[string]any

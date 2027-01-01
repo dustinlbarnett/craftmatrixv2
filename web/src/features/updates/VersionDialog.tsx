@@ -5,7 +5,7 @@ import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { CheckboxField, ConfirmDialog, Dialog, Loading, Notice, SelectField, Stack, Text, TextLink } from "@/components";
 import { count } from "@/lib/format";
 import { whoIsOn, WarningFields } from "../servers/ServerActions";
-import { software, softwareNames } from "../words";
+import { runsMods, software, softwareNames } from "../words";
 import { changesFor, choicesFor, firstChoice, needsChoice, type Choice, type Fit } from "./plan";
 
 type Instance = Schema["Instance"];
@@ -40,7 +40,7 @@ function Pick({ instance: i, title, versions, onClose }: { instance: Instance; t
   const [seconds, setSeconds] = useState<number | null>(30);
   const [message, setMessage] = useState("");
   const check = useQuery(queries.versionCheck(i.id, version));
-  const mods = i.software === "fabric" || i.software === "forge";
+  const mods = runsMods(i);
   const word = mods ? "mod" : "plugin";
   const all = check.data?.plugins ?? [];
   const open = all.filter(needsChoice);

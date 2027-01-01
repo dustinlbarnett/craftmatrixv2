@@ -945,7 +945,7 @@ func TestEveryOperation(t *testing.T) {
 	}
 	c.call("GET", "/projects?kind=mod&software=paper", nil, 400)
 	c.call("GET", "/modpacks/versions?source=modrinth&project_id=mockpack1", nil, 200)
-	c.call("GET", "/modpacks/contents?source=modrinth&project_id=mockpack1&version_id=neo", nil, 409)
+	c.call("GET", "/modpacks/contents?source=modrinth&project_id=mockpack1&version_id=quilt", nil, 409)
 	c.call("GET", "/modpacks/contents?source=modrinth&project_id=mockpack1&version_id=2.0", nil, 200)
 	packed := obj{"source": "modrinth", "project_id": "mockpack1", "version_id": "2.0", "name": "packed", "host_id": c.call("GET", "/hosts", nil, 200)["items"].([]any)[1].(obj)["id"],
 		"exposure": "proxy_only", "eula_accepted": true, "memory_mb": 512}

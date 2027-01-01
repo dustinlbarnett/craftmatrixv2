@@ -112,10 +112,42 @@ func CompareVersions(a, b string) int {
 }
 
 // oldest is the first Minecraft version that supports modern forwarding.
-var oldest = map[string]string{"paper": "1.13", "fabric": "1.13", "forge": "1.14"}
+// NeoForge has no older one.
+var oldest = map[string]string{"paper": "1.13", "fabric": "1.13", "forge": "1.14", "neoforge": NeoForgeFirst}
 
 func supportsForwarding(software string, version *string) bool {
 	return version != nil && oldest[software] != "" && CompareVersions(*version, oldest[software]) >= 0
 }
 
-func needsMod(software string) bool { return software == "fabric" || software == "forge" }
+func needsMod(software string) bool { return RunsMods(software) }
+
+// RunsMods reports whether servers of this type run mods, and not plugins.
+func RunsMods(software string) bool {
+	return software == "fabric" || software == "forge" || software == "neoforge"
+}
+
+// NeoForgeFirst is the first Minecraft version of NeoForge. It was still a copy
+// of Forge then: it runs the same mods, and has the version numbers of Forge.
+const NeoForgeFirst = "1.20.1"
+
+// NeoForgeGame returns the Minecraft version that a version of NeoForge is made
+// for, or nothing if the number does not tell. 21.1.100 is for 1.21.1, 21.0.10
+// for 1.21, and 26.1.2.5 for 26.1.2.
+func NeoForgeGame(version string) string {
+	number, _, _ := strings.Cut(version, "-") // -beta
+	if !versionPattern.MatchString(number) {
+		return ""
+	}
+	p := strings.Split(number, ".")
+	switch {
+	case len(p) == 3 && p[0] == "47":
+		return NeoForgeFirst
+	case len(p) == 3:
+		p = []string{"1", p[0], p[1]}
+	case len(p) == 4:
+		p = p[:3]
+	default:
+		return ""
+	}
+	return strings.TrimSuffix(strings.Join(p, "."), ".0")
+}

@@ -706,6 +706,8 @@ func installSoftware(inst *instance, old bool) {
 		name, text = ".fabric-manifest.json", `{"origin":{"game":"`+version+`","loader":"`+pick("0.19.5", "0.20.1")+`"}}`
 	case "forge":
 		name, text = ".forge-manifest.json", `{"minecraftVersion":"`+version+`","forgeVersion":"`+pick("54.1.0", "54.1.3")+`"}`
+	case "neoforge":
+		name, text = ".neoforge-manifest.json", `{"minecraftVersion":"`+version+`","forgeVersion":"`+pick("21.4.150", "21.4.156")+`"}`
 	default:
 		text = `{"minecraftVersion":"` + version + `","project":"paper","build":` + pick("270", "278") + `}`
 	}

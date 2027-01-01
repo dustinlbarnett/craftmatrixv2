@@ -87,6 +87,9 @@ func TestServerConfig(t *testing.T) {
 	behind.Software = "forge"
 	e, _ = serverConfig(behind, map[string]string{})
 	has(t, changed(t, e, "config/proxy-compatible-forge.toml"), "enabled = true", testSecret)
+	behind.Software = "neoforge"
+	e, _ = serverConfig(behind, map[string]string{})
+	has(t, changed(t, e, "config/proxy-compatible-forge.toml"), "enabled = true", testSecret)
 
 	if _, err := serverConfig(Spec{Kind: "server", Software: "paper", ForwardingSecret: ptr(testSecret)}, map[string]string{"config/paper-global.yml": "a: [1"}); err == nil {
 		t.Error("a damaged file was overwritten")
@@ -211,10 +214,10 @@ func TestSpec(t *testing.T) {
 			t.Errorf("%s was accepted", name)
 		}
 	}
-	for software, want := range map[string]string{"fabric": "FABRIC_LOADER_VERSION=47.4.10", "forge": "FORGE_VERSION=47.4.10"} {
+	for software, want := range map[string]string{"fabric": "FABRIC_LOADER_VERSION=47.4.10", "forge": "FORGE_VERSION=47.4.10", "neoforge": "NEOFORGE_VERSION=47.4.10"} {
 		s := good()
 		s.Software, s.LoaderVersion = software, "47.4.10"
-		if err := s.validate(); err != nil || !slices.Contains(s.env(), want) {
+		if err := s.validate(); err != nil || !slices.Contains(s.env(), want) || !slices.Contains(s.env(), "TYPE="+strings.ToUpper(software)) || s.pluginDir() != "mods" {
 			t.Errorf("%s: %v %v", software, err, s.env())
 		}
 	}

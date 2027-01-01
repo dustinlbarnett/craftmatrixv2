@@ -118,6 +118,7 @@ var standInVersions = []standInVersion{
 	{source: "modrinth", project: "Rivalxxx", id: "rival001", version: "1", software: []string{"paper"}, conflicts: []string{"LuckPerm"}},
 	{source: "modrinth", project: "8dI2tmqs", id: "fabprox1", version: "2.9", software: []string{"fabric"}, needs: []string{"P7dR8mSH"}},
 	{source: "modrinth", project: "P7dR8mSH", id: "fabapi01", version: "0.119", software: []string{"fabric"}},
+	{source: "modrinth", project: "vDyrHl8l", id: "pcfneo01", version: "1.3", software: []string{"neoforge"}},
 	{source: "curseforge", project: "21", id: "2101", version: "WorldEdit 7.3", software: []string{"paper"}},
 	{source: "curseforge", project: "21", id: "2102", version: "WorldEdit 7.4", software: []string{"paper"}},
 	{source: "curseforge", project: "22", id: "2201", version: "NoTools 1", software: []string{"paper"}, manual: "x"},

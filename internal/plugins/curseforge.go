@@ -40,7 +40,7 @@ const (
 	curseMaxIndex  = 10_000
 )
 
-var curseLoaders = map[string]int{"forge": 1, "fabric": 4}
+var curseLoaders = map[string]int{"forge": 1, "fabric": 4, "neoforge": 6}
 
 func (c *curseforge) site() *web             { return c.web }
 func (c *curseforge) supports(t target) bool { return t.Software != "velocity" }
@@ -169,7 +169,7 @@ func (f curseFile) fits(t target) bool {
 		return false
 	}
 	// Old files name no loader. They are for Forge, which was the only one.
-	return !t.mods() || has(t.Software) || t.Software == "forge" && !has("Fabric") && !has("NeoForge") && !has("Quilt")
+	return !t.mods() || has(t.Software) || t.alsoForge() && has("Forge") || t.Software == "forge" && !has("Fabric") && !has("NeoForge") && !has("Quilt")
 }
 
 func (c *curseforge) convert(t target, f curseFile, page string) (release, bool) {
@@ -308,10 +308,12 @@ func (c *curseforge) find(ctx context.Context, key, kind string, f query, offset
 }
 
 func (c *curseforge) loader(q url.Values, t target) {
-	if n := curseLoaders[t.Software]; n > 0 {
+	if t.alsoForge() {
+		q.Set("modLoaderTypes", "[1,6]")
+	} else if n := curseLoaders[t.Software]; n > 0 {
 		q.Set("modLoaderType", strconv.Itoa(n))
 	} else if t.Software == anyMod {
-		q.Set("modLoaderTypes", "[1,4]")
+		q.Set("modLoaderTypes", "[1,4,6]")
 	}
 }
 

@@ -55,11 +55,11 @@ go addons.Run(ctx) // deletes old files and pictures
 
 **Pictures** go through the control plane, so the browser never contacts the three sites. `getPluginPicture` only fetches PNG, JPEG, GIF and WebP up to 2 MB from the picture hosts of the sites. It keeps them in `Dir/pictures` for 30 days and up to 200 MB, but not those of CurseForge.
 
-**Behind a proxy**, Fabric and Forge servers need a mod: FabricProxy-Lite or Proxy Compatible Forge, both from Modrinth with whatever they need. It is installed when the server joins and locked while it stays. When the server leaves, the mod is turned off. If no version fits, the server cannot join. A backup from before the server joined cannot be restored while it is behind the proxy, nor the other way round, because nobody could connect.
+**Behind a proxy**, Fabric, Forge and NeoForge servers need a mod: FabricProxy-Lite or, for the other two, Proxy Compatible Forge, both from Modrinth with whatever they need. It is installed when the server joins and locked while it stays. When the server leaves, the mod is turned off. If no version fits, the server cannot join. A backup from before the server joined cannot be restored while it is behind the proxy, nor the other way round, because nobody could connect.
 
 ## Modpacks
 
-A modpack always becomes a new server. The pack decides the software, the version of Minecraft and the exact version of Fabric or Forge, and `lifecycle.ImageFor` picks the image with the Java that this needs. Modrinth packs (`.mrpack`) and CurseForge packs (`.zip`) are read. A pack from Modrinth is kept for a day, so that it is downloaded once. One from CurseForge is deleted each time after it was read or installed, because the terms do not allow keeping it.
+A modpack always becomes a new server. The pack decides the software, the version of Minecraft and the exact version of Fabric, Forge or NeoForge, and `lifecycle.ImageFor` picks the image with the Java that this needs. Modrinth packs (`.mrpack`) and CurseForge packs (`.zip`) are read. A pack from Modrinth is kept for a day, so that it is downloaded once. One from CurseForge is deleted each time after it was read or installed, because the terms do not allow keeping it.
 
 A **server pack** (`.zip`) that an Admin uploads is the third kind, and needs no key. It has the mods inside, so nothing is asked of any site. `findTarget` reads the loader and the versions from `variables.txt`, the settings in scripts, the names of launchers and libraries, `manifest.json` and the mods, in that order of trust. What is missing, the console asks for. All mods are installed, because the author already chose those for a server. The file is kept in `Dir` for a day.
 
@@ -75,7 +75,7 @@ With `kind=server`, `searchModpacks` lists the servers that people publish on Mo
 
 | Situation | What happens |
 | --- | --- |
-| The pack is for NeoForge or Quilt, or for Minecraft before 1.14 | Search leaves out what only exists for these loaders. Such a version is listed with the reason, and cannot be chosen |
+| The pack is for Quilt, or for Minecraft before 1.14 | Search leaves out what only exists for this loader. Such a version is listed with the reason, and cannot be chosen |
 | A mod only works in the game | It is left out. The Admin can change that for each mod |
 | A file is not from the site of the pack, or its checksum differs | The job fails and leaves nothing behind |
 | A server pack has scripts, a loader or its installer inside | They are left out and never run. The image installs the loader |
