@@ -383,10 +383,8 @@ func (s *Service) receivers(ctx context.Context, tx pgx.Tx, x schedule) (*sendin
 	return &sending{schedule: x, servers: list}, err
 }
 
-const (
-	commandTimeout = 30 * time.Second
-	maxMessage     = 1000 // characters of the answers to a command that are kept
-)
+// maxMessage is how many characters of the answers to a command are kept.
+const maxMessage = 1000
 
 // sendScheduled sends a command to its servers at the same time, and stores
 // what they answered.
@@ -398,8 +396,6 @@ func (s *Service) sendScheduled(ctx context.Context, x sending) error {
 	var wait sync.WaitGroup
 	for n, to := range x.servers {
 		wait.Go(func() {
-			ctx, cancel := context.WithTimeout(ctx, commandTimeout)
-			defer cancel()
 			out, err := s.sendCommand(ctx, to.ID, *x.schedule.Command)
 			var refused *httpapi.Error
 			switch {

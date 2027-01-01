@@ -37,7 +37,7 @@ Each feature from phases 1 and 2 of the design, with the API operation, agent ca
 | Bring in a Velocity proxy with every server behind it | `createImport`, `listImportFolder`, `deployImport`, `getProxyConfig`, `setProxyAddressHost` | `readImportFolder`, `createUpload`, `readForwardingSecret`, `import`, `configure_proxy`, `getStatus` | `imports`, `proxy_configs`, `proxy_backends`, `instances` |
 | Direct or proxy-only access | `setInstanceExposure` | `configure_instance` | `instances`, `instance_ports` |
 | Group restarts | `listGroups`, `createGroup`, `replaceGroup`, `deleteGroup`, `restartGroup`, `getBatch`, `cancelBatch` | `restart` | `groups`, `group_members`, `job_batches`, `jobs` |
-| Scheduled starts, stops, restarts and commands | `listSchedules`, `createSchedule`, `replaceSchedule`, `deleteSchedule`, `listScheduleRuns` | `start`, `stop`, `restart` | `schedules`, `schedule_runs`, `jobs`, `job_batches` |
+| Scheduled starts, stops, restarts and commands | `listSchedules`, `createSchedule`, `replaceSchedule`, `deleteSchedule`, `listScheduleRuns` | `start`, `stop`, `restart`, `runCommand` | `schedules`, `schedule_runs`, `jobs`, `job_batches` |
 | Change server settings, now or at the next restart | `getInstanceSettings`, `saveInstanceSettings`, `discardInstanceSettings`, `listSettingsRevisions` | `configure_instance` | `settings_revisions`, `jobs` |
 | Whitelist, operators and bans | `listPlayers`, `changePlayers` | `readPlayers`, `manage_players` | The server's own files. `jobs` and `audit_events` record changes |
 | Bans and a whitelist for all servers at once | `listSharedPlayers`, `changeSharedPlayers`, `changePlayers` | `readPlayers`, `manage_players` | `shared_players`, `shared_player_syncs`, `jobs` |
