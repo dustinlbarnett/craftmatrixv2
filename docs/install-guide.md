@@ -314,6 +314,18 @@ Many authors offer a **server pack** next to their modpack, a `.zip` file with t
 
 Packs for Fabric and Forge can run, but not those for NeoForge or Quilt. Some server packs only contain a script that downloads the mods. They do not work, because CraftMatrix never runs scripts from a pack. If a pack has no server pack that works, look for it in the search on the same page, or add a CurseForge key.
 
+## Update a modpack
+
+The page **Updates** shows when a modpack from Modrinth, or from CurseForge with a key, has a newer version. Choose **Update modpack** there, or under **Customizations** > **Mods** of the server.
+
+1. Read on the page of the pack whether old worlds still work with the new version, and tell your players. They cannot join until they have the same version in their game.
+2. Choose the version, and look at what changes. For a server pack that you downloaded, choose the newer file instead.
+3. Start the update. CraftMatrix downloads everything first, then stops the server, makes a backup, updates it and starts it. If it does not start, everything goes back to how it was.
+
+Mods that you added stay, and those that you left out stay out. Settings files that you edited stay too, unless the new version changes the same file. Yours is then in the folder `before-modpack-update` on the **Files** page, so you can copy your changes over.
+
+To go back later, restore the backup from before the update. It is kept for 7 days.
+
 ## Ban or whitelist players on all servers
 
 Open **Bans and whitelist** to ban a player everywhere, or to let someone join every server whose whitelist is on. Running servers follow within seconds, and the others once they run. New and imported servers get the lists too.

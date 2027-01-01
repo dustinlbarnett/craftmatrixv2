@@ -7,7 +7,9 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"craftmatrix/internal/plugins/categories"
 )
@@ -291,4 +293,64 @@ func TestLiveModpacks(t *testing.T) {
 			t.Logf("%d mods, %d MB of memory, %d MB of disk, %d other files in %d bytes, settings %v, to download %v", len(p.mods), p.memoryMB(), p.diskMB(), len(p.inside), b.size, p.properties, p.extra)
 		})
 	}
+}
+
+// Moves a server from a real modpack to the newest version of the pack. Only the
+// host is a stand-in.
+func TestLiveModpackUpdate(t *testing.T) {
+	if os.Getenv("CRAFTMATRIX_LIVE_SITES") == "" {
+		t.Skip("CRAFTMATRIX_LIVE_SITES is not set")
+	}
+	const agent = "plugin-client-test/1.0"
+	f := setup(t)
+	m := newModrinth(agent)
+	f.modrinth.base, f.modrinth.plain, f.modrinth.files = m.base, m.plain, m.files
+	f.packFiles["modrinth"] = newPackFiles(agent)["modrinth"]
+	const project = "5FFgwNNP" // Cobblemon
+	list, err := m.packReleases(t.Context(), "", project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list = slices.DeleteFunc(list, func(r packRelease) bool { return !strings.EqualFold(r.Loader, "fabric") || r.Channel != "release" })
+	if len(list) < 2 {
+		t.Fatal(list)
+	}
+	to, from := list[0], list[1]
+	t.Log("from", from.Name, from.Minecraft, "to", to.Name, to.Minecraft)
+	byHand := func(from obj) (out []obj) {
+		for _, x := range from["mods"].([]any) {
+			if m := x.(obj); m["manual_url"] != nil {
+				out = append(out, obj{"source": m["source"], "project_id": m["project_id"]})
+			}
+		}
+		return append([]obj{}, out...)
+	}
+	look := f.Must(t, "GET", "/modpacks/contents?source=modrinth&project_id="+project+"&version_id="+from.ID, nil)
+	out := f.Must(t, "POST", "/modpack-servers", packBody(f, "real", "modrinth", project, from.ID, obj{"leave_out": byHand(look), "memory_mb": 4096}))
+	// Downloads take longer than the tests with stand-ins wait.
+	ended := func(table string, id any) {
+		t.Helper()
+		for end := time.Now().Add(3 * time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
+			if f.sql(t, `SELECT (finished_at IS NOT NULL)::text FROM `+table+` WHERE id = $1`, id) == "true" {
+				break
+			}
+		}
+	}
+	ended("jobs", out["job"].(obj)["id"])
+	if s := f.job(t, out["job"]); s != "succeeded" {
+		t.Fatal(s)
+	}
+	id := out["instance"].(obj)["id"].(string)
+	f.state(t, id, "running")
+	if u, _, err := f.ModpackUpdate(t.Context(), id); err != nil || u == nil || u.VersionID != to.ID {
+		t.Error("newest version", u, err)
+	}
+	look = f.Must(t, "GET", "/instances/"+id+"/modpack-update?version_id="+to.ID, nil)
+	t.Log(changed(look))
+	batch := f.Must(t, "POST", "/instances/"+id+"/modpack-update", obj{"version_id": to.ID, "accept_world_upgrade": true, "leave_out": byHand(look), "warning_seconds": 0})
+	ended("job_batches", batch["id"])
+	if s := f.batch(t, batch); s != "succeeded" {
+		t.Fatal(s, f.sql(t, `SELECT string_agg(concat_ws(' ', type, state, error_message), ', ') FROM jobs WHERE batch_id = $1`, batch["id"]))
+	}
+	t.Log(f.mods(t, id))
 }

@@ -32,7 +32,10 @@ func (s *Service) Prepare(ctx context.Context, j jobs.Job, note func(string)) er
 		return err
 	}
 	note("Reading the modpack")
-	err = s.prepare(ctx, j, x, note)
+	return diskError(s.prepare(ctx, j, x, note))
+}
+
+func diskError(err error) error {
 	var disk *os.PathError
 	if errors.As(err, &disk) {
 		return httpapi.Conflict("insufficient_capacity", "The control plane could not store a file of the modpack: "+disk.Err.Error())
@@ -40,28 +43,12 @@ func (s *Service) Prepare(ctx context.Context, j jobs.Job, note func(string)) er
 	return err
 }
 
-func (s *Service) prepare(ctx context.Context, j jobs.Job, x *installed, note func(string)) error {
-	var p *pack
-	err := patiently(ctx, func() (err error) {
-		p, err = s.readPack(ctx, x.Source, x.ProjectID, x.VersionID, x.Choices.Target)
-		return err
-	})
+// sendBundle sends the pack's own files to a host, and returns their hash.
+func (s *Service) sendBundle(ctx context.Context, hostID, source string, p *pack) (string, error) {
+	key, err := s.packKey(ctx, source)
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer p.drop()
-	key := ""
-	if x.Source != uploaded { // which has everything inside
-		all, err := s.access(ctx, s.Pool)
-		if err != nil {
-			return err
-		}
-		if key, err = s.open(all[x.Source]); err != nil {
-			return err
-		}
-	}
-	w := s.packFiles[x.Source]
-
 	extra := map[string]string{}
 	defer func() {
 		for _, path := range extra {
@@ -70,32 +57,67 @@ func (s *Service) prepare(ctx context.Context, j jobs.Job, x *installed, note fu
 	}()
 	for name, r := range p.extra {
 		if err := patiently(ctx, func() error {
-			got, err := s.files.download(ctx, w, key, r, maxPackMod)
+			got, err := s.files.download(ctx, s.packFiles[source], key, r, maxPackMod)
 			if err == nil {
 				extra[name] = got.path
 			}
 			return err
 		}); err != nil {
-			return err
+			return "", err
 		}
 	}
-	// This goes first, because an old agent does not know it.
 	files, err := p.bundle(s.files, extra)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer files.drop()
-	if err := patiently(ctx, func() error { return s.sendTo(ctx, j.HostID, "/pack-files/"+files.sha256, files.path) }); err != nil {
+	return files.sha256, patiently(ctx, func() error { return s.sendTo(ctx, hostID, "/pack-files/"+files.sha256, files.path) })
+}
+
+// packKey is the key for the site of a pack. An upload has everything inside.
+func (s *Service) packKey(ctx context.Context, source string) (string, error) {
+	if source == uploaded {
+		return "", nil
+	}
+	all, err := s.access(ctx, s.Pool)
+	if err != nil {
+		return "", err
+	}
+	return s.open(all[source])
+}
+
+// deliverPack sends the chosen mods and the other files of a pack to a host. It
+// returns the mods, and the hash of the files. before is what the server has of
+// the pack already.
+func (s *Service) deliverPack(ctx context.Context, hostID string, x *installed, before []item, note func(string)) ([]item, string, error) {
+	var p *pack
+	err := patiently(ctx, func() (err error) {
+		p, err = s.readPack(ctx, x.Source, x.ProjectID, x.VersionID, x.Choices.Target)
 		return err
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	defer p.drop()
+	p.keep(before)
+	key, err := s.packKey(ctx, x.Source)
+	if err != nil {
+		return nil, "", err
+	}
+	w := s.packFiles[x.Source]
+	// This goes first, because an old agent does not know it.
+	files, err := s.sendBundle(ctx, hostID, x.Source, p)
+	if err != nil {
+		return nil, "", err
 	}
 
 	mods := slices.DeleteFunc(p.mods, func(m packMod) bool { return !slices.Contains(x.Choices.Mods, m.ref()) })
 	if len(mods) != len(x.Choices.Mods) {
-		return httpapi.Conflict("conflict", "The source now describes this pack differently. Look at it again and start over")
+		return nil, "", httpapi.Conflict("conflict", "The source now describes this pack differently. Look at it again and start over")
 	}
 	z, err := zip.OpenReader(p.path)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	defer z.Close()
 	work, stop := context.WithCancelCause(ctx)
@@ -105,7 +127,7 @@ func (s *Service) prepare(ctx context.Context, j jobs.Job, x *installed, note fu
 	for range packDownloads {
 		wg.Go(func() {
 			for n := range next {
-				if err := patiently(work, func() error { return s.sendPackMod(work, j.HostID, w, key, &z.Reader, &mods[n], x.Choices.Uploads) }); err != nil {
+				if err := patiently(work, func() error { return s.sendPackMod(work, hostID, w, key, &z.Reader, &mods[n], x.Choices.Uploads) }); err != nil {
 					stop(err)
 					return
 				}
@@ -136,19 +158,29 @@ func (s *Service) prepare(ctx context.Context, j jobs.Job, x *installed, note fu
 	}
 	wg.Wait()
 	if err := context.Cause(work); err != nil {
-		return err
+		return nil, "", err
 	}
 
+	list := []item{}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	for _, m := range mods {
+		if !m.kept {
+			m.InstalledBy, m.InstalledAt = x.By, now
+		}
+		list = append(list, m.item)
+	}
+	return list, files, nil
+}
+
+func (s *Service) prepare(ctx context.Context, j jobs.Job, x *installed, note func(string)) error {
+	list, files, err := s.deliverPack(ctx, j.HostID, x, nil, note)
+	if err != nil {
+		return err
+	}
 	return s.write(ctx, func(tx pgx.Tx) error {
 		r, err := load(ctx, tx, *j.VolumeID)
 		if err != nil {
 			return err
-		}
-		list := []item{}
-		now := time.Now().UTC().Truncate(time.Microsecond)
-		for _, m := range mods {
-			m.InstalledBy, m.InstalledAt = x.By, now
-			list = append(list, m.item)
 		}
 		var software string
 		if err := tx.QueryRow(ctx, `SELECT software FROM instances WHERE id = $1`, j.InstanceID).Scan(&software); err != nil {
@@ -158,7 +190,7 @@ func (s *Service) prepare(ctx context.Context, j jobs.Job, x *installed, note fu
 		if err := r.store(ctx, tx, *j.VolumeID); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE volume_modpacks SET files_sha256 = $2 WHERE volume_id = $1`, *j.VolumeID, files.sha256)
+		_, err = tx.Exec(ctx, `UPDATE volume_modpacks SET files_sha256 = $2 WHERE volume_id = $1`, *j.VolumeID, files)
 		return err
 	})
 }
@@ -184,6 +216,8 @@ func withForwarding(list, added []item, project string) []item {
 func (s *Service) sendPackMod(ctx context.Context, hostID string, w *web, key string, z *zip.Reader, m *packMod, uploads map[string]string) error {
 	var path string
 	switch {
+	case m.kept:
+		return nil
 	case m.inside != "":
 		f, err := z.Open(strings.ReplaceAll(m.inside, `\`, "/"))
 		if err != nil {

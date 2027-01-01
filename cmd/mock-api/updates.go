@@ -40,7 +40,7 @@ func (m *mock) updates() obj {
 		if !ok {
 			continue
 		}
-		v := obj{"instance_id": i["id"], "minecraft_version": nil, "software": nil, "plugins": 0}
+		v := obj{"instance_id": i["id"], "minecraft_version": nil, "software": nil, "plugins": 0, "modpack": nil}
 		if version, ok := i["minecraft_version"].(string); ok && m.modpacks[vol] == nil {
 			for _, g := range versionsOf(i["software"]) {
 				if gameStable(i["software"], g) {
@@ -55,18 +55,22 @@ func (m *mock) updates() obj {
 			b := mockBuilds[i["software"].(string)]
 			v["software"] = obj{"current": b[0], "latest": b[1]}
 		}
-		base := m.plugins[vol]
-		if s := m.staged[vol]; s != nil && s["state"] == "staged" {
-			base = s["items"].([]obj)
+		if have := m.modpacks[vol]; have != nil {
+			for _, p := range m.newerPacks(have) {
+				if p["problem"] == nil {
+					v["modpack"] = obj{"version_id": p["version_id"], "version_name": p["name"]}
+					break
+				}
+			}
 		}
 		n := 0
-		for _, p := range base {
+		for _, p := range m.basePlugins(i) {
 			if p["version_id"] == "1.0.0" {
 				n++
 			}
 		}
 		v["plugins"] = n
-		if v["minecraft_version"] != nil || v["software"] != nil || n > 0 {
+		if v["minecraft_version"] != nil || v["software"] != nil || v["modpack"] != nil || n > 0 {
 			list = append(list, v)
 		}
 	}
@@ -104,14 +108,36 @@ func checkTarget(inst obj, version string) {
 	}
 }
 
-func (m *mock) updateHandlers(h map[string]handlerFunc) {
-	base := func(inst obj) []obj {
-		vol := inst["volume_id"].(string)
-		if s := m.staged[vol]; s != nil && s["state"] == "staged" {
-			return s["items"].([]obj)
-		}
-		return m.plugins[vol]
+// basePlugins is the list that a server has after its next start.
+func (m *mock) basePlugins(inst obj) []obj {
+	vol := inst["volume_id"].(string)
+	if s := m.staged[vol]; s != nil && s["state"] == "staged" {
+		return s["items"].([]obj)
 	}
+	return m.plugins[vol]
+}
+
+// fits says for each plugin if it runs on a version.
+func fits(list []obj, version string) []obj {
+	out := []obj{}
+	for _, p := range list {
+		fit, update := "fits", any(nil)
+		switch {
+		case p["source"] == "manual":
+			fit = "unknown"
+		case p["name"] == "ViaBackwards" && compareVersions(version, "26.0") >= 0:
+			fit = "missing"
+		case p["version_id"] == "1.0.0":
+			fit, update = "update", obj{"version_id": "1.1.0", "version_name": "1.1.0"}
+		}
+		out = append(out, obj{"source": p["source"], "project_id": p["project_id"], "name": p["name"], "enabled": p["enabled"], "locked": p["locked"],
+			"fit": fit, "update": update})
+	}
+	return out
+}
+
+func (m *mock) updateHandlers(h map[string]handlerFunc) {
+	base := m.basePlugins
 	h["listUpdates"] = func(*req) any { return m.updates() }
 	h["checkUpdates"] = func(*req) any {
 		m.updatesBusy = true
@@ -137,23 +163,10 @@ func (m *mock) updateHandlers(h map[string]handlerFunc) {
 		return obj{"items": items}
 	}
 	h["checkInstanceVersion"] = func(q *req) any {
-		inst, version, plugins := m.find("instances", q.id()), q.URL.Query().Get("minecraft_version"), []obj{}
+		inst, version := m.find("instances", q.id()), q.URL.Query().Get("minecraft_version")
 		checkTarget(inst, version)
-		for _, p := range base(inst) {
-			fit, update := "fits", any(nil)
-			switch {
-			case p["source"] == "manual":
-				fit = "unknown"
-			case p["name"] == "ViaBackwards" && compareVersions(version, "26.0") >= 0:
-				fit = "missing"
-			case p["version_id"] == "1.0.0":
-				fit, update = "update", obj{"version_id": "1.1.0", "version_name": "1.1.0"}
-			}
-			plugins = append(plugins, obj{"source": p["source"], "project_id": p["project_id"], "name": p["name"], "enabled": p["enabled"], "locked": p["locked"],
-				"fit": fit, "update": update})
-		}
 		now := m.imageOf(inst)
-		return obj{"minecraft_version": version, "image": imageFor(now, version), "new_image": imageFor(now, version) != now, "plugins": plugins}
+		return obj{"minecraft_version": version, "image": imageFor(now, version), "new_image": imageFor(now, version) != now, "plugins": fits(base(inst), version)}
 	}
 	h["changeInstanceVersion"] = func(q *req) any {
 		inst, version := m.find("instances", q.id()), q.in["minecraft_version"].(string)
@@ -169,18 +182,19 @@ func (m *mock) updateHandlers(h map[string]handlerFunc) {
 		if len(changes) == 0 {
 			next = nil
 		}
-		return m.changeVersion(q, inst, version, next, nil)
+		return m.changeVersion(q, inst, version, next, nil, nil)
 	}
 }
 
-// changeVersion also goes back to a backup, if one is given.
-func (m *mock) changeVersion(q *req, inst obj, version string, plugins []obj, from obj) obj {
+// changeVersion also goes back to a backup, or to another version of the
+// modpack, if one is given.
+func (m *mock) changeVersion(q *req, inst obj, version string, plugins []obj, from, pack obj) obj {
 	m.available(inst)
 	if !canBackUp(inst) {
 		stop(409, "wrong_state", inst["name"].(string)+" is "+inst["state"].(string))
 	}
 	by, jobs, vol, id := nameOf(q.user), []obj{}, inst["volume_id"].(string), inst["id"].(string)
-	stopped, was, wasPlugins := inst["state"] == "stopped", inst["minecraft_version"], slices.Clone(m.plugins[vol])
+	stopped, was, wasPlugins, wasPack := inst["state"] == "stopped", inst["minecraft_version"], slices.Clone(m.plugins[vol]), m.modpacks[vol]
 	if !stopped {
 		jobs = append(jobs, m.newJob("stop", inst, nil, by, "waiting", nil))
 	}
@@ -200,8 +214,18 @@ func (m *mock) changeVersion(q *req, inst obj, version string, plugins []obj, fr
 	jobs = append(jobs, m.newJob("configure_instance", inst, nil, by, "waiting", func() {
 		setVersion(version)
 		m.image[id] = imageFor(m.imageOf(inst), version)
+		if pack != nil {
+			m.modpacks[vol] = pack
+		}
 		m.publish("instance", inst)
 	}))
+	if pack != nil {
+		first, last := jobs[0], jobs[len(jobs)-1]
+		first["steps"] = slices.Insert(first["steps"].([]obj), 0, obj{"name": "get_files", "state": "pending", "message": nil})
+		steps := last["steps"].([]obj)
+		at := slices.IndexFunc(steps, func(s obj) bool { return s["name"] == "write_config" })
+		last["steps"] = slices.Insert(steps, max(at, 0), obj{"name": "update_files", "state": "pending", "message": nil})
+	}
 	b := m.batch("change_version", inst["name"].(string), by, jobs)
 	m.undoVersion[b["id"].(string)] = func() (back []obj) {
 		did := map[any]any{}
@@ -212,7 +236,7 @@ func (m *mock) changeVersion(q *req, inst obj, version string, plugins []obj, fr
 			back = append(back, m.newJob(kind, inst, nil, "system", "waiting", done))
 		}
 		if did["backup"] == "succeeded" {
-			add("restore_backup", func() { m.restored(inst, wasPlugins)(); setVersion(was) })
+			add("restore_backup", func() { m.restored(inst, wasPlugins)(); setVersion(was); m.modpacks[vol] = wasPack })
 		}
 		if !stopped && did["stop"] == "succeeded" {
 			add("start", nil)

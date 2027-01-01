@@ -52,6 +52,13 @@ type Modpacks interface {
 	Prepare(ctx context.Context, j jobs.Job, note func(message string)) error
 	// Files is the hash of the pack's own files, or empty without a modpack.
 	Files(ctx context.Context, q db.Querier, volumeID string) (string, error)
+	// PrepareUpdate sends everything of another version to the host, and adds
+	// the mods to the sync_plugins job of the same batch. data is that of the
+	// ModpackUpdate. It returns the hash of the pack's own files, and that of
+	// those of the old version if the host needs them to compare.
+	PrepareUpdate(ctx context.Context, j jobs.Job, data json.RawMessage, note func(message string)) (files, old string, err error)
+	// Updated stores the new version, once the server runs with it.
+	Updated(ctx context.Context, tx pgx.Tx, instanceID string, data json.RawMessage, files string) error
 }
 
 // AddonFiles downloads add-ons, and keeps those for new

@@ -475,7 +475,7 @@ paths:
     put:
       operationId: storePackFiles
       x-module: M5
-      summary: Send the settings and other files of a modpack before a `deploy` with `pack_files` uses them
+      summary: Send the settings and other files of a modpack before a `deploy` or `configure_instance` with `pack_files` uses them
       description: |
         A gzipped tar archive with paths relative to the volume, up to 2 GB. Only
         regular files are accepted in it. Safe to repeat, and kept like a plugin file.
@@ -956,6 +956,18 @@ components:
         spec: {$ref: '#/components/schemas/InstanceSpec'}
         start: {type: boolean, description: Whether a stopped instance starts afterwards. A running one always does}
         warning_seconds: {type: integer, minimum: 0, maximum: 3600}
+        pack_files:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: |
+            The files of another version of the modpack, from `storePackFiles`. Not
+            for proxies and Bedrock servers.
+        old_pack_files:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: |
+            Those of the version that the server has. Only needed if the volume has
+            no `.craftmatrix-pack.json`, which an agent from before did not write.
     ConfigureProxyRequest:
       type: object
       description: Always the complete list, never a change to it.

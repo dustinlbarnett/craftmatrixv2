@@ -145,7 +145,7 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 			}
 			return "", o.putFiles(ctx, r, func(w io.Writer) error {
 				if in.PackFiles != "" {
-					return writePack(o.pluginPath(in.PackFiles), w)
+					return writePack(o.pluginPath(in.PackFiles), "", w)
 				}
 				return o.Import.WriteTar(ctx, in.UploadID, in.World, r.Spec, "", w)
 			})

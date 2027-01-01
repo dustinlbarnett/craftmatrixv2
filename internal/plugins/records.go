@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -181,6 +182,8 @@ type change struct {
 	Warning  int    `json:"warning_seconds"`
 	// Mods are hashes of forwarding mods that the host may not have yet.
 	Mods []string `json:"mods,omitempty"`
+	// Waiting is set until the mods of a new version of the modpack are added.
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 func (r record) job(x server, items []item) jobs.NewJob {
@@ -192,6 +195,9 @@ func (s *Service) request(ctx context.Context, _ db.Querier, j jobs.Job) (any, e
 	c, err := decode[change](j.Params)
 	if err != nil {
 		return nil, err
+	}
+	if c.Waiting {
+		return nil, errors.New("the list of mods is not complete")
 	}
 	for _, sha := range c.Mods {
 		at := slices.IndexFunc(c.Items, func(i item) bool { return i.SHA256 == sha })
