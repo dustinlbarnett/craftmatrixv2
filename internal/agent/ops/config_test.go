@@ -183,6 +183,19 @@ func TestEditable(t *testing.T) {
 	}
 }
 
+func TestMiniMessage(t *testing.T) {
+	for in, want := range map[string]string{
+		"Welcome <red>all":     "Welcome <red>all",
+		"§aHi §lyou§r there":   "<reset><green>Hi <bold>you<reset> there",
+		"§x§F§f§0§0§1§1Hot§C!": "<reset><#Ff0011>Hot<reset><red>!",
+		"a§zb§":                "ab",
+	} {
+		if got := miniMessage(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestSpec(t *testing.T) {
 	good := func() Spec {
 		s := Spec{Kind: "server", Software: "paper", Image: "docker.io/itzg/minecraft-server:java21@sha256:" + strings.Repeat("a", 64), VolumeName: "cm-lobby", MemoryMB: 2048}
@@ -201,6 +214,7 @@ func TestSpec(t *testing.T) {
 		"a short secret":      func(s *Spec) { s.ForwardingSecret = ptr("short") },
 		"two lines":           func(s *Spec) { s.Settings.MOTD = ptr("a\nonline-mode=false") },
 		"account checks":      func(s *Spec) { s.Settings.Properties = map[string]string{"Online-Mode": "false"} },
+		"a second whitelist":  func(s *Spec) { s.Settings.Properties = map[string]string{"enforce-whitelist": "true"} },
 		"a smuggled entry":    func(s *Spec) { s.Settings.Properties = map[string]string{"pvp": "true\nonline-mode=false"} },
 		"a loader for Paper":  func(s *Spec) { s.LoaderVersion = "0.16.9" },
 		"options as a loader": func(s *Spec) { s.Software, s.LoaderVersion = "fabric", "1 --help" },

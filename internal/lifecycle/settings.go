@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 
 	"craftmatrix/internal/platform/httpapi"
+	"craftmatrix/internal/properties"
 )
 
 // Settings is the InstanceSettings schema of the API, and Settings of the
@@ -34,15 +34,8 @@ type InstanceConfig struct {
 	Settings    Settings `json:"settings"`
 }
 
-var (
-	// Entries of server.properties that have a field of their own.
-	ownField = []string{"motd", "max-players", "difficulty", "gamemode", "pvp", "hardcore", "white-list", "view-distance", "level-seed"}
-	// Entries that the platform depends on.
-	lockedEntries  = []string{"online-mode", "server-ip", "server-port", "enable-status", "level-name", "enable-rcon", "enable-query"}
-	lockedPrefixes = []string{"rcon.", "query.", "management-server-"}
-	// Entries that only matter when a world is created.
-	worldEntries = []string{"level-type", "generator-settings"}
-)
+// worldEntries of server.properties only matter when a world is created.
+var worldEntries = []string{"level-type", "generator-settings"}
 
 func locked(name, why string) error {
 	e := httpapi.Conflict("locked_setting", name+" "+why)
@@ -73,14 +66,11 @@ func checkSettings(kind, software string, s Settings, old *Settings) error {
 		return httpapi.Invalid("Only a Bedrock server or a proxy can be shown in the local network")
 	}
 	for name := range s.Properties {
-		if strings.ContainsAny(name, "=:# \t\r\n\\") || name == "" {
+		if !properties.Valid(name) {
 			return httpapi.Invalid(fmt.Sprintf("%q is not a name for a server.properties entry", name))
 		}
-		if slices.Contains(ownField, name) {
-			return locked(name, "has its own field")
-		}
-		if slices.Contains(lockedEntries, name) || slices.ContainsFunc(lockedPrefixes, func(p string) bool { return strings.HasPrefix(name, p) }) {
-			return locked(name, "is controlled by the platform")
+		if why := properties.Locked(name); why != "" {
+			return locked(name, why)
 		}
 	}
 	if old == nil {

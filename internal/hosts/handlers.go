@@ -163,12 +163,12 @@ func (s *Service) updateHost(q *httpapi.Request) (any, error) {
 		}
 		oldEndpoint := r.endpoint()
 		_, private := in["private_address"]
-		_, endpoint := in["wireguard_endpoint"]
+		wanted, endpoint := in["wireguard_endpoint"]
 		wasFirewalled := r.Firewalled
 		if v, ok := in["behind_firewall"].(bool); ok {
 			r.Firewalled = v
 		}
-		if err := checkMode(r.Mode, private, endpoint, r.Firewalled); err != nil {
+		if err := checkMode(r.Mode, private, wanted != nil, r.Firewalled); err != nil {
 			return err
 		}
 		if v, ok := in["name"].(string); ok {
@@ -182,8 +182,10 @@ func (s *Service) updateHost(q *httpapi.Request) (any, error) {
 			}
 			r.Address = v
 		}
-		if v, ok := in["wireguard_endpoint"].(string); ok {
+		if v, ok := wanted.(string); ok {
 			r.Endpoint = &v
+		} else if endpoint {
+			r.Endpoint = nil // follows the address again
 		}
 		if r.Firewalled {
 			r.Endpoint = nil

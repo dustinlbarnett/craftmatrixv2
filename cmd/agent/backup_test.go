@@ -237,6 +237,24 @@ func TestBackup(t *testing.T) {
 	is(id, "world/region/r.mca", "keep\n")
 }
 
+// A restore that fails into a server that was down leaves it down.
+func TestFailedRestoreWhileStopped(t *testing.T) {
+	a := start(t)
+	id, b := newID(77), backupID(77)
+	wipe(t, id)
+	a.ok(deploy(id, spec(id, a.port+1)))
+	a.exec(id, "sh", "-c", `cp server.properties kept && printf 'a=\000\001\377' > server.properties`)
+	a.ok(obj{"action": "backup", "instance_id": id, "backup_id": b})
+	a.exec(id, "sh", "-c", "mv kept server.properties && echo new > new.txt")
+	a.ok(obj{"action": "stop", "instance_id": id, "warning_seconds": 0})
+	o := a.fails("engine_error", obj{"action": "restore_backup", "instance_id": id, "backup_id": b, "revision": 3, "warning_seconds": 0})
+	a.wantSteps(o, "unpack_backup (warn_players) (save_world) (stop) restore_files write_config (start) (health_check)")
+	a.wantState(id, "stopped", "stopped")
+	if got := file(t, id, "/data/new.txt"); got != "new\n" {
+		t.Errorf("the files from before are not back: %q", got)
+	}
+}
+
 func TestBackupOfProxy(t *testing.T) {
 	a := start(t)
 	id := newID(76)

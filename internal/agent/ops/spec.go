@@ -12,6 +12,7 @@ import (
 	"craftmatrix/internal/agent/core"
 	"craftmatrix/internal/agent/ops/engine"
 	"craftmatrix/internal/bedrock"
+	"craftmatrix/internal/properties"
 )
 
 // Spec is the complete wanted state of one container, as in InstanceSpec.
@@ -127,18 +128,12 @@ func (s Spec) ports() []port {
 }
 
 var (
-	addressRE  = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
-	volumeRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,200}$`)
-	imageRE    = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9._/:@-]{0,300}$`)
-	versionRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$`)
-	loaderRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$`)
-	propertyRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+	addressRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
+	volumeRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,200}$`)
+	imageRE   = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9._/:@-]{0,300}$`)
+	versionRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$`)
+	loaderRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$`)
 )
-
-// lockedProperties are set by the platform. See InstanceSettings.
-var lockedProperties = []string{"online-mode", "server-ip", "server-port", "enable-status", "level-name", "enable-rcon",
-	// These have a field of their own.
-	"motd", "max-players", "difficulty", "gamemode", "pvp", "hardcore", "white-list", "enforce-whitelist", "level-seed", "view-distance"}
 
 // javaName is stricter than the contract, because names become part of commands.
 var javaName = regexp.MustCompile(`^[A-Za-z0-9_]{3,16}$`)
@@ -149,8 +144,6 @@ func (s Spec) checkName(name string) error {
 	}
 	return core.Refusef(400, "invalid_request", "%q is not the name of a player", name)
 }
-
-var lockedPrefixes = []string{"rcon.", "query.", "enable-query", "management-server-"}
 
 // newWorldOnly cannot change once the world exists.
 var newWorldOnly = []string{"level-type", "generator-settings"}
@@ -206,12 +199,11 @@ func (s Spec) validate() error {
 		return bad("only a Bedrock server or a proxy has lan_visible")
 	}
 	for k, v := range s.Settings.Properties {
-		name := strings.ToLower(k)
-		if !propertyRE.MatchString(k) || strings.ContainsAny(v, "\r\n\x00") {
+		if !properties.Valid(k) || strings.ContainsAny(v, "\r\n\x00") {
 			return bad("spec.settings.properties: %q is not a valid entry", k)
 		}
-		if slices.Contains(lockedProperties, name) || slices.ContainsFunc(lockedPrefixes, func(p string) bool { return strings.HasPrefix(name, p) }) {
-			return bad("spec.settings.properties: %q is managed by the platform", k)
+		if why := properties.Locked(k); why != "" {
+			return bad("spec.settings.properties: %q %s", k, why)
 		}
 	}
 	return nil
