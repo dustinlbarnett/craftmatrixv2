@@ -112,7 +112,9 @@ func (m *mock) plan(q *req) change {
 	for _, x := range in["backends"].([]any) {
 		b := x.(obj)
 		alias := b["alias"].(string)
-		if names[strings.ToLower(alias)] {
+		if strings.EqualFold(alias, "try") {
+			bad(alias, b["server_id"], "name_taken", "Velocity uses the name try itself. Choose another one")
+		} else if names[strings.ToLower(alias)] {
 			bad(alias, b["server_id"], "name_taken", "Two servers have this name")
 		}
 		names[strings.ToLower(alias)] = true

@@ -2948,7 +2948,8 @@ export interface components {
             agent_port?: number;
             /** @description For shared only */
             private_address?: string | null;
-            wireguard_endpoint?: components["schemas"]["WireguardEndpoint"];
+            /** @description Null for the default, which follows the agent address */
+            wireguard_endpoint?: (string & components["schemas"]["WireguardEndpoint"]) | null;
             backend_port_min?: number;
             backend_port_max?: number;
         };
@@ -3113,8 +3114,8 @@ export interface components {
          * @description Server settings. There is no way to pass environment variables, mounts or
          *     container options. Proxies accept only motd and max_players.
          *
-         *     `properties` refuses entries that have a field here, and these locked
-         *     ones: online-mode, server-ip, server-port, enable-status, level-name,
+         *     `properties` refuses entries that have a field here, enforce-whitelist, and
+         *     these locked ones: online-mode, server-ip, server-port, enable-status, level-name,
          *     everything starting with rcon., enable-rcon, query. or management-server-,
          *     and after deployment level-seed, level-type and generator-settings.
          */

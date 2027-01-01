@@ -25,7 +25,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div className={css.toasts}>
         {toasts.map((t) => (
           <div key={t.id} className={css.toast}>
-            <Notice tone={t.tone} actions={<>{t.to && <LinkButton small to={t.to}>{t.link}</LinkButton>}<button type="button" className={css.close} aria-label="Dismiss" onClick={() => drop(t.id)}><X size={16} /></button></>}>{t.text}</Notice>
+            <Notice tone={t.tone} actions={<>{t.to && <LinkButton small to={t.to} onClick={() => drop(t.id)}>{t.link}</LinkButton>}<button type="button" className={css.close} aria-label="Dismiss" onClick={() => drop(t.id)}><X size={16} /></button></>}>{t.text}</Notice>
           </div>
         ))}
       </div>

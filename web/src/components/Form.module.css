@@ -11,6 +11,8 @@
 .choices, .choicesInline { margin-top: var(--space-1); }
 textarea.input { height: auto; resize: vertical; line-height: 1.5; }
 .mono { font-family: var(--font-mono); font-size: var(--text-small); }
+/* Safari on an iPhone zooms in on a field with smaller text. */
+@media (max-width: 60rem) { .input { font-size: var(--text-touch); } }
 .unitRow { display: flex; align-items: center; gap: var(--space-2); }
 .unit { color: var(--color-text-muted); flex: none; }
 .fieldRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--space-4); align-items: start; }

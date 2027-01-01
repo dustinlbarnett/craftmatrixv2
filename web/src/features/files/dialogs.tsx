@@ -36,7 +36,7 @@ export function NewDialog({ kind, folder, items, onClose }: { kind: "folder" | "
     onSuccess: () => { onClose(); void navigate(show(kind === "file" ? { file: path } : { path })); },
   });
   return (
-    <ConfirmDialog title={`New ${kind}`} action={`Create ${kind}`} busy={create.isPending} disabled={!name || problem !== null} error={messageOf(create.error)} onConfirm={() => create.mutate()} onClose={onClose}>
+    <ConfirmDialog title={`New ${kind}`} action={`Create ${kind}`} busy={create.isPending} error={messageOf(create.error)} onConfirm={() => create.mutate()} onClose={onClose}>
       <TextField label="Name" value={name} onChange={setName} error={problem} hint={kind === "file" ? "With its ending, such as .yml or .txt" : undefined} mono autoFocus required />
     </ConfirmDialog>
   );
@@ -47,7 +47,7 @@ export function RenameDialog({ folder, entry, items, onClose, onDone }: Done & {
   const change = useChanges("Renamed", onDone);
   const problem = nameProblem(name, items.filter((e) => e !== entry).map((e) => e.name));
   return (
-    <ConfirmDialog title={`Rename ${entry.name}`} action="Rename" busy={change.isPending} disabled={!name || name === entry.name || problem !== null} error={messageOf(change.error)}
+    <ConfirmDialog title={`Rename ${entry.name}`} action="Rename" busy={change.isPending} missing={name === entry.name ? "Type another name." : null} error={messageOf(change.error)}
       onConfirm={() => change.mutate([{ action: "move", path: join(folder, entry.name), to: join(folder, name) }])} onClose={onClose}>
       <TextField label="New name" value={name} onChange={setName} error={problem} mono autoFocus required />
       {entry.type === "folder" && <RunningWarning>It may still use this folder. Stop it first if you are not sure.</RunningWarning>}
@@ -67,7 +67,7 @@ export function UnzipDialog({ folder, entry, items, onClose }: { folder: string;
   });
   const error = codeOf(unzip.error) === "network" ? "The connection was lost, but the host goes on. Look for the new folder in a moment." : messageOf(unzip.error);
   return (
-    <ConfirmDialog title={`Unzip ${entry.name}`} description="Everything goes into a new folder, so no file is replaced. The archive stays." action="Unzip" busy={unzip.isPending} disabled={!name || problem !== null} error={error} onConfirm={() => unzip.mutate()} onClose={onClose}>
+    <ConfirmDialog title={`Unzip ${entry.name}`} description="Everything goes into a new folder, so no file is replaced. The archive stays." action="Unzip" busy={unzip.isPending} error={error} onConfirm={() => unzip.mutate()} onClose={onClose}>
       <TextField label="New folder" value={name} onChange={setName} error={problem} hint={`It is created in ${folder || "the top folder"}`} mono autoFocus required disabled={unzip.isPending} />
       {unzip.isPending && <Notice>A large archive can take a few minutes.</Notice>}
     </ConfirmDialog>

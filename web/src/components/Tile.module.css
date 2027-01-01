@@ -12,3 +12,4 @@
 .good { color: var(--color-good); background: var(--color-good-soft); }
 .info { color: var(--color-accent); background: var(--color-accent-soft); }
 .warn { color: var(--color-warn); background: var(--color-warn-soft); }
+.picked { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }

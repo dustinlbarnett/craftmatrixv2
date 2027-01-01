@@ -67,7 +67,7 @@ function NewUser({ onClose }: { onClose: () => void }) {
         <NewPassword label="Temporary password" value={password} onChange={setPassword} />
         <Text tone="muted" size="small">Pass it on safely. They choose their own at the first sign-in.</Text>
         {create.error && <Notice tone="bad">{messageOf(create.error)}</Notice>}
-        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={create.isPending} disabled={password.length < 12}>Create user</Button></FormActions>
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={create.isPending}>Create user</Button></FormActions>
       </Form>
     </Dialog>
   );
@@ -77,7 +77,7 @@ function ChangeRole({ user, onClose }: { user: User; onClose: () => void }) {
   const [role, setRole] = useState(user.role);
   const save = useAction(() => call(api.PATCH("/users/{id}", { params: { path: { id: user.id } }, body: { role } })), { quiet: true, changes: [["users"], ["session"]], done: `${user.username} is now ${roleNames[role].toLowerCase()}`, onSuccess: onClose });
   return (
-    <ConfirmDialog title={`Role of ${user.username}`} action="Save" busy={save.isPending} disabled={role === user.role} error={messageOf(save.error)} onConfirm={() => save.mutate()} onClose={onClose}>
+    <ConfirmDialog title={`Role of ${user.username}`} action="Save" busy={save.isPending} missing={role === user.role ? "Choose another role." : null} error={messageOf(save.error)} onConfirm={() => save.mutate()} onClose={onClose}>
       <ChoiceField label="Role" value={role} onChange={setRole} options={[...roles]} />
     </ConfirmDialog>
   );
@@ -88,7 +88,7 @@ function ResetSignIn({ user, onClose }: { user: User; onClose: () => void }) {
   const [clear, setClear] = useState(false);
   const save = useAction(() => call(api.PUT("/users/{id}/credentials", { params: { path: { id: user.id } }, body: { temporary_password: password, clear_mfa: clear } })), { quiet: true, changes: [["users"]], done: `${user.username} has a temporary password`, onSuccess: onClose });
   return (
-    <ConfirmDialog title={`Reset sign-in of ${user.username}?`} action="Reset" busy={save.isPending} disabled={password.length < 12} error={messageOf(save.error)} onConfirm={() => save.mutate()} onClose={onClose} description="They are signed out everywhere and choose a new password when they return.">
+    <ConfirmDialog title={`Reset sign-in of ${user.username}?`} action="Reset" busy={save.isPending} error={messageOf(save.error)} onConfirm={() => save.mutate()} onClose={onClose} description="They are signed out everywhere and choose a new password when they return.">
       <Stack>
         <NewPassword label="Temporary password" value={password} onChange={setPassword} />
         <CheckboxField label="They lost their authenticator app" hint="They set up a new one at the next sign-in" checked={clear} onChange={setClear} />

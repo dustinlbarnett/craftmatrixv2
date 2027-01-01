@@ -8,7 +8,8 @@ async function addKey(ui: Console) {
 
 test("makes a server from a world on CurseForge", async ({ ui, page }) => {
   await ui.enter("/servers");
-  await ui.link("Browse worlds").click();
+  await ui.link("Browse").click();
+  await ui.link("Worlds").click();
   await addKey(ui);
   await expect(page.getByRole("list", { name: "Available worlds" }).getByRole("heading")).toHaveText(["The Lost Lighthouse", "Skyline City", "Dropper Classic"]);
   await ui.field("Search worlds").fill("skyline");
@@ -59,7 +60,8 @@ test("replaces the world of a server, after a backup", async ({ ui, page }) => {
   await ui.button("Replace world").click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("inventories, positions of players and data packs");
-  await expect(dialog.getByRole("button", { name: "Replace the world" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Replace the world" }).click();
+  await expect(dialog.getByLabel("Type survival to confirm")).toBeFocused();
   await dialog.getByLabel("Type survival to confirm").fill("survival");
   await dialog.getByRole("button", { name: "Replace the world" }).click();
 

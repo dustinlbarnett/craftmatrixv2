@@ -1,4 +1,4 @@
-.code { height: 60vh; min-height: 18rem; border: var(--border-width) solid var(--color-border-strong); border-radius: var(--radius-control); overflow: hidden; resize: vertical; }
+.code { font-size: var(--text-small); height: 60vh; min-height: 18rem; border: var(--border-width) solid var(--color-border-strong); border-radius: var(--radius-control); overflow: hidden; resize: vertical; }
 .code:focus-within { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .ordered { display: grid; gap: var(--space-2); }
 .ordered li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); }
@@ -13,3 +13,5 @@
 .segments button:hover { background: var(--color-surface-hover); }
 .segments button[aria-pressed="true"] { background: var(--color-accent); color: var(--color-on-accent); }
 .segments button:focus-visible { outline-offset: -3px; }
+/* Safari on an iPhone zooms in on smaller text. */
+@media (max-width: 60rem) { .code { font-size: var(--text-touch); } }

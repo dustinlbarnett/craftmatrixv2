@@ -2652,7 +2652,11 @@ components:
         behind_firewall: {$ref: '#/components/schemas/BehindFirewall'}
         agent_port: {type: integer, minimum: 1, maximum: 65535}
         private_address: {type: string, nullable: true, description: For shared only}
-        wireguard_endpoint: {$ref: '#/components/schemas/WireguardEndpoint'}
+        wireguard_endpoint:
+          type: string
+          nullable: true
+          allOf: [{$ref: '#/components/schemas/WireguardEndpoint'}]
+          description: Null for the default, which follows the agent address
         backend_port_min: {type: integer, minimum: 1024, maximum: 65535}
         backend_port_max: {type: integer, minimum: 1024, maximum: 65535}
     BehindFirewall:
@@ -2816,8 +2820,8 @@ components:
         Server settings. There is no way to pass environment variables, mounts or
         container options. Proxies accept only motd and max_players.
 
-        `properties` refuses entries that have a field here, and these locked
-        ones: online-mode, server-ip, server-port, enable-status, level-name,
+        `properties` refuses entries that have a field here, enforce-whitelist, and
+        these locked ones: online-mode, server-ip, server-port, enable-status, level-name,
         everything starting with rcon., enable-rcon, query. or management-server-,
         and after deployment level-seed, level-type and generator-settings.
       additionalProperties: false

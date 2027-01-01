@@ -7,9 +7,9 @@ import (
 	"path"
 	"reflect"
 	"slices"
-	"strings"
 
 	"craftmatrix/internal/mocklog"
+	"craftmatrix/internal/properties"
 	"craftmatrix/internal/speccheck"
 )
 
@@ -30,9 +30,6 @@ func (m *mock) revision(inst obj, state string) obj {
 	return nil
 }
 
-// ownField lists server.properties entries that have a field in the contract.
-var ownField = []string{"motd", "max-players", "difficulty", "gamemode", "pvp", "hardcore", "white-list", "view-distance"}
-
 // checkSettings refuses locked entries. old is nil for a new instance.
 func checkSettings(s obj, kind any, old obj) {
 	locked := func(name string) { stop(409, "locked_setting", name+" cannot be changed here") }
@@ -50,8 +47,10 @@ func checkSettings(s obj, kind any, old obj) {
 	props, _ := s["properties"].(obj)
 	world := []string{"level-type", "generator-settings"}
 	for name := range props {
-		if slices.Contains(ownField, name) || slices.Contains([]string{"online-mode", "server-ip", "server-port", "enable-status", "level-name", "enable-rcon", "enable-query", "level-seed"}, name) ||
-			strings.HasPrefix(name, "rcon.") || strings.HasPrefix(name, "query.") || strings.HasPrefix(name, "management-server-") {
+		if !properties.Valid(name) {
+			stop(400, "invalid_request", name+" is not a name for a server.properties entry")
+		}
+		if properties.Locked(name) != "" {
 			locked(name)
 		}
 	}
