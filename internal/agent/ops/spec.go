@@ -244,6 +244,23 @@ func heap(memoryMB int) int {
 	return max(memoryMB-other, memoryMB/2)
 }
 
+// firstHeap is what a server's heap starts with. Java keeps at least that much
+// for good, so with the whole heap an idle server would hold on to all of it.
+func firstHeap(memoryMB int) int { return min(512, heap(memoryMB)) }
+
+// javaOptions make Java use less memory. An idle server gives back the part of
+// its heap that is free beyond 40%, 5 to 10 minutes after its last work.
+//
+// The first option lets older versions of Java skip what they do not know. Java
+// 24 knows the last one, but starts with it only if the second one comes first.
+var javaOptions = "JVM_XX_OPTS=" + strings.Join([]string{
+	"-XX:+IgnoreUnrecognizedVMOptions",
+	"-XX:+UnlockExperimentalVMOptions",
+	"-XX:G1PeriodicGCInterval=300000", // milliseconds
+	"-XX:MaxHeapFreeRatio=40",
+	"-XX:+UseCompactObjectHeaders", // a normal option from Java 25 on
+}, " ")
+
 // env turns the spec into the variables that the image understands. The image
 // writes them to server.properties at each start and leaves other entries alone.
 func (s Spec) env() []string {
@@ -253,10 +270,10 @@ func (s Spec) env() []string {
 	mem := fmt.Sprintf("MEMORY=%dM", heap(s.MemoryMB))
 	if s.proxy() {
 		// A proxy starts small and takes more only when it needs it.
-		return []string{"TYPE=VELOCITY", mem, "INIT_MEMORY=64M", "ENABLE_RCON=false", fmt.Sprintf("SERVER_PORT=%d", gamePort)}
+		return []string{"TYPE=VELOCITY", mem, "INIT_MEMORY=64M", javaOptions, "ENABLE_RCON=false", fmt.Sprintf("SERVER_PORT=%d", gamePort)}
 	}
 	out := []string{
-		"EULA=TRUE", mem, "TYPE=" + strings.ToUpper(s.Software),
+		"EULA=TRUE", mem, fmt.Sprintf("INIT_MEMORY=%dM", firstHeap(s.MemoryMB)), javaOptions, "TYPE=" + strings.ToUpper(s.Software),
 		"ENABLE_RCON=true", // no password here: the image makes a new one at each start
 		// A second way to stop the server, for when RCON does not work.
 		"CREATE_CONSOLE_IN_PIPE=true",
