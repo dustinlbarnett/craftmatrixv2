@@ -36,13 +36,13 @@ export function Button({ children, onClick, submit, disabled, busy, icon, label,
   );
 }
 
-export function LinkButton({ to, icon, children, download, label, onClick, ...look }: Look & { to: string; children: ReactNode; onClick?: () => void; download?: boolean; /** Says more than the text, for screen readers. */ label?: string }) {
+export function LinkButton({ to, icon, children, download, label, onClick, state, ...look }: Look & { to: string; children: ReactNode; onClick?: () => void; /** For the page that it opens. */ state?: unknown; download?: boolean; /** Says more than the text, for screen readers. */ label?: string }) {
   const Icon = icon && icons[icon];
   const content = <>{Icon && <Icon size={16} aria-hidden="true" />}{children}</>;
   if (/^https?:/.test(to)) return <a href={to} target="_blank" rel="noreferrer" aria-label={label} className={classes(look)}>{content}</a>;
   return download
     ? <a href={to} download aria-label={label} className={classes(look)}>{content}</a>
-    : <Link to={to} aria-label={label} className={classes(look)} onClick={onClick}>{content}</Link>;
+    : <Link to={to} aria-label={label} className={classes(look)} onClick={onClick} state={state}>{content}</Link>;
 }
 
 export function IconButton({ icon, label, onClick, disabled }: { icon: IconName; label: string; onClick?: () => void; disabled?: boolean }) {
@@ -55,7 +55,7 @@ export type MenuItem = { label: string; icon?: IconName; danger?: boolean; disab
 /** A small mark that leads to more about it. */
 export function IconLink({ icon, label, to }: { icon: IconName; label: string; to: string }) {
   const Icon = icons[icon];
-  return <Link className={css.mark} to={to} aria-label={label} title={label}><Icon size={15} aria-hidden="true" /></Link>;
+  return <Link className={css.mark} to={to} aria-label={label} title={label}><Icon size={17} aria-hidden="true" /></Link>;
 }
 
 /** A button that opens a list of actions. Without `text`, it is a small "more" button. */

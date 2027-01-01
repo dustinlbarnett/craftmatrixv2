@@ -83,7 +83,7 @@ function EditTemplate({ template, onClose }: { template: Template | null; onClos
         </FieldRow>
         <GameFields value={settings} onChange={setSettings} kind={kind} bedrock={bedrock} />
         {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
-        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending} disabled={!imageId}>Save</Button></FormActions>
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending}>Save</Button></FormActions>
       </Form>
     </Dialog>
   );
@@ -111,7 +111,7 @@ function Images() {
         )}
       </QueryView>
       {adding && (
-        <ConfirmDialog title="Approve an image" action="Approve" busy={approve.isPending} disabled={!reference.trim()} error={messageOf(approve.error)} onConfirm={() => approve.mutate()} onClose={() => setAdding(false)} description="The platform is made for the itzg images. Only approve images whose maker you trust.">
+        <ConfirmDialog title="Approve an image" action="Approve" busy={approve.isPending} missing={reference.trim() ? null : "Enter the name of the image."} error={messageOf(approve.error)} onConfirm={() => approve.mutate()} onClose={() => setAdding(false)} description="The platform is made for the itzg images. Only approve images whose maker you trust.">
           <TextField label="Image" value={reference} onChange={setReference} placeholder="docker.io/itzg/minecraft-server:java21" mono required />
           <SelectField label="For" value={kind} onChange={setKind} options={[{ value: "server", label: "Servers" }, { value: "proxy", label: "Proxies" }]} />
         </ConfirmDialog>

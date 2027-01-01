@@ -65,9 +65,9 @@ function DeleteData({ volume: v, onClose }: { volume: Volume; onClose: () => voi
     quiet: true, changes: [["volumes"]], done: now ? `Deleting ${v.label}` : `${v.label} will be deleted in 7 days`, onSuccess: onClose,
   });
   return (
-    <ConfirmDialog title={now ? `Delete ${v.label} right now?` : `Delete ${v.label}?`} danger action={now ? "Delete for good" : "Delete in 7 days"} typeName={v.label} busy={run.isPending} disabled={now && !sure} error={messageOf(run.error)} onConfirm={() => run.mutate()} onClose={onClose}
+    <ConfirmDialog title={now ? `Delete ${v.label} right now?` : `Delete ${v.label}?`} danger action={now ? "Delete for good" : "Delete in 7 days"} typeName={v.label} busy={run.isPending} error={messageOf(run.error)} onConfirm={() => run.mutate()} onClose={onClose}
       description={now ? "This frees the disk space at once. The world cannot be restored, except from a backup." : "You can undo this for 7 days. After that, the world and all files are gone. Its backups stay."}>
-      {now && <CheckboxField label="I understand that this cannot be undone" checked={sure} onChange={setSure} />}
+      {now && <CheckboxField label="I understand that this cannot be undone" checked={sure} onChange={setSure} required />}
     </ConfirmDialog>
   );
 }

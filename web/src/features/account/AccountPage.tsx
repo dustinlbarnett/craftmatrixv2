@@ -31,7 +31,7 @@ export function AccountPage() {
           <TextField label="Current password" type="password" value={current} onChange={setCurrent} autoComplete="current-password" required />
           <NewPassword value={next} onChange={setNext} />
           {change.error && <Notice tone="bad">{messageOf(change.error)}</Notice>}
-          <FormActions><Button submit kind="primary" busy={change.isPending} disabled={next.length < 12}>Change password</Button></FormActions>
+          <FormActions><Button submit kind="primary" busy={change.isPending}>Change password</Button></FormActions>
         </Form>
       </Section>
     </Page>

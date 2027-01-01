@@ -129,11 +129,15 @@ func TestImport(t *testing.T) {
 	second := c.Must(t, "POST", "/imports", obj{"host_id": host, "content": "world", "folder_item": "world.zip"})
 	path = "/imports/" + second["id"].(string)
 	wait(path, "ready")
+	// The host tells the state of a server a moment after the end of a job.
+	running := func() { t.Helper(); wait("/instances/"+server.(string), "running") }
+	running()
 	replace := obj{"instance_id": server, "confirm_name": "survival", "accept_world_upgrade": true, "warning_seconds": 0}
 	agent.Control(t, "fail-next", obj{"action": "replace_world", "code": "config_rolled_back"})
 	batch := c.Must(t, "POST", path+"/replace-world", replace)
 	wait("/batches/"+batch["id"].(string), "failed")
 	wait(path, "ready")
+	running()
 	batch = c.Must(t, "POST", path+"/replace-world", replace)
 	wait("/batches/"+batch["id"].(string), "succeeded")
 	if got := wait(path, "consumed"); got["instance_id"] != server {

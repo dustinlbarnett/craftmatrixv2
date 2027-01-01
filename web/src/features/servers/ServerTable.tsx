@@ -20,7 +20,7 @@ export function ServerStatus({ instance }: { instance: Instance }) {
 
 function Update({ instance }: { instance: Instance }) {
   const news = useNews(instance.id);
-  return news ? <IconLink icon="updates" to="/updates" label={`Updates for ${instance.name}: ${inShort(news, instance)}`} /> : null;
+  return news ? <IconLink icon="update" to="/updates" label={`Updates for ${instance.name}: ${inShort(news, instance)}`} /> : null;
 }
 
 /** Points to the server, which says more. */

@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
-import { Button, Facts, Form, FormActions, LinkButton, Loading, Notice, Page, Section, Stack, WizardSteps } from "@/components";
+import { Button, Facts, Form, FormActions, LinkButton, Loading, Notice, Page, Section, Stack, WizardSteps, useMissing } from "@/components";
 import { megabytes, num } from "@/lib/format";
+import { inWords } from "@/lib/settings";
 import { worldFit } from "@/lib/version";
 import { AddonFields } from "../addons/AddonFields";
 import { namesOf } from "../addons/addons";
@@ -10,7 +11,6 @@ import { useKept } from "../drafts";
 import { useSending } from "../sending";
 import { GameFields } from "../servers/GameFields";
 import { badGamertags, badNames, emptyPlan, gamertags, nameProblem, newProxy, playerNames, proxyNameOf, standsAlone, toRequest, withAccess, withTemplate, type Plan } from "./plan";
-import { useMissing } from "./Missing";
 import { BothFields, BothPorts, EulaField, HostField, JoinFields, PlayerFields, ResourceFields, TemplateFields, placeProblem, useBothAddress, usePlacement, WorldVersion } from "./PlanFields";
 import { useSteps } from "./useSteps";
 
@@ -115,7 +115,7 @@ function Wizard({ name, given, volume, host, software, templates }: { /** Names 
           )}
           {step === 3 && template && (
             <Stack>
-              <Summary plan={plan} template={template} host={hosts.data?.find((h) => h.id === hostId)?.name ?? ""} proxy={instances.data?.find((i) => i.id === plan.proxyId)?.name} addons={bedrock ? addons : []} beta={beta} address={address} />
+              <Summary plan={plan} template={template} host={hosts.data?.find((h) => h.id === hostId)?.name ?? ""} proxy={instances.data?.find((i) => i.id === plan.proxyId)?.name} addons={bedrock ? addons : []} beta={beta} address={address} {...(template.kind === "server" && !volume ? { whitelist: bedrock ? gamertags(whitelist) : playerNames(whitelist), operators: bedrock ? [] : playerNames(operators) } : {})} />
               {template.kind === "server" && <EulaField {...fields} />}
               {deploy.error && <Notice tone="bad">{messageOf(deploy.error)}</Notice>}
             </Stack>
@@ -131,7 +131,7 @@ function Wizard({ name, given, volume, host, software, templates }: { /** Names 
   );
 }
 
-export function Summary({ plan, template, label = "Template", host, proxy, addons = [], beta, address }: { plan: Plan; template: Pick<Schema["Template"], "name" | "memory_mb">; label?: string; host: string; proxy?: string; addons?: Schema["AddonFile"][]; beta?: boolean; address?: string }) {
+export function Summary({ plan, template, label = "Template", host, proxy, addons = [], beta, address, whitelist = [], operators = [] }: { plan: Plan; template: Pick<Schema["Template"], "name" | "memory_mb">; label?: string; host: string; proxy?: string; addons?: Schema["AddonFile"][]; beta?: boolean; address?: string; /** The first players. */ whitelist?: string[]; operators?: string[] }) {
   const { both } = plan;
   return (
     <Facts items={[
@@ -147,6 +147,9 @@ export function Summary({ plan, template, label = "Template", host, proxy, addon
         { label: "Local network", value: both.lan ? "Java players there find it by themselves" : "Not shown" },
       ] : []),
       ...(addons.length > 0 ? [{ label: "Add-ons", value: `${namesOf(addons)}${beta ? ", with Beta APIs" : ""}` }] : []),
+      ...inWords(plan.settings),
+      ...(whitelist.length > 0 ? [{ label: "Players on the whitelist", value: whitelist.join(", ") }] : []),
+      ...(operators.length > 0 ? [{ label: "Operators", value: operators.join(", ") }] : []),
     ]} />
   );
 }

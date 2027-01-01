@@ -26,6 +26,18 @@ function say(value: unknown): string {
   return String(value);
 }
 
+const settingNames = Object.keys(names) as (keyof typeof names)[];
+
+/** What a person has set for a new server, in words. */
+export function inWords(settings: Settings): { label: string; value: string }[] {
+  const set = tidy(settings);
+  return [
+    ...settingNames.filter((key) => set[key] !== undefined).map((key) => ({ label: names[key], value: capital(say(set[key])) })),
+    ...Object.entries(set.properties ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([label, value]) => ({ label, value: value || "Empty" })),
+  ];
+}
+const capital = (text: string) => text.slice(0, 1).toUpperCase() + text.slice(1);
+
 /** Every setting that differs, in words. */
 export function changesBetween(before: Config, after: Config): Change[] {
   const out: Change[] = [];
@@ -35,7 +47,7 @@ export function changesBetween(before: Config, after: Config): Change[] {
   add("Memory", before.memory_mb, after.memory_mb, (v) => megabytes(v as number));
   add("CPU limit", before.cpu_limit, after.cpu_limit, (v) => (v == null ? "no limit" : `${String(v)} cores`));
   add("Time to stop", before.stop_timeout_seconds, after.stop_timeout_seconds, (v) => `${String(v)} seconds`);
-  for (const key of Object.keys(names) as (keyof typeof names)[]) add(names[key], before.settings[key], after.settings[key]);
+  for (const key of settingNames) add(names[key], before.settings[key], after.settings[key]);
   const [a, b] = [before.settings.properties ?? {}, after.settings.properties ?? {}];
   for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) add(key, a[key], b[key]);
   return out;

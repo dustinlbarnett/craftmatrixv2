@@ -49,7 +49,7 @@ async function deploy(ui: Console) {
   await ui.button("Deploy").click();
   await expect(ui.heading("pocket")).toBeVisible();
   await expect(ui.text("Bedrock 1.26.71.1 on host-a")).toBeVisible();
-  await expect(ui.text("203.0.113.7 19132")).toBeVisible();
+  await expect(ui.field("Address for players")).toContainText("203.0.113.7");
   await expect(ui.button("Restart")).toBeEnabled();
 }
 
@@ -176,7 +176,8 @@ test("browses add-ons without a Bedrock server", async ({ ui, page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await ui.link("Browse add-ons").click();
+  await ui.link("Browse").click();
+  await ui.link("Bedrock add-ons").click();
   await addKey(ui);
   await ui.link("Choose Better Dragons").click();
   await expect(ui.field("Server").locator("option:checked")).toHaveText("A new Bedrock server");

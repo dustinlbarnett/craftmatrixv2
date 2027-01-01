@@ -99,7 +99,8 @@ test("removes only an empty host", async ({ ui }) => {
   await ui.enter(`/hosts/${ids.hostB}`);
   await ui.menu("More actions for host-b", "Remove host");
   await expect(ui.text("This host still has servers.")).toBeVisible();
-  await expect(ui.button("Remove host")).toBeDisabled();
+  await ui.button("Remove host").click();
+  await expect(ui.text("Remove its servers first.")).toBeVisible();
   await ui.button("Cancel").click();
 
   await ui.link("survival").click();
