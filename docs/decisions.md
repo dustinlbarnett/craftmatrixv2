@@ -38,6 +38,7 @@
 - The 30-day logs cover console output and crash reports, but not separate log files that plugins write.
 - Logging pauses when a host has under 2 GB of free disk, which can leave a gap in the 30 days.
 - Operators can force kill a server, after a warning about data loss.
+- Operators can see who is online and kick players. Only Admins can ban, because a ban lasts.
 - Only Admins can edit groups, but Operators can restart them.
 - Every account must use multi-factor authentication.
 - A world upload can be up to 4 GB, and a whole server archive up to 20 GB.

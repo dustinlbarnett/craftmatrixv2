@@ -208,6 +208,31 @@ func (m *mock) settingsHandlers(h map[string]handlerFunc) {
 		}
 		return m.single(q, "manage_players", inst, func() { m.players[inst["id"].(string)].Apply(changes) })
 	}
+	playing := func(q *req) (obj, *mocklog.Players) {
+		inst := m.find("instances", q.id())
+		switch {
+		case inst["state"] != "running" || inst["kind"] != "server":
+			stop(409, "wrong_state", "This only works for a server that is running")
+		case m.find("hosts", inst["host_id"].(string))["status"] != "online":
+			stop(409, "host_offline", "The host is not reachable")
+		}
+		return inst, m.players[q.id()]
+	}
+	h["listOnlinePlayers"] = func(q *req) any {
+		_, p := playing(q)
+		return p.OnlineView()
+	}
+	h["kickPlayer"] = func(q *req) any {
+		inst, p := playing(q)
+		name := q.in["name"].(string)
+		if !p.Kick(name) {
+			stop(404, "not_found", name+" is not online")
+		}
+		m.audit("user", q.user, q.op, "instance", inst, "succeeded")
+		inst["players"] = obj{"online": len(p.Online), "max": 20}
+		m.publish("instance", inst)
+		return nil
+	}
 	file := func(q *req) (mocklog.Files, string) {
 		m.find("instances", q.id())
 		p := q.URL.Query().Get("path")

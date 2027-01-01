@@ -40,6 +40,7 @@ Each feature from phases 1 and 2 of the design, with the API operation, agent ca
 | Scheduled restarts | `listSchedules`, `createSchedule`, `replaceSchedule`, `deleteSchedule`, `listScheduleRuns` | `restart` | `schedules`, `schedule_runs`, `jobs`, `job_batches` |
 | Change server settings, now or at the next restart | `getInstanceSettings`, `saveInstanceSettings`, `discardInstanceSettings`, `listSettingsRevisions` | `configure_instance` | `settings_revisions`, `jobs` |
 | Whitelist, operators and bans | `listPlayers`, `changePlayers` | `readPlayers`, `manage_players` | The server's own files. `jobs` and `audit_events` record changes |
+| See who is online, and kick a player | `listOnlinePlayers`, `kickPlayer` | `listOnlinePlayers`, `kickPlayer` | Asked from the running server. `audit_events` records kicks |
 | Bans and a whitelist for all servers at once | `listSharedPlayers`, `changeSharedPlayers`, `changePlayers` | `readPlayers`, `manage_players` | `shared_players`, `shared_player_syncs`, `jobs` |
 | Edit text files, such as settings of the server and its plugins | `listConfigFiles`, `readConfigFile`, `saveConfigFile`, `discardConfigFile` | `listConfigFiles`, `readConfigFile`, `stageConfigFile`, `discardConfigFile` | Files on the host. `audit_events` records changes |
 | Browse, upload, download, unzip, move and delete files of servers and proxies | `listFiles`, `changeFiles`, `downloadFile`, `uploadFile`, `unzipFile` | `listFiles`, `changeFiles`, `downloadFile`, `uploadFile`, `unzipFile` | Files on the host. `audit_events` records changes |

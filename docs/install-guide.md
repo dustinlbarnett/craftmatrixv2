@@ -314,6 +314,10 @@ Many authors offer a **server pack** next to their modpack, a `.zip` file with t
 
 Packs for Fabric and Forge can run, but not those for NeoForge or Quilt. Some server packs only contain a script that downloads the mods. They do not work, because CraftMatrix never runs scripts from a pack. If a pack has no server pack that works, look for it in the search on the same page, or add a CurseForge key.
 
+## See who is online and kick a player
+
+Open a server and choose **Players**. **Online now** lists everyone who plays on it, and **Kick** disconnects a player, with a reason if you give one. Operators can do that too. A kicked player can join again, so ban them to keep them out. Players on a proxy are listed on the server that they are on.
+
 ## Ban or whitelist players on all servers
 
 Open **Bans and whitelist** to ban a player everywhere, or to let someone join every server whose whitelist is on. Running servers follow within seconds, and the others once they run. New and imported servers get the lists too.
