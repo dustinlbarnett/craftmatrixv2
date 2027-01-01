@@ -830,6 +830,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 	m.packHandlers(h)
 	m.addonHandlers(h)
 	m.worldHandlers(h)
+	m.moveHandlers(h)
 	m.updateHandlers(h)
 	m.logHandlers(h)
 	m.settingsHandlers(h)

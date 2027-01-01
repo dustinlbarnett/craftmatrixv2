@@ -118,8 +118,11 @@ func (m *mock) backupHandlers(h map[string]handlerFunc) {
 		if q.in["confirm_name"] != inst["name"] {
 			stop(409, "confirmation_mismatch", "The name does not match")
 		}
-		if (inst["host_id"] != b["host_id"] || b["on_host"] == false) && !copyReady(b) {
-			stop(409, "wrong_state", "The backup is on another host, and has no copy in a storage")
+		if b["on_host"] == false && !copyReady(b) {
+			stop(409, "wrong_state", "The backup has no file that is ready")
+		}
+		if inst["host_id"] != b["host_id"] && !copyReady(b) && m.find("hosts", b["host_id"].(string))["status"] != "online" {
+			stop(409, "host_offline", "The host that has the backup is not reachable")
 		}
 		if inst["software"] != b["software"] {
 			stop(409, "unsupported_software", "The backup is of another kind of server")

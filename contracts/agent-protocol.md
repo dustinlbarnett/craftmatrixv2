@@ -87,7 +87,7 @@ Step names are stable, so the UI can translate them.
 
 | Action | Steps | Notes |
 | --- | --- | --- |
-| `deploy` | `pull_image`, `create_volume`, `write_config`, `create_container`, `start`, `health_check` | On failure, removes the container, and the volume only if this operation created it. With `pack_files`, the step `unpack` comes after `create_volume` |
+| `deploy` | `pull_image`, `create_volume`, `write_config`, `create_container`, `start`, `health_check` | On failure, removes the container, and the volume only if this operation created it. With `pack_files` or `backup`, the step `unpack` comes after `create_volume`. With `start: false`, the container is made but not started |
 | `import` | `pull_image`, `create_volume`, `unpack`, `write_config`, `create_container`, `start`, `health_check` | Replaces imported RCON, port and proxy settings. Deletes the archive on success |
 | `start` | `start`, `health_check` | |
 | `stop` | `warn_players`, `save_world`, `stop` | Never kills. A timeout is `stop_timeout` |
@@ -165,6 +165,13 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 - **File manager.** Files cannot be changed during a backup or a restore. An upload that is still being sent is in no backup, survives a restore, and is put in place after it.
 - **Disk space.** Both actions leave 2 GB free, or fail with `not_enough_disk`. A restore needs room for a second copy of the files.
 - **Deleting.** The agent never deletes a backup by itself. The control plane decides, and `deleteBackup` can be repeated.
+
+### Backups from another host
+
+- **The way.** Hosts do not talk to each other about this. The control plane reads the file from one agent and sends it to the other, so it also works for hosts behind a firewall.
+- **Receiving.** `receiveBackup` announces a backup with its size and what `getBackup` of the first host said, and reserves the room. `writeBackupChunk` appends to it. After a break, `receiveBackup` says how much is there, and the control plane goes on from there. A damaged file is noticed when it is unpacked (`archive_invalid`), before anything has changed.
+- **Using it.** `restore_backup` takes it like one of its own. `deploy` with `backup` fills its new volume with it, and the plugin list of the backup becomes that of the volume, under the `revision` of the request. So a server is copied with a new instance id, and moved with the same one.
+- **Afterwards** the received file is deleted, whatever the outcome. One that nobody uses is deleted after a day.
 
 ### Replacing a world
 

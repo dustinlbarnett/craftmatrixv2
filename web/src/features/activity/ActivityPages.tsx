@@ -68,7 +68,7 @@ export function JobPage() {
   );
 }
 
-const batchNames: Record<Schema["Batch"]["kind"], string> = { group_restart: "Restart group", proxy_assignment: "Change servers behind", deploy_with_proxy: "Deploy", remove_with_proxy: "Remove", group_backup: "Back up group", restore_backup: "Restore a backup to", change_version: "Change the version of", replace_world: "Replace the world of", bedrock_players: "Change access for Bedrock players on" };
+const batchNames: Record<Schema["Batch"]["kind"], string> = { group_restart: "Restart group", proxy_assignment: "Change servers behind", deploy_with_proxy: "Deploy", remove_with_proxy: "Remove", group_backup: "Back up group", restore_backup: "Restore a backup to", change_version: "Change the version of", replace_world: "Replace the world of", bedrock_players: "Change access for Bedrock players on", copy_server: "Make a copy named", move_server: "Move" };
 const batchStates: Record<Schema["Batch"]["state"], [Tone, string]> = { running: ["busy", "Running"], succeeded: ["good", "Done"], failed: ["bad", "Failed"], canceled: ["idle", "Canceled"] };
 
 export function BatchPage() {
@@ -83,15 +83,16 @@ function BatchDetail({ batch }: { batch: Schema["Batch"] }) {
   const current = batch.jobs.find((j) => !isDone(j) && j.state !== "waiting") ?? batch.jobs.find((j) => j.state === "failed");
   const [tone, word] = batchStates[batch.state];
   const version = batch.kind === "change_version";
-  const jobName = (j: Job) => (version && j.type === "configure_instance" ? "Switch the version of" : jobNames[j.type]);
+  const carries = batch.kind === "move_server" || batch.kind === "copy_server";
+  const jobName = (j: Job) => (version && j.type === "configure_instance" ? "Switch the version of" : carries && j.type === "backup" ? "Pack the files of" : batch.kind === "move_server" && j.type === "deploy" ? "Set up on the new host" : jobNames[j.type]);
   // Stopping a proxy change halfway would leave it unfinished, so only group restarts offer it.
-  const canCancel = operator && ["group_restart", "group_backup", "restore_backup", "replace_world"].includes(batch.kind) && batch.state === "running" && batch.jobs.some((j) => j.state === "waiting");
+  const canCancel = operator && ["group_restart", "group_backup", "restore_backup", "replace_world", "copy_server"].includes(batch.kind) && batch.state === "running" && batch.jobs.some((j) => j.state === "waiting");
   return (
     <Page title={`${batchNames[batch.kind]} ${batch.label}`} parent={parent} status={<Status tone={tone}>{word}</Status>} description={<>Started by {batch.requested_by}, <Time value={batch.created_at} exact /></>}
       actions={canCancel && <Button onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel the rest</Button>}>
       {cancel.error && <Notice tone="bad">{messageOf(cancel.error)}</Notice>}
       {batch.rollback === "running" && <Notice tone="warn" title="A step failed">Everything that already changed is going back to how it was.</Notice>}
-      {batch.rollback === "succeeded" && <Notice tone="warn" title="A step failed, so nothing has changed">{version ? `${batch.label} has its files and its version from before.` : "The servers and proxies have their earlier settings again."}</Notice>}
+      {batch.rollback === "succeeded" && <Notice tone="warn" title="A step failed, so nothing has changed">{version ? `${batch.label} has its files and its version from before.` : batch.kind === "move_server" ? `${batch.label} runs on its old host again.` : "The servers and proxies have their earlier settings again."}</Notice>}
       {batch.rollback === "failed" && <Notice tone="bad" title="A step failed, and not everything could be put back">{version ? `The backup from before is on the Backups tab of ${batch.label}. Restore it before you start the server.` : "Check the servers below. A host that is offline catches up when it returns."}</Notice>}
       {batch.state === "succeeded" && <Notice tone="good" title="Everything is done." />}
       {batch.state === "succeeded" && batch.kind === "deploy_with_proxy" && <HowToJoin batch={batch} />}

@@ -5,11 +5,13 @@ import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import { Button, CheckboxField, ConfirmDialog, EntryList, IconButton, Menu, Notice, NumberField, TextField, type MenuItem } from "@/components";
 import { count } from "@/lib/format";
+import { canBackUp } from "../backups/targets";
+import { CopyDialog, MoveDialog } from "./MoveDialogs";
 import { useWaiting } from "./waiting";
 
 type Instance = Schema["Instance"];
 type State = Schema["InstanceState"];
-type Ask = "stop" | "restart" | "kill" | "remove" | null;
+type Ask = "stop" | "restart" | "kill" | "copy" | "move" | "remove" | null;
 
 const from: Record<"start" | "stop" | "restart" | "kill", State[]> = {
   start: ["stopped", "crashed"],
@@ -51,7 +53,9 @@ export function ServerActions({ instance: i }: { instance: Instance }) {
   const navigate = useNavigate();
   if (!operator) return null;
   const more: MenuItem[] = [
-    ...(admin && i.kind === "server" ? [{ label: "Replace world", icon: "world", disabled: i.active_job_id !== null, onSelect: () => void navigate(`/import?server=${i.id}`) } as const, "separator" as const] : []),
+    ...(admin && i.kind === "server" ? [{ label: "Replace world", icon: "world", disabled: i.active_job_id !== null, onSelect: () => void navigate(`/import?server=${i.id}`) } as const,
+      { label: "Copy server", icon: "copy", disabled: !canBackUp(i), onSelect: () => setAsk("copy") } as const,
+      { label: "Move to another host", icon: "move", disabled: !canBackUp(i), onSelect: () => setAsk("move") } as const, "separator" as const] : []),
     { label: "Force kill", icon: "kill", danger: true, disabled: !can("kill", i), onSelect: () => setAsk("kill") },
   ];
   if (admin) more.push("separator", { label: `Remove ${i.kind}`, icon: "remove", danger: true, disabled: i.active_job_id !== null, onSelect: () => setAsk("remove") });
@@ -69,6 +73,8 @@ export function ServerActions({ instance: i }: { instance: Instance }) {
 function Asked({ ask, instance, onClose }: { ask: Ask; instance: Instance; onClose: () => void }) {
   if (ask === "stop" || ask === "restart") return <StopDialog instance={instance} restart={ask === "restart"} onClose={onClose} />;
   if (ask === "kill") return <KillDialog instance={instance} onClose={onClose} />;
+  if (ask === "copy") return <CopyDialog instance={instance} onClose={onClose} />;
+  if (ask === "move") return <MoveDialog instance={instance} onClose={onClose} />;
   if (ask === "remove") return <RemoveDialog instance={instance} onClose={onClose} />;
   return null;
 }

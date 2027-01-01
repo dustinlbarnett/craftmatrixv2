@@ -727,7 +727,7 @@ func TestEveryOperation(t *testing.T) {
 	bkp := "/backups/" + s(bk, "id")
 	c.call("GET", bkp+"/download", nil, 200)
 	c.call("POST", bkp+"/restore", obj{"instance_id": instLobby, "confirm_name": "x"}, 409)
-	c.call("POST", bkp+"/restore", obj{"instance_id": instSurv, "confirm_name": "survival"}, 409)
+	c.call("POST", bkp+"/restore", obj{"instance_id": instProxy, "confirm_name": "main-proxy"}, 409)
 	c.wait("batches", s(c.call("POST", bkp+"/restore", obj{"instance_id": instLobby, "confirm_name": "lobby"}, 202), "id"), "succeeded")
 	if x := c.call("GET", "/backups", nil, 200)["items"].([]any)[0].(obj); x["origin"] != "before_restore" || x["delete_after"] == nil {
 		t.Fatal(x)
@@ -1043,6 +1043,28 @@ func TestEveryOperation(t *testing.T) {
 		t.Fatal(a)
 	}
 	c.call("DELETE", one, nil, 200)
+
+	// Another host, and a copy
+	away := "/instances/" + instSurv + "/move"
+	c.call("POST", "/instances/"+instProxy+"/move", obj{"host_id": hostB}, 409)
+	c.call("POST", away, obj{"host_id": hostB}, 409)
+	c.call("POST", away, obj{"host_id": hostA}, 409) // the proxy restarts too
+	mock("fail-next", obj{"type": "deploy", "code": "health_check_failed"})
+	if x := c.wait("batches", s(c.call("POST", away, obj{"host_id": hostA, "confirm_restarts": true}, 202), "id"), "failed"); x["rollback"] != "succeeded" {
+		t.Fatal(x)
+	}
+	if x := c.call("GET", "/instances/"+instSurv, nil, 200); x["host_id"] != hostB || x["state"] != "running" {
+		t.Fatal(x)
+	}
+	c.wait("batches", s(c.call("POST", away, obj{"host_id": hostA, "confirm_restarts": true}, 202), "id"), "succeeded")
+	if x := c.call("GET", "/instances/"+instSurv, nil, 200); x["host_id"] != hostA || x["state"] != "running" {
+		t.Fatal(x)
+	}
+	twin := c.call("POST", "/instances/"+instSurv+"/copy", obj{"name": "twin", "host_id": hostB, "exposure": "direct", "host_port": 25570}, 202)
+	c.wait("batches", s(twin["batch"].(obj), "id"), "succeeded")
+	if x := c.call("GET", "/instances/"+s(twin["instance"].(obj), "id"), nil, 200); x["host_id"] != hostB || x["state"] != "running" || x["host_port"] != float64(25570) {
+		t.Fatal(x)
+	}
 
 	// Every operation in the contract must have been called.
 	k, _ := speccheck.New(contracts.API)

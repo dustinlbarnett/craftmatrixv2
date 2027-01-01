@@ -234,8 +234,8 @@ test("a backup goes back to its own server first, and only where it fits", () =>
   const server = (id: string, more = {}) => ({ id, name: id, host_id: "h", software: "paper", ...more }) as Schema["Instance"];
   const backup = { instance_id: "lobby", host_id: "h", software: "paper", on_host: true, copy: null } as Schema["Backup"];
   const all = [server("a"), server("far", { host_id: "x" }), server("lobby"), server("mods", { software: "fabric" })];
-  expect(restoreTargets(backup, all).map((i) => i.id)).toEqual(["lobby", "a"]);
-  expect(restoreTargets(backup, all.slice(0, 2)).map((i) => i.id)).toEqual(["a"]);
+  expect(restoreTargets(backup, all).map((i) => i.id)).toEqual(["lobby", "a", "far"]);
+  expect(restoreTargets(backup, all.slice(0, 2)).map((i) => i.id)).toEqual(["a", "far"]);
   const copied = { ...backup, on_host: false, copy: { state: "ready" } } as Schema["Backup"];
   expect(restoreTargets(copied, all).map((i) => i.id)).toEqual(["lobby", "a", "far"]);
   expect(restoreTargets({ ...copied, copy: { ...copied.copy!, state: "uploading" } }, all)).toEqual([]);

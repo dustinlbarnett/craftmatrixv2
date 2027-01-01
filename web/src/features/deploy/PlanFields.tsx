@@ -102,13 +102,13 @@ export function placeProblem(placement: Schema["PlacementResultList"] | undefine
 }
 
 /** Lets the person pick a host. One that cannot fit the server says why. */
-export function HostField({ plan, hostId, onHost, only, diskMb }: { plan: Plan; hostId: string; onHost: (id: string) => void; only?: string; diskMb?: number }) {
+export function HostField({ plan, hostId, onHost, only, except, diskMb }: { plan: Plan; hostId: string; onHost: (id: string) => void; only?: string; /** Left out of the list. */ except?: string; diskMb?: number }) {
   const hosts = useQuery(queries.hosts());
   const placement = usePlacement(plan, diskMb);
   if (!hosts.data || !placement.data) return <Loading label="Checking which hosts have room" />;
   if (hosts.data.length === 0) return <EmptyState title="No hosts yet" actions={<LinkButton to="/hosts/new" kind="primary">Add host</LinkButton>} />;
   return (
-    <ChoiceField required label="Host" value={hostId || null} onChange={onHost} hint={only && "The data is on this host, so the server has to run there too."} options={hosts.data.filter((h) => !only || h.id === only).map((h) => {
+    <ChoiceField required label="Host" value={hostId || null} onChange={onHost} hint={only && "The data is on this host, so the server has to run there too."} options={hosts.data.filter((h) => (!only || h.id === only) && h.id !== except).map((h) => {
       const result = placement.data.items.find((r) => r.host_id === h.id);
       const c = h.capacity;
       return {

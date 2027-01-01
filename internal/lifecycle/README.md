@@ -45,6 +45,11 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 | Copy of a backup fails | It waits 15 minutes, 1 hour and 4 hours, then it is `failed` until a person tries again. The parts that were sent are dropped |
 | Host or storage cannot be reached when a backup is deleted | Its entry stays as `deleting` until both have deleted their file |
 | Host removed | Backups with a ready copy stay in the list, and can be restored on another host |
+| Restore on another host | The host fetches the copy from the storage. Without one, the control plane brings the file from the first host |
+| Move fails before the server runs on its new host | It starts again where it was, if it ran before. Nothing else has changed |
+| Move fails at the proxy | The server stays on its new host, and the proxy gets its address with the next restart |
+| Move succeeds | The old files become a volume of their own, which is deleted after 7 days. The old container is removed as soon as that host answers |
+| Copy fails | The new server is gone again, with its volume |
 | One backup of a group fails | The others still run |
 | Backup before a restore | It is deleted after 7 days. If it fails, the restore does not start |
 | World replaced | Its version is stored with the volume. A running server is upgraded at once, and a stopped one keeps the version of the world until it starts |
@@ -54,6 +59,8 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 | Schedule is more than 10 minutes late | That run is skipped as `missed` |
 
 **Copies of backups** (`copies.go`, `storage.go`) go straight from the host to the storage. The control plane starts a multipart upload, sends the host one signed link for each part with an `upload_backup` job, and finishes the upload itself. So a host never has the keys. The job has no instance, and the server can be used meanwhile. Each host sends one copy at a time. A restore on a host without the file gets a signed link to the copy.
+
+**Moves and copies** (`move.go`, `transfer.go`) are batches around a backup that the list does not show. A copy is a backup and the deploy of a new server from it. A move is a stop, a backup, and a deploy of the same instance on the new host. The database names the old host until that deploy has succeeded, and then `doneMove` switches the instance, its volume and its ports at once. `bringBackup` sends the file from host to host and goes on after a break. A move is refused while changes to plugins or settings files wait, because those are not in the files.
 
 **Changing the version** (`versions.go`) is one batch: a backup, the plugins that were chosen, and the start with the new version. The image changes too if the version needs a newer Java and an approved image has it. If a step fails after the backup, the server gets back its files, plugins, image and version, and runs again if it ran before. Only a newer version can be chosen, and none for a server from a modpack. A backup of an older version is restored together with that version.
 

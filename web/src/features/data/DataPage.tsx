@@ -27,8 +27,8 @@ export function DataPage() {
       <QueryView query={volumes}>
         {(all) => (
           <>
-            <Section title="From removed servers" flush>
-              <DataTable label="Data from removed servers" rows={all.filter((v) => v.state === "retained" || v.state === "pending_deletion")} rowKey={(v) => v.id} empty={<EmptyState title="Nothing here">The data of a server that you remove shows up here.</EmptyState>} columns={[
+            <Section title="From removed or moved servers" flush>
+              <DataTable label="Data from removed servers" rows={all.filter((v) => v.state === "retained" || v.state === "pending_deletion")} rowKey={(v) => v.id} empty={<EmptyState title="Nothing here">The data of a server that you remove shows up here, and for 7 days what a server left on its old host when it moved.</EmptyState>} columns={[
                 { header: "Name", cell: (v) => <Text strong>{v.label}</Text> },
                 { header: "State", cell: (v) => v.state === "retained" ? <Status tone="good">Kept</Status> : <Status tone="warn">Deleted <Time value={v.delete_after} /></Status> },
                 { header: "Minecraft", cell: (v) => v.minecraft_version ?? "-" },
