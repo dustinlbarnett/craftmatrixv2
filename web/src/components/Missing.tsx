@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Notice } from "@/components";
+import { Notice } from "./Status";
 
 /** Lets a button stay on while something is missing, and says what once it is pressed. `where` is the step. */
 export function useMissing(missing: string | null, where: string | number = 0) {

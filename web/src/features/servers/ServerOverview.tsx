@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { queries, type Schema } from "@/api";
-import { Columns, EmptyState, EntryList, Facts, Meter, Section, Split, Stack, Text, TextLink, Time } from "@/components";
+import { useMay } from "@/app/session";
+import { Columns, EmptyState, EntryList, Facts, Meter, Section, Split, Stack, Text, TextLink, Time, CopyText, LinkButton, Notice } from "@/components";
 import { megabytes, num, ofMegabytes } from "@/lib/format";
 import { hasPublicAddress } from "../hosts/HostParts";
 import { ActiveJob, LastFailure, RecentJobs } from "../jobs/JobProgress";
@@ -73,14 +74,24 @@ function HowToJoin({ instance: i }: { instance: Instance }) {
   const host = useQuery(queries.host(i.host_id));
   const proxy = useQuery({ ...queries.instance(i.proxy_id ?? ""), enabled: i.proxy_id !== null });
   const config = useQuery({ ...queries.proxy(i.proxy_id ?? ""), enabled: i.proxy_id !== null });
+  const admin = useMay("admin");
   const entry = config.data?.backends.find((b) => b.server_id === i.id);
   if (i.software === "bedrock") {
+    const address = i.settings.player_address || (host.data && hasPublicAddress(host.data) ? host.data.agent_address : "");
     return (
       <Section title="How players join">
         <Stack gap="tight">
-          <Text>In the game, players open Play, then Servers, and add a server with this address and port:</Text>
-          <Text mono strong>{`${i.settings.player_address || (host.data && hasPublicAddress(host.data) ? host.data.agent_address : "")} ${i.host_port}`}</Text>
-          {!i.settings.player_address && <Text tone="muted" size="small">For players from the internet, fill in the address for players under Settings.</Text>}
+          {address ? (
+            <>
+              <Text>{`In the game, players open Play, then Servers, and add a server with this address and port ${i.host_port}:`}</Text>
+              <CopyText label="Address for players" text={address} />
+            </>
+          ) : host.data && (
+            <Notice tone="warn" title="The address for players is missing" actions={admin && <LinkButton small to={`/servers/${i.id}/settings`}>Open settings</LinkButton>}>
+              {`The host is behind a firewall, so the console does not know where players reach it. ${admin ? "Fill in" : "Ask an admin to fill in"} the address for players under Settings. The port is ${i.host_port}.`}
+            </Notice>
+          )}
+          {address && !i.settings.player_address && <Text tone="muted" size="small">For players from the internet, fill in the address for players under Settings.</Text>}
           {i.settings.lan_visible
             ? <Text>Consoles and other devices in the same network as the host also find it by themselves, among the LAN games.</Text>
             : <Text tone="muted" size="small">Consoles cannot add a server by its address. For those in the same network as the host, turn on Show on the local network under Settings.</Text>}
@@ -91,7 +102,7 @@ function HowToJoin({ instance: i }: { instance: Instance }) {
   return (
     <Section title="How players join">
       {i.exposure === "direct" && host.data && !hasPublicAddress(host.data) && <Text>{`The host is behind a firewall, so players on the internet cannot join directly. Put this server behind a proxy on another host, or forward port ${i.host_port} to the host and enter its address for players there.`}</Text>}
-      {i.exposure === "direct" && host.data && hasPublicAddress(host.data) && <Stack gap="tight"><Text>Players connect straight to this server:</Text><Text mono strong>{`${host.data.agent_address}:${i.host_port}`}</Text></Stack>}
+      {i.exposure === "direct" && host.data && hasPublicAddress(host.data) && <Stack gap="tight"><Text>Players connect straight to this server:</Text><CopyText label="Address for players" text={`${host.data.agent_address}:${i.host_port}`} /></Stack>}
       {i.exposure === "proxy_only" && !i.proxy_id && <Text>Nobody can join yet. The server accepts players only through a proxy, and it has none.</Text>}
       {i.proxy_id && (
         <Text>

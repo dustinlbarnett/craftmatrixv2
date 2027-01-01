@@ -20,6 +20,9 @@ function useChange() {
   return useAction((c: Change) => call(api.POST("/instances/{id}/players", { params: { path: { id: server.id } }, body: { changes: [c] } })), { changes: [["instance", server.id]] });
 }
 
+/** Why nothing can be changed for a moment. */
+const Busy = () => <Notice title="Wait a moment">The server is busy with another change, such as a restart. You can change its lists again once that is done.</Notice>;
+
 /** Bedrock servers have no bans, and the lists for all servers are for Java players. */
 function BedrockPlayers() {
   const server = useServer();
@@ -28,7 +31,7 @@ function BedrockPlayers() {
   const list = { off, onChange: (c: Change) => change.mutateAsync(c) };
   return (
     <>
-      {server.state !== "running" && <Notice>Start the server to change its lists.</Notice>}
+      {server.active_job_id ? <Busy /> : server.state !== "running" && <Notice>Start the server to change its lists.</Notice>}
       <QueryView query={useQuery(queries.players(server.id))}>
         {(p) => (
           <Columns>
@@ -53,7 +56,7 @@ function JavaPlayers() {
   const list = { off, onChange: (c: Change) => change.mutateAsync(c) };
   return (
     <>
-      {server.state !== "running" && <Notice>Start the server to change its own entries. They live in the server's own files. Changes for all servers reach it once it runs.</Notice>}
+      {server.active_job_id || updating ? <Busy /> : server.state !== "running" && <Notice>Start the server to change its own entries. They live in the server's own files. Changes for all servers reach it once it runs.</Notice>}
       <QueryView query={query}>
         {(p) => (
           <QueryView query={shared}>

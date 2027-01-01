@@ -182,7 +182,7 @@ function RemoveHost({ host, onClose }: { host: Schema["Host"]; onClose: () => vo
     quiet: true, done: `${host.name} was removed`, changes: [["hosts"], ["volumes"], ["backups"]], onSuccess: () => void navigate("/hosts"),
   });
   return (
-    <ConfirmDialog title={`Remove ${host.name}?`} danger action="Remove host" busy={remove.isPending} disabled={busy || !volumes.data || !backups || (left && !abandon)}
+    <ConfirmDialog title={`Remove ${host.name}?`} danger action="Remove host" busy={remove.isPending} missing={busy ? "Remove its servers first." : !volumes.data || !backups ? "Wait until the data on this host is checked." : null}
       error={codeOf(remove.error) ? messageOf(remove.error) : null} onConfirm={() => remove.mutate()} onClose={onClose}
       description="The platform forgets the host and stops trusting its agent. Nothing on the host is deleted, but its logs can no longer be read here.">
       {busy && <Notice tone="warn">This host still has servers. Remove them first.</Notice>}
@@ -193,7 +193,7 @@ function RemoveHost({ host, onClose }: { host: Schema["Host"]; onClose: () => vo
             ...kept.map((v) => ({ key: v.id, title: v.label, end: v.size_mb !== null && <Text tone="muted">{bytes(v.size_mb * 1024 * 1024)}</Text> })),
             ...(backups.length > 0 ? [{ key: "backups", title: count(backups.length, "backup"), end: <Text tone="muted">{bytes(backups.reduce((sum, b) => sum + (b.size_bytes ?? 0), 0))}</Text> }] : []),
           ]} />
-          <CheckboxField label="Leave this data on the host" checked={abandon} onChange={setAbandon} />
+          <CheckboxField label="Leave this data on the host" checked={abandon} onChange={setAbandon} required />
         </Stack>
       )}
     </ConfirmDialog>

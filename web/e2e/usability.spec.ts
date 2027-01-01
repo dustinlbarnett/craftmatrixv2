@@ -90,8 +90,12 @@ test("goes on with a form at the same step after the session ran out", async ({ 
   await ui.choice(/host-a/).check();
   await ui.check(/Restart main-proxy when the server is ready/).check();
   await ui.button("Continue").click();
+  await ui.field("Player limit (optional)").fill("12");
   await ui.field("Whitelist (optional)").fill("Alex");
   await ui.button("Continue").click();
+  const facts = page.getByRole("main");
+  await expect(facts).toContainText("Player limit12");
+  await expect(facts).toContainText("Players on the whitelistAlex");
   await ui.check(/Minecraft EULA/).check();
   await page.request.delete("/api/v1/auth/session", { headers: { "X-CSRF-Token": csrf } });
   await ui.button("Deploy").click();
@@ -254,4 +258,53 @@ test("puts the content before the filters on a phone", async ({ ui, page }) => {
   await ui.open("/servers");
   const card = await ui.row(/^lobby/).boundingBox();
   expect(card!.height).toBeLessThan(180);
+});
+
+test("says why the player lists cannot be changed for a moment", async ({ ui }) => {
+  await ui.enter(`${lobby}/players`);
+  await expect(ui.field("Player name").first()).toBeEnabled();
+  await ui.holdJobs(true);
+  await ui.button("Restart").click();
+  await ui.dialog("Restart lobby?").getByRole("button", { name: "Restart" }).click();
+  await expect(ui.text("The server is busy with another change")).toBeVisible();
+  await expect(ui.text("Start the server to change")).toBeHidden();
+});
+
+test("offers the address to copy, and says when it is missing", async ({ ui, page }) => {
+  await ui.enter("/deploy");
+  await ui.choice(/^Bedrock/).check();
+  await ui.field("Name").fill("pocket");
+  await ui.button("Continue").click();
+  await ui.choice(/host-a/).check();
+  await ui.button("Continue").click();
+  await ui.button("Continue").click();
+  await ui.check(/Minecraft EULA/).check();
+  await ui.button("Deploy").click();
+  await expect(ui.button("Copy address for players")).toBeVisible();
+  const host = await page.evaluate(async (id) => (await fetch(`/api/v1/hosts/${id}`)).json(), ids.hostA);
+  await page.route(`**/hosts/${ids.hostA}`, (route) => route.fulfill({
+    json: { ...host, agent_address: host.private_address, network: { ...host.network, behind_firewall: true } },
+  }));
+  await ui.open(new URL(page.url()).pathname);
+  await expect(ui.text("The address for players is missing")).toBeVisible();
+  await ui.link("Open settings").click();
+  await expect(ui.field(/^Address for players/)).toBeVisible();
+});
+
+test("has fields on a phone that Safari does not zoom in on", async ({ ui, page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await ui.enter("/deploy");
+  expect(await ui.field("Name").evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
+  await ui.open(`${lobby}/files?file=server.properties`);
+  const editor = page.locator(".cm-editor").first();
+  await expect(editor).toBeVisible();
+  expect(await editor.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
+});
+
+test("has room for the finger on the mark for updates", async ({ ui, page }) => {
+  await ui.enter("/servers");
+  const mark = page.getByRole("link", { name: /^Updates for/ }).first();
+  const box = (await mark.boundingBox())!;
+  await page.mouse.click(box.x + box.width + 10, box.y + box.height + 6);
+  await expect(ui.heading("Updates")).toBeVisible();
 });

@@ -83,7 +83,8 @@ test("changes the Minecraft version together with the plugins, and goes back", a
   await expect(ui.field(/^ViaBackwards/)).toHaveValue("keep");
   await ui.field(/^ViaBackwards/).selectOption("Turn it off");
   await expect(ui.text(/brings a newer Java/)).toBeVisible();
-  await expect(ui.button("Change to 26.3")).toBeDisabled();
+  await ui.button("Change to 26.3").click();
+  await expect(ui.check(/Upgrade the world to Minecraft 26.3/)).toBeFocused();
   await ui.check(/Upgrade the world to Minecraft 26.3/).check();
   await ui.button("Change to 26.3").click();
   await expect(ui.heading("Change the version of lobby")).toBeVisible();
