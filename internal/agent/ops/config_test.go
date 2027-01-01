@@ -223,4 +223,12 @@ func TestSpec(t *testing.T) {
 			t.Errorf("heap(%d) = %d", mb, h)
 		}
 	}
+	// Java does not start if the first heap is larger than the whole one.
+	for mb, want := range map[int]string{256: "INIT_MEMORY=128M", 512: "INIT_MEMORY=256M", 4096: "INIT_MEMORY=512M"} {
+		s := good()
+		s.MemoryMB = mb
+		if env := s.env(); !slices.Contains(env, want) || !slices.Contains(env, javaOptions) {
+			t.Errorf("%d MB: %v", mb, env)
+		}
+	}
 }
