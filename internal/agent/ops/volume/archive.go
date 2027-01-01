@@ -28,12 +28,12 @@ const (
 	swapMark   = restoreDir + "/swapped"
 )
 
-// Aside reports whether a path belongs to a restore or an upload in progress
-// and not to the server. Backups leave these out, and a restore neither moves
+// Aside reports whether a path belongs to a restore or an upload in progress, or
+// to the map, and not to the server. Backups leave these out, and a restore neither moves
 // nor deletes an upload, which can then still finish.
 func Aside(p string) bool {
 	top, _, _ := strings.Cut(p, "/")
-	return top == restoreDir || strings.HasPrefix(top, Incoming)
+	return top == restoreDir || top == MapDir || strings.HasPrefix(top, Incoming)
 }
 
 // archive writes the whole volume to file as a compressed tar, and returns the

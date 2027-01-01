@@ -36,7 +36,7 @@ const (
 // Request is one job for the tool. Paths are relative to the volume.
 type Request struct {
 	// read, texts, jars, apply, size, list, stat, change, place, unzip, archive, unpack, swap, unswap, clean,
-	// packs, experiments or own
+	// packs, experiments, map, unmap or own
 	Op     string   `json:"op"`
 	Paths  []string `json:"paths,omitempty"` // for `swap`, the only folders that are replaced
 	Dir    string   `json:"dir,omitempty"`
@@ -221,6 +221,10 @@ func Perform(dir, job string, in Request) (out Response, err error) {
 		out, err = packs(root, in)
 	case "experiments":
 		out.Names, err = experiments(root, in.File, in.Names)
+	case "map":
+		err = prepareMap(root, job, in)
+	case "unmap":
+		err = removeMap(root, in)
 	case "own":
 		// The Bedrock image runs the server as the owner of the volume.
 		err = root.Chown(".", ServerID, ServerID)

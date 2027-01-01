@@ -575,6 +575,14 @@ func TestEveryOperation(t *testing.T) {
 	if l := c.call("PUT", portals, obj{"hidden": []any{leads[0].(obj)["backend_id"]}}, 200); l["servers"].([]any)[0].(obj)["hidden"] != true {
 		t.Fatal(l)
 	}
+	live := "/instances/" + instSurv + "/map"
+	c.call("PUT", live, obj{"enabled": true}, 409)
+	c.wait("jobs", s(c.call("PUT", live, obj{"enabled": true, "eula_accepted": true, "restart": true, "warning_seconds": 0}, 202), "id"), "succeeded")
+	if l := c.call("GET", live, nil, 200); l["state"] != "on" || len(l["maps"].([]any)) != 3 || len(l["players"].([]any)) != 3 {
+		t.Fatal(l)
+	}
+	c.call("GET", live+"/tile?map=the_end&level=1&x=0&z=0", nil, 204)
+	c.wait("jobs", s(c.call("PUT", live, obj{"enabled": false, "restart": true, "warning_seconds": 0}, 202), "id"), "succeeded")
 	fab := c.call("POST", "/instances", obj{"name": "modded", "template_id": tplFabric, "host_id": hostA, "exposure": "proxy_only", "eula_accepted": true,
 		"proxy": obj{"proxy_id": instProxy, "alias": "modded", "confirm_restarts": true}}, 202)
 	c.wait("batches", s(fab, "batch", "id"), "succeeded")
