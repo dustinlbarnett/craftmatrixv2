@@ -124,3 +124,20 @@ func Series(q url.Values, limits obj, diskMB int, ticks bool) obj {
 	}
 	return obj{"step_seconds": int(step.Seconds()), "limits": limits, "points": points}
 }
+
+// Answer is what a server says to a command. Bedrock servers answer only in
+// their log.
+func Answer(software any, command string) obj {
+	word, rest, _ := strings.Cut(command, " ")
+	switch {
+	case software == "bedrock":
+		return obj{"output": nil}
+	case word == "list":
+		return obj{"output": "There are 1 of a max of 20 players online: Alex"}
+	case word == "say":
+		return obj{"output": ""} // it is only in the log
+	case word == "time" && rest != "":
+		return obj{"output": "Set the time to 1000"}
+	}
+	return obj{"output": "Unknown or incomplete command, see below for error\n" + command + "<--[HERE]"}
+}

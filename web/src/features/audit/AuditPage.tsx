@@ -42,7 +42,7 @@ export function AuditPage() {
         <QueryView query={events}>
           {({ pages }) => (
             <DataTable label="Audit log" rows={pages.flatMap((p) => p.items)} rowKey={(e) => e.id} empty={<EmptyState title="Nothing matches" />} columns={[
-              { header: "Action", cell: (e) => <Text strong>{actionName(e.action)}</Text> },
+              { header: "Action", cell: (e) => <Stack gap="none"><Text strong>{actionName(e.action)}</Text>{typeof e.details?.command === "string" && <Text mono size="small">{e.details.command}</Text>}</Stack> },
               { header: "On", cell: (e) => e.target_name ?? "-" },
               { header: "By", cell: (e) => <Stack gap="none"><Text>{e.actor_type === "system" ? "The platform" : e.actor_name}</Text>{e.source_ip && <Text tone="muted" size="small">{e.source_ip}</Text>}</Stack> },
               { header: "Result", cell: (e) => <Result event={e} /> },

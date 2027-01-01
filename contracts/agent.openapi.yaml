@@ -199,6 +199,21 @@ paths:
       responses:
         '200': {description: Players, content: {application/json: {schema: {$ref: '#/components/schemas/PlayerLists'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/command:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: runCommand
+      x-module: M5
+      summary: Run a command in the console of a server
+      description: |
+        Works also while an operation runs. Fails with `not_running` if the server is
+        off, and with `command_failed` if it takes no commands yet or does not answer
+        within 30 seconds. It may still carry out the command then. While a backup copies
+        the world, commands that would change how the server saves fail with `instance_busy`.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Command'}}}}
+      responses:
+        '200': {description: The server took the command, content: {application/json: {schema: {$ref: '#/components/schemas/CommandAnswer'}}}}
+        default: {$ref: '#/components/responses/Error'}
   /instances/{id}/config-files:
     parameters: [{$ref: '#/components/parameters/Id'}]
     get:
@@ -510,7 +525,7 @@ components:
         code:
           type: string
           enum: [invalid_request, not_found, instance_busy, operation_mismatch, operation_running, offset_mismatch, hash_mismatch, stale_file, file_not_allowed, file_exists,
-                 too_large, archive_invalid, not_enough_disk, update_refused, not_enrolled, already_enrolled, bad_certificate, wrong_network_mode, network_failed, internal]
+                 too_large, archive_invalid, not_enough_disk, update_refused, not_enrolled, already_enrolled, bad_certificate, wrong_network_mode, network_failed, not_running, command_failed, internal]
         message: {type: string}
     EnrollmentBegin:
       type: object
@@ -728,6 +743,17 @@ components:
       properties:
         file_name: {type: string, minLength: 1, maxLength: 200}
         sha256: {$ref: '#/components/schemas/Sha256'}
+    Command:
+      type: object
+      additionalProperties: false
+      required: [command]
+      properties:
+        command: {type: string, maxLength: 1000, pattern: '^[^\x00-\x20\x7f-][^\x00-\x1f\x7f]*$', description: 'One line. It does not begin with a dash, because programs in the image would take that as an option'}
+    CommandAnswer:
+      type: object
+      required: [output]
+      properties:
+        output: {type: string, nullable: true, description: 'What the server answered, without colors. Null for a Bedrock server, which answers only in its log'}
     AddonChange:
       type: object
       additionalProperties: false

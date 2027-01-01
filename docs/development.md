@@ -28,6 +28,7 @@ This page is for people who work on the code. The [main README](../README.md) is
 | [contracts/db/0016_server_packs.sql](../contracts/db/0016_server_packs.sql) | What uploaded server packs add |
 | [contracts/db/0017_firewalled_hosts.sql](../contracts/db/0017_firewalled_hosts.sql) | What hosts behind a firewall add |
 | [contracts/db/0018_server_speed.sql](../contracts/db/0018_server_speed.sql) | What the speed of servers adds to the performance history |
+| [contracts/db/0019_more_schedules.sql](../contracts/db/0019_more_schedules.sql) | What scheduled starts, stops and commands add |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](decisions.md).
 

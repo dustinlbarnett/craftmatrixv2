@@ -143,6 +143,16 @@ func (m *mock) handler() (http.Handler, error) {
 	mux.HandleFunc("GET /v1/instances/{id}/players", lock(m.forInstance(func(i *instance, w http.ResponseWriter, _ *http.Request) {
 		speccheck.WriteJSON(w, 200, i.Players.View())
 	})))
+	mux.HandleFunc("POST /v1/instances/{id}/command", lock(m.forInstance(func(i *instance, w http.ResponseWriter, r *http.Request) {
+		switch {
+		case i.Spec["kind"] == "proxy":
+			fail(w, 400, "invalid_request", "A proxy takes no commands")
+		case i.State != "running":
+			fail(w, 409, "not_running", "The server is not running")
+		default:
+			speccheck.WriteJSON(w, 200, mocklog.Answer(i.Spec["software"], body(r)["command"].(string)))
+		}
+	})))
 	mux.HandleFunc("GET /v1/instances/{id}/config-files", lock(m.forInstance(func(i *instance, w http.ResponseWriter, _ *http.Request) {
 		speccheck.WriteJSON(w, 200, i.Files.List())
 	})))

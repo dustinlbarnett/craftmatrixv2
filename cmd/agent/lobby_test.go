@@ -41,6 +41,17 @@ func TestRealLobby(t *testing.T) {
 		}
 		return nil
 	})
+	answer := func(command string) string {
+		out := a.call(200, "POST", "/instances/"+id+"/command", obj{"command": command})["output"].(string)
+		if strings.ContainsAny(out, "\x1b§") {
+			t.Errorf("colors in the answer: %q", out)
+		}
+		return out
+	}
+	want(t, "list", answer("list"), "There are 0 of a max of")
+	want(t, "portals", answer("portals list"), "survival: no spot is free, online")
+	want(t, "unknown command", answer("nosuchthing"), "nosuchthing<--[HERE]")
+	want(t, "not ASCII", answer("whitelist add "+strings.Repeat("é", 690)), "exist")
 	status := a.call(200, "GET", "/instances/"+id+"/files/content?path="+url.QueryEscape(lobby.StatusFile), nil)
 	if status["proxy_answers"] != nil || len(status["spots"].([]any)) != 0 {
 		t.Error("status", status)
