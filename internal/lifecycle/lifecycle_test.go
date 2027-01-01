@@ -409,6 +409,7 @@ func TestSettings(t *testing.T) {
 	f.Fails(t, "wrong_state", "DELETE", path+"/settings", nil)
 
 	// The same when a stopped server is started. It then runs with the old ones.
+	f.waitState(t, id, "running")
 	f.do(t, "succeeded", "POST", path+"/stop", obj{})
 	f.waitState(t, id, "stopped")
 	f.Must(t, "PUT", path+"/settings", save(3, config(3072, obj{"motd": "bad"})))
