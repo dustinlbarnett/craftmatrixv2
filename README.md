@@ -3,14 +3,13 @@
 A self-hosted platform for running Minecraft servers and Velocity proxies on your own Linux hosts. A Go control plane talks to a Go agent on each host, and a React web console talks to the control plane. PostgreSQL stores the data.
 
 ## Features
-1. Self hosted design. CraftMatrix can be run on $5 vps or other low end system.
-2. One-click modpacks, plugins and add-ons: browse and install them without handling files by hand.
+1. Self-hosted design: the control plane runs on a $5 VPS or another low-end system, because it needs only 400 MB of free memory. Game servers need more, and can run on other machines.
+2. Modpacks, plugins, mods and add-ons: browse Modrinth and Hangar and install from there without handling files by hand. CurseForge works the same way with an API key. Without one, you upload the files that you downloaded there.
 3. Java and Bedrock players on one server: one template sets up the server, the Velocity proxy and Geyser.
 4. Many servers and hosts in one console: including hosts behind a firewall.
-5. Shared bans and whitelists: ban someone once and it applies on every server.
+5. Shared bans and whitelists: ban someone once and it applies on every Java server.
 6. File manager in the browser: edit configs and unzip files without SFTP.
-7. Backups and restores: scheduled backups, cloud copies, and restoring to a different host.
-
+7. Backups and restores: scheduled backups, cloud copies, and restoring a cloud copy to a different host.
 
 ## Install
 
@@ -23,6 +22,8 @@ sudo ./craftmatrix install
 ```
 
 The [install guide](docs/install-guide.md) explains each step, how to add game hosts, and how to fix problems.
+
+![The Servers page of the web console, with a proxy, the servers behind it and a Bedrock server](docs/images/console.png)
 
 ### With your own Compose file
 
@@ -157,6 +158,7 @@ The rest of this page is for people who work on the code. This repository holds 
 | [contracts/db/0014_bedrock_players.sql](contracts/db/0014_bedrock_players.sql) | What Bedrock players on a proxy add |
 | [contracts/db/0015_lobbies.sql](contracts/db/0015_lobbies.sql) | What portals in a lobby add |
 | [contracts/db/0016_server_packs.sql](contracts/db/0016_server_packs.sql) | What uploaded server packs add |
+| [contracts/db/0017_firewalled_hosts.sql](contracts/db/0017_firewalled_hosts.sql) | What hosts behind a firewall add |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](docs/decisions.md).
 
@@ -195,14 +197,14 @@ Decisions behind the contracts, and the assumptions still open, are in [docs/dec
 The same checks run on every pull request.
 
 ```
-make check        # formatting, vet, build and Go tests
+make check        # formatting, vet, build and Go tests. Those that need a database are skipped without CRAFTMATRIX_TEST_DATABASE_URL
 make lint-specs   # OpenAPI lint, needs Node.js
 make check-db     # schema and its rules, needs an EMPTY PostgreSQL 16 database in DATABASE_URL
 ```
 
 `sudo deploy/test/run.sh` installs everything and tests it on two clean hosts, see [deploy](deploy/README.md).
 
-The pipeline also checks `web/` once it has a `package.json`: `npm ci`, then the `lint`, `generate:check`, `typecheck`, `test` and `build` scripts, skipping any that do not exist. A second job runs `npm run e2e`, the browser tests against the mock API.
+The pipeline also checks `web/`: `npm ci`, then the `lint`, `generate:check`, `typecheck`, `test` and `build` scripts. Other jobs run `npm run e2e`, the browser tests against the mock API, check that the lobby plugin in the repository is made from its source, and run `deploy/test/run.sh` and the Compose steps from this page.
 
 ## Mocks
 
@@ -214,7 +216,7 @@ go run ./cmd/mock-agent    # http://127.0.0.1:9443/v1
 go test ./...
 ```
 
-- **Mock API**, for M7: has two hosts, a proxy with two servers, a group and a schedule. Sign in as `admin`, `operator` or `viewer` with password `mock-password` and code `000000`. New users and reset accounts have the same password, and must first choose a new one, which the mock ignores. Data is in memory. Schedules do not fire by themselves. It accepts any CurseForge key except `bad-key`, and any secret key of a storage except `wrong`. It sends no alerts, and accepts any Discord webhook except those that end in `wrong`.
+- **Mock API**, for M7: has two hosts, a proxy with two servers, a group, a schedule, and a few backups and alerts. Sign in as `admin`, `operator` or `viewer` with password `mock-password` and code `000000`. New users and reset accounts have the same password, and must first choose a new one, which the mock ignores. Data is in memory. Schedules do not fire by themselves. It accepts any CurseForge key except `bad-key`, and any secret key of a storage except `wrong`. It sends no alerts, and accepts any Discord webhook except those that end in `wrong`.
 - **Mock agent**, for M2 and M3: starts no containers. With `-token`, it waits for enrollment and then uses mutual TLS like a real agent. Without it, it serves plain HTTP.
 
 Both can simulate trouble. The mock agent's controls listen on `127.0.0.1:9444`.
@@ -229,6 +231,7 @@ Both can simulate trouble. The mock agent's controls listen on `127.0.0.1:9444`.
 | API | `POST /__mock/fail-next {"type":"configure_proxy","code":"config_rolled_back"}` | The next change to a proxy's servers fails and is undone |
 | API | `POST /__mock/fail-next {"type":"upload_backup","code":"upload_failed"}` | The next copy of a backup to a storage fails |
 | API | `POST /__mock/schedules/{id}/run` | Runs a schedule now |
+| API | `POST /__mock/console-account` | The spare account that shows a proxy to consoles counts as signed in |
 | API | `POST /__mock/reset` | Restores the sample data, ends all sessions and forgets running jobs |
 | API | `POST /__mock/hold-jobs {"held":true}` | Jobs stay where they are until `false` is sent |
 | Agent | `POST /__mock/fail-next {"action":"deploy","code":"image_pull_failed"}` | The next deployment fails |
@@ -246,4 +249,4 @@ Both can simulate trouble. The mock agent's controls listen on `127.0.0.1:9444`.
 | `succeeded`, `failed`, `canceled` | Finished |
 | `skipped` | An earlier job in the batch failed, so this one never ran |
 
-A batch runs its jobs one at a time. It is used for group restarts, and for changes that touch both a server and its proxy. Only a change to a proxy's servers is undone when a job fails. An instance has at most one `queued`, `running` or `disconnected` job, which the database enforces.
+A batch runs its jobs one at a time. It is used for restarts and backups of a group, for changes that touch both a server and its proxy, and for restoring a backup, changing the version, replacing the world and letting Bedrock players join. If a job fails, a change to a proxy's servers, a change of version and a change for Bedrock players are undone as a whole. The others are not. An instance has at most one `queued`, `running` or `disconnected` job, which the database enforces.
