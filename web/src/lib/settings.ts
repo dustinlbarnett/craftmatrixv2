@@ -41,13 +41,15 @@ export function changesBetween(before: Config, after: Config): Change[] {
   return out;
 }
 
-const own = ["motd", "max-players", "difficulty", "gamemode", "pvp", "hardcore", "white-list", "view-distance"];
+const own = ["motd", "max-players", "difficulty", "gamemode", "pvp", "hardcore", "white-list", "enforce-whitelist", "view-distance"];
 const locked = ["online-mode", "server-ip", "server-port", "enable-status", "level-name", "enable-rcon", "enable-query"];
 const lockedStarts = ["rcon.", "query.", "management-server-"];
 const newWorldOnly = ["level-seed", "level-type", "generator-settings"];
 
 /** Why an entry cannot be set by hand, or null if it can. The API has the last word. */
-export function whyLocked(name: string, deployed: boolean): string | null {
+export function whyLocked(entry: string, deployed: boolean): string | null {
+  if (!/^[a-z0-9][a-z0-9._-]{0,99}$/i.test(entry)) return "Use only letters, digits, dots, dashes and underscores.";
+  const name = entry.toLowerCase();
   if (own.includes(name)) return "This has its own field above.";
   if (locked.includes(name) || lockedStarts.some((s) => name.startsWith(s))) return "The platform sets this itself.";
   if (name === "level-seed") return deployed ? "The seed cannot change after deployment." : "Use the world seed field above.";

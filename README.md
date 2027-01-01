@@ -160,6 +160,7 @@ Decisions behind the contracts, and the assumptions still open, are in [docs/dec
 | `internal/platform/` | M1, shared by all control plane modules: `httpapi`, `db`, `secrets`, `events` and `s3`, which M5 uses too |
 | `internal/hosts/`, `internal/jobs/` | M2 |
 | `internal/lifecycle/` | M3 |
+| `internal/properties/` | M3, used by M5 too: which entries of server.properties people can add to a Java server |
 | `internal/bedrock/` | M3, used by M5 and M11 too: the settings, versions and names of Bedrock servers |
 | `cmd/agent/`, `internal/agent/core/` | M4 |
 | `internal/agent/ops/` | M5 |

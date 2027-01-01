@@ -120,3 +120,23 @@ func TestOpenRefuses(t *testing.T) {
 		}
 	}
 }
+
+func TestDamagedFile(t *testing.T) {
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for _, f := range [][2]string{{"manifest.json", manifest(idA, "data", "")}, {"scripts/main.js", "hello"}} {
+		w, err := z.CreateHeader(&zip.FileHeader{Name: f[0], Method: zip.Store})
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.WriteString(w, f[1])
+	}
+	z.Close()
+	a, err := open(t, bytes.Replace(b.Bytes(), []byte("hello"), []byte("jello"), 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.WriteTar(io.Discard, 1000, func(Pack) string { return "x" }); err == nil {
+		t.Error("a file with a wrong checksum was accepted")
+	}
+}

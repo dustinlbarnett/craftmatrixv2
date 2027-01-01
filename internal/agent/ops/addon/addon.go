@@ -9,6 +9,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"cmp"
+	"compress/flate"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -424,9 +425,10 @@ func (a *Addon) WriteTar(w io.Writer, owner int, place func(Pack) string) error 
 			if err != nil {
 				return Invalid("The file is damaged")
 			}
-			_, err = io.CopyN(out, r, size)
+			// To the end, because a zip file only compares its checksum there.
+			_, err = io.Copy(out, r)
 			r.Close()
-			if errors.Is(err, zip.ErrChecksum) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+			if errors.Is(err, zip.ErrChecksum) || errors.Is(err, zip.ErrFormat) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, new(flate.CorruptInputError)) {
 				return Invalid("The file is damaged")
 			}
 			if err != nil {

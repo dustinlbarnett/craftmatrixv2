@@ -293,6 +293,8 @@ func TestDeployAndControl(t *testing.T) {
 		}
 	}
 	f.Fails(t, "locked_setting", "POST", "/instances", f.body("a1", f.paper, host, obj{"settings": obj{"properties": obj{"online-mode": "false"}}}))
+	f.Fails(t, "locked_setting", "POST", "/instances", f.body("a1", f.paper, host, obj{"settings": obj{"properties": obj{"enforce-whitelist": "true"}}})) // the agent refuses it
+	f.Fails(t, "invalid_request", "POST", "/instances", f.body("a1", f.paper, host, obj{"settings": obj{"properties": obj{"_foo": "true"}}}))
 	f.Fails(t, "port_unavailable", "POST", "/instances", f.body("a1", f.paper, host, direct(25650))) // backend range
 
 	more := direct(25565)
@@ -747,6 +749,7 @@ func TestProxy(t *testing.T) {
 	lobby := f.deploy(t, "lobby", f.paper, one, join(main, "lobby"))
 	sky := f.deploy(t, "sky", f.fabric, two, join(main, "sky"))
 	f.Fails(t, "name_taken", "POST", "/instances", f.body("x1", f.paper, one, join(main, "Lobby")))
+	f.Fails(t, "name_taken", "POST", "/instances", f.body("x1", f.paper, one, join(main, "Try"))) // Velocity needs the name itself
 	equal(t, "lobby", f.sent(t, lobby), "none network secret")
 	equal(t, "sky", f.sent(t, sky), "private 25600 secret")
 	equal(t, "list", f.servers(t, main), "lobby=cm-"+lobby+":25565/1 sky=10.0.0.2:25600/2")
@@ -763,6 +766,8 @@ func TestProxy(t *testing.T) {
 	equal(t, "problems", codes(f.Must(t, "POST", path+"/preview", bad)),
 		[]string{"not_a_server", "name_taken", "unknown_entry", "unknown_entry", "unknown_name", "unknown_name", "exposure_missing", "exposure_missing"})
 	f.Fails(t, "conflict", "PUT", path, bad)
+
+	equal(t, "a reserved name", codes(f.Must(t, "POST", path+"/preview", f.assignment(t, main, []obj{{"alias": "try", "server_id": lobby}, {"alias": "sky", "server_id": sky}}, []string{"sky"}, nil))), []string{"name_taken"})
 
 	// Assign, rename, reorder and remove in one change.
 	free := f.deploy(t, "free", f.fabric, one, direct(25580))
