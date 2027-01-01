@@ -2,6 +2,15 @@
 
 A self-hosted platform for running Minecraft servers and Velocity proxies on your own Linux hosts. A Go control plane talks to a Go agent on each host, and a React web console talks to the control plane. PostgreSQL stores the data.
 
+## Features
+1. Self-hosted design: the control plane runs on a $5 VPS or another low-end system, because it needs only 400 MB of free memory. Game servers need more, and can run on other machines.
+2. Modpacks, plugins, mods and add-ons: browse Modrinth and Hangar and install from there without handling files by hand. CurseForge works the same way with an API key. Without one, you upload the files that you downloaded there.
+3. Java and Bedrock players on one server: one template sets up the server, the Velocity proxy and Geyser.
+4. Many servers and hosts in one console: including hosts behind a firewall.
+5. Shared bans and whitelists: ban someone once and it applies on every Java server.
+6. File manager in the browser: edit configs and unzip files without SFTP.
+7. Backups and restores: scheduled backups, cloud copies, and restoring a cloud copy to a different host.
+
 ## Install
 
 On a Linux machine with Docker:
@@ -13,6 +22,8 @@ sudo ./craftmatrix install
 ```
 
 The [install guide](docs/install-guide.md) explains each step, how to add game hosts, and how to fix problems.
+
+![The Servers page of the web console, with a proxy, the servers behind it and a Bedrock server](docs/images/console.png)
 
 ### With your own Compose file
 
@@ -121,120 +132,4 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 
 ## Development
 
-The rest of this page is for people who work on the code. This repository holds the shared contracts, the mocks that check them, and one directory for each module.
-
-## Contracts
-
-| File | What it settles |
-| --- | --- |
-| [docs/feature-map.md](docs/feature-map.md) | Every first release feature with its API operation, agent action and tables |
-| [contracts/api.openapi.yaml](contracts/api.openapi.yaml) | What the web UI can ask the control plane to do, and which role may do it |
-| [contracts/agent-protocol.md](contracts/agent-protocol.md) | Rules between the control plane and a host: enrollment, operations, clean stop, networking |
-| [contracts/agent.openapi.yaml](contracts/agent.openapi.yaml) | The exact agent requests and responses |
-| [contracts/db/0001_init.sql](contracts/db/0001_init.sql) | The PostgreSQL tables, with the owning module on each |
-| [contracts/db/0002_backups.sql](contracts/db/0002_backups.sql) | What backups add to them |
-| [contracts/db/0003_backup_storage.sql](contracts/db/0003_backup_storage.sql) | What cloud storage for backups adds |
-| [contracts/db/0004_agent_updates.sql](contracts/db/0004_agent_updates.sql) | What agent updates from the console add |
-| [contracts/db/0005_version_changes.sql](contracts/db/0005_version_changes.sql) | What changing the version of a server adds |
-| [contracts/db/0006_shared_players.sql](contracts/db/0006_shared_players.sql) | What bans and a whitelist for all servers add |
-| [contracts/db/0007_alerts.sql](contracts/db/0007_alerts.sql) | What alerts add |
-| [contracts/db/0008_trusted_devices.sql](contracts/db/0008_trusted_devices.sql) | What devices that skip the sign-in code add |
-| [contracts/db/0009_modpacks.sql](contracts/db/0009_modpacks.sql) | What modpacks add |
-| [contracts/db/0010_packs.sql](contracts/db/0010_packs.sql) | What data packs and resource packs add |
-| [contracts/db/0011_worlds.sql](contracts/db/0011_worlds.sql) | What replacing worlds and worlds from CurseForge add |
-| [contracts/db/0012_backup_modpacks.sql](contracts/db/0012_backup_modpacks.sql) | What backups of modpack servers add |
-| [contracts/db/0013_bedrock.sql](contracts/db/0013_bedrock.sql) | What Bedrock servers add |
-| [contracts/db/0014_bedrock_players.sql](contracts/db/0014_bedrock_players.sql) | What Bedrock players on a proxy add |
-| [contracts/db/0015_lobbies.sql](contracts/db/0015_lobbies.sql) | What portals in a lobby add |
-| [contracts/db/0016_server_packs.sql](contracts/db/0016_server_packs.sql) | What uploaded server packs add |
-
-Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](docs/decisions.md).
-
-## Repository layout
-
-| Path | Owner |
-| --- | --- |
-| `contracts/`, `docs/`, `cmd/mock-api/`, `cmd/mock-agent/`, `internal/speccheck/`, `internal/mocklog/` | M0 |
-| `pkg/enroll/` | M0 draft, used by M2 and M4 |
-| `internal/identity/` | M1 |
-| `internal/platform/` | M1, shared by all control plane modules: `httpapi`, `db`, `secrets`, `events` and `s3`, which M5 uses too |
-| `internal/hosts/`, `internal/jobs/` | M2 |
-| `internal/lifecycle/` | M3 |
-| `internal/properties/` | M3, used by M5 too: which entries of server.properties people can add to a Java server |
-| `internal/bedrock/` | M3, used by M5 and M11 too: the settings, versions and names of Bedrock servers |
-| `cmd/agent/`, `internal/agent/core/` | M4 |
-| `internal/agent/ops/` | M5 |
-| `internal/imports/`, `internal/agent/unpack/` | M6 |
-| `internal/plugins/` | M9 |
-| [`lobby/`](lobby/README.md) | M9, used by M3 too: the plugin for portals in a lobby |
-| `internal/observe/`, `internal/agent/observe/` | M10 |
-| `internal/updates/` | M11 |
-| `internal/alerts/` | M12 |
-| `web/` | M7 |
-| [`licenses/`](licenses/README.md) | Notices of the open source software that CraftMatrix passes on |
-| `cmd/api/`, `deploy/`, `craftmatrix`, `docs/install-guide.md`, `web/e2e-live/` | M8 |
-
-## Working in parallel
-
-- Each module owns its own directories and database tables, and reaches other modules only through the contracts. Every table and operation names its owning module.
-- Each module ships its own tests, and keeps the README in its directory up to date with the interfaces it offers.
-- A contract change goes in its own pull request, and is reviewed before any code depends on it. `docs/feature-map.md` has to change with it when an operation, action or table is added or removed, or the tests fail.
-- In the YAML contracts, put quotes around a description inside `{...}` that contains a comma. Otherwise the schema breaks.
-
-## Checks
-
-The same checks run on every pull request.
-
-```
-make check        # formatting, vet, build and Go tests
-make lint-specs   # OpenAPI lint, needs Node.js
-make check-db     # schema and its rules, needs an EMPTY PostgreSQL 16 database in DATABASE_URL
-```
-
-`sudo deploy/test/run.sh` installs everything and tests it on two clean hosts, see [deploy](deploy/README.md).
-
-The pipeline also checks `web/` once it has a `package.json`: `npm ci`, then the `lint`, `generate:check`, `typecheck`, `test` and `build` scripts, skipping any that do not exist. A second job runs `npm run e2e`, the browser tests against the mock API.
-
-## Mocks
-
-Both need Go 1.26 or newer. They check every request and answer against the contract, so a mock that drifts from it fails loudly.
-
-```
-go run ./cmd/mock-api      # http://127.0.0.1:8080/api/v1
-go run ./cmd/mock-agent    # http://127.0.0.1:9443/v1
-go test ./...
-```
-
-- **Mock API**, for M7: has two hosts, a proxy with two servers, a group and a schedule. Sign in as `admin`, `operator` or `viewer` with password `mock-password` and code `000000`. New users and reset accounts have the same password, and must first choose a new one, which the mock ignores. Data is in memory. Schedules do not fire by themselves. It accepts any CurseForge key except `bad-key`, and any secret key of a storage except `wrong`. It sends no alerts, and accepts any Discord webhook except those that end in `wrong`.
-- **Mock agent**, for M2 and M3: starts no containers. With `-token`, it waits for enrollment and then uses mutual TLS like a real agent. Without it, it serves plain HTTP.
-
-Both can simulate trouble. The mock agent's controls listen on `127.0.0.1:9444`.
-
-| Mock | Request | Effect |
-| --- | --- | --- |
-| API | `POST /__mock/fail-next {"type":"stop","code":"stop_timeout"}` | The next stop job fails |
-| API | `POST /__mock/hosts/{id}/status {"status":"offline"}` | A host goes offline, which is an alert until it is `online` again |
-| API | `POST /__mock/hosts/{id}/outdated` | The agent of a host counts as older than the control plane |
-| API | `POST /__mock/fail-next {"type":"restart","code":"config_rolled_back"}` | The next restart rejects staged plugins, settings and files |
-| API | `POST /__mock/fail-next {"type":"enroll","code":"enrollment_failed"}` | The next new host fails to enroll. `agent_unreachable` works too |
-| API | `POST /__mock/fail-next {"type":"configure_proxy","code":"config_rolled_back"}` | The next change to a proxy's servers fails and is undone |
-| API | `POST /__mock/fail-next {"type":"upload_backup","code":"upload_failed"}` | The next copy of a backup to a storage fails |
-| API | `POST /__mock/schedules/{id}/run` | Runs a schedule now |
-| API | `POST /__mock/reset` | Restores the sample data, ends all sessions and forgets running jobs |
-| API | `POST /__mock/hold-jobs {"held":true}` | Jobs stay where they are until `false` is sent |
-| Agent | `POST /__mock/fail-next {"action":"deploy","code":"image_pull_failed"}` | The next deployment fails |
-| Agent | `POST /__mock/offline {"seconds":10}` | Drops connections while work continues |
-| Agent | `POST /__mock/restart` | Interrupts running operations |
-
-## Job states
-
-| State | Meaning |
-| --- | --- |
-| `waiting` | Part of a batch, and not its turn yet. Does not block the instance |
-| `queued` | Accepted, about to be sent to the agent |
-| `running` | The agent is working |
-| `disconnected` | The connection was lost while running. The agent continues, and the result follows |
-| `succeeded`, `failed`, `canceled` | Finished |
-| `skipped` | An earlier job in the batch failed, so this one never ran |
-
-A batch runs its jobs one at a time. It is used for group restarts, and for changes that touch both a server and its proxy. Only a change to a proxy's servers is undone when a job fails. An instance has at most one `queued`, `running` or `disconnected` job, which the database enforces.
+The [development guide](docs/development.md) is for people who work on the code: contracts, repository layout, checks and mocks.

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
+import { api, call, messageOf, postFile, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import { Button, ConfirmDialog, DataTable, EmptyState, EntryList, FileField, Form, FormActions, IconButton, LinkButton, Notice, Section, Stack, Status, SwitchField, Tag, Text, TextLink } from "@/components";
 import { count } from "@/lib/format";
@@ -138,9 +138,7 @@ function ManualUpload({ kind }: { kind: "plugin" | "mod" }) {
   const change = useChangePlugins(() => setFile(null));
   const problem = !file ? null : file.size > largest ? "The file is over 100 MB." : /^[A-Za-z0-9][A-Za-z0-9._+-]{0,120}\.jar$/.test(file.name) ? null : "The name must end in .jar and use only letters, digits, dots, dashes, underscores and plus signs.";
   const upload = useAction(async () => {
-    const stored = await call(api.POST("/plugin-uploads", {
-      params: { query: { file_name: file!.name } }, body: file as unknown as string, bodySerializer: (b) => b as unknown as BodyInit, headers: { "Content-Type": "application/octet-stream" },
-    }));
+    const stored = await postFile("/plugin-uploads", file!, { query: { file_name: file!.name } });
     const installed = hasUpload(await call(api.GET("/instances/{id}/plugins", { params: { path: { id: server.id } } })), stored.project_id);
     await change.mutateAsync({ changes: [{ action: installed ? "update" : "install", source: "manual", project_id: stored.project_id, version_id: stored.version_id }] });
   }, { quiet: true });

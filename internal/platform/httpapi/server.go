@@ -130,6 +130,7 @@ type Server struct {
 	cfg     Config
 	doc     *openapi3.T
 	streams map[string]Stream
+	pieces  Pieces
 }
 
 func New(cfg Config) (*Server, error) {
@@ -165,8 +166,8 @@ func (s *Server) asJSON(op string, h Handler) Stream {
 			if o.OperationID != op {
 				continue
 			}
-			for code := range o.Responses.Map() {
-				if n, err := strconv.Atoi(code); err == nil {
+			for code, r := range o.Responses.Map() {
+				if n, err := strconv.Atoi(code); err == nil && r.Ref != pieceStored {
 					status = n
 				}
 			}
@@ -224,15 +225,7 @@ func (s *Server) serve(route *routers.Route, need string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		out := &tracker{ResponseWriter: w}
 		q := &Request{Request: r, W: out, Op: op, IP: s.clientIP(r)}
-		defer func() {
-			if p := recover(); p != nil {
-				if p == http.ErrAbortHandler {
-					panic(p)
-				}
-				slog.Error("panic", "operation", op, "panic", p, "stack", string(debug.Stack()))
-				s.fail(out, q, Fail(500, "internal", "Something went wrong"))
-			}
-		}()
+		defer s.rescue(out, q)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if err := s.check(q, route, need); err != nil {
@@ -244,10 +237,38 @@ func (s *Server) serve(route *routers.Route, need string) http.Handler {
 			s.fail(out, q, Fail(404, "not_found", "This version does not have "+op+" yet"))
 			return
 		}
-		if err := h(q); err != nil {
-			s.fail(out, q, err)
+		if InPieces(r) && takesFile(route.Operation) {
+			s.pieces.Serve(out, r, q.User.ID, func(w http.ResponseWriter, r *http.Request) {
+				whole := &tracker{ResponseWriter: w}
+				s.run(h, whole, &Request{Request: r, W: whole, Op: op, User: q.User, IP: q.IP})
+			})
+			return
 		}
+		s.run(h, out, q)
 	})
+}
+
+// takesFile reports whether the body of an operation is a file as it is.
+func takesFile(op *openapi3.Operation) bool {
+	return op.RequestBody != nil && op.RequestBody.Value.Content["application/octet-stream"] != nil
+}
+
+func (s *Server) run(h Stream, w *tracker, q *Request) {
+	defer s.rescue(w, q)
+	if err := h(q); err != nil {
+		s.fail(w, q, err)
+	}
+}
+
+// rescue answers after a panic. It must be deferred itself.
+func (s *Server) rescue(w *tracker, q *Request) {
+	if p := recover(); p != nil {
+		if p == http.ErrAbortHandler {
+			panic(p)
+		}
+		slog.Error("panic", "operation", q.Op, "panic", p, "stack", string(debug.Stack()))
+		s.fail(w, q, Fail(500, "internal", "Something went wrong"))
+	}
 }
 
 // check decides whether the request may reach its handler.
@@ -289,8 +310,8 @@ func (s *Server) check(q *Request, route *routers.Route, need string) error {
 		if p.Value.In == openapi3.ParameterInPath {
 			params[p.Value.Name] = r.PathValue(p.Value.Name)
 		}
-		// The library does not check this format.
-		if p.Value.Schema != nil && p.Value.Schema.Value.Format == "uuid" {
+		// The library does not check this format. Pieces checks the one in a header.
+		if p.Value.In != openapi3.ParameterInHeader && p.Value.Schema != nil && p.Value.Schema.Value.Format == "uuid" {
 			v := r.PathValue(p.Value.Name)
 			if p.Value.In == openapi3.ParameterInQuery {
 				v = r.URL.Query().Get(p.Value.Name)

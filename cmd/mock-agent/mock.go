@@ -118,6 +118,18 @@ func (m *mock) handler() (http.Handler, error) {
 	lock := func(f http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) { m.mu.Lock(); defer m.mu.Unlock(); f(w, r) }
 	}
+	// Like the real agent, it does other work while a file is on its way.
+	receive := func(f http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			b, err := io.ReadAll(r.Body)
+			if err != nil {
+				fail(w, 400, "invalid_request", "The upload broke off")
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(b))
+			lock(f)(w, r)
+		}
+	}
 	mux.HandleFunc("POST /v1/enrollment/begin", lock(m.begin))
 	mux.HandleFunc("POST /v1/enrollment/complete", lock(m.install))
 	mux.HandleFunc("POST /v1/certificate", lock(m.renew))
@@ -141,9 +153,9 @@ func (m *mock) handler() (http.Handler, error) {
 	mux.HandleFunc("POST /v1/instances/{id}/files", lock(m.forInstance(changeFiles)))
 	mux.HandleFunc("POST /v1/instances/{id}/files/unzip", lock(m.forInstance(unzipFile)))
 	mux.HandleFunc("GET /v1/instances/{id}/files/content", lock(m.forInstance(downloadFile)))
-	mux.HandleFunc("PUT /v1/instances/{id}/files/content", lock(m.forInstance(uploadFile)))
+	mux.HandleFunc("PUT /v1/instances/{id}/files/content", receive(m.forInstance(uploadFile)))
 	mux.HandleFunc("GET /v1/instances/{id}/addons", lock(m.addons(nil)))
-	mux.HandleFunc("POST /v1/instances/{id}/addons", lock(m.addons(func(a *mocklog.Addons, r *http.Request, running bool) bool {
+	mux.HandleFunc("POST /v1/instances/{id}/addons", receive(m.addons(func(a *mocklog.Addons, r *http.Request, running bool) bool {
 		return a.Add(r.URL.Query().Get("file_name"), r.Body, running) == nil
 	})))
 	mux.HandleFunc("PUT /v1/instances/{id}/addons/{addon_id}", lock(m.addons(func(a *mocklog.Addons, r *http.Request, running bool) bool {

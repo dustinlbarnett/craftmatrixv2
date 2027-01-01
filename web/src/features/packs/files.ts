@@ -16,8 +16,3 @@ export const hostOf = (address: string) => (URL.canParse(address) ? new URL(addr
 
 /** The name that a file gets on the server. */
 export const packName = (name: string) => name.replace(/\.zip$/i, "").replace(/[^A-Za-z0-9._+-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 117) + ".zip";
-
-/** Sends a file as it is. */
-export const asFile = (file: File) => ({
-  body: file as unknown as string, bodySerializer: (b: unknown) => b as BodyInit, headers: { "Content-Type": "application/octet-stream" },
-});

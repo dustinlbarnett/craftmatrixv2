@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
+import { api, call, messageOf, postFile, queries, useAction, type Schema } from "@/api";
 import { Button, EntryList, FileField, Form, FormActions, IconButton, Loading, Notice, Section, useToast } from "@/components";
 import { bytes } from "@/lib/format";
 import { receive } from "@/lib/handed";
-import { asFile } from "../packs/files";
 import { SiteLinks } from "../plugins/categories";
 import { PlanetMinecraftLink } from "../plugins/PlanetMinecraft";
 import { CurseForgeSearch } from "../plugins/CurseForgeSearch";
@@ -40,9 +39,9 @@ function FromSite({ servers, serverId }: { servers: Schema["Instance"][]; server
     const kept: Schema["AddonFile"][] = [];
     for (const file of files) {
       if (server) {
-        await call(api.POST("/instances/{id}/addons", { params: { path: { id: server.id }, query: { file_name: file.name } }, ...asFile(file) }));
+        await postFile("/instances/{id}/addons", file, { path: { id: server.id }, query: { file_name: file.name } });
         setFiles((left) => left.filter((f) => f !== file)); // a second try goes on with the rest
-      } else kept.push(await call(api.POST("/addon-files", { params: { query: { file_name: file.name } }, ...asFile(file) })));
+      } else kept.push(await postFile("/addon-files", file, { query: { file_name: file.name } }));
     }
     return kept;
   }, {
