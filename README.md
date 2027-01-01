@@ -2,7 +2,7 @@
 
 A self-hosted platform for running Minecraft servers and Velocity proxies on your own Linux hosts. A Go control plane talks to a Go agent on each host, and a React web console talks to the control plane. PostgreSQL stores the data.
 
-# Features
+## Features
 1. Self hosted design. CraftMatrix can be run on $5 vps or other low end system.
 2. One-click modpacks, plugins and add-ons: browse and install them without handling files by hand.
 3. Java and Bedrock players on one server: one template sets up the server, the Velocity proxy and Geyser.
