@@ -107,7 +107,7 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 				}
 			}
 			if in.Backup != nil { // before a download that can take long
-				if _, err := o.readBackupInfo(in.Backup.ID); err != nil {
+				if _, err := o.wholeBackup(in.Backup.ID); err != nil {
 					return "", err
 				}
 			}
@@ -203,7 +203,14 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 			return "", o.addPlugins(ctx, r, in.Plugins)
 		},
 		"create_container": func() (string, error) { return o.createContainer(ctx, r.ID, r.Spec, &r.Spec) },
-		"start":            func() (string, error) { return "", o.startContainer(ctx, r.ID) },
+		"start": func() (string, error) {
+			if in.Backup != nil && r.Spec.bedrock() {
+				if err := o.finishAddons(ctx, r); err != nil {
+					return "", engineError(err)
+				}
+			}
+			return "", o.startContainer(ctx, r.ID)
+		},
 		"health_check": func() (string, error) {
 			if err := o.waitHealthy(ctx, r, func(s string) { p.Note("health_check", s) }); err != nil || r.Spec.Network.Bedrock == nil {
 				return "", err

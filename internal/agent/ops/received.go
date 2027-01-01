@@ -32,16 +32,33 @@ type backupFile struct {
 	Info json.RawMessage `json:"info"`
 }
 
-func (o *Ops) readBackupInfo(id string) (i backupInfo, err error) {
-	err = core.ReadJSONFile(o.backupPath(id, infoEnd), &i)
+// wholeBackup returns what is known about a backup, if all of it is here.
+func (o *Ops) wholeBackup(id string) (i backupInfo, err error) {
+	if _, err = os.Stat(o.backupPath(id, archiveEnd)); err == nil {
+		err = core.ReadJSONFile(o.backupPath(id, infoEnd), &i)
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		err = core.Failf("backup_missing", "The file of this backup is not on this host any more")
 	}
 	return i, err
 }
 
-func (o *Ops) getBackup(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+// backupRequest calls f with a checked id, which becomes part of a file name.
+func backupRequest(f func(w http.ResponseWriter, r *http.Request, id string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := r.PathValue("id"), error(nil)
+		if !core.ValidID(id) {
+			err = core.Refusef(400, "invalid_request", "The id must be a lower case UUID")
+		} else {
+			err = f(w, r, id)
+		}
+		if err != nil {
+			core.WriteError(w, err)
+		}
+	}
+}
+
+func (o *Ops) getBackup(w http.ResponseWriter, _ *http.Request, id string) error {
 	var out backupFile
 	stat, err := os.Stat(o.backupPath(id, archiveEnd))
 	if err == nil {
@@ -51,31 +68,31 @@ func (o *Ops) getBackup(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, fs.ErrNotExist) {
 		err = core.Refusef(404, "not_found", "The file of this backup is not on this host any more")
 	}
-	if err != nil {
-		core.WriteError(w, err)
-		return
+	if err == nil {
+		core.WriteJSON(w, 200, out)
 	}
-	core.WriteJSON(w, 200, out)
+	return err
 }
 
-func (o *Ops) receiveBackup(w http.ResponseWriter, r *http.Request) {
+func (o *Ops) receiveBackup(w http.ResponseWriter, r *http.Request, id string) error {
 	var in backupFile
 	var info backupInfo
 	err := json.NewDecoder(r.Body).Decode(&in)
 	if err == nil {
 		err = json.Unmarshal(in.Info, &info)
 	}
+	if err == nil && in.Size < 1 {
+		err = errors.New("size_bytes must be positive")
+	}
 	if err != nil {
-		core.WriteError(w, core.Refusef(400, "invalid_request", "%v", err))
-		return
+		return core.Refusef(400, "invalid_request", "%v", err)
 	}
 	info.Received = in.Size
-	n, err := o.reserveBackup(r.PathValue("id"), info)
-	if err != nil {
-		core.WriteError(w, err)
-		return
+	n, err := o.reserveBackup(id, info)
+	if err == nil {
+		core.WriteJSON(w, 200, map[string]int64{"received_bytes": n})
 	}
-	core.WriteJSON(w, 200, map[string]int64{"received_bytes": n})
+	return err
 }
 
 func writing() error {
@@ -137,19 +154,18 @@ func (o *Ops) reserveBackup(id string, info backupInfo) (int64, error) {
 	return 0, nil
 }
 
-func (o *Ops) writeBackupChunk(w http.ResponseWriter, r *http.Request) {
+func (o *Ops) writeBackupChunk(w http.ResponseWriter, r *http.Request, id string) error {
 	offset, err := strconv.ParseInt(r.Header.Get("Upload-Offset"), 10, 64)
 	if err != nil {
-		core.WriteError(w, core.Refusef(400, "invalid_request", "Upload-Offset is not a number"))
-		return
+		return core.Refusef(400, "invalid_request", "Upload-Offset is not a number")
 	}
-	n, err := o.appendBackup(r.PathValue("id"), offset, r.Body)
+	n, err := o.appendBackup(id, offset, r.Body)
 	if err != nil {
-		core.WriteError(w, err)
-		return
+		return err
 	}
 	w.Header().Set("Upload-Offset", fmt.Sprint(n))
 	w.WriteHeader(204)
+	return nil
 }
 
 // appendBackup returns how many bytes are here afterwards. The last one makes
@@ -212,7 +228,8 @@ func (o *Ops) dropReceived(ctx context.Context, id string) {
 	if ctx.Err() != nil {
 		return // the agent stops, and looks again later
 	}
-	if i, err := o.readBackupInfo(id); err == nil && i.Received > 0 {
+	var i backupInfo
+	if err := core.ReadJSONFile(o.backupPath(id, infoEnd), &i); err == nil && i.Received > 0 {
 		_ = o.removeBackup(id) // or dropOldReceived does it
 	}
 }
@@ -222,8 +239,8 @@ func (o *Ops) dropOldReceived() {
 	list, _ := filepath.Glob(o.backupPath("*", infoEnd))
 	for _, f := range list {
 		id := strings.TrimSuffix(filepath.Base(f), infoEnd)
-		i, err := o.readBackupInfo(id)
-		if err != nil || i.Received == 0 {
+		var i backupInfo
+		if err := core.ReadJSONFile(f, &i); err != nil || i.Received == 0 {
 			continue
 		}
 		last, err := os.Stat(o.backupPath(id, partialEnd))
@@ -244,7 +261,7 @@ type deployedBackup struct {
 
 // fillVolume puts the files of a backup into a new volume.
 func (o *Ops) fillVolume(ctx context.Context, r Record, from deployedBackup) (string, error) {
-	info, err := o.readBackupInfo(from.ID)
+	info, err := o.wholeBackup(from.ID)
 	if err != nil {
 		return "", err
 	}

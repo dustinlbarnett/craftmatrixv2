@@ -52,6 +52,9 @@ type upload struct {
 	view           obj
 }
 
+// received is a backup from another host. It goes when something uses it.
+type received struct{ size, here int64 }
+
 type mock struct {
 	mu         sync.Mutex
 	hostID     string
@@ -64,6 +67,7 @@ type mock struct {
 	uploads    map[string]*upload
 	logged     map[string]bool   // instances that ever ran, also removed ones
 	backups    map[string]obj    // what a restore brings back
+	received   map[string]*received
 	files      map[string]bool   // SHA-256 of stored plugin files
 	addonFiles map[string][]byte // by SHA-256
 	failNext   map[string]string // action to error code
@@ -74,7 +78,7 @@ type mock struct {
 
 func newMock(hostID string, step time.Duration) *mock {
 	return &mock{hostID: hostID, step: step, version: "0.1.0-mock", instances: map[string]*instance{}, volumes: map[string]bool{},
-		ops: map[string]*operation{}, uploads: map[string]*upload{}, files: map[string]bool{}, addonFiles: map[string][]byte{}, backups: map[string]obj{}, logged: map[string]bool{hostID: true}, failNext: map[string]string{}}
+		ops: map[string]*operation{}, uploads: map[string]*upload{}, files: map[string]bool{}, addonFiles: map[string][]byte{}, backups: map[string]obj{}, received: map[string]*received{}, logged: map[string]bool{hostID: true}, failNext: map[string]string{}}
 }
 
 var steps = map[string][]string{
@@ -189,14 +193,25 @@ func (m *mock) handler() (http.Handler, error) {
 	}))
 	mux.HandleFunc("DELETE /v1/backups/{id}", lock(func(w http.ResponseWriter, r *http.Request) {
 		delete(m.backups, r.PathValue("id"))
+		delete(m.received, r.PathValue("id"))
 		w.WriteHeader(204)
 	}))
+	mux.HandleFunc("GET /v1/backups/{id}", lock(func(w http.ResponseWriter, r *http.Request) {
+		if info := m.backup(r.PathValue("id")); info != nil {
+			speccheck.WriteJSON(w, 200, obj{"size_bytes": len(mocklog.ArchiveFile()), "info": info})
+			return
+		}
+		fail(w, 404, "not_found", "No such backup")
+	}))
+	mux.HandleFunc("PUT /v1/backups/{id}", lock(m.receiveBackup))
+	mux.HandleFunc("PATCH /v1/backups/{id}/content", receive(m.writeBackup))
 	mux.HandleFunc("GET /v1/backups/{id}/content", lock(func(w http.ResponseWriter, r *http.Request) {
-		if m.backups[r.PathValue("id")] == nil {
+		if m.backup(r.PathValue("id")) == nil {
 			fail(w, 404, "not_found", "No such backup")
 			return
 		}
-		mocklog.Archive(w)
+		w.Header().Set("Content-Type", "application/gzip")
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(mocklog.ArchiveFile()))
 	}))
 	mux.HandleFunc("GET /v1/import-folder", func(w http.ResponseWriter, _ *http.Request) { speccheck.WriteJSON(w, 200, mocklog.ImportFolder()) })
 	mux.HandleFunc("GET /v1/uploads/{id}/forwarding-secret", lock(func(w http.ResponseWriter, r *http.Request) {
@@ -417,6 +432,9 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 		if pack, ok := in["pack_files"].(string); ok && !m.files[pack] {
 			code = "plugin_file_missing"
 		}
+		if b, ok := in["backup"].(obj); ok && m.backup(b["id"].(string)) == nil {
+			code = "backup_missing"
+		}
 		for _, a := range objects(in["addons"]) {
 			if m.addonFiles[a["sha256"].(string)] == nil {
 				code = "plugin_file_missing"
@@ -431,7 +449,7 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 		code = "not_running"
 	case action == "upload_backup" && m.backups[in["backup_id"].(string)] == nil:
 		code = "upload_failed"
-	case action == "restore_backup" && in["download"] == nil && m.backups[in["backup_id"].(string)] == nil:
+	case action == "restore_backup" && in["download"] == nil && m.backup(in["backup_id"].(string)) == nil:
 		code = "backup_missing"
 	case action == "sync_plugins" && !m.have(in["plugins"]):
 		code = "plugin_file_missing"
@@ -453,7 +471,7 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 
 	stopped := inst != nil && inst.State == "stopped"
 	names := slices.Clone(steps[action])
-	if in["pack_files"] != nil || in["addons"] != nil {
+	if in["pack_files"] != nil || in["addons"] != nil || in["backup"] != nil {
 		names = slices.Insert(names, 2, "unpack")
 	}
 	if in["beta_apis"] == true {
@@ -480,7 +498,7 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 		configure := action == "configure_instance" && in["start"] != true || action == "configure_proxy"
 		if (isProxy || stopped) && (n == "warn_players" || n == "save_world" || n == "pause_saving" || n == "resume_saving") || restored ||
 			configure && stopped && (n == "stop" || n == "start" || n == "health_check" || n == "write_files" || n == "write_plugins") ||
-			stopped && n == "stop" {
+			stopped && n == "stop" || creates && in["start"] == false && (n == "start" || n == "health_check") {
 			state = "skipped"
 		}
 		list[i] = obj{"name": n, "state": state, "message": nil}
@@ -598,6 +616,13 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 			m.logged[target] = true
 			inst.Plugins, _ = in["plugins"].([]any)
 			inst.State = "running"
+			if b, ok := in["backup"].(obj); ok {
+				inst.Plugins, _ = m.useBackup(b["id"].(string))["plugins"].([]any)
+				inst.Revision = int(b["revision"].(float64))
+			}
+			if in["start"] == false {
+				inst.State, inst.Desired = "stopped", "stopped"
+			}
 			result["image_digest"] = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 			if action == "import" {
 				delete(m.uploads, in["upload_id"].(string))
@@ -640,7 +665,7 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 			result["size_bytes"], result["parts"], result["sha256"] = len(mocklog.ArchiveFile()), tags, hex.EncodeToString(sum[:])
 			result["info"] = m.backups[in["backup_id"].(string)]
 		case "restore_backup":
-			from := m.backups[in["backup_id"].(string)]
+			from := m.useBackup(in["backup_id"].(string))
 			if d, ok := in["download"].(obj); ok {
 				from = d["info"].(obj)
 			}
@@ -962,6 +987,62 @@ func (m *mock) storePluginFile(w http.ResponseWriter, r *http.Request) {
 	}
 	m.files[r.PathValue("sha256")] = true
 	w.WriteHeader(204)
+}
+
+// backup returns what is known about a complete backup, or nil.
+func (m *mock) backup(id string) obj {
+	if r := m.received[id]; r != nil && r.here < r.size {
+		return nil
+	}
+	return m.backups[id]
+}
+
+func (m *mock) useBackup(id string) obj {
+	info := m.backup(id)
+	if m.received[id] != nil {
+		delete(m.received, id)
+		delete(m.backups, id)
+	}
+	return info
+}
+
+func (m *mock) receiveBackup(w http.ResponseWriter, r *http.Request) {
+	id, in := r.PathValue("id"), body(r)
+	size := int64(in["size_bytes"].(float64))
+	if m.failNext["receive_backup"] == "not_enough_disk" {
+		delete(m.failNext, "receive_backup")
+		fail(w, 507, "not_enough_disk", "Simulated failure: not_enough_disk")
+		return
+	}
+	if m.backups[id] != nil && m.received[id] == nil {
+		speccheck.WriteJSON(w, 200, obj{"received_bytes": size})
+		return
+	}
+	if m.received[id] == nil {
+		m.received[id], m.backups[id] = &received{size: size}, in["info"].(obj)
+	}
+	speccheck.WriteJSON(w, 200, obj{"received_bytes": m.received[id].here})
+}
+
+func (m *mock) writeBackup(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	to := m.received[r.PathValue("id")]
+	switch {
+	case to == nil:
+		fail(w, 404, "not_found", "Nothing of this backup is expected here")
+	case r.Header.Get("Upload-Offset") != strconv.FormatInt(to.here, 10):
+		fail(w, 409, "offset_mismatch", "The backup is at "+strconv.FormatInt(to.here, 10))
+	case m.failNext["receive_backup"] != "":
+		delete(m.failNext, "receive_backup")
+		to.here += int64(len(b) / 2)
+		panic(http.ErrAbortHandler) // the connection breaks halfway
+	case !bytes.Equal(b, mocklog.ArchiveFile()[to.here:]):
+		fail(w, 400, "invalid_request", "These are not the bytes that are missing")
+	default:
+		to.here += int64(len(b))
+		w.Header().Set("Upload-Offset", strconv.FormatInt(to.here, 10))
+		w.WriteHeader(204)
+	}
 }
 
 func (m *mock) createUpload(w http.ResponseWriter, r *http.Request) {
