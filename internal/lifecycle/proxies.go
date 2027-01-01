@@ -166,6 +166,12 @@ func storeEntries(ctx context.Context, tx pgx.Tx, proxyID string, list []entry) 
 	return nil
 }
 
+// reserved reports whether Velocity needs a name itself. In the table of
+// servers, "try" is the landing list.
+func reserved(alias string) bool { return strings.EqualFold(alias, "try") }
+
+const reservedAlias = "Velocity uses the name try itself. Choose another name for the server on the proxy"
+
 func (p *plan) bad(alias string, i *instance, code, message string) {
 	x := problem{Alias: nullID(alias), Code: code, Message: message}
 	if i != nil {
@@ -216,6 +222,9 @@ func (s *Service) plan(ctx context.Context, q db.Querier, id string, in assignme
 			continue
 		}
 		byName[name] = -1
+		if reserved(b.Alias) {
+			p.bad(b.Alias, nil, "name_taken", reservedAlias)
+		}
 		e := entry{Alias: b.Alias}
 		if b.BackendID != "" {
 			at := slices.IndexFunc(current, func(c entry) bool { return strings.EqualFold(c.ID, b.BackendID) && c.ServerID == nil })

@@ -8,7 +8,8 @@ test("lets Bedrock players join, and stops that", async ({ ui, page }) => {
   await ui.field("Address for players").fill("play.example.com");
   await expect(ui.field("Port")).toHaveValue("19132");
   const join = page.getByRole("dialog").getByRole("button", { name: "Let them join" });
-  await expect(join).toBeDisabled();
+  await join.click();
+  await expect(ui.check(/^Restart main-proxy now/)).toBeFocused();
   await ui.check(/^Restart main-proxy now/).check();
   await ui.failNext("configure_instance", "health_check_failed");
   await join.click();
@@ -23,7 +24,7 @@ test("lets Bedrock players join, and stops that", async ({ ui, page }) => {
   await ui.open(`/servers/${ids.proxy}/plugins`);
   await expect(ui.row(/^Geyser Bedrock players need it/)).toBeVisible();
   await ui.open(proxy);
-  await expect(ui.text("play.example.com, port 19132")).toBeVisible();
+  await expect(ui.field("Address for Bedrock players")).toBeVisible();
 
   await ui.button("Turn off").click();
   await ui.button("Turn off and restart").click();
@@ -68,7 +69,8 @@ test("renames, reorders and takes out servers behind a proxy", async ({ ui, page
   await ui.field("Server").selectOption("hub");
   await ui.button("Review changes").click();
   await expect(page.getByRole("list", { name: "Restarts" })).toContainText("main-proxy");
-  await expect(ui.button("Apply")).toBeDisabled();
+  await ui.button("Apply").click();
+  await expect(ui.check(/will be disconnected|These restart now/)).toBeFocused();
   await ui.check(/will be disconnected|These restart now/).check();
   await ui.button("Apply").click();
   await expect(ui.text("Everything is done.")).toBeVisible();

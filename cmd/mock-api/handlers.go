@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"craftmatrix/internal/mocklog"
@@ -157,6 +158,8 @@ func (m *mock) createWithProxy(q *req, vol obj) obj {
 		stop(409, "agent_outdated", "The agent on this host has to be updated before it can start a proxy for Bedrock players. Do that on the host's page")
 	case n["name"] == q.in["name"]:
 		stop(409, "name_taken", "The proxy needs another name than the server")
+	case q.in["name"] == "try":
+		stop(409, "name_taken", "Velocity uses the name try itself")
 	}
 	m.unique("instances", "name", q.in["name"], nil)
 	memory := max(768, toInt(tpl["memory_mb"]))
@@ -246,6 +249,9 @@ func (m *mock) insert(q *req, in obj, hostID, source string, vol obj) (obj, obj)
 	if join != nil {
 		proxy = m.find("proxies", join["proxy_id"].(string))
 		m.available(m.find("instances", proxy["id"].(string)))
+		if strings.EqualFold(join["alias"].(string), "try") {
+			stop(409, "name_taken", "Velocity uses the name try itself")
+		}
 		if join["entry"] == nil && backend(proxy, "alias", join["alias"]) != nil {
 			stop(409, "name_taken", "That name is already used on this proxy")
 		}
@@ -513,7 +519,9 @@ func (m *mock) handlers() map[string]handlerFunc {
 			if n["mode"] != "wireguard" {
 				stop(400, "invalid_request", "This host does not use WireGuard")
 			}
-			n["endpoint"] = e
+			if n["endpoint"] = e; e == nil {
+				n["endpoint"] = fmt.Sprintf("%s:51820", orDefault(q.in, "agent_address", host["agent_address"]))
+			}
 			delete(q.in, "wireguard_endpoint")
 		}
 		if v, ok := q.in["behind_firewall"].(bool); ok {

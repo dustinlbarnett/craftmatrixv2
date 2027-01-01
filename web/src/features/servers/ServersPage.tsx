@@ -17,9 +17,6 @@ export function ServersPage() {
   const buttons = admin && (
     <>
       <LinkButton to="/import" icon="import">Import</LinkButton>
-      <LinkButton to="/browse/modpacks" icon="modpack">Browse modpacks</LinkButton>
-      <LinkButton to="/browse/worlds" icon="world">Browse worlds</LinkButton>
-      <LinkButton to="/browse/addons" icon="addon">Browse add-ons</LinkButton>
       <LinkButton to="/deploy" kind="primary" icon="add">New server</LinkButton>
     </>
   );
@@ -32,7 +29,7 @@ export function ServersPage() {
       <QueryView query={instances}>
         {(list) => (
           <Section flush>
-            <List all={list} empty={<EmptyState title="No servers yet" actions={buttons}>Deploy a new server, start from a modpack or a world, or import a world or server you already have.</EmptyState>} />
+            <List all={list} empty={<EmptyState title="No servers yet" actions={<>{admin && <LinkButton to="/browse" icon="browse">Browse modpacks and worlds</LinkButton>}{buttons}</>}>Deploy a new server, start from a modpack or a world, or import a world or server you already have.</EmptyState>} />
           </Section>
         )}
       </QueryView>

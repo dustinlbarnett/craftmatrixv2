@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "./Button";
 import { Form, FormActions, TextField } from "./Form";
+import { useMissing } from "./Missing";
 import { Notice } from "./Status";
 import css from "./Dialog.module.css";
 
@@ -52,7 +53,8 @@ type ConfirmProps = {
   /** Makes the person type this name first. */
   typeName?: string;
   busy?: boolean;
-  disabled?: boolean;
+  /** What is still needed. The button stays on, and says it once it is pressed. */
+  missing?: string | null;
   error?: string | null;
   onConfirm: () => void;
   onClose: () => void;
@@ -61,15 +63,17 @@ type ConfirmProps = {
 
 export function ConfirmDialog(p: ConfirmProps) {
   const [typed, setTyped] = useState("");
+  const { guard, notice } = useMissing(p.missing ?? (p.typeName !== undefined && typed !== p.typeName ? `Type ${p.typeName} exactly as it is written here.` : null));
   return (
     <Dialog title={p.title} wide={p.wide} description={p.description} onClose={p.onClose}>
-      <Form onSubmit={p.onConfirm}>
+      <Form onSubmit={guard(p.onConfirm)}>
         {p.children}
-        {p.typeName && <TextField label={`Type ${p.typeName} to confirm`} value={typed} onChange={setTyped} mono />}
+        {p.typeName && <TextField label={`Type ${p.typeName} to confirm`} value={typed} onChange={setTyped} mono required />}
         {p.error && <Notice tone="bad">{p.error}</Notice>}
+        {notice}
         <FormActions>
           <Button onClick={p.onClose}>Cancel</Button>
-          <Button submit kind={p.danger ? "danger" : "primary"} busy={p.busy} disabled={p.disabled || (p.typeName !== undefined && typed !== p.typeName)}>{p.action}</Button>
+          <Button submit kind={p.danger ? "danger" : "primary"} busy={p.busy}>{p.action}</Button>
         </FormActions>
       </Form>
     </Dialog>

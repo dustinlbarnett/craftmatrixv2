@@ -98,7 +98,8 @@ test("creates, renames, moves and deletes", async ({ ui, page }) => {
   await ui.enter(files);
   await ui.menu("New", "New folder");
   await ui.field("Name").fill("plugins");
-  await expect(ui.button("Create folder")).toBeDisabled();
+  await ui.button("Create folder").click();
+  await expect(ui.field("Name")).toBeFocused();
   await ui.field("Name").fill("kits");
   await ui.button("Create folder").click();
   await expect(ui.text("This folder is empty")).toBeVisible();
@@ -123,7 +124,8 @@ test("creates, renames, moves and deletes", async ({ ui, page }) => {
 
   await ui.link("All files").click();
   await ui.menu("Actions for kits", "Delete");
-  await expect(ui.button("Delete")).toBeDisabled();
+  await ui.button("Delete").click();
+  await expect(ui.field("Type kits to confirm")).toBeFocused();
   await ui.field("Type kits to confirm").fill("kits");
   await ui.button("Delete").click();
   await expect(ui.link("kits")).toBeHidden();
@@ -168,7 +170,8 @@ test("unzips an archive into a new folder", async ({ ui, page }) => {
   await ui.menu("Actions for Castle.mcworld", "Unzip");
   await expect(ui.field("New folder")).toHaveValue("Castle");
   await ui.field("New folder").fill("Castle.mcworld");
-  await expect(ui.button("Unzip")).toBeDisabled();
+  await ui.button("Unzip").click();
+  await expect(ui.field("New folder")).toBeFocused();
   await ui.field("New folder").fill("Fort");
   await ui.button("Unzip").click();
   await ui.link("plugins").click();

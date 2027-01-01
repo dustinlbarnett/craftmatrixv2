@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import {
-  Button, CheckboxField, ChoiceField, ConfirmDialog, EmptyState, EntryList, Facts, FileField, Form, FormActions, LinkButton, List, Loading, Notice, Page, Progress, Row, Section, SelectField, Stack, Text, Time, WizardSteps,
+  Button, CheckboxField, ChoiceField, ConfirmDialog, EmptyState, EntryList, Facts, FileField, Form, FormActions, LinkButton, List, Loading, Notice, Page, Progress, Row, Section, SelectField, Stack, Text, Time, WizardSteps, useMissing,
 } from "@/components";
 import { bytes, count } from "@/lib/format";
 import { receive } from "@/lib/handed";
@@ -16,7 +16,6 @@ import { whoIsOn, WarningFields } from "../servers/ServerActions";
 import { software } from "../words";
 import { Summary } from "./DeployPage";
 import { emptyPlan, nameProblem, ownId, ownTemplate, toRequest, withAccess, withTemplate, type Plan } from "./plan";
-import { useMissing } from "./Missing";
 import { EulaField, JoinFields, ResourceFields, TemplateFields, usePlacement, WorldVersion } from "./PlanFields";
 import { hint, useUpload } from "./upload";
 

@@ -392,6 +392,10 @@ func TestWireguardNetwork(t *testing.T) {
 		t.Errorf("got %v", p)
 	}
 	hoststest.Eventually(t, "the new endpoint", func() bool { return current(a) })
+	f.Must(t, "PATCH", "/hosts/"+b, obj{"wireguard_endpoint": nil, "name": "beta"}) // from now on it follows the address
+	if p := peers(a); *p[0].Endpoint != "127.0.0.1:51820" {
+		t.Errorf("got %v", *p[0].Endpoint)
+	}
 	f.Fails(t, "invalid_request", "PATCH", "/hosts/"+b, obj{"private_address": "10.0.0.9"})
 
 	f.Must(t, "DELETE", "/hosts/"+b, nil)

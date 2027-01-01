@@ -246,8 +246,9 @@ func (a *attempt) rollBack(ctx context.Context, cause error) error {
 		return &core.OpError{Code: why.Code, LogTail: why.LogTail,
 			Message: fmt.Sprintf("%s. The %s could not be put back: %v", why.Message, before, err)}
 	}
-	if !t.Stopped && !t.Started {
-		return why // it still runs, or is still stopped, so the reason itself is the answer
+	if !t.Started && (!t.Stopped || !t.Stopping) {
+		// It still runs, or was down before and stays so. The reason itself is the answer.
+		return why
 	}
 	r.Desired = "running"
 	if err := a.store.put(r); err != nil {

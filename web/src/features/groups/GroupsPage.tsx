@@ -4,7 +4,7 @@ import { useNavigate } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import {
-  Button, CheckboxField, ChoiceField, ConfirmDialog, DataTable, Dialog, EmptyState, FieldRow, Form, FormActions, IconButton, List, Loading, Notice, NumberField, OrderedEditor, Page, Row, Section, SelectField, Stack, Status, SwitchField, Text, TextField, Time,
+  Button, CheckboxField, ChoiceField, ConfirmDialog, DataTable, Dialog, EmptyState, FieldRow, Form, FormActions, IconButton, List, Loading, Notice, NumberField, OrderedEditor, Page, Row, Section, SelectField, Stack, Status, SwitchField, Text, TextField, Time, useMissing,
 } from "@/components";
 import { dayNames, fromCron, sayRhythm, toCron, type Rhythm } from "@/lib/cron";
 import { count, duration } from "@/lib/format";
@@ -65,18 +65,20 @@ function EditGroup({ group, onClose }: { group: Group | null; onClose: () => voi
     const body = { name: name.trim(), instance_ids: ids };
     return group ? call(api.PUT("/groups/{id}", { params: { path: { id: group.id } }, body })) : call(api.POST("/groups", { body }));
   }, { quiet: true, changes: [["groups"]], done: "Group saved", onSuccess: onClose });
+  const { guard, notice } = useMissing(!name.trim() ? "Give the group a name." : ids.length === 0 ? "Add at least one server." : null);
   if (!instances.data) return null;
   const label = (id: string) => instances.data.find((i) => i.id === id)?.name ?? "Unknown server";
   const free = instances.data.filter((i) => !ids.includes(i.id));
   return (
     <Dialog title={group ? `Edit ${group.name}` : "New group"} onClose={onClose}>
-      <Form onSubmit={() => save.mutate()}>
+      <Form onSubmit={guard(() => save.mutate())}>
         <TextField label="Name" value={name} onChange={setName} maxLength={64} required />
         {ids.length > 0 && <Stack gap="tight"><Text strong>Restart order</Text><OrderedEditor label="Restart order" items={ids} itemKey={(id) => id} itemName={label} onChange={setIds}>{(id, i) => <Text>{`${i + 1}. ${label(id)}`}</Text>}</OrderedEditor></Stack>}
         {free.length > 0 && <SelectField label="Add a server" value="" placeholder="Choose a server or proxy" options={free.map((i) => ({ value: i.id, label: i.kind === "proxy" ? `${i.name} (proxy)` : i.name }))} onChange={(id) => setIds([...ids, id])} />}
         <Text tone="muted" size="small">Put a proxy last, so that players are only disconnected from it once.</Text>
         {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
-        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending} disabled={!name.trim() || ids.length === 0}>Save</Button></FormActions>
+        {notice}
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending}>Save</Button></FormActions>
       </Form>
     </Dialog>
   );
@@ -170,6 +172,7 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
     const body = { name: name.trim(), action, keep: action === "backup" ? keep : null, ...(action === "backup" ? to : {}), target: { type, id }, cron: toCron(rhythm), timezone: zone, warning_seconds: Number(minutes), enabled: schedule?.enabled ?? true };
     return schedule ? call(api.PUT("/schedules/{id}", { params: { path: { id: schedule.id } }, body })) : call(api.POST("/schedules", { body }));
   }, { quiet: true, changes: [["schedules"]], done: "Schedule saved", onSuccess: onClose });
+  const { guard, notice } = useMissing(!name.trim() ? "Give the schedule a name." : rhythm.kind === "weekly" && rhythm.days.length === 0 ? "Choose at least one day." : null);
   const time = rhythm.kind === "custom" ? "04:00" : rhythm.time;
   const warnings = [...new Set([0, 30, 60, 300, 600, 900, 1800, Number(minutes)])].sort((a, b) => a - b);
   function pick(kind: Rhythm["kind"]) {
@@ -177,7 +180,7 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
   }
   return (
     <Dialog title={schedule ? `Edit ${schedule.name}` : "New schedule"} onClose={onClose}>
-      <Form onSubmit={() => save.mutate()}>
+      <Form onSubmit={guard(() => save.mutate())}>
         <TextField label="Name" value={name} onChange={setName} maxLength={64} required />
         <ChoiceField inline label="What to do" value={action} onChange={setAction} options={[{ value: "restart", label: "Restart" }, { value: "backup", label: "Back up" }]} />
         <SelectField label="Server or group" value={target} onChange={setTarget} placeholder="Choose a server or group" required options={[
@@ -197,7 +200,8 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
         </FieldRow>
         {action === "backup" && <CopyFields value={to} onChange={setTo} />}
         {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
-        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending} disabled={!name.trim() || !target || (action === "backup" && keep === null) || (rhythm.kind === "weekly" && rhythm.days.length === 0)}>Save</Button></FormActions>
+        {notice}
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={save.isPending}>Save</Button></FormActions>
       </Form>
     </Dialog>
   );

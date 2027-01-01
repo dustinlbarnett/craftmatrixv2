@@ -1,8 +1,6 @@
 package lifecycle
 
 import (
-	"strings"
-
 	"craftmatrix/internal/jobs"
 	"craftmatrix/internal/platform/httpapi"
 
@@ -33,6 +31,8 @@ func (s *Service) prepareProxy(q *httpapi.Request, server creation, n newProxy) 
 		return nil, httpapi.Conflict("wrong_state", "A server behind a proxy cannot have direct access too")
 	case !server.EULAAccepted:
 		return nil, httpapi.Conflict("eula_not_accepted", "Accept the Minecraft EULA first")
+	case reserved(server.Name):
+		return nil, httpapi.Conflict("name_taken", "Velocity uses the name try itself. Choose another name for the server")
 	case n.Name == server.Name:
 		return nil, httpapi.Conflict("name_taken", "The proxy needs another name than the server")
 	}
@@ -82,8 +82,7 @@ func (s *Service) createWithProxy(q *httpapi.Request, tx pgx.Tx, server creation
 	// In their list, players see what the proxy says and not the server.
 	settings := t.Settings
 	if own := server.Settings; own != nil {
-		// The proxy does not start with the color codes that a server takes.
-		if own.MOTD != nil && !strings.Contains(*own.MOTD, "§") {
+		if own.MOTD != nil {
 			settings.MOTD = own.MOTD
 		}
 		if own.MaxPlayers != nil {

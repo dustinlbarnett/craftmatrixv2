@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, call, codeOf, messageOf, type Schema } from "@/api";
 import { Button, EmptyState, FieldRow, FileField, Filters, Form, FormActions, LinkButton, Loading, Notice, Section, SelectField, Stack, Text, TextField, Tile, TileGrid, Time } from "@/components";
+import { useAddress, usePlace } from "@/lib/address";
 import { compact } from "@/lib/format";
 import { hand } from "@/lib/handed";
 import { isRelease } from "@/lib/version";
@@ -39,9 +40,9 @@ export function ServerModpacks() {
 
 function PackSearch({ servers = false, players }: { servers?: boolean; players?: "nothing" | "required" }) {
   const kind = servers ? "server" : "modpack";
-  const [text, setText] = useState("");
-  const [version, setVersion] = useState("");
-  const [search, setSearch] = useState<Search>({ q: "", source: "", version: "", category: "", sort: "downloads" });
+  const [search, setSearch] = useAddress<Search>({ q: "", source: "", version: "", category: "", sort: "downloads" });
+  const [text, setText] = useState(search.q);
+  const [version, setVersion] = useState(search.version);
   const [askKey, setAskKey] = useState(false);
   const sources: Source[] = servers || players === "nothing" ? ["modrinth"] : ["modrinth", "curseforge"];
   const categories = useCategories(kind, search.source ? [search.source] : sources);
@@ -57,11 +58,12 @@ function PackSearch({ servers = false, players }: { servers?: boolean; players?:
     // Asking again would shift a list that someone is reading.
     staleTime: Infinity,
   });
+  usePlace(results);
   const found = results.data?.pages.flatMap((p) => p.items) ?? [];
   const unavailable = results.data?.pages[0]?.unavailable ?? [];
   const wrongVersion = version.trim() !== "" && !isRelease(version.trim());
   // A new text starts with the best match, and no text has none.
-  const send = (q: string, wanted: string) => setSearch((s) => ({ ...s, q, version: wanted, sort: q === s.q ? s.sort : q ? "relevance" : s.sort === "relevance" ? "downloads" : s.sort }));
+  const send = (q: string, wanted: string) => setSearch({ q, version: wanted, sort: q === search.q ? search.sort : q ? "relevance" : search.sort === "relevance" ? "downloads" : search.sort });
   const sorts: { value: Sort; label: string }[] = [
     ...(search.q ? [{ value: "relevance" as const, label: "Best match" }] : []), { value: "downloads", label: "Most downloaded" }, { value: "updated", label: "Last updated" },
   ];
@@ -79,9 +81,9 @@ function PackSearch({ servers = false, players }: { servers?: boolean; players?:
               <FieldRow>
                 <TextField type="search" label={`Search ${kind}s`} value={text} onChange={(v) => { setText(v); if (!v) send("", search.version); }} maxLength={100} />
                 <TextField label="Minecraft version" value={version} onChange={(v) => { setVersion(v); if (!v) send(search.q, ""); }} placeholder="Any" maxLength={20} error={wrongVersion ? "Write it like 1.21.1" : null} />
-                {sources.length > 1 && <SelectField label="Source" value={search.source} onChange={(source) => setSearch({ ...search, source })} placeholder="All sources" options={sources.map((s) => ({ value: s, label: sourceNames[s] }))} />}
-                <CategoryField categories={categories} value={category?.id ?? ""} onChange={(category) => setSearch({ ...search, category })} />
-                <SelectField label="Sort by" value={search.sort} onChange={(sort) => setSearch({ ...search, sort })} options={sorts} />
+                {sources.length > 1 && <SelectField label="Source" value={search.source} onChange={(source) => setSearch({ source })} placeholder="All sources" options={sources.map((s) => ({ value: s, label: sourceNames[s] }))} />}
+                <CategoryField categories={categories} value={category?.id ?? ""} onChange={(category) => setSearch({ category })} />
+                <SelectField label="Sort by" value={search.sort} onChange={(sort) => setSearch({ sort })} options={sorts} />
               </FieldRow>
               <FormActions><Button submit icon="search" disabled={wrongVersion}>Search</Button></FormActions>
             </Form>
@@ -106,7 +108,7 @@ function PackSearch({ servers = false, players }: { servers?: boolean; players?:
               {found.map((p) => (
                 <Tile key={p.url} title={p.name} to={p.url} picture={p.picture_url} subtitle={sourceNames[p.source]} text={p.summary} mark={playersMark(kind, p.players)}
                   facts={[`${compact(p.downloads)} downloads`, <>Updated <Time value={p.updated_at} /></>]}
-                  action={<LinkButton small label={`Choose ${p.name}`} to={`/browse/modpacks/${p.source}/${p.project_id}${servers ? "?from=servers" : ""}`}>Choose</LinkButton>} />
+                  action={<LinkButton small label={`Choose ${p.name}`} to={`/browse/modpacks/${p.source}/${p.project_id}${servers ? "?from=servers" : ""}`} state={{ pack: { name: p.name, picture: p.picture_url, url: p.url } }}>Choose</LinkButton>} />
               ))}
             </TileGrid>
           )}

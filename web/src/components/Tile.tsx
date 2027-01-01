@@ -28,6 +28,16 @@ export function Tile({ title, to, picture, subtitle, text, facts, mark, action }
   );
 }
 
+/** What was picked, at the top of the page that goes on with it. */
+export function Picked({ title, to, picture, text }: { title: string; to: string; picture: string | null; text?: ReactNode }) {
+  return (
+    <div className={css.picked}>
+      <Picture key={picture} url={picture} letter={title.slice(0, 1)} />
+      <div><strong className={css.title}><TextLink to={to}>{title}</TextLink></strong>{text && <div className={css.muted}>{text}</div>}</div>
+    </div>
+  );
+}
+
 /** Only decorates, because the title is next to it. */
 function Picture({ url, letter }: { url: string | null; letter: string }) {
   const [broken, setBroken] = useState(false);
