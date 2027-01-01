@@ -3677,6 +3677,10 @@ export interface components {
             memory_peak_mb: number;
             /** Format: int64 */
             disk_used_mb: number | null;
+            /** @description Ticks per second of the game, where 20 is full speed. Only Java servers have it. Null while it is not known, such as while the game pauses because nobody is online */
+            tps_avg: number | null;
+            /** @description The lowest measurement in the step */
+            tps_low: number | null;
         };
         MetricSeries: {
             step_seconds: number;

@@ -54,6 +54,8 @@ SELECT pg_temp.must_fail('stored name of a CurseForge modpack', $$UPDATE volume_
 SELECT create_metric_partition('2026-01-01');
 INSERT INTO metric_samples VALUES ('2026-01-01 00:00Z', '00000000-0000-4000-8000-00000000000a', NULL, 1, 2, 10, 20, 5);
 SELECT pg_temp.must_fail('the same host minute twice', $$INSERT INTO metric_samples VALUES ('2026-01-01 00:00Z', '00000000-0000-4000-8000-00000000000a', NULL, 1, 2, 10, 20, 5)$$);
+SELECT pg_temp.must_fail('average TPS under the lowest', $$UPDATE metric_samples SET tps_avg = 10, tps_low = 12$$);
+SELECT pg_temp.must_fail('average TPS without the lowest', $$UPDATE metric_samples SET tps_avg = 10$$);
 SELECT pg_temp.must_fail('public WireGuard range', $$UPDATE wireguard_settings SET subnet = '8.8.8.0/24'$$);
 SELECT pg_temp.must_fail('logs kept under 30 days', $$UPDATE retention_settings SET log_days = 29$$);
 INSERT INTO log_sets (id, source, host_id, instance_id) VALUES ('00000000-0000-4000-8000-000000000041', 'instance', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041');

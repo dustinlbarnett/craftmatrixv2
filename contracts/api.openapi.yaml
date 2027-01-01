@@ -3341,7 +3341,7 @@ components:
     LogSetList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/LogSet'}}}}
     MetricPoint:
       type: object
-      required: [time, cpu_avg, cpu_peak, memory_avg_mb, memory_peak_mb, disk_used_mb]
+      required: [time, cpu_avg, cpu_peak, memory_avg_mb, memory_peak_mb, disk_used_mb, tps_avg, tps_low]
       properties:
         time: {type: string, format: date-time, description: Start of the step}
         cpu_avg: {type: number, description: CPU cores in use}
@@ -3349,6 +3349,8 @@ components:
         memory_avg_mb: {type: integer}
         memory_peak_mb: {type: integer}
         disk_used_mb: {type: integer, format: int64, nullable: true}
+        tps_avg: {type: number, nullable: true, minimum: 0, maximum: 20, description: 'Ticks per second of the game, where 20 is full speed. Only Java servers have it. Null while it is not known, such as while the game pauses because nobody is online'}
+        tps_low: {type: number, nullable: true, minimum: 0, maximum: 20, description: The lowest measurement in the step}
     MetricSeries:
       type: object
       required: [step_seconds, limits, points]

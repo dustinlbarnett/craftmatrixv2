@@ -810,10 +810,14 @@ func (m *mock) metrics(w http.ResponseWriter, r *http.Request) {
 		}
 		at := t.UTC().Format(time.RFC3339)
 		cpu, memory := mocklog.Usage(t)
-		items = append(items, obj{"time": at, "instance_id": nil, "cpu_cores": cpu * 2, "memory_mb": memory * 3, "disk_used_mb": 112000})
+		items = append(items, obj{"time": at, "instance_id": nil, "cpu_cores": cpu * 2, "memory_mb": memory * 3, "disk_used_mb": 112000, "tps": nil})
 		for id, i := range m.instances {
 			if i.State == "running" {
-				items = append(items, obj{"time": at, "instance_id": id, "cpu_cores": cpu, "memory_mb": memory, "disk_used_mb": 850})
+				var tps any
+				if i.Spec["kind"] == "server" && i.Spec["software"] != "bedrock" {
+					tps = mocklog.TPS(t)
+				}
+				items = append(items, obj{"time": at, "instance_id": id, "cpu_cores": cpu, "memory_mb": memory, "disk_used_mb": 850, "tps": tps})
 			}
 		}
 	}

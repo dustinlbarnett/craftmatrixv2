@@ -290,6 +290,7 @@ The agent keeps the logs of every server and proxy on the host for at least 30 d
 - Every 30 seconds the agent measures CPU and RAM for the host and each running instance. Host disk use is measured each time, and volume sizes every 15 minutes, because scanning a large world is slow.
 - The agent buffers samples for 24 hours. The control plane calls `readMetrics` every minute with the time of the last sample it stored, so an outage of up to a day leaves no gap.
 - The control plane stores one row per minute with the average and peak, for 30 days by default. Reading the same samples twice is safe, because a minute is written again as a whole.
+- Every 30 seconds the agent asks each running Java server for its game time, which grows by one with each tick. Two answers give the ticks per second (TPS) in between, where 20 is full speed. This works the same with Paper, Fabric and Forge. There is no value for a proxy or a Bedrock server, and none while the game pauses because nobody is online.
 - CPU is counted in cores in use, so 1.5 means one and a half cores.
 
 ## Uploads

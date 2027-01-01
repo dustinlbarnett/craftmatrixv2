@@ -30,7 +30,7 @@
 - Portals in a lobby come from a small plugin of our own, not from one of the three sites. An operator marks the spots in the game, and each server behind the proxy takes the next free one. The proxy needs no plugin. It works on Paper 1.20 or newer.
 - Servers behind an imported proxy are brought in one at a time, with a short stop for each.
 - Logs of all servers and proxies are kept for at least 30 days, also after a server is removed.
-- CPU, RAM and disk use are monitored, with history.
+- CPU, RAM and disk use are monitored, with history. For Java servers, so is the speed of the game in ticks per second (TPS), which shows lag. Bedrock servers have no way to ask for it that stays out of their log.
 - Nobody needs a CurseForge API key, and CraftMatrix needs no service of ours. The main way to add-ons, worlds and CurseForge modpacks is to download them on the site and choose the file in the console. For a modpack this is its server pack, because the normal download only lists the mods. An Admin can add a key to search CurseForge from the console.
 - The console shows which server software, plugins, agents and control plane are out of date. It checks every 6 hours and never updates anything by itself.
 - A restart installs the newest build of the same Minecraft version, so Operators can do that. Only Admins can change the version, because that makes a backup, can upgrade the world and can change plugins.

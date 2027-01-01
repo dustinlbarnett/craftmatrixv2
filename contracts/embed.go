@@ -62,5 +62,8 @@ var SchemaServerPacks string
 //go:embed db/0017_firewalled_hosts.sql
 var SchemaFirewalledHosts string
 
-//go:embed db/0018_more_schedules.sql
+//go:embed db/0018_server_speed.sql
+var SchemaServerSpeed string
+
+//go:embed db/0019_more_schedules.sql
 var SchemaMoreSchedules string

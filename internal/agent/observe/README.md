@@ -1,12 +1,12 @@
 # Logs and monitoring, agent side (M10)
 
-Keeps the output and crash reports of every server and proxy for at least 30 days, and measures CPU, RAM and disk use. Serves `/log-sets`, `/metrics` and `/settings`. The files are in `logs` and `metrics` in the agent's state folder.
+Keeps the output and crash reports of every server and proxy for at least 30 days, and measures CPU, RAM and disk use and the speed of Java servers. Serves `/log-sets`, `/metrics` and `/settings`. The files are in `logs` and `metrics` in the agent's state folder.
 
 ## Interface
 
 ```go
 own := logstore.NewTee(handler)               // the agent's slog handler, so that its own log is kept too
-o, err := observe.New(observe.Options{Socket: socket, StateDir: dir, VolumeSizeMB: ..., EngineDir: ...})
+o, err := observe.New(observe.Options{Socket: socket, StateDir: dir, VolumeSizeMB: ..., TPS: ..., EngineDir: ...})
 core.Options{Routes: {o.Routes}}              // M4 checks each request before
 ops.Options{BeforeRemove: o.BeforeRemove}     // M5 calls it before it removes a container
 o.Run(ctx, hostID, own)                       // returns once everything is saved
@@ -27,6 +27,8 @@ It finds containers by the label `craftmatrix.instance`, and talks to the engine
 ## Measurements
 
 One sample every 30 seconds for the host and each running container, kept for 24 hours, also across a restart of the agent. Files that the kernel can drop at any time do not count as used RAM, as in `docker stats`.
+
+Samples of Java servers also have the speed of the game, in ticks per second. M5 measures it and hands it over through `TPS`.
 
 Rootless Podman reports no use without cgroups v2. Such servers get no samples, and the agent logs a warning.
 
