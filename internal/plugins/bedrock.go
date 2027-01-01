@@ -43,10 +43,7 @@ func (s *Service) PrepareBedrock(ctx context.Context, instanceID string, on, con
 	}
 	wanted := []string{}
 	if on {
-		wanted = append(wanted, bedrockPlugins...)
-	}
-	if on && consoles {
-		wanted = append(wanted, broadcast)
+		wanted = forBedrock(consoles)
 	}
 	next := slices.DeleteFunc(slices.Clone(r.Active), func(i item) bool {
 		if i.Source == geyserMC && geyserNames[i.ProjectID] != "" {
@@ -65,27 +62,7 @@ func (s *Service) PrepareBedrock(ctx context.Context, instanceID string, on, con
 				return nil, httpapi.Conflict("conflict", "There is already a copy of this plugin that CraftMatrix did not install: plugins/"+f+". Delete it on the Files tab first. Its settings can stay")
 			}
 		}
-		var fetches []fetch
-		for _, id := range wanted {
-			at := find(next, geyserMC, id)
-			if at < 0 {
-				list, err := s.geysermc.releases(ctx, x.target(), "", id)
-				if err != nil {
-					return nil, err
-				}
-				n := slices.IndexFunc(list, func(r release) bool { return r.Channel == "release" })
-				if n < 0 {
-					return nil, s.geysermc.unavailable("has no " + geyserNames[id] + " for Velocity now")
-				}
-				p, _ := s.geysermc.project(id)
-				i := s.item(x.target(), geyserMC, p, list[n], "")
-				i.InstalledBy, i.InstalledAt = &userID, time.Now().UTC().Truncate(time.Microsecond)
-				at, next = len(next), append(next, i)
-				fetches = append(fetches, fetch{at: at, source: s.geysermc, release: list[n]})
-			}
-			next[at].Enabled, next[at].Locked = true, true
-		}
-		if err := s.deliver(ctx, x, next, fetches); err != nil {
+		if next, err = s.sendBedrock(ctx, x, next, wanted, userID); err != nil {
 			return nil, err
 		}
 	}
@@ -102,6 +79,51 @@ func (s *Service) PrepareBedrock(ctx context.Context, instanceID string, on, con
 		}
 		j := now.job(x, next)
 		return &j, nil
+	}, nil
+}
+
+func forBedrock(consoles bool) []string {
+	if consoles {
+		return append(slices.Clone(bedrockPlugins), broadcast)
+	}
+	return bedrockPlugins
+}
+
+// sendBedrock adds the newest of the wanted plugins to a list, unless it has
+// them, and sends their files to the host.
+func (s *Service) sendBedrock(ctx context.Context, x server, next []item, wanted []string, userID string) ([]item, error) {
+	var fetches []fetch
+	for _, id := range wanted {
+		at := find(next, geyserMC, id)
+		if at < 0 {
+			list, err := s.geysermc.releases(ctx, x.target(), "", id)
+			if err != nil {
+				return nil, err
+			}
+			n := slices.IndexFunc(list, func(r release) bool { return r.Channel == "release" })
+			if n < 0 {
+				return nil, s.geysermc.unavailable("has no " + geyserNames[id] + " for Velocity now")
+			}
+			p, _ := s.geysermc.project(id)
+			i := s.item(x.target(), geyserMC, p, list[n], "")
+			i.InstalledBy, i.InstalledAt = &userID, time.Now().UTC().Truncate(time.Microsecond)
+			at, next = len(next), append(next, i)
+			fetches = append(fetches, fetch{at: at, source: s.geysermc, release: list[n]})
+		}
+		next[at].Enabled, next[at].Locked = true, true
+	}
+	return next, s.deliver(ctx, x, next, fetches)
+}
+
+// PrepareNewProxy is PrepareBedrock for a proxy that is about to be made. The
+// record takes effect when its deployment succeeds.
+func (s *Service) PrepareNewProxy(ctx context.Context, hostID string, consoles bool, userID string) (lifecycle.AddPlugins, error) {
+	list, err := s.sendBedrock(ctx, server{Software: "velocity", HostID: hostID}, []item{}, forBedrock(consoles), userID)
+	if err != nil {
+		return nil, hostError(err)
+	}
+	return func(ctx context.Context, tx pgx.Tx, volumeID string) error {
+		return record{State: "staged", Staged: list}.store(ctx, tx, volumeID)
 	}, nil
 }
 

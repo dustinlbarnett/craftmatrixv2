@@ -231,7 +231,16 @@ func TestLANVisible(t *testing.T) {
 	f.Versions = &fakeVersions{}
 	host, _ := f.host(t, "one", "10.0.0.1")
 	f.Fails(t, "invalid_request", "POST", "/instances", f.body("java", f.paper, host, obj{"settings": obj{"lan_visible": true}}))
-	id := f.deploy(t, "pocket", f.bedrock, host, direct(19132))
+	// The proxy is for games of the Java edition.
+	for name, template := range map[string]string{"pocket": f.bedrock, "main": f.velocity} {
+		t.Run(name, func(t *testing.T) { f.lanVisible(t, host, name, template) })
+	}
+}
+
+func (f *fixture) lanVisible(t *testing.T, host, name, template string) {
+	port := map[string]int{"pocket": 19132, "main": 25565}[name]
+	f.AgentOutdated = nil
+	id := f.deploy(t, name, template, host, direct(port))
 	path := "/instances/" + id + "/settings"
 	save := func(on bool) obj {
 		view := f.Must(t, "GET", path, nil)

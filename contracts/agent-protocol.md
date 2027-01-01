@@ -202,6 +202,12 @@ Bedrock servers run Mojang's own program. The host downloads it from Mojang when
 
 **Add-ons** are plain requests, like files. `uploadAddon` takes a `.mcaddon`, `.mcpack` or `.zip` file and puts its packs into the world. A pack with an id that the world has already replaces the old one. The running server keeps its files: a change writes new folders and the lists of the world, and the next start deletes what is no longer used. `turnOnBetaApis` changes `level.dat` at the next start, and nothing can turn it off again. A new server can start with add-ons: `storeAddonFile` brings each file first, and `deploy` unpacks them into the new volume. The game makes `level.dat` only at its first start, so with `beta_apis` the deploy ends with one more restart.
 
+### A proxy in the local network
+
+With `lan_visible`, a running proxy that is open to players shows up in the server list of Java games in the network of the host. Such a game listens on UDP port 4445 of the group `224.0.2.60`, and takes the address of the sender. So the agent itself sends the message, every 1.5 seconds and into each private network that the host is in. It holds the port and the `motd` without its colors, or else the name. This needs no open port on the host.
+
+Bedrock games do not find a proxy this way. They would ask on UDP port 7551, but Geyser only accepts players with a proof of their Microsoft account, and a console sends none to a server in the local network.
+
 ### Forwarding support by server type
 
 When `forwarding_secret` is set, `write_config` turns account checks off on the server and sets up Velocity modern forwarding. Paper supports it directly. Fabric needs the FabricProxy-Lite mod and Forge needs ProxyCompatibleForge.

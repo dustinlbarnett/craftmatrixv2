@@ -109,7 +109,7 @@ function Behind({ proxy }: { proxy: Instance }) {
   const instances = useQuery(queries.instances());
   const backends = [...(config.data?.backends ?? [])].sort((a, b) => (a.default_order ?? 1e9) - (b.default_order ?? 1e9));
   return (
-    <Section title="Servers behind this proxy">
+    <Section title="Servers behind this proxy" description={proxy.settings.lan_visible ? "Minecraft: Java Edition in the same network as the host lists this proxy by itself, among the LAN games. Bedrock players add it by its address." : undefined}>
       {config.data && backends.length === 0 && <EmptyState title="No servers yet" />}
       <EntryList label="Servers behind this proxy" entries={backends.map((b) => {
         const server = instances.data?.find((i) => i.id === b.server_id);

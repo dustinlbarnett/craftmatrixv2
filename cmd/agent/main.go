@@ -214,6 +214,7 @@ func run(config string) error {
 			time.Sleep(3 * time.Second)
 		}
 		go backend.ShowOnLAN(ctx)
+		go backend.AnnounceOnLAN(ctx)
 		backend.Recover(ctx)
 		backend.Watch(ctx)
 	}()

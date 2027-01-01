@@ -44,8 +44,15 @@ export function GameFields({ value, onChange, kind, bedrock = false, deployed }:
           <Properties value={value.properties ?? {}} onChange={(properties) => set({ properties })} deployed={deployed ?? false} bedrock={bedrock} />
         </>
       )}
+      {kind === "proxy" && <LanField checked={value.lan_visible ?? false} onChange={(on) => set({ lan_visible: on || undefined })} />}
     </Stack>
   );
+}
+
+/** Lets a proxy show itself, which only the Java edition listens for. */
+export function LanField({ checked, onChange }: { checked: boolean; onChange: (on: boolean) => void }) {
+  return <CheckboxField label="Show on the local network" checked={checked} onChange={onChange}
+    hint="Minecraft: Java Edition on computers in the same network as the host then lists it by itself. Bedrock players have to add it by its address" />;
 }
 
 function Properties({ value, onChange, deployed, bedrock }: { value: Record<string, string>; onChange: (value: Record<string, string>) => void; deployed: boolean; bedrock: boolean }) {

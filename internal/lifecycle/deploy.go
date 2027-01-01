@@ -119,11 +119,14 @@ func (s *Service) deployInstance(q *httpapi.Request) (any, error) {
 
 		Addons   []AddonFile `json:"addons"`
 		BetaAPIs bool        `json:"beta_apis"`
+		NewProxy *newProxy   `json:"new_proxy"`
 	}
 	if err := q.Bind(&in); err != nil {
 		return nil, err
 	}
 	switch {
+	case in.NewProxy != nil && in.Proxy != nil:
+		return nil, httpapi.Invalid("Give either a proxy to join or a new one")
 	case in.BetaAPIs && len(in.Addons) == 0:
 		return nil, httpapi.Invalid("Beta APIs are only for a server with add-ons")
 	case len(in.Addons) > 0 && in.VolumeID != nil:
@@ -141,10 +144,21 @@ func (s *Service) deployInstance(q *httpapi.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	c := creation{newest: newest, CreateBody: in.CreateBody, hostID: in.HostID, source: "new", volumeID: in.VolumeID,
+		params: params{Whitelist: in.Whitelist, Operators: in.Operators, Addons: in.Addons, BetaAPIs: in.BetaAPIs}}
+	var plugins AddPlugins
+	if in.NewProxy != nil {
+		if plugins, err = s.prepareProxy(q, c, *in.NewProxy); err != nil {
+			return nil, err
+		}
+	}
 	var out Accepted
 	err = s.write(q.Context(), func(tx pgx.Tx) (err error) {
-		out, err = s.create(q, tx, creation{newest: newest, CreateBody: in.CreateBody, hostID: in.HostID, source: "new", volumeID: in.VolumeID,
-			params: params{Whitelist: in.Whitelist, Operators: in.Operators, Addons: in.Addons, BetaAPIs: in.BetaAPIs}})
+		if in.NewProxy != nil {
+			out, err = s.createWithProxy(q, tx, c, *in.NewProxy, plugins)
+		} else {
+			out, err = s.create(q, tx, c)
+		}
 		return err
 	})
 	if err != nil {
@@ -189,9 +203,60 @@ type creation struct {
 	params   params
 	file     *ProxyFile
 	secret   *string
+	proxy    *instance // to join, if this request makes it too
+}
+
+// created is an instance that no job has brought to its host yet.
+type created struct {
+	id    string
+	job   jobs.NewJob
+	proxy *instance // that it joins
+	event audit.Event
 }
 
 func (s *Service) create(q *httpapi.Request, tx pgx.Tx, in creation) (out Accepted, err error) {
+	ctx := q.Context()
+	c, err := s.insert(q, tx, in)
+	if err != nil {
+		return out, err
+	}
+	// An imported proxy gets its server list from a second job.
+	e, second, host := c.event, c.id, in.hostID
+	if c.proxy != nil {
+		second, host = c.proxy.ID, c.proxy.HostID
+	}
+	if c.proxy == nil && in.file == nil {
+		j, err := s.Runner.Start(ctx, tx, c.job, jobs.ByUser(q))
+		if err != nil {
+			return out, err
+		}
+		e.JobID = j.ID
+		if out.Job, err = s.Runner.JobView(ctx, tx, j.ID); err != nil {
+			return out, err
+		}
+	} else {
+		b, err := s.Runner.StartBatch(ctx, tx, jobs.NewBatch{Kind: jobs.DeployWithProxy, Label: in.Name, Jobs: []jobs.NewJob{
+			c.job, {Type: "configure_proxy", HostID: host, InstanceID: second, Params: params{}},
+		}}, jobs.ByUser(q))
+		if err != nil {
+			return out, err
+		}
+		e = e.With("batch_id", b.ID)
+		if err := s.fillBatch(ctx, tx, &out, b.ID, c.job.Type); err != nil {
+			return out, err
+		}
+	}
+	if in.source != "imported" && in.template == nil { // M6 and M9 write that event
+		if err := e.Write(ctx, tx); err != nil {
+			return out, err
+		}
+	}
+	out.Instance, err = s.instanceView(ctx, tx, c.id)
+	return out, err
+}
+
+// insert checks a new instance and stores it.
+func (s *Service) insert(q *httpapi.Request, tx pgx.Tx, in creation) (out created, err error) {
 	ctx := q.Context()
 	var t template
 	if in.template != nil {
@@ -248,7 +313,12 @@ func (s *Service) create(q *httpapi.Request, tx pgx.Tx, in creation) (out Accept
 	}
 
 	var proxy *instance
-	if p.Join != nil {
+	if in.proxy != nil {
+		if err := s.checkForwarding(ctx, tx, t); err != nil {
+			return out, err
+		}
+		proxy = in.proxy
+	} else if p.Join != nil {
 		x, err := s.checkJoin(ctx, tx, p.Join, t)
 		if err != nil {
 			return out, err
@@ -260,6 +330,10 @@ func (s *Service) create(q *httpapi.Request, tx pgx.Tx, in creation) (out Accept
 	}
 	if t.Software == "bedrock" {
 		if err := s.requireAgent(ctx, tx, in.hostID, "run Bedrock servers"); err != nil {
+			return out, err
+		}
+	} else if config.Settings.lanVisible() {
+		if err := s.requireAgent(ctx, tx, in.hostID, "show a proxy in the local network"); err != nil {
 			return out, err
 		}
 	}
@@ -328,45 +402,8 @@ func (s *Service) create(q *httpapi.Request, tx pgx.Tx, in creation) (out Accept
 	if in.source == "imported" {
 		kind = "import"
 	}
-	first := jobs.NewJob{Type: kind, HostID: in.hostID, InstanceID: id, VolumeID: volume, Params: p}
-	e := audit.By(q, audit.Accepted).On("instance", id, in.Name)
-	// An imported proxy gets its server list from a second job.
-	second := id
-	if proxy != nil {
-		second = proxy.ID
-	}
-	if proxy == nil && in.file == nil {
-		j, err := s.Runner.Start(ctx, tx, first, jobs.ByUser(q))
-		if err != nil {
-			return out, err
-		}
-		e.JobID = j.ID
-		if out.Job, err = s.Runner.JobView(ctx, tx, j.ID); err != nil {
-			return out, err
-		}
-	} else {
-		host := in.hostID
-		if proxy != nil {
-			host = proxy.HostID
-		}
-		b, err := s.Runner.StartBatch(ctx, tx, jobs.NewBatch{Kind: jobs.DeployWithProxy, Label: in.Name, Jobs: []jobs.NewJob{
-			first, {Type: "configure_proxy", HostID: host, InstanceID: second, Params: params{}},
-		}}, jobs.ByUser(q))
-		if err != nil {
-			return out, err
-		}
-		e = e.With("batch_id", b.ID)
-		if err := s.fillBatch(ctx, tx, &out, b.ID, kind); err != nil {
-			return out, err
-		}
-	}
-	if in.source != "imported" && in.template == nil { // M6 and M9 write that event
-		if err := e.Write(ctx, tx); err != nil {
-			return out, err
-		}
-	}
-	out.Instance, err = s.instanceView(ctx, tx, id)
-	return out, err
+	return created{id: id, proxy: proxy, event: audit.By(q, audit.Accepted).On("instance", id, in.Name),
+		job: jobs.NewJob{Type: kind, HostID: in.hostID, InstanceID: id, VolumeID: volume, Params: p}}, nil
 }
 
 // proxyPort is where Velocity listens inside its container.
@@ -384,17 +421,8 @@ func (s *Service) checkJoin(ctx context.Context, tx pgx.Tx, n *join, t template)
 	if err := proxy.available(); err != nil {
 		return proxy, err
 	}
-	if !supportsForwarding(t.Software, t.Version) {
-		return proxy, httpapi.Conflict("unsupported_software", "This server type and version cannot run behind a proxy")
-	}
-	if needsMod(t.Software) {
-		ok, err := s.modAvailable(ctx, tx, t.Software, t.Version)
-		if err == nil && !ok {
-			err = errNoMod(t.Software)
-		}
-		if err != nil {
-			return proxy, err
-		}
+	if err := s.checkForwarding(ctx, tx, t); err != nil {
+		return proxy, err
 	}
 	var found bool
 	if n.BackendID != "" {
@@ -409,6 +437,21 @@ func (s *Service) checkJoin(ctx context.Context, tx pgx.Tx, n *join, t template)
 		err = httpapi.Conflict("name_taken", "That name is already used on this proxy")
 	}
 	return proxy, err
+}
+
+// checkForwarding refuses a server that no proxy can hand its players to.
+func (s *Service) checkForwarding(ctx context.Context, tx pgx.Tx, t template) error {
+	if !supportsForwarding(t.Software, t.Version) {
+		return httpapi.Conflict("unsupported_software", "This server type and version cannot run behind a proxy")
+	}
+	if !needsMod(t.Software) {
+		return nil
+	}
+	ok, err := s.modAvailable(ctx, tx, t.Software, t.Version)
+	if err == nil && !ok {
+		err = errNoMod(t.Software)
+	}
+	return err
 }
 
 func (s *Service) modAvailable(ctx context.Context, q db.Querier, software string, version *string) (bool, error) {

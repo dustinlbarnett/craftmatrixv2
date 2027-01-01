@@ -204,7 +204,7 @@ func (s *Service) requestCreate(ctx context.Context, q db.Querier, j jobs.Job, p
 	if p.Join != nil && needsMod(spec.Software) && s.Mods == nil {
 		return nil, errNoMod(spec.Software)
 	}
-	if needsMod(spec.Software) && s.Mods != nil {
+	if (needsMod(spec.Software) || spec.Kind == "proxy") && s.Mods != nil {
 		files, err := s.Mods.NewFiles(ctx, q, j.HostID, *j.VolumeID)
 		if err != nil {
 			return nil, err

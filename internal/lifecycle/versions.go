@@ -53,6 +53,9 @@ type PluginUpdate struct {
 // nothing to change. It refuses if they were changed in the meantime.
 type PluginJob func(ctx context.Context, tx pgx.Tx) (*jobs.NewJob, error)
 
+// AddPlugins records plugins for the empty volume of a new instance.
+type AddPlugins func(ctx context.Context, tx pgx.Tx, volumeID string) error
+
 // versionBefore is what a failed change_version puts back.
 type versionBefore struct {
 	Running bool   `json:"running"`
