@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, call, messageOf, postFile, queries, useAction, type Schema } from "@/api";
+import { api, call, postFile, queries, useAction, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import { Button, ConfirmDialog, DataTable, EmptyState, EntryList, FileField, Form, FormActions, IconButton, LinkButton, Notice, Section, Stack, Status, SwitchField, Tag, Text, TextLink } from "@/components";
 import { count } from "@/lib/format";
 import { KindSwitch } from "../customizations/KindSwitch";
 import { QueryView } from "../QueryView";
+import { useSending } from "../sending";
 import { can, StopDialog } from "../servers/ServerActions";
 import { useServer } from "../servers/ServerPage";
 import { FindPlugins, VersionDialog, type Project } from "./FindPlugins";
@@ -136,18 +137,20 @@ function ManualUpload({ kind }: { kind: "plugin" | "mod" }) {
   const server = useServer();
   const [file, setFile] = useState<File | null>(null);
   const change = useChangePlugins(() => setFile(null));
+  const sending = useSending(`plugins ${server.id}`);
   const problem = !file ? null : file.size > largest ? "The file is over 100 MB." : /^[A-Za-z0-9][A-Za-z0-9._+-]{0,120}\.jar$/.test(file.name) ? null : "The name must end in .jar and use only letters, digits, dots, dashes, underscores and plus signs.";
-  const upload = useAction(async () => {
-    const stored = await postFile("/plugin-uploads", file!, { query: { file_name: file!.name } });
+  const upload = useAction((chosen: File) => sending.send(chosen, async (o) => {
+    const stored = await postFile("/plugin-uploads", chosen, { query: { file_name: chosen.name }, ...o });
     const installed = hasUpload(await call(api.GET("/instances/{id}/plugins", { params: { path: { id: server.id } } })), stored.project_id);
     await change.mutateAsync({ changes: [{ action: installed ? "update" : "install", source: "manual", project_id: stored.project_id, version_id: stored.version_id }] });
-  }, { quiet: true });
+  }), { quiet: true });
   return (
     <Section title={`Upload a ${kind}`} description="For files that no source lets the platform download. Only use files you trust, because they get full control of the server.">
-      <Form onSubmit={() => upload.mutate()}>
-        <FileField label="File" accept=".jar" file={file} onChange={setFile} hint="A .jar file up to 100 MB" />
-        {(problem || upload.error) && <Notice tone="bad">{problem ?? messageOf(upload.error)}</Notice>}
-        <FormActions><Button submit icon="import" disabled={!file || problem !== null || server.active_job_id !== null} busy={upload.isPending}>Upload and add</Button></FormActions>
+      <Form onSubmit={() => upload.mutate(file!)}>
+        <FileField label="File" accept=".jar" file={file} disabled={sending.busy} onChange={(f) => { sending.forget(); setFile(f); }} hint="A .jar file up to 100 MB" />
+        {problem && <Notice tone="bad">{problem}</Notice>}
+        {sending.notice}
+        <FormActions><Button submit icon="import" disabled={!file || problem !== null || server.active_job_id !== null} busy={sending.busy}>Upload and add</Button></FormActions>
       </Form>
     </Section>
   );

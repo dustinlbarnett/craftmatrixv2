@@ -8,7 +8,8 @@ import { SignIn } from "@/features/auth/SignIn";
 import { jobNames } from "@/features/words";
 import { useAlertCount } from "@/features/alerts/AlertNotices";
 import { useUpdateCount } from "@/features/updates/news";
-import { drafts } from "@/lib/drafts";
+import { drafts, draftsOf } from "@/lib/drafts";
+import { stopTransfers, whenTransferEnds } from "@/lib/transfers";
 import { InstallNotice } from "./InstallNotice";
 import { forgetDevice, renewDevice } from "./push";
 import { navigation, screens } from "./screens";
@@ -59,9 +60,10 @@ function SignedIn() {
     );
   }
   if (session.isError || session.data.next_step !== "none") {
-    return <Navigate to="/sign-in" state={{ from: location.pathname + location.search }} replace />;
+    return <Navigate to="/sign-in" state={{ from: location.pathname + location.search, state: location.state as unknown }} replace />;
   }
   setCsrf(session.data.csrf_token);
+  if (draftsOf(session.data.user.username)) stopTransfers();
   return <SessionContext value={session.data}><Frame /></SessionContext>;
 }
 
@@ -72,6 +74,8 @@ function Frame() {
   const version = useQuery(queries.updates()).data?.control_plane.version;
   useEffect(() => void renewDevice().catch(() => {}), []); // the next start tries again
   useOpenedAlerts();
+  const say = useToast();
+  useEffect(() => whenTransferEnds((n) => say(n.tone, n.text, n.page, n.link)), [say]);
   const groups = navigation
     .map((g) => ({ ...g, items: g.items.filter((i) => allows(user.role, i.role ?? "viewer")).map((i) => ({ ...i, ...badges[i.to] })) }))
     .filter((g) => g.items.length > 0);
@@ -139,6 +143,7 @@ function AccountMenu() {
     onSuccess: () => {
       queryClient.clear();
       drafts.clear();
+      stopTransfers();
       void navigate("/sign-in");
     },
   });

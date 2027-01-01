@@ -7,6 +7,7 @@ import { count } from "@/lib/format";
 import { KindSwitch } from "../customizations/KindSwitch";
 import { RestartButton } from "../packs/parts";
 import { QueryView } from "../QueryView";
+import { useSending } from "../sending";
 import { useServer } from "../servers/ServerPage";
 import { linkHint, Sites } from "./AddonFields";
 import { fileProblem, largest, linkProblem, namesOf, needBeta } from "./addons";
@@ -15,11 +16,13 @@ type Addon = Schema["Addon"];
 
 function useAddons() {
   const server = useServer();
+  const sending = useSending(`addons ${server.id}`);
   const at = { id: server.id };
   const later = server.state === "running" ? ". It counts from the next restart" : "";
   const changes = [["instance", server.id]];
   return {
-    upload: useAction((file: File) => postFile("/instances/{id}/addons", file, { path: at, query: { file_name: file.name } }), { quiet: true, changes, done: `Add-on added${later}` }),
+    sending,
+    upload: useAction((file: File) => sending.send(file, (o) => postFile("/instances/{id}/addons", file, { path: at, query: { file_name: file.name }, ...o })), { quiet: true, changes, done: `Add-on added${later}` }),
     fetch: useAction((url: string) => call(api.POST("/instances/{id}/addon-downloads", { params: { path: at }, body: { url } })), { quiet: true, changes, done: `Add-on added${later}` }),
     turn: useAction(({ id, enabled }: { id: string; enabled: boolean }) => call(api.PUT("/instances/{id}/addons/{addon_id}", { params: { path: { ...at, addon_id: id } }, body: { enabled } })), {
       changes, done: (_, { enabled }) => `Add-on turned ${enabled ? "on" : "off"}${later}`,
@@ -98,15 +101,16 @@ function Installed({ data }: { data: Schema["AddonList"] }) {
 
 function Upload() {
   const server = useServer();
-  const { upload } = useAddons();
+  const { upload, sending } = useAddons();
   const [file, setFile] = useState<File | null>(null);
   const problem = file && fileProblem(file);
   return (
     <Section title="Upload an add-on" description={<>For a file from another site, such as <Sites />, or one of your own. A newer version of an add-on replaces the old one. Only use files you trust.</>}>
       <Form onSubmit={() => upload.mutate(file!, { onSuccess: () => setFile(null) })}>
-        <FileField label="File" accept=".mcaddon,.mcpack,.zip" file={file} onChange={setFile} hint={`A .mcaddon, .mcpack or .zip file up to ${largest}. Players get what they need when they join`} />
-        {(problem || upload.error) && <Notice tone="bad">{problem ?? messageOf(upload.error)}</Notice>}
-        <FormActions><Button submit icon="import" disabled={!file || Boolean(problem) || server.active_job_id !== null} busy={upload.isPending}>Upload and add</Button></FormActions>
+        <FileField label="File" accept=".mcaddon,.mcpack,.zip" file={file} disabled={sending.busy} onChange={(f) => { sending.forget(); setFile(f); }} hint={`A .mcaddon, .mcpack or .zip file up to ${largest}. Players get what they need when they join`} />
+        {problem && <Notice tone="bad">{problem}</Notice>}
+        {sending.notice}
+        <FormActions><Button submit icon="import" disabled={!file || Boolean(problem) || server.active_job_id !== null} busy={sending.busy}>Upload and add</Button></FormActions>
       </Form>
     </Section>
   );

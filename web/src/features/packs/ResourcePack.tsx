@@ -10,7 +10,7 @@ import { QueryView } from "../QueryView";
 import { can, StopDialog } from "../servers/ServerActions";
 import { useServer } from "../servers/ServerPage";
 import { hostOf, isPrivateAddress, largestPack } from "./files";
-import { RestartButton, UploadPack } from "./parts";
+import { RestartButton, UploadPack, type UploadPackSend } from "./parts";
 
 type Pack = Schema["ResourcePack"];
 type View = Schema["ResourcePackView"];
@@ -37,8 +37,8 @@ function Content({ view }: { view: View }) {
   const admin = useMay("admin");
   const now = chosen(view);
   const save = useResourcePack(view, server.state === "running" ? "Players get the pack from the next restart on" : "Resource pack saved");
-  const upload = async (name: string, file: File) => {
-    const stored = await postFile("/resource-pack-uploads", file, { query: { file_name: name } });
+  const upload: UploadPackSend = async (name, file, options) => {
+    const stored = await postFile("/resource-pack-uploads", file, { query: { file_name: name }, ...options });
     await save.mutateAsync({ pack: { source: "manual", project_id: stored.project_id, version_id: stored.version_id } });
   };
   return (
@@ -48,7 +48,7 @@ function Content({ view }: { view: View }) {
       {admin && now && <Options key={`${now.address} ${now.required} ${now.prompt}`} pack={now} view={view} />}
       {admin && <FindPlugins kind="resource pack" content="resource_pack" installed={now ? [now] : []} add={(project, onClose) => <UsePack project={project} view={view} onClose={onClose} />} />}
       {admin && (
-        <UploadPack title="Upload a resource pack" action="Upload and use" limit={largestPack(server.minecraft_version)} send={upload} description="It takes the place of the pack that the server offers now.">
+        <UploadPack of="resource-pack" title="Upload a resource pack" action="Upload and use" limit={largestPack(server.minecraft_version)} send={upload} description="It takes the place of the pack that the server offers now.">
           <Reach address={view.upload_address} />
         </UploadPack>
       )}

@@ -4,9 +4,9 @@ import { LinkButton } from "./Button";
 import { Notice } from "./Status";
 import css from "./Toasts.module.css";
 
-type Toast = { id: number; tone: "good" | "bad" | "info"; text: string; to?: string };
-/** `to` is a page that says more. */
-type Say = (tone: Toast["tone"], text: string, to?: string) => void;
+type Toast = { id: number; tone: "good" | "bad" | "info"; text: string; to?: string; link: string };
+/** `to` is a page that says more, and `link` is the text of the button to it. */
+type Say = (tone: Toast["tone"], text: string, to?: string, link?: string) => void;
 const Context = createContext<Say>(() => {});
 let last = 0;
 
@@ -14,9 +14,9 @@ let last = 0;
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const drop = useCallback((id: number) => setToasts((all) => all.filter((t) => t.id !== id)), []);
-  const say = useCallback<Say>((tone, text, to) => {
+  const say = useCallback<Say>((tone, text, to, link = "See what happened") => {
     const id = ++last;
-    setToasts((all) => [...all.slice(-3), { id, tone, text, to }]);
+    setToasts((all) => [...all.slice(-3), { id, tone, text, to, link }]);
     setTimeout(() => drop(id), tone === "bad" ? 10_000 : 5_000);
   }, [drop]);
   return (
@@ -25,7 +25,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div className={css.toasts}>
         {toasts.map((t) => (
           <div key={t.id} className={css.toast}>
-            <Notice tone={t.tone} actions={<>{t.to && <LinkButton small to={t.to}>See what happened</LinkButton>}<button type="button" className={css.close} aria-label="Dismiss" onClick={() => drop(t.id)}><X size={16} /></button></>}>{t.text}</Notice>
+            <Notice tone={t.tone} actions={<>{t.to && <LinkButton small to={t.to}>{t.link}</LinkButton>}<button type="button" className={css.close} aria-label="Dismiss" onClick={() => drop(t.id)}><X size={16} /></button></>}>{t.text}</Notice>
           </div>
         ))}
       </div>

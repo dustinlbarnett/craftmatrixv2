@@ -2,6 +2,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { api, call, codeOf, messageOf, putFile } from "@/api";
 import type { LocalFile } from "@/components";
+import { count } from "@/lib/format";
+import { holdOpen, transferNews } from "@/lib/transfers";
 import { join, largestUpload } from "./paths";
 
 export type Item = { path: string; file: File; replace: boolean; state: "waiting" | "sending" | "done" | "failed"; error: string | null };
@@ -22,8 +24,6 @@ const setItem = (server: string, at: Item, change: Partial<Item>) => {
   set(server, { items: all.get(server)!.items.map((i) => (i === at ? next : i)) });
   return next;
 };
-
-const warn = (e: BeforeUnloadEvent) => e.preventDefault();
 
 export function useUploads(server: string): Uploads {
   return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => all.get(server) ?? none);
@@ -58,7 +58,7 @@ const aboutOneFile = new Set(["name_taken", "file_not_allowed", "not_found", "in
 
 async function run(client: QueryClient, server: string) {
   set(server, { active: true });
-  addEventListener("beforeunload", warn);
+  holdOpen(all, true);
   for (;;) {
     const next = all.get(server)?.items.find((i) => i.state === "waiting");
     if (!next) break;
@@ -80,8 +80,20 @@ async function run(client: QueryClient, server: string) {
     setItem(server, item, { state: "done" });
   }
   if (all.has(server)) set(server, { active: false });
-  if (![...all.values()].some((u) => u.active)) removeEventListener("beforeunload", warn);
+  holdOpen(all, [...all.values()].some((u) => u.active));
+  tellEnd(server);
   void client.invalidateQueries({ queryKey: ["instance", server, "files"] });
+}
+
+/** Says on other pages how it went. */
+function tellEnd(server: string) {
+  const end = all.get(server);
+  if (!end) return; // cancelled
+  const failed = end.items.filter((i) => i.state === "failed").length;
+  const page = `/servers/${server}/files`;
+  if (end.problem) transferNews({ tone: "bad", text: `The upload stopped. ${end.problem}`, page, link: "Open files" });
+  else if (failed > 0) transferNews({ tone: "bad", text: `${count(failed, "file")} could not be uploaded.`, page, link: "Open files" });
+  else transferNews({ tone: "good", text: `Uploaded ${count(end.items.length, "file")}.`, page, link: "Open files" });
 }
 
 async function put(server: string, item: Item): Promise<void> {
