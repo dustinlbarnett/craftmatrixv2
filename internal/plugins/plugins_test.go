@@ -156,9 +156,14 @@ func (f *fixture) deploy(t *testing.T, name, software string, more obj) string {
 	return id
 }
 
+// state waits until the host has reported a state after the last job. A report
+// from during the job can still be stored right after its end.
 func (f *fixture) state(t *testing.T, id, state string) {
 	t.Helper()
-	hoststest.Eventually(t, "instance to be "+state, func() bool { return f.Must(t, "GET", "/instances/"+id, nil)["state"] == state })
+	hoststest.Eventually(t, "instance to be "+state, func() bool {
+		return f.Must(t, "GET", "/instances/"+id, nil)["state"] == state && f.sql(t, `SELECT (observed_at > coalesce(
+			(SELECT max(finished_at) FROM jobs WHERE instance_id = $1), '-infinity'))::text FROM instances WHERE id = $1`, id) == "true"
+	})
 }
 
 func (f *fixture) job(t *testing.T, j any) (out string) {
