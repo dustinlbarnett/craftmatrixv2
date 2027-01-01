@@ -192,6 +192,14 @@ type alert struct {
 	cause string
 }
 
+// ForServers hides alerts about hosts and schedules, like listAlerts.
+func (a alert) ForServers(may func(string) bool) any {
+	if !may(a.Subject) {
+		return nil
+	}
+	return a
+}
+
 const selectAlerts = `SELECT id, kind, title, detail, link, opened_at, resolved_at, subject_id::text, cause FROM alerts`
 
 func scanAlert(row pgx.CollectableRow) (a alert, err error) {
@@ -201,8 +209,8 @@ func scanAlert(row pgx.CollectableRow) (a alert, err error) {
 }
 
 func (s *Service) listAlerts(q *httpapi.Request) (any, error) {
-	list, err := many(q.Context(), s.Pool, `SELECT * FROM ((`+selectAlerts+` WHERE resolved_at IS NULL) UNION ALL
-		(`+selectAlerts+` WHERE resolved_at IS NOT NULL ORDER BY opened_at DESC LIMIT 100)) a ORDER BY opened_at DESC, id`, scanAlert)
+	list, err := many(q.Context(), s.Pool, `SELECT * FROM ((`+selectAlerts+` WHERE resolved_at IS NULL AND ($1::uuid[] IS NULL OR subject_id = ANY($1))) UNION ALL
+		(`+selectAlerts+` WHERE resolved_at IS NOT NULL AND ($1::uuid[] IS NULL OR subject_id = ANY($1)) ORDER BY opened_at DESC LIMIT 100)) a ORDER BY opened_at DESC, id`, scanAlert, q.Servers())
 	return map[string]any{"items": append([]alert{}, list...)}, err
 }
 

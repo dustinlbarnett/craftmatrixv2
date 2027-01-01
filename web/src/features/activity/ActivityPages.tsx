@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { api, call, isDone, messageOf, queries, useAction, type Schema } from "@/api";
-import { useMay } from "@/app/session";
+import { useMay, useMayOn } from "@/app/session";
 import { Button, DataTable, EmptyState, EntryList, LinkButton, Notice, Page, Section, SelectField, Stack, Status, TextLink, Time, Toolbar, type Tone } from "@/components";
 import { JobStatus, JobSteps } from "../jobs/JobProgress";
 import { QueryView } from "../QueryView";
@@ -15,7 +15,7 @@ const parent = { to: "/activity", label: "Activity" };
 /** The name of what a job worked on. Removed servers have no name here any more. */
 function useSubject() {
   const instances = useQuery(queries.instances());
-  const volumes = useQuery(queries.volumes());
+  const volumes = useQuery({ ...queries.volumes(), enabled: useMay("viewer") });
   const hosts = useQuery(queries.hosts());
   return (job: Job) => !job.instance_id && !job.volume_id ? hosts.data?.find((h) => h.id === job.host_id)?.name ?? "Removed host" : instances.data?.find((i) => i.id === job.instance_id)?.name ?? volumes.data?.find((v) => v.id === job.volume_id)?.label ?? "Removed server";
 }
@@ -30,7 +30,7 @@ export function ActivityPage() {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
   return (
-    <Page title="Activity" description="Everything the platform did on your hosts, newest first.">
+    <Page title="Activity" description={useMay("viewer") ? "Everything the platform did on your hosts, newest first." : "Everything that was done with your servers, newest first."}>
       <Toolbar label="Filters"><SelectField label="State" value={state} onChange={setState} placeholder="All" options={(Object.keys(jobStates) as (keyof typeof jobStates)[]).map((s) => ({ value: s, label: jobStates[s][1] }))} /></Toolbar>
       <Section flush>
         <QueryView query={jobs}>
@@ -77,7 +77,8 @@ export function BatchPage() {
 }
 
 function BatchDetail({ batch }: { batch: Schema["Batch"] }) {
-  const operator = useMay("operator");
+  const mayOn = useMayOn();
+  const operator = batch.jobs.every((j) => mayOn("operator", j.instance_id));
   const subject = useSubject();
   const cancel = useAction(() => call(api.POST("/batches/{id}/cancel", { params: { path: { id: batch.id } } })), { changes: [["batch", batch.id]], done: "The rest was canceled" });
   const current = batch.jobs.find((j) => !isDone(j) && j.state !== "waiting") ?? batch.jobs.find((j) => j.state === "failed");

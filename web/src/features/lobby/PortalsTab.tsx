@@ -17,7 +17,7 @@ const states: Record<Target["state"], { tone: "good" | "warn" | "bad"; text: str
 /** Portals in a lobby to the other servers behind its proxy. */
 export function PortalsTab() {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   // Spots are marked in the game, which nobody tells the console.
   const query = useQuery({ ...queries.lobby(server.id), refetchInterval: (q) => (q.state.data?.state === "on" && server.state === "running" ? 15_000 : false) });
   return (
@@ -42,7 +42,7 @@ export function PortalsTab() {
 
 function Off({ lobby }: { lobby: Lobby }) {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   const [open, setOpen] = useState(false);
   return (
     <Section title="Portals to your other servers" description="Players walk through a portal in this server to get to another one. Each server behind the same proxy gets a portal by itself, and it goes when the server does.">
@@ -57,7 +57,7 @@ function Off({ lobby }: { lobby: Lobby }) {
 
 function Targets({ lobby }: { lobby: Lobby }) {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   const save = useAction((hidden: string[]) => call(api.PUT("/instances/{id}/lobby", { params: { path: { id: server.id } }, body: { hidden } })), { changes: [["instance", server.id, "lobby"]] });
   const hidden = lobby.servers.filter((s) => s.hidden).map((s) => s.backend_id);
   const spot = (s: Target) => s.hidden ? "None wanted" : s.spot !== null ? `Spot ${s.spot}` : lobby.spots === null ? "Not known now" : "No free spot";

@@ -28,8 +28,9 @@ export function UpdatesPage() {
 function Lists({ updates }: { updates: Schema["Updates"] }) {
   const instances = useQuery(queries.instances());
   const hosts = useQuery(queries.hosts());
-  const old = (hosts.data ?? []).filter((h) => h.agent_outdated);
-  const own = updates.control_plane;
+  const platform = useMay("viewer");
+  const old = platform ? (hosts.data ?? []).filter((h) => h.agent_outdated) : [];
+  const own = platform ? updates.control_plane : { ...updates.control_plane, latest: null };
   const rows = updates.instances.flatMap((news) => {
     const instance = instances.data?.find((i) => i.id === news.instance_id);
     return instance ? [{ news, instance }] : [];
@@ -71,8 +72,8 @@ function agentNote({ agent_version, agent_update: update }: Schema["Host"]) {
 const None = () => <Text tone="muted">Up to date</Text>;
 
 function Actions({ news, instance: i }: { news: Schema["InstanceUpdates"]; instance: Instance }) {
-  const operator = useMay("operator");
-  const admin = useMay("admin");
+  const operator = useMay("operator", i.id);
+  const admin = useMay("admin", i.id);
   const [ask, setAsk] = useState<"restart" | "version" | null>(null);
   return (
     <>

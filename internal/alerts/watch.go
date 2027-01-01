@@ -173,10 +173,11 @@ func join(all []news) []news {
 	return out
 }
 
+// queue keeps messages for everyone who sees all servers, because each goes to all of a category.
 func queue(ctx context.Context, tx pgx.Tx, all []news) error {
 	for _, n := range all {
 		if _, err := tx.Exec(ctx, `INSERT INTO alert_messages (channel_id, content) SELECT c.id, $1 FROM alert_channels c LEFT JOIN users u ON u.id = c.user_id
-			WHERE $2 = ANY (c.categories) AND u.disabled_at IS NULL`, n.message, n.category); err != nil {
+			WHERE $2 = ANY (c.categories) AND u.disabled_at IS NULL AND u.role IS DISTINCT FROM 'limited'`, n.message, n.category); err != nil {
 			return err
 		}
 	}

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, codeOf, messageOf, queries, useAction, type Schema } from "@/api";
+import { useMay } from "@/app/session";
 import {
   Button, ChoiceField, ConfirmDialog, DataTable, Dialog, EntryList, FieldRow, Form, FormActions, NumberField, Notice, Section, Stack, Status, Text, TextLink, Time,
 } from "@/components";
@@ -21,11 +22,12 @@ const at = (id: string) => ({ params: { path: { id } } });
 export function SettingsTab() {
   const server = useServer();
   const query = useQuery(queries.settings(server.id));
+  const admin = useMay("admin");
   return (
     <Stack gap="loose">
       <QueryView query={query}>{(view) => <Editor key={versionOf(view)} view={view} />}</QueryView>
       {server.kind === "server" && <Version />}
-      {server.kind === "server" && <Access />}
+      {server.kind === "server" && admin && <Access />}
     </Stack>
   );
 }
@@ -41,6 +43,9 @@ function Editor({ view }: { view: Schema["SettingsView"] }) {
   const start = (pending ?? view.active).config;
   const { value: draft, set: setDraft, forget, notice } = useDraft<Config>(`settings ${server.id}`, versionOf(view), start, (c) => changesBetween(start, tidied(c)).length === 0);
   const [ask, setAsk] = useState<"restart" | "save" | "history" | null>(null);
+  // What a server takes from its host is for an admin of all servers.
+  const limits = useMay("admin");
+  const use = (c: Config) => setDraft(limits ? c : { ...c, memory_mb: start.memory_mb, cpu_limit: start.cpu_limit });
   const config = tidied(draft);
   const edits = changesBetween(start, config);
   const changes = [["instance", server.id]];
@@ -61,13 +66,13 @@ function Editor({ view }: { view: Schema["SettingsView"] }) {
           </Notice>
         )}
         {failed && (
-          <Notice tone="bad" title="The last change did not work, so the settings before it are back" actions={<Button small onClick={() => setDraft(failed.config)}>Edit that change</Button>}>
+          <Notice tone="bad" title="The last change did not work, so the settings before it are back" actions={<Button small onClick={() => use(failed.config)}>Edit that change</Button>}>
             {failed.error}<ChangeList changes={changesBetween(view.active.config, failed.config)} />
           </Notice>
         )}
         <FieldRow>
-          <NumberField label="Memory" unit="MB" value={draft.memory_mb} onChange={(n) => setDraft({ ...draft, memory_mb: n ?? 0 })} min={256} step={256} required />
-          <NumberField label="CPU limit" unit="cores" value={draft.cpu_limit} onChange={(cpu_limit) => setDraft({ ...draft, cpu_limit })} min={0.1} step={0.1} hint="Empty means no limit" optional />
+          <NumberField label="Memory" unit="MB" value={draft.memory_mb} onChange={(n) => setDraft({ ...draft, memory_mb: n ?? 0 })} min={256} step={256} required disabled={!limits} hint={limits ? undefined : "Set by an admin of all servers"} />
+          <NumberField label="CPU limit" unit="cores" value={draft.cpu_limit} onChange={(cpu_limit) => setDraft({ ...draft, cpu_limit })} min={0.1} step={0.1} hint={limits ? "Empty means no limit" : "Set by an admin of all servers"} optional={limits} disabled={!limits} />
           <NumberField label="Time to stop" unit="seconds" value={draft.stop_timeout_seconds} onChange={(n) => setDraft({ ...draft, stop_timeout_seconds: n ?? 0 })} min={10} max={1800} hint="A stop that takes longer counts as failed" required />
         </FieldRow>
         <GameFields value={draft.settings} onChange={(settings) => setDraft({ ...draft, settings })} kind={server.kind} bedrock={server.software === "bedrock"} deployed />
@@ -91,7 +96,7 @@ function Editor({ view }: { view: Schema["SettingsView"] }) {
         <StopDialog instance={server} restart onClose={() => setAsk(null)}
           apply={{ changes: edits.map((c) => `${c.name}: ${c.from} to ${c.to}`), run: async (seconds) => { await put(true, seconds); forget(); } }} />
       )}
-      {ask === "history" && <History onUse={(c) => { setDraft(c); setAsk(null); }} onClose={() => setAsk(null)} />}
+      {ask === "history" && <History onUse={(c) => { use(c); setAsk(null); }} onClose={() => setAsk(null)} />}
     </Section>
   );
 }

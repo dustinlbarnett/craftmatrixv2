@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
-import { useMay } from "@/app/session";
+import { useMayOn } from "@/app/session";
 import { Button, CheckboxField, ConfirmDialog, DataTable, IconButton, LinkButton, Notice, SelectField, Stack, Status, Text, TextField, Time } from "@/components";
 import { bytes, when } from "@/lib/format";
 import { worldFit } from "@/lib/version";
@@ -21,7 +21,7 @@ const reasons: Record<Backup["origin"], string> = { manual: "By hand", scheduled
 export function BackupTable({ show, named, empty }: { show: (b: Backup) => boolean; named?: boolean; empty: ReactNode }) {
   const backups = useQuery(queries.backups());
   const hosts = useQuery(queries.hosts());
-  const admin = useMay("admin");
+  const mayOn = useMayOn();
   const [restoring, setRestoring] = useState<Backup | null>(null);
   const [deleting, setDeleting] = useState<Backup | null>(null);
   const [copying, setCopying] = useState<Backup | null>(null);
@@ -43,7 +43,7 @@ export function BackupTable({ show, named, empty }: { show: (b: Backup) => boole
               cell: (b) => {
                 if (b.state === "creating") return <Status tone="busy">Being made</Status>;
                 if (b.state === "deleting") return <Status tone="idle">Being deleted</Status>;
-                return admin && (
+                return mayOn("admin", b.instance_id) && (
                   <>
                     <Button small icon="undo" disabled={!reachable(b)} onClick={() => setRestoring(b)} label={`Restore ${about(b)}`}>Restore</Button>
                     {" "}
@@ -82,7 +82,8 @@ export function BackupDialog({ instance: i, onClose }: { instance: Instance; onC
 function RestoreDialog({ backup: b, onClose }: { backup: Backup; onClose: () => void }) {
   const instances = useQuery(queries.instances());
   const navigate = useNavigate();
-  const targets = restoreTargets(b, instances.data ?? []);
+  const mayOn = useMayOn();
+  const targets = restoreTargets(b, (instances.data ?? []).filter((i) => mayOn("admin", i.id)));
   const [picked, setPicked] = useState<string | null>(null);
   const [first, setFirst] = useState(true);
   const [upgrade, setUpgrade] = useState(false);

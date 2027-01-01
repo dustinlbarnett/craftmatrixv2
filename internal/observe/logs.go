@@ -82,6 +82,7 @@ type logSet struct {
 }
 
 func (s *Service) listLogSets(q *httpapi.Request) (any, error) {
+	servers := q.Servers()
 	own := logSet{ID: ControlPlane, Source: "control_plane", Name: "Control plane", Gaps: json.RawMessage("[]")}
 	for _, x := range s.Own.List() {
 		if x.ID == ControlPlane {
@@ -94,13 +95,16 @@ func (s *Service) listLogSets(q *httpapi.Request) (any, error) {
 		FROM (SELECT id, 'agent' AS source, name, id AS host_id, false AS removed FROM hosts WHERE removed_at IS NULL AND status <> 'pending'
 			UNION ALL SELECT i.id, 'instance', i.name, i.host_id, i.removed_at IS NOT NULL FROM instances i JOIN hosts h ON h.id = i.host_id WHERE h.removed_at IS NULL) x
 		LEFT JOIN log_sets l ON l.id = x.id
-		WHERE NOT x.removed OR l.id IS NOT NULL
-		ORDER BY x.source, x.removed, x.name, x.id`)
+		WHERE (NOT x.removed OR l.id IS NOT NULL) AND ($1::uuid[] IS NULL OR x.id = ANY($1))
+		ORDER BY x.source, x.removed, x.name, x.id`, servers)
 	if err != nil {
 		return nil, err
 	}
 	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[logSet])
-	return httpapi.List[logSet]{Items: append([]logSet{own}, items...)}, err
+	if servers == nil {
+		items = append([]logSet{own}, items...)
+	}
+	return httpapi.List[logSet]{Items: items}, err
 }
 
 // find returns the host and the name of a log set. online is what we last
@@ -228,7 +232,7 @@ const (
 // alive reports whether the session still exists and may read logs.
 func (s *Service) alive(q *httpapi.Request) bool {
 	u, err := s.Auth.Authenticate(q.Request)
-	return err == nil && u != nil && u.Ready && httpapi.Allows(u.Role, "operator")
+	return err == nil && u != nil && u.Ready && u.On(q.ID(), "operator")
 }
 
 // streamLogs passes live lines on. If the agent goes away, it waits for it,

@@ -26,7 +26,7 @@ export function useChangePlugins(onSuccess?: () => void) {
 
 export function PluginsTab() {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   const query = useQuery(queries.plugins(server.id));
   const content = (
     <QueryView query={query}>
@@ -58,7 +58,7 @@ function Pack({ pack }: { pack: NonNullable<Schema["InstancePlugins"]["modpack"]
 
 function Staged({ data }: { data: Schema["InstancePlugins"] }) {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   const [ask, setAsk] = useState(false);
   const changes = [["instance", server.id], ["instances"]];
   const drop = useAction(() => call(api.DELETE("/instances/{id}/plugin-changes", { params: { path: { id: server.id } } })), { changes });
@@ -79,7 +79,7 @@ function Staged({ data }: { data: Schema["InstancePlugins"] }) {
 
 function Installed({ data }: { data: Schema["InstancePlugins"] }) {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   const change = useChangePlugins();
   const [removing, setRemoving] = useState<Plugin | null>(null);
   const [updating, setUpdating] = useState<Project | null>(null);

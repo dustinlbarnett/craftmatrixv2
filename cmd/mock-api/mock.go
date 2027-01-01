@@ -41,9 +41,9 @@ type mock struct {
 	held     atomic.Bool      // jobs stop before their next step
 	t        map[string][]obj // table name to rows, oldest first
 	sessions map[string]*session
-	trusted  map[string]any    // value of a trusted device's cookie to the user id
-	failNext map[string]string // job type to error code
-	subs     map[chan string]bool
+	trusted  map[string]any      // value of a trusted device's cookie to the user id
+	failNext map[string]string   // job type to error code
+	subs     map[chan string]obj // to the user who listens
 	auditSeq int
 	keep     obj // retention settings
 	limits   obj // alert settings
@@ -141,7 +141,14 @@ func (m *mock) unique(table, field string, value any, exceptID any) {
 
 func (m *mock) publish(event string, o obj) {
 	b, _ := json.Marshal(o)
-	for ch := range m.subs {
+	need := rank["viewer"]
+	if event == "import" {
+		need = rank["admin"]
+	}
+	for ch, u := range m.subs {
+		if event != "updates" && !m.sees(u, need, event, o) {
+			continue
+		}
 		select {
 		case ch <- fmt.Sprintf("event: %s\ndata: %s\n\n", event, b):
 		default: // a slow reader misses events, as the contract allows
@@ -210,7 +217,7 @@ func (m *mock) authorize(r *http.Request, op *openapi3.Operation) (int, string) 
 	if m.next(s) != "none" {
 		return 403, "mfa_required"
 	}
-	if rank[s.user["role"].(string)] < rank[need] {
+	if !m.allowed(r, op, s.user) {
 		m.audit("user", s.user, op.OperationID, "", nil, "denied")
 		return 403, "forbidden"
 	}
@@ -263,7 +270,7 @@ func (m *mock) handler() (http.Handler, error) {
 					success = n
 				}
 			}
-			serve := inPieces(pieces, m.serve(op.OperationID, success, h))
+			serve := inPieces(pieces, m.serve(op.OperationID, success, m.limited(op, h)))
 			if s := streams[op.OperationID]; s != nil {
 				serve = s
 			}
@@ -364,7 +371,9 @@ func (m *mock) view(s *session) obj {
 func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 	ch := make(chan string, 256)
 	m.mu.Lock()
-	m.subs[ch] = true
+	if s := m.sessionOf(r); s != nil {
+		m.subs[ch] = s.user
+	}
 	m.mu.Unlock()
 	defer func() { m.mu.Lock(); delete(m.subs, ch); m.mu.Unlock() }()
 	w.Header().Set("Content-Type", "text/event-stream")

@@ -8,7 +8,7 @@ import { useWaiting } from "./waiting";
 /** Lists what the next restart changes, with links to where each was saved. */
 export function WaitingNotice({ instance: i }: { instance: Schema["Instance"] }) {
   const waiting = useWaiting(i);
-  const operator = useMay("operator");
+  const operator = useMay("operator", i.id);
   const [asking, setAsking] = useState(false);
   if (waiting.length === 0) return null;
   const stopped = i.state === "stopped" || i.state === "crashed";

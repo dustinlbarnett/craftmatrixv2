@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { queries, type Schema } from "@/api";
+import { useMay } from "@/app/session";
 import { EmptyState, EntryList, Facts, Page, Section, Stack, Text, TextLink, Time } from "@/components";
 import { QueryView } from "../QueryView";
 
@@ -9,12 +10,13 @@ const source = "https://github.com/dustinlbarnett/craftmatrixv2";
 export function AboutPage() {
   const updates = useQuery(queries.updates());
   const hosts = useQuery(queries.hosts());
+  const everything = useMay("viewer");
   return (
     <Page title="About CraftMatrix" description="Runs Minecraft servers and Velocity proxies on your own machines.">
       <Section title="Version">
         <QueryView query={updates}>{(u) => <Own updates={u} />}</QueryView>
       </Section>
-      <Section title="Host agents" description="Each host runs an agent, which has a version of its own.">
+      {everything && <Section title="Host agents" description="Each host runs an agent, which has a version of its own.">
         <QueryView query={hosts}>
           {(all) => all.length === 0 ? <EmptyState title="No hosts yet" /> : (
             <EntryList label="Host agents" entries={all.map((h) => ({
@@ -24,7 +26,7 @@ export function AboutPage() {
             }))} />
           )}
         </QueryView>
-      </Section>
+      </Section>}
       <Section title="License">
         <Stack>
           <Text block>CraftMatrix is free software under the GNU Affero General Public License, version 3, and comes without any warranty. You can get its <TextLink to={source}>source code</TextLink>, change it and share it under that license.</Text>

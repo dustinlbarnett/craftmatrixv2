@@ -12,6 +12,7 @@ Each feature from phases 1 and 2 of the design, with the API operation, agent ca
 | Status and live updates | `streamEvents`, `getInstance`, `getHost` | `getStatus` | `instances`, `hosts` |
 | First sign-in and local accounts | `getSetupStatus`, `createFirstAdmin`, `login`, `logout`, `getSession`, `changeOwnPassword`, `forgetTrustedDevices`, `listUsers`, `createUser`, `updateUser`, `deleteUser`, `resetUserCredentials` | None needed | `users`, `sessions`, `trusted_devices`, `login_throttles` |
 | Multi-factor authentication | `verifyMfa`, `startMfaEnrollment`, `confirmMfaEnrollment` | None needed | `users`, `user_recovery_codes`, `sessions` |
+| Roles for all servers or for single ones | `createUser`, `updateUser`, `listUsers`, `getSession` | None needed | `users`, `server_access` |
 | Approved images and templates | `listImages`, `approveImage`, `deleteImage`, `listTemplates`, `createTemplate`, `replaceTemplate`, `archiveTemplate` | None needed | `approved_images`, `templates` |
 | Template deployment | `checkPlacement`, `deployInstance` | `deploy` | `instances`, `settings_revisions`, `instance_ports`, `volumes`, `jobs`, `job_steps` |
 | A server for Java and Bedrock with its own proxy, which Java games in the local network list | `checkPlacement`, `deployInstance` | `storePluginFile`, `deploy`, `configure_proxy` | `instances`, `settings_revisions`, `instance_ports`, `volumes`, `proxy_configs`, `proxy_backends`, `plugin_syncs`, `volume_plugins`, `job_batches`, `jobs`, `job_steps` |

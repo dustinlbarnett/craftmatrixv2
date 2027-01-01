@@ -15,6 +15,8 @@ import { playersMark } from "./plugins/players";
 import { planInstall } from "./plugins/resolve";
 import { differs, freeAlias, leaving, toAssignment, toDraft } from "./proxies/draft";
 import { byProxy, matching } from "./servers/tree";
+import { above, needed, same, serversIn } from "./users/access";
+import { mayAnywhere, mayOn } from "@/app/session";
 import { changesFor, firstChoice, type Fit } from "./updates/plan";
 
 const template = { id: "t", name: "Paper", kind: "server", software: "paper", minecraft_version: "1.21.4", memory_mb: 4096, cpu_limit: null, settings: { max_players: 20 } } as Schema["Template"];
@@ -336,5 +338,22 @@ describe("what players must install", () => {
     expect(playersMark("mod", { needs: "optional", loaders: ["Fabric"] }).tone).toBe("info");
     expect(playersMark("plugin", { needs: "nothing", loaders: [] })).toEqual({ tone: "good", text: "Players install nothing" });
     expect(playersMark("shader", { needs: "nothing", loaders: [] }).text).toBe("Needs no shader loader");
+  });
+});
+
+describe("access per server", () => {
+  const friend = { role: "limited" as const, servers: [{ instance_id: "a", role: "operator" as const }] };
+  test("a role on one server adds to the one for all", () => {
+    expect([mayOn(friend, "operator", "a"), mayOn(friend, "admin", "a"), mayOn(friend, "viewer", "b"), mayOn(friend, "viewer"), mayOn(friend, "viewer", null)]).toEqual([true, false, false, false, false]);
+    expect([mayAnywhere(friend, "operator"), mayAnywhere(friend, "admin")]).toEqual([true, false]);
+    expect(mayOn({ ...friend, role: "viewer" }, "viewer", "b")).toBe(true);
+  });
+  test("leaves out what the role for all gives already", () => {
+    expect(above("limited")).toEqual(["viewer", "operator", "admin"]);
+    expect(needed({ ...friend, role: "viewer" }).servers).toHaveLength(1);
+    expect(needed({ ...friend, role: "operator" }).servers).toEqual([]);
+    expect(needed({ ...friend, role: "admin" }).servers).toEqual([]);
+    expect(same(friend, { ...friend, servers: [] })).toBe(false);
+    expect(serversIn([...friend.servers, { instance_id: "b", role: "admin" }], [{ id: "a", name: "survival" }, { id: "b", name: "lobby" }])).toBe("lobby (Admin), survival (Operator)");
   });
 });

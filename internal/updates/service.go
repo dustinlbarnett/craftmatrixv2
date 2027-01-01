@@ -93,7 +93,7 @@ func New(cfg Config) *Service {
 func (s *Service) Handlers() map[string]httpapi.Handler {
 	return map[string]httpapi.Handler{
 		"listInstanceVersions": s.listInstanceVersions,
-		"listUpdates":          func(q *httpapi.Request) (any, error) { return s.view(q.Context()) },
+		"listUpdates":          s.listUpdates,
 		"checkUpdates":         s.checkUpdates,
 	}
 }
@@ -137,6 +137,20 @@ type view struct {
 	Unavailable  []string       `json:"unavailable"`
 	ControlPlane ownView        `json:"control_plane"`
 	Instances    []instanceView `json:"instances"`
+}
+
+// ForServers leaves out the servers that somebody may not see.
+func (v view) ForServers(may func(string) bool) any {
+	v.Instances = slices.DeleteFunc(slices.Clone(v.Instances), func(i instanceView) bool { return !may(i.ID) })
+	return v
+}
+
+func (s *Service) listUpdates(q *httpapi.Request) (any, error) {
+	v, err := s.view(q.Context())
+	if servers := q.Servers(); err == nil && servers != nil {
+		return v.ForServers(func(id string) bool { return slices.Contains(servers, id) }), nil
+	}
+	return v, err
 }
 
 type ownView struct {

@@ -93,7 +93,7 @@ type KindProps<T> = {
 };
 
 function Kind<T>({ title, word, description, manage, add, query, rows, failed }: KindProps<T>) {
-  const admin = useMay("admin");
+  const admin = useMay("admin", useServer().id);
   return (
     <Section title={title} description={description} actions={admin && <LinkButton small icon={add.label.startsWith("Add") ? "add" : undefined} label={add.label} to={add.to}>{add.label.split(" ")[0]}</LinkButton>}>
       <QueryView query={query}>

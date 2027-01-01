@@ -159,6 +159,9 @@ func run(ctx context.Context) error {
 			api.HandleStream(op, h)
 		}
 	}
+	for _, scopes := range []map[string]httpapi.Scope{inventory.Scopes(), runner.Scopes(), servers.Scopes()} {
+		api.Scopes(scopes)
+	}
 	handler, err := api.Build()
 	if err != nil {
 		return err

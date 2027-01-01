@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { queries, type Schema } from "@/api";
+import { useMay } from "@/app/session";
 import { EmptyState, EntryList, LinkButton, Page, Section as Part, Segments, Text, TextLink } from "@/components";
 import { Addons } from "../addons/Addons";
 import { ListedServers, Modpacks, ServerModpacks } from "../modpacks/Modpacks";
@@ -83,14 +84,30 @@ export function BrowseStart() {
   );
 }
 
+/** For those who cannot have a new server, this is all there is to browse. */
+export function BedrockAddonsPage() {
+  const section = sections.find((s) => s.path === "addons")!;
+  const everything = useMay("admin");
+  const server = useFrom(section);
+  if (everything || server) return <BrowsePage path="addons" />;
+  return <Page title={section.title!} description="New blocks, creatures and more, for your Bedrock servers. Players get them when they join.">{section.content}</Page>;
+}
+
+/** The server whose page led here. */
+function useFrom(section: Section | undefined) {
+  const [address] = useSearchParams();
+  const id = section?.from ? address.get("server") : null;
+  return useQuery({ ...queries.instance(id ?? ""), enabled: id !== null }).data;
+}
+
 /** Everything that can be added to a server or become one, by the edition of the game that can use it. */
-export function BrowsePage() {
-  const { section: path } = useParams();
+export function BrowsePage({ path: fixed }: { path?: string }) {
+  const { section: asked } = useParams();
+  const path = fixed ?? asked;
   const [address] = useSearchParams();
   const navigate = useNavigate();
   const section = sections.find((s) => s.path === path);
-  const serverId = section?.from ? address.get("server") : null;
-  const server = useQuery({ ...queries.instance(serverId ?? ""), enabled: serverId !== null }).data;
+  const server = useFrom(section);
   // Comes back with its search from another section. One for a server starts afresh.
   const search = address.has("server") ? "" : address.toString();
   useEffect(() => { if (path) searches.set(path, search); }, [path, search]);

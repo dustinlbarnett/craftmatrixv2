@@ -2,13 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useUser } from "@/app/session";
-import { Button, CheckboxField, ChoiceField, ConfirmDialog, DataTable, Dialog, Form, FormActions, Menu, Notice, Page, Section, Stack, Status, Tag, Text, TextField, Time } from "@/components";
+import { Button, CheckboxField, ChoiceField, ConfirmDialog, DataTable, Dialog, Form, FormActions, Menu, Notice, Page, Section, SelectField, Stack, Status, Tag, Text, TextField, Time, useMissing } from "@/components";
 import { NewPassword } from "../auth/SignIn";
 import { QueryView } from "../QueryView";
+import { above, lacks, needed, roleNames, same, serversIn, type Access } from "./access";
 
 type User = Schema["User"];
-export const roleNames: Record<Schema["Role"], string> = { viewer: "Viewer", operator: "Operator", admin: "Admin" };
 const roles = [
+  { value: "limited", label: "Chosen servers only", description: "Sees nothing but the servers that you pick below, with a role for each." },
   { value: "viewer", label: "Viewer", description: "Sees servers, hosts, performance, plugins and activity. Cannot read logs." },
   { value: "operator", label: "Operator", description: "Also starts, stops and restarts servers, manages schedules and reads logs." },
   { value: "admin", label: "Admin", description: "Can do everything, including deploying, deleting and managing accounts." },
@@ -20,6 +21,7 @@ export function UsersPage() {
   const me = useUser();
   const users = useQuery(queries.users());
   const [open, setOpen] = useState<Open>(null);
+  const instances = useQuery(queries.instances());
   const close = () => setOpen(null);
   const enable = useAction((u: User) => call(api.PATCH("/users/{id}", { params: { path: { id: u.id } }, body: { disabled: false } })), { changes: [["users"]], done: (u) => `${u.username} can sign in again` });
   return (
@@ -29,7 +31,7 @@ export function UsersPage() {
           {(all) => (
             <DataTable label="Users" rows={all} rowKey={(u) => u.id} columns={[
               { header: "Name", cell: (u) => <><Text strong>{u.username}</Text> {u.id === me.id && <Tag>You</Tag>}</> },
-              { header: "Role", cell: (u) => roleNames[u.role] },
+              { header: "Role", cell: (u) => <Stack gap="none"><Text>{roleNames[u.role]}</Text>{u.servers.length > 0 && <Text tone="muted" size="small">{serversIn(u.servers, instances.data ?? [])}</Text>}</Stack> },
               { header: "State", cell: (u) => u.disabled ? <Status tone="idle">Turned off</Status> : u.mfa_enabled ? <Status tone="good">Active</Status> : <Status tone="warn">Has not set up codes</Status> },
               { header: "Created", cell: (u) => <Time value={u.created_at} /> },
               {
@@ -57,16 +59,18 @@ export function UsersPage() {
 function NewUser({ onClose }: { onClose: () => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<Schema["Role"]>("viewer");
-  const create = useAction(() => call(api.POST("/users", { body: { username, role, temporary_password: password } })), { quiet: true, changes: [["users"]], done: `${username} can sign in now`, onSuccess: onClose });
+  const [access, setAccess] = useState<Access>({ role: "viewer", servers: [] });
+  const create = useAction(() => call(api.POST("/users", { body: { username, ...needed(access), temporary_password: password } })), { quiet: true, changes: [["users"]], done: `${username} can sign in now`, onSuccess: onClose });
+  const { guard, notice } = useMissing(lacks(access) ? "Add a server." : null);
   return (
     <Dialog title="New user" onClose={onClose}>
-      <Form onSubmit={() => create.mutate()}>
+      <Form onSubmit={guard(() => create.mutate())}>
         <TextField label="User name" value={username} onChange={setUsername} pattern="[A-Za-z0-9._\-]{3,32}" maxLength={32} hint="3 to 32 letters, digits, dots, dashes or underscores" required />
-        <ChoiceField label="Role" value={role} onChange={setRole} options={[...roles]} />
+        <AccessFields value={access} onChange={setAccess} />
         <NewPassword label="Temporary password" value={password} onChange={setPassword} />
         <Text tone="muted" size="small">Pass it on safely. They choose their own at the first sign-in.</Text>
         {create.error && <Notice tone="bad">{messageOf(create.error)}</Notice>}
+        {notice}
         <FormActions><Button onClick={onClose}>Cancel</Button><Button submit kind="primary" busy={create.isPending}>Create user</Button></FormActions>
       </Form>
     </Dialog>
@@ -74,12 +78,44 @@ function NewUser({ onClose }: { onClose: () => void }) {
 }
 
 function ChangeRole({ user, onClose }: { user: User; onClose: () => void }) {
-  const [role, setRole] = useState(user.role);
-  const save = useAction(() => call(api.PATCH("/users/{id}", { params: { path: { id: user.id } }, body: { role } })), { quiet: true, changes: [["users"], ["session"]], done: `${user.username} is now ${roleNames[role].toLowerCase()}`, onSuccess: onClose });
+  const before = { role: user.role, servers: user.servers };
+  const [access, setAccess] = useState<Access>(before);
+  const { role } = access;
+  const save = useAction(() => call(api.PATCH("/users/{id}", { params: { path: { id: user.id } }, body: needed(access) })), { quiet: true, changes: [["users"], ["session"]], done: role === user.role || role === "limited" ? `The access of ${user.username} is changed` : `${user.username} is now ${roleNames[role].toLowerCase()}`, onSuccess: onClose });
   return (
-    <ConfirmDialog title={`Role of ${user.username}`} action="Save" busy={save.isPending} missing={role === user.role ? "Choose another role." : null} error={messageOf(save.error)} onConfirm={() => save.mutate()} onClose={onClose}>
-      <ChoiceField label="Role" value={role} onChange={setRole} options={[...roles]} />
+    <ConfirmDialog title={`Role of ${user.username}`} action="Save" busy={save.isPending} missing={lacks(access) ? "Add a server." : same(needed(access), before) ? "Choose another role." : null} error={messageOf(save.error)} onConfirm={() => save.mutate()} onClose={onClose}>
+      <AccessFields value={access} onChange={setAccess} />
     </ConfirmDialog>
+  );
+}
+
+/** The role for all servers, and those on single ones that add to it. */
+function AccessFields({ value: { role, servers }, onChange }: { value: Access; onChange: (value: Access) => void }) {
+  const all = useQuery(queries.instances()).data ?? [];
+  const offered = above(role);
+  const set = (list: Access["servers"]) => onChange({ role, servers: list });
+  const shown = needed({ role, servers }).servers;
+  const left = all.filter((i) => !shown.some((s) => s.instance_id === i.id));
+  return (
+    <>
+      <ChoiceField label="Role" value={role} onChange={(next) => onChange({ role: next, servers })} options={[...roles]} />
+      {role !== "admin" && (
+        <Stack gap="tight">
+          <Text strong>{role === "limited" ? "Their servers" : "More on single servers"}</Text>
+          {shown.map((s) => {
+            const name = all.find((i) => i.id === s.instance_id)?.name ?? "a server";
+            return (
+              <SelectField<Schema["ServerRole"] | "none"> key={s.instance_id} label={`Role on ${name}`} value={s.role}
+                onChange={(next) => set(servers.flatMap((x) => (x.instance_id !== s.instance_id ? [x] : next === "none" ? [] : [{ ...x, role: next }])))}
+                options={[...offered.map((r) => ({ value: r, label: roleNames[r] })), { value: "none", label: role === "limited" ? "No access" : `Only ${roleNames[role]}` }]} />
+            );
+          })}
+          {left.length > 0 && <SelectField label={role === "limited" ? "Add a server" : "Give them more on a server"} value="" placeholder="Choose a server or proxy" options={left.map((i) => ({ value: i.id, label: i.kind === "proxy" ? `${i.name} (proxy)` : i.name }))}
+            onChange={(id) => set([...servers.filter((x) => x.instance_id !== id), { instance_id: id, role: offered.includes("operator") ? "operator" : "admin" }])} />}
+          {shown.some((s) => s.role === "admin") && <Text tone="muted" size="small">An admin of one server changes its settings, files and plugins, and restores its backups. That lets them run programs in it and read its secrets, so choose people you trust. They cannot remove it, or change its memory and how players join.</Text>}
+        </Stack>
+      )}
+    </>
   );
 }
 

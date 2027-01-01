@@ -53,7 +53,7 @@ func querySchedules(ctx context.Context, q db.Querier, sql string, args ...any) 
 }
 
 func (s *Service) listSchedules(q *httpapi.Request) (any, error) {
-	return items(querySchedules(q.Context(), s.Pool, ` ORDER BY lower(s.name)`))
+	return items(querySchedules(q.Context(), s.Pool, ` WHERE $1::uuid[] IS NULL OR s.instance_id = ANY($1) ORDER BY lower(s.name)`, q.Servers()))
 }
 
 // next returns the first time after now, or nil if there is none, such as for
@@ -92,6 +92,10 @@ func (s *Service) saveSchedule(q *httpapi.Request, sql string, id *string) (any,
 	in := schedule{Action: "restart", WarningSeconds: 300, Enabled: true, KeepOnHost: true}
 	if err := q.Bind(&in); err != nil {
 		return nil, err
+	}
+	// A group can have servers that the user may not change.
+	if in.Target.Type == "instance" && !q.User.On(in.Target.ID, "operator") || in.Target.Type == "group" && !httpapi.Allows(q.User.Role, "operator") {
+		return nil, httpapi.Forbidden()
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {

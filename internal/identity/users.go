@@ -15,16 +15,27 @@ import (
 )
 
 type userView struct {
-	ID         string    `json:"id"`
-	Username   string    `json:"username"`
-	Role       string    `json:"role"`
-	MFAEnabled bool      `json:"mfa_enabled"`
-	Disabled   bool      `json:"disabled"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID         string       `json:"id"`
+	Username   string       `json:"username"`
+	Role       string       `json:"role"`
+	Servers    []accessView `json:"servers"`
+	MFAEnabled bool         `json:"mfa_enabled"`
+	Disabled   bool         `json:"disabled"`
+	CreatedAt  time.Time    `json:"created_at"`
+}
+
+// accessView is the ServerAccess schema.
+type accessView struct {
+	InstanceID string `json:"instance_id"`
+	Role       string `json:"role"`
 }
 
 func (a *account) view() userView {
-	return userView{a.id, a.name, a.role, a.mfaConfirmed != nil, a.disabled != nil, a.created.UTC()}
+	servers := []accessView{}
+	for _, x := range a.servers {
+		servers = append(servers, accessView{x.InstanceID, x.Role})
+	}
+	return userView{a.id, a.name, a.role, servers, a.mfaConfirmed != nil, a.disabled != nil, a.created.UTC()}
 }
 
 const accountsLock = 0x43726d79 // any number that nothing else uses
@@ -56,6 +67,26 @@ func getUser(ctx context.Context, tx pgx.Tx, id string) (account, error) {
 		return a, httpapi.NotFound("user")
 	}
 	return a, err
+}
+
+// setServers replaces the roles that a user has on single servers.
+func setServers(ctx context.Context, tx pgx.Tx, a *account, list []accessView) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM server_access WHERE user_id = $1`, a.id); err != nil {
+		return err
+	}
+	for _, x := range list {
+		tag, err := tx.Exec(ctx, `INSERT INTO server_access (user_id, instance_id, role) SELECT $1, id, $3 FROM instances WHERE id = $2 AND removed_at IS NULL`, a.id, x.InstanceID, x.Role)
+		if db.IsUnique(err, "server_access_pkey") {
+			return httpapi.Invalid("A server is in the list twice")
+		}
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return httpapi.NotFound("server or proxy")
+		}
+	}
+	return tx.QueryRow(ctx, `SELECT `+accountColumns+` FROM users u WHERE u.id = $1`, a.id).Scan(a.fields()...)
 }
 
 // endSessions signs a user out everywhere, except in the given session.
@@ -92,9 +123,10 @@ func (s *Service) listUsers(q *httpapi.Request) (any, error) {
 
 func (s *Service) createUser(q *httpapi.Request) (any, error) {
 	var in struct {
-		Username string `json:"username"`
-		Role     string `json:"role"`
-		Password string `json:"temporary_password"`
+		Username string       `json:"username"`
+		Role     string       `json:"role"`
+		Servers  []accessView `json:"servers"`
+		Password string       `json:"temporary_password"`
 	}
 	if err := q.Bind(&in); err != nil {
 		return nil, err
@@ -109,15 +141,23 @@ func (s *Service) createUser(q *httpapi.Request) (any, error) {
 		if err := insertUser(ctx, tx, &a, in.Username, hash, in.Role, true); err != nil {
 			return err
 		}
-		return audit.By(q, audit.Succeeded).On("user", a.id, a.name).With("role", a.role).Write(ctx, tx)
+		e := audit.By(q, audit.Succeeded).On("user", a.id, a.name).With("role", a.role)
+		if len(in.Servers) > 0 && a.role != "admin" {
+			if err := setServers(ctx, tx, &a, in.Servers); err != nil {
+				return err
+			}
+			e = e.With("servers", a.servers)
+		}
+		return e.Write(ctx, tx)
 	})
 	return a.view(), err
 }
 
 func (s *Service) updateUser(q *httpapi.Request) (any, error) {
 	var in struct {
-		Role     *string `json:"role"`
-		Disabled *bool   `json:"disabled"`
+		Role     *string       `json:"role"`
+		Servers  *[]accessView `json:"servers"`
+		Disabled *bool         `json:"disabled"`
 	}
 	if err := q.Bind(&in); err != nil {
 		return nil, err
@@ -151,6 +191,18 @@ func (s *Service) updateUser(q *httpapi.Request) (any, error) {
 		}
 		if _, err := tx.Exec(ctx, `UPDATE users SET role = $2, disabled_at = $3, updated_at = now() WHERE id = $1`, a.id, a.role, a.disabled); err != nil {
 			return err
+		}
+		if a.role == "admin" {
+			in.Servers = &[]accessView{} // that role has everything
+		}
+		if in.Servers != nil {
+			before := a.servers
+			if err := setServers(ctx, tx, &a, *in.Servers); err != nil {
+				return err
+			}
+			if len(before)+len(a.servers) > 0 {
+				e = e.With("servers", a.servers).With("previous_servers", before)
+			}
 		}
 		if disable {
 			if err := endSessions(ctx, tx, a.id, nil); err != nil {

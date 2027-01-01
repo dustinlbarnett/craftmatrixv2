@@ -115,6 +115,39 @@ func (r *Runner) Handlers() map[string]httpapi.Handler {
 	}
 }
 
+// Scopes returns how to find the servers of jobs and batches. A batch changes
+// several, and only belongs to somebody who has all of them.
+func (r *Runner) Scopes() map[string]httpapi.Scope {
+	ask := func(sql string) httpapi.Scope {
+		return func(ctx context.Context, id string, servers []string) (ok bool, err error) {
+			err = r.cfg.Pool.QueryRow(ctx, sql, id, servers).Scan(&ok)
+			return ok, err
+		}
+	}
+	return map[string]httpapi.Scope{
+		"job":   ask(`SELECT EXISTS (SELECT FROM jobs WHERE id = $1 AND instance_id = ANY($2::uuid[]))`),
+		"batch": ask(`SELECT coalesce(bool_and(coalesce(instance_id = ANY($2::uuid[]), false)), false) FROM jobs WHERE batch_id = $1`),
+	}
+}
+
+// ForServers is for the event stream.
+func (v View) ForServers(may func(string) bool) any {
+	if v.InstanceID == nil || !may(*v.InstanceID) {
+		return nil
+	}
+	return v
+}
+
+// ForServers follows the same rule as the scope of a batch.
+func (b BatchView) ForServers(may func(string) bool) any {
+	for _, j := range b.Jobs {
+		if j.ForServers(may) == nil {
+			return nil
+		}
+	}
+	return b
+}
+
 // Streams returns the operations that do not answer with JSON.
 func (r *Runner) Streams() map[string]httpapi.Stream {
 	return map[string]httpapi.Stream{"streamEvents": r.streamEvents}
@@ -139,9 +172,10 @@ func (r *Runner) listJobs(q *httpapi.Request) (any, error) {
 		return nil, httpapi.Invalid("The cursor is not valid")
 	}
 	items, err := queryViews(q.Context(), r.cfg.Pool, ` WHERE ($1::uuid IS NULL OR instance_id = $1) AND ($2::uuid IS NULL OR batch_id = $2) AND ($3::text IS NULL OR state = $3)
+		AND ($8::uuid[] IS NULL OR instance_id = ANY($8))
 		AND (created_at, coalesce(batch_position, 0), id) < ($4, $5, $6::uuid)
 		ORDER BY created_at DESC, coalesce(batch_position, 0) DESC, id DESC LIMIT $7`,
-		q.Query("instance_id"), q.Query("batch_id"), q.Query("state"), after.Time, after.Position, after.ID, q.Limit()+1)
+		q.Query("instance_id"), q.Query("batch_id"), q.Query("state"), after.Time, after.Position, after.ID, q.Limit()+1, q.Servers())
 	return httpapi.NewPage(items, q.Limit(), func(v View) key { return key{v.CreatedAt, v.position, v.ID} }), err
 }
 
@@ -206,7 +240,7 @@ func (r *Runner) streamEvents(q *httpapi.Request) error {
 	if err := send(": connected\n\n"); err != nil {
 		return nil
 	}
-	role := q.User.Role
+	user := q.User
 	t := time.NewTicker(heartbeat)
 	defer t.Stop()
 	for {
@@ -218,16 +252,16 @@ func (r *Runner) streamEvents(q *httpapi.Request) error {
 			if !open {
 				return nil // too slow. The browser connects again
 			}
-			if httpapi.Allows(role, e.MinRole) {
-				err = send("event: %s\ndata: %s\n\n", e.Name, e.Data)
+			if data := e.For(httpapi.Allows(user.Role, e.MinRole), user.On); data != nil {
+				err = send("event: %s\ndata: %s\n\n", e.Name, data)
 			}
 		case <-t.C:
 			// Signing out, or losing a role, also ends what is already open.
-			user, authErr := r.cfg.Auth.Authenticate(q.Request)
-			if authErr != nil || user == nil || !user.Ready {
+			now, authErr := r.cfg.Auth.Authenticate(q.Request)
+			if authErr != nil || now == nil || !now.Ready {
 				return nil
 			}
-			role = user.Role
+			user = now
 			err = send(": still here\n\n")
 		}
 		if err != nil {

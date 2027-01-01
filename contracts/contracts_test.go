@@ -45,7 +45,7 @@ func enum(d *openapi3.T, schema string, props ...string) (out []string) {
 }
 
 // schema is every migration in order.
-var schema = Schema + SchemaBackups + SchemaBackupStorage + SchemaAgentUpdates + SchemaVersionChanges + SchemaSharedPlayers + SchemaAlerts + SchemaTrustedDevices + SchemaModpacks + SchemaPacks + SchemaWorlds + SchemaBackupModpacks + SchemaBedrock + SchemaBedrockPlayers + SchemaLobbies + SchemaServerPacks + SchemaFirewalledHosts
+var schema = Schema + SchemaBackups + SchemaBackupStorage + SchemaAgentUpdates + SchemaVersionChanges + SchemaSharedPlayers + SchemaAlerts + SchemaTrustedDevices + SchemaModpacks + SchemaPacks + SchemaWorlds + SchemaBackupModpacks + SchemaBedrock + SchemaBedrockPlayers + SchemaLobbies + SchemaServerPacks + SchemaFirewalledHosts + SchemaServerAccess
 
 // sqlEnum reads the values of a column from the last statement that sets them.
 func sqlEnum(t *testing.T, table, column string) (out []string) {
@@ -98,8 +98,8 @@ func TestFeatureMapIsComplete(t *testing.T) {
 			}
 		}
 	}
-	if features != 45 {
-		t.Errorf("found %d features, want 45", features)
+	if features != 46 {
+		t.Errorf("found %d features, want 46", features)
 	}
 	for col, names := range known {
 		for _, n := range names {
@@ -127,6 +127,7 @@ func TestSharedValuesAgree(t *testing.T) {
 		{"volume states", enum(api, "VolumeState"), sqlEnum(t, "volumes", "state")},
 		{"import states", enum(api, "Import", "state"), sqlEnum(t, "imports", "state")},
 		{"roles", enum(api, "Role"), sqlEnum(t, "users", "role")},
+		{"roles on a server", enum(api, "ServerRole"), sqlEnum(t, "server_access", "role")},
 		{"host states", enum(api, "Host", "status"), sqlEnum(t, "hosts", "status")},
 		{"network modes", enum(api, "NetworkMode"), sqlEnum(t, "hosts", "network_mode")},
 		{"host checks", enum(api, "HostCheck", "name"), enum(agent, "HostCheck", "name")},
@@ -173,6 +174,22 @@ func TestEveryOperationHasOwnerAndRole(t *testing.T) {
 				if o.Extensions["x-module"] == nil || strings.HasPrefix(d.Info.Title, "CraftMatrix control") && o.Extensions["x-min-role"] == nil {
 					t.Errorf("%s %s has no module or role", method, path)
 				}
+			}
+		}
+	}
+}
+
+// Somebody has to decide for each operation on a server whether a role on only
+// that server is enough. Use `none` if it also touches other servers or the
+// host. See the top of the contract.
+func TestOperationsOnServersSayWhoMayUseThem(t *testing.T) {
+	for path, p := range load(t, API).Paths.Map() {
+		if !strings.HasPrefix(path, "/instances/{id}") {
+			continue
+		}
+		for method, o := range p.Operations() {
+			if a := o.Extensions["x-server-access"]; a != "instance" && a != "none" {
+				t.Errorf("%s %s needs x-server-access: instance or none", method, path)
 			}
 		}
 	}

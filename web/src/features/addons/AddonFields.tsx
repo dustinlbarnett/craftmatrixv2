@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, call, messageOf, postFile, useAction, type Schema } from "@/api";
+import { useMay, useMayOn } from "@/app/session";
 import { Button, CheckboxField, DataTable, FileField, FormActions, IconButton, Notice, SelectField, Stack, Text, TextField, TextLink } from "@/components";
 import { bytes } from "@/lib/format";
 import { useSending } from "../sending";
@@ -14,7 +15,9 @@ export const Sites = () => <><TextLink to={curseforge}>CurseForge</TextLink> or 
 
 /** Asks which Bedrock server gets an add-on. */
 export function ServerField({ servers, value, onChange }: { servers: Schema["Instance"][]; value: string; onChange: (id: string) => void }) {
-  const options = [...servers.map((s) => ({ value: s.id, label: s.name })), { value: fresh, label: "A new Bedrock server" }];
+  const deploys = useMay("admin");
+  const mayOn = useMayOn();
+  const options = [...servers.filter((s) => mayOn("admin", s.id)).map((s) => ({ value: s.id, label: s.name })), ...(deploys ? [{ value: fresh, label: "A new Bedrock server" }] : [])];
   return <SelectField label="Server" value={options.some((o) => o.value === value) ? value : ""} onChange={onChange} placeholder="Choose a Bedrock server" required options={options} />;
 }
 

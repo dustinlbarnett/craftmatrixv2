@@ -19,6 +19,36 @@ type Event struct {
 	Data []byte
 	// MinRole is the lowest role that may see the object.
 	MinRole string
+	// Object is what Load returned.
+	Object any
+}
+
+// PerServer is an object that somebody with MinRole on a single server may see
+// too. ForServers returns what they see of it, or nil for nothing.
+type PerServer interface {
+	ForServers(may func(instanceID string) bool) any
+}
+
+// For returns the data that a user may see, or nil. may says whether they have
+// a role on a server, and everywhere whether they have it on all of them.
+func (e Event) For(everywhere bool, may func(instanceID, role string) bool) []byte {
+	if everywhere {
+		return e.Data
+	}
+	o, ok := e.Object.(PerServer)
+	if !ok {
+		return nil
+	}
+	part := o.ForServers(func(id string) bool { return may(id, e.MinRole) })
+	if part == nil {
+		return nil
+	}
+	data, err := json.Marshal(part)
+	if err != nil {
+		slog.Error("encoding an event", "event", e.Name, "error", err)
+		return nil
+	}
+	return data
 }
 
 // Load returns an object with the schema of its GET operation, or nil if it
@@ -108,7 +138,7 @@ func (h *Hub) Run(ctx context.Context) {
 			slog.Error("encoding an event", "event", c.name, "error", err)
 			continue
 		}
-		h.send(Event{Name: c.name, Data: data, MinRole: src.minRole})
+		h.send(Event{Name: c.name, Data: data, MinRole: src.minRole, Object: obj})
 	}
 }
 

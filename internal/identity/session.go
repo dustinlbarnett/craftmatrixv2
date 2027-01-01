@@ -51,13 +51,23 @@ type account struct {
 	mfaLastStep                  *int64
 	disabled                     *time.Time
 	created                      time.Time
+	servers                      []access
+}
+
+// access is a role on one server.
+type access struct {
+	InstanceID string `json:"instance_id"`
+	Name       string `json:"name"`
+	Role       string `json:"role"`
 }
 
 const accountColumns = `u.id, u.username, u.role, u.password_hash, u.must_change_password, u.mfa_secret_enc,
-	u.mfa_confirmed_at, u.mfa_last_step, u.disabled_at, u.created_at`
+	u.mfa_confirmed_at, u.mfa_last_step, u.disabled_at, u.created_at,
+	(SELECT coalesce(json_agg(json_build_object('instance_id', i.id, 'name', i.name, 'role', a.role) ORDER BY i.name), '[]')
+		FROM server_access a JOIN instances i ON i.id = a.instance_id WHERE a.user_id = u.id AND i.removed_at IS NULL)`
 
 func (a *account) fields() []any {
-	return []any{&a.id, &a.name, &a.role, &a.passwordHash, &a.mustChange, &a.mfaSecret, &a.mfaConfirmed, &a.mfaLastStep, &a.disabled, &a.created}
+	return []any{&a.id, &a.name, &a.role, &a.passwordHash, &a.mustChange, &a.mfaSecret, &a.mfaConfirmed, &a.mfaLastStep, &a.disabled, &a.created, &a.servers}
 }
 
 // next is what the person must still do. The second factor comes first, so
@@ -157,7 +167,11 @@ func (s *Service) Authenticate(r *http.Request) (*httpapi.User, error) {
 		x.tokenHash, now, now.Add(-time.Minute)); err != nil {
 		return nil, err
 	}
-	return &httpapi.User{ID: x.user.id, Name: x.user.name, Role: x.user.role, Ready: x.next() == stepNone}, nil
+	servers := map[string]string{}
+	for _, a := range x.user.servers {
+		servers[a.InstanceID] = a.Role
+	}
+	return &httpapi.User{ID: x.user.id, Name: x.user.name, Role: x.user.role, Servers: servers, Ready: x.next() == stepNone}, nil
 }
 
 // CheckCSRF compares the header with the token that belongs to the cookie.

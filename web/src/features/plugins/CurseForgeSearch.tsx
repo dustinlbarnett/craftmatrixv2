@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { codeOf, messageOf, queries, type Schema } from "@/api";
+import { useMay } from "@/app/session";
 import { Button, EmptyState, FieldRow, Filters, Form, FormActions, LinkButton, Loading, Notice, Section, SelectField, Stack, TextField, Tile, TileGrid, Time } from "@/components";
 import { useAddress, usePlace } from "@/lib/address";
 import { compact } from "@/lib/format";
@@ -32,9 +33,10 @@ interface CurseForgeSearchProps {
 /** A search on CurseForge for whoever has a key. Everyone else gets by without one, so it is only offered. */
 export function CurseForgeSearch(props: CurseForgeSearchProps) {
   const source = useQuery(queries.pluginSources()).data?.find((s) => s.source === "curseforge");
+  const admin = useMay("admin");
   const [askKey, setAskKey] = useState(false);
-  if (!source) return null;
-  if (source.key_set) return <Search {...props} />;
+  if (source?.key_set) return <Search {...props} />;
+  if (!source || !admin) return null;
   return (
     <Section title="Search from here" description={`Optional. With an API key from CurseForge, you can search its ${props.what}s here and add them without a download.`}>
       <FormActions><Button icon="key" onClick={() => setAskKey(true)}>Add key</Button></FormActions>

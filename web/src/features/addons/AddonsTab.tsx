@@ -35,7 +35,7 @@ function useAddons() {
 /** The add-ons of a Bedrock server. A Java server has plugins and packs in their place. */
 export function AddonsTab() {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   return (
     <QueryView query={useQuery(queries.addons(server.id))}>
       {(data) => (
@@ -59,7 +59,7 @@ const parts = (a: Addon) => {
 
 function Installed({ data }: { data: Schema["AddonList"] }) {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   const { turn, remove } = useAddons();
   const [removing, setRemoving] = useState<Addon | null>(null);
   const off = server.active_job_id !== null || turn.isPending || remove.isPending;
@@ -137,7 +137,7 @@ const betaStates: Record<Schema["AddonList"]["beta_apis"], ["idle" | "busy" | "g
 /** An experiment of the world that some scripts need. */
 function Beta({ data }: { data: Schema["AddonList"] }) {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   const { beta } = useAddons();
   const [ask, setAsk] = useState(false);
   const need = needBeta(data);

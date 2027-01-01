@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/netip"
+	"slices"
 	"time"
 
 	"craftmatrix/internal/platform/db"
@@ -156,7 +157,7 @@ func (s *Service) view(ctx context.Context, q db.Querier, id string) (obj, error
 }
 
 func (s *Service) listHosts(q *httpapi.Request) (any, error) {
-	rows, err := queryRows(q.Context(), s.Pool, selectHosts+` ORDER BY lower(h.name)`)
+	rows, err := queryRows(q.Context(), s.Pool, selectHosts+` AND ($1::uuid[] IS NULL OR h.id IN (SELECT host_id FROM instances WHERE id = ANY($1))) ORDER BY lower(h.name)`, q.Servers())
 	if err != nil {
 		return nil, err
 	}
@@ -173,4 +174,28 @@ func (s *Service) listHosts(q *httpapi.Request) (any, error) {
 
 func (s *Service) getHost(q *httpapi.Request) (any, error) {
 	return s.view(q.Context(), s.Pool, q.ID())
+}
+
+// Scopes returns how to find the servers of a host. One is enough to see it,
+// because its address is where players connect.
+func (s *Service) Scopes() map[string]httpapi.Scope {
+	return map[string]httpapi.Scope{"host": func(ctx context.Context, id string, servers []string) (ok bool, err error) {
+		err = s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM instances WHERE host_id = $1 AND id = ANY($2::uuid[]))`, id, servers).Scan(&ok)
+		return ok, err
+	}}
+}
+
+// hostEvent is a host in the event stream, with the servers on it.
+type hostEvent struct {
+	obj
+	servers []string
+}
+
+func (e hostEvent) MarshalJSON() ([]byte, error) { return json.Marshal(e.obj) }
+
+func (e hostEvent) ForServers(may func(string) bool) any {
+	if !slices.ContainsFunc(e.servers, may) {
+		return nil
+	}
+	return e
 }

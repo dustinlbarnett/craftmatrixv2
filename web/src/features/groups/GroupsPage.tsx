@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
-import { useMay } from "@/app/session";
+import { useMay, useMayAnywhere, useMayOn } from "@/app/session";
 import {
   Button, CheckboxField, ChoiceField, ConfirmDialog, DataTable, Dialog, EmptyState, FieldRow, Form, FormActions, IconButton, List, Loading, Notice, NumberField, OrderedEditor, Page, Row, Section, SelectField, Stack, Status, SwitchField, Text, TextField, Time, useMissing,
 } from "@/components";
@@ -16,6 +16,7 @@ type Group = Schema["Group"];
 type Schedule = Schema["Schedule"];
 
 export function GroupsPage() {
+  if (!useMay("viewer")) return <Page title="Schedules" description="Restart or back up your servers at set times."><Schedules /></Page>;
   return <Page title="Groups and schedules" description="Restart several servers in order, and restart or back up at set times."><Groups /><Schedules /></Page>;
 }
 
@@ -103,12 +104,18 @@ function RestartGroup({ group, onClose }: { group: Group; onClose: () => void })
 
 const toWrite = (s: Schedule): Schema["ScheduleWrite"] => ({ name: s.name, action: s.action, keep: s.keep, storage_id: s.storage_id, keep_on_host: s.keep_on_host, target: s.target, cron: s.cron, timezone: s.timezone, warning_seconds: s.warning_seconds, enabled: s.enabled });
 
+/** Groups, for those who see all servers. */
+const useGroups = () => useQuery({ ...queries.groups(), enabled: useMay("viewer") });
+
 function Schedules() {
   const schedules = useQuery(queries.schedules());
-  const groups = useQuery(queries.groups());
+  const groups = useGroups();
   const instances = useQuery(queries.instances());
   const storages = useStorages();
-  const operator = useMay("operator");
+  const mayOn = useMayOn();
+  const everything = useMay("viewer");
+  const anywhere = useMayAnywhere("operator");
+  const mine = (s: Schedule) => mayOn("operator", s.target.type === "instance" ? s.target.id : null);
   const [editing, setEditing] = useState<Schedule | "new" | null>(null);
   const storage = (s: Schedule) => storages.find((x) => x.id === s.storage_id)?.name ?? "cloud storage";
   const [runs, setRuns] = useState<Schedule | null>(null);
@@ -118,9 +125,9 @@ function Schedules() {
   const toggle = useAction((s: Schedule) => call(api.PUT("/schedules/{id}", { ...at(s), body: { ...toWrite(s), enabled: !s.enabled } })), { changes });
   const remove = useAction((s: Schedule) => call(api.DELETE("/schedules/{id}", at(s))), { quiet: true, changes, done: "Schedule deleted", onSuccess: () => setDeleting(null) });
   const target = (s: Schedule) => (s.target.type === "group" ? groups.data : instances.data)?.find((x) => x.id === s.target.id)?.name ?? "";
-  const add = operator && <Button icon="add" onClick={() => setEditing("new")}>New schedule</Button>;
+  const add = anywhere && <Button icon="add" onClick={() => setEditing("new")}>New schedule</Button>;
   return (
-    <Section title="Schedules" flush actions={schedules.data?.length ? add : undefined}>
+    <Section title={everything ? "Schedules" : "For your servers"} flush actions={schedules.data?.length ? add : undefined}>
       <QueryView query={schedules}>
         {(list) => (
           <DataTable label="Schedules" rows={list} rowKey={(s) => s.id} empty={<EmptyState title="No schedules yet" actions={add}>Restart a server or group at a quiet time, or back it up every night. Waiting changes apply at a restart too.</EmptyState>} columns={[
@@ -132,14 +139,14 @@ function Schedules() {
                 : <Stack gap="none"><Text>Restart</Text><Text tone="muted" size="small">{s.warning_seconds ? `Warns ${duration(s.warning_seconds)} before` : "No warning"}</Text></Stack>,
             },
             { header: "Next run", cell: (s) => s.enabled ? <Time value={s.next_run_at} /> : <Text tone="muted">Paused</Text> },
-            { header: "On", cell: (s) => operator ? <SwitchField hideLabel label={`${s.name} is on`} checked={s.enabled} disabled={toggle.isPending} onChange={() => toggle.mutate(s)} /> : <Status tone={s.enabled ? "good" : "idle"}>{s.enabled ? "On" : "Off"}</Status> },
+            { header: "On", cell: (s) => mine(s) ? <SwitchField hideLabel label={`${s.name} is on`} checked={s.enabled} disabled={toggle.isPending} onChange={() => toggle.mutate(s)} /> : <Status tone={s.enabled ? "good" : "idle"}>{s.enabled ? "On" : "Off"}</Status> },
             {
               header: "Actions", actions: true,
               cell: (s) => (
                 <>
                   <IconButton icon="activity" label={`Past runs of ${s.name}`} onClick={() => setRuns(s)} />
-                  {operator && <IconButton icon="edit" label={`Edit ${s.name}`} onClick={() => setEditing(s)} />}
-                  {operator && <IconButton icon="remove" label={`Delete ${s.name}`} onClick={() => setDeleting(s)} />}
+                  {mine(s) && <IconButton icon="edit" label={`Edit ${s.name}`} onClick={() => setEditing(s)} />}
+                  {mine(s) && <IconButton icon="remove" label={`Delete ${s.name}`} onClick={() => setDeleting(s)} />}
                 </>
               ),
             },
@@ -157,7 +164,9 @@ const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const zones = [...new Set(["UTC", here, ...Intl.supportedValuesOf("timeZone")])].sort();
 
 function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClose: () => void }) {
-  const groups = useQuery(queries.groups());
+  const groups = useGroups();
+  const mayOn = useMayOn();
+  const all = mayOn("operator");
   const instances = useQuery(queries.instances());
   const [name, setName] = useState(schedule?.name ?? "");
   const [action, setAction] = useState<Schema["ScheduleAction"]>(schedule?.action ?? "restart");
@@ -183,9 +192,9 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
       <Form onSubmit={guard(() => save.mutate())}>
         <TextField label="Name" value={name} onChange={setName} maxLength={64} required />
         <ChoiceField inline label="What to do" value={action} onChange={setAction} options={[{ value: "restart", label: "Restart" }, { value: "backup", label: "Back up" }]} />
-        <SelectField label="Server or group" value={target} onChange={setTarget} placeholder="Choose a server or group" required options={[
-          ...(groups.data ?? []).map((g) => ({ value: `group ${g.id}`, label: `Group: ${g.name}` })),
-          ...(instances.data ?? []).map((i) => ({ value: `instance ${i.id}`, label: i.name })),
+        <SelectField label={all ? "Server or group" : "Server"} value={target} onChange={setTarget} placeholder={all ? "Choose a server or group" : "Choose a server"} required options={[
+          ...(all ? groups.data ?? [] : []).map((g) => ({ value: `group ${g.id}`, label: `Group: ${g.name}` })),
+          ...(instances.data ?? []).filter((i) => mayOn("operator", i.id)).map((i) => ({ value: `instance ${i.id}`, label: i.name })),
         ]} />
         <FieldRow>
           <SelectField label="How often" value={rhythm.kind} onChange={pick} options={[{ value: "daily", label: "Every day" }, { value: "weekly", label: "On certain days" }, { value: "custom", label: "Cron expression" }]} />

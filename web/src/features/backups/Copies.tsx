@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
-import { useMay } from "@/app/session";
+import { useMay, useMayAnywhere } from "@/app/session";
 import { CheckboxField, ConfirmDialog, Notice, SelectField, Stack, Status, Text, TextLink, Time } from "@/components";
 import { count, when } from "@/lib/format";
 import { hasCopy } from "./targets";
@@ -13,7 +13,7 @@ export const nowhere: CopyTo = { storage_id: null, keep_on_host: true };
 
 /** The storages, for those who may see them. */
 export function useStorages() {
-  return useQuery({ ...queries.backupStorage(), enabled: useMay("operator") }).data ?? [];
+  return useQuery({ ...queries.backupStorage(), enabled: useMayAnywhere("operator") }).data ?? [];
 }
 
 /** Asks for a storage, once there is one. */
