@@ -1184,6 +1184,7 @@ components:
               cpu_cores: {type: number, description: Average since the previous sample}
               memory_mb: {type: integer}
               disk_used_mb: {type: integer, format: int64, nullable: true, description: The last volume measurement for an instance}
+              tps: {type: number, nullable: true, minimum: 0, maximum: 20, description: 'Ticks per second of the game since the previous sample, where 20 is full speed. Null for a host, a proxy, a Bedrock server and while it is not known. Older agents leave it out'}
     AgentSettings:
       type: object
       additionalProperties: false

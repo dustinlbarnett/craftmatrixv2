@@ -17,13 +17,15 @@ type Props = {
   /** Axis steps line up with this, such as 1024 for gigabytes. */
   unit?: number;
   note?: string;
+  /** For a measure where less is worse: the limit is what it should reach, and `peak` is the lowest value. */
+  low?: boolean;
 };
 
 const height = 190;
 const edge = { top: 10, right: 12, bottom: 24, left: 58 };
 
-/** One measure over time: the average as a line, and the peak as a band above it. */
-export function TimeChart({ title, points, from, to, stepSeconds, limit, format, unit = 1, note }: Props) {
+/** One measure over time: the average as a line, and a band from there to the peak. */
+export function TimeChart({ title, points, from, to, stepSeconds, limit, format, unit = 1, note, low }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
   const [at, setAt] = useState<Point | null>(null);
@@ -41,7 +43,7 @@ export function TimeChart({ title, points, from, to, stepSeconds, limit, format,
   const peaks = points.some((p) => p.peak !== undefined);
   const highest = points.reduce((n, p) => Math.max(n, p.value, p.peak ?? 0), 0);
   // A limit far above the data would press the line flat, so it is only named then.
-  const showLimit = limit !== null && highest > limit * 0.25;
+  const showLimit = limit !== null && (low || highest > limit * 0.25);
   const yTicks = ticks(Math.max(highest, showLimit ? limit : 0) / unit).map((t) => t * unit);
   const top = yTicks.at(-1)!;
   const inner = Math.max(1, width - edge.left - edge.right);
@@ -62,22 +64,23 @@ export function TimeChart({ title, points, from, to, stepSeconds, limit, format,
   }
 
   const last = points.at(-1);
+  const peakName = low ? "Lowest" : "Peak";
   return (
     <figure className={css.chart} aria-labelledby={id}>
       <figcaption className={css.head}>
         <div>
           <h2 id={id} className={css.title}>{title}</h2>
-          <span className={css.note}>{last ? `Now ${format(last.value)}` : "No data in this time"}{limit !== null && `, limit ${format(limit)}`}</span>
+          <span className={css.note}>{last ? `${to - last.time > stepSeconds * 3000 ? "Last" : "Now"} ${format(last.value)}` : "No data in this time"}{limit !== null && `, ${low ? "full speed" : "limit"} ${format(limit)}`}</span>
         </div>
         <div className={css.tools}>
-          {peaks && !table && <span className={css.key}><i className={css.keyLine} />Average<i className={css.keyBand} />Peak</span>}
+          {peaks && !table && <span className={css.key}><i className={css.keyLine} />Average<i className={css.keyBand} />{peakName}</span>}
           <Button small kind="quiet" onClick={() => setTable(!table)} label={`Show ${title} as a ${table ? "chart" : "table"}`}>{table ? "Chart" : "Table"}</Button>
         </div>
       </figcaption>
       {table ? (
         <div className={css.tableBox} tabIndex={0} role="region" aria-label={`${title} table`}>
           <table className={css.table}>
-            <thead><tr><th scope="col">Time</th><th scope="col">Average</th>{peaks && <th scope="col">Peak</th>}</tr></thead>
+            <thead><tr><th scope="col">Time</th><th scope="col">Average</th>{peaks && <th scope="col">{peakName}</th>}</tr></thead>
             <tbody>{[...points].reverse().map((p) => <tr key={p.time}><td>{when(new Date(p.time).toISOString())}</td><td>{format(p.value)}</td>{peaks && <td>{format(p.peak ?? p.value)}</td>}</tr>)}</tbody>
           </table>
         </div>
@@ -97,7 +100,7 @@ export function TimeChart({ title, points, from, to, stepSeconds, limit, format,
           </svg>
           {at && (
             <div className={css.tip} role="status" style={x(at.time) > width / 2 ? { right: width - x(at.time) + 12 } : { left: x(at.time) + 12 }}>
-              <strong>{format(at.value)}</strong>{at.peak !== undefined && <span>Peak {format(at.peak)}</span>}<span>{when(new Date(at.time).toISOString())}</span>
+              <strong>{format(at.value)}</strong>{at.peak !== undefined && <span>{peakName} {format(at.peak)}</span>}<span>{when(new Date(at.time).toISOString())}</span>
             </div>
           )}
         </div>

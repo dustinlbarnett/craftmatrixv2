@@ -32,6 +32,7 @@ type monitor struct {
 	live    map[string]live
 	outside map[string][]core.OutsideServer
 	sizes   map[string]int64 // MB
+	speeds  map[string]*speed
 }
 
 func (m *monitor) setBusy(id, state string) {
@@ -51,6 +52,7 @@ func (m *monitor) forget(id string) {
 	delete(m.live, id)
 	delete(m.outside, id)
 	delete(m.sizes, id)
+	delete(m.speeds, id)
 }
 
 func (m *monitor) saw(id string, c engine.Container, p core.Players, err error) {
@@ -187,6 +189,9 @@ func (o *Ops) pingAll(ctx context.Context) {
 			}
 			p, err := o.status(ctx, r, c)
 			o.seen.saw(r.ID, c, p, err)
+			if err == nil {
+				o.followSpeed(ctx, r, c)
+			}
 		})
 	}
 	wg.Wait()
