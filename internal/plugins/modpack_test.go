@@ -421,7 +421,7 @@ func TestDeployModpack(t *testing.T) {
 		"get_files succeeded, pull_image succeeded, create_volume succeeded, unpack succeeded, write_config succeeded, create_container succeeded, start succeeded, health_check succeeded")
 	check(t, "progress", f.sql(t, `SELECT s.message FROM job_steps s JOIN jobs j ON j.id = s.job_id WHERE s.name = 'get_files' AND j.instance_id = $1`, id), "6 of 6 mods")
 	check(t, "image", f.sql(t, `SELECT string_agg(reference, ' ') FROM approved_images WHERE reference LIKE '%java21'`), "docker.io/itzg/minecraft-server:java21")
-	check(t, "templates", fmt.Sprint(len(f.list(t, "/templates"))), "6")
+	check(t, "templates", fmt.Sprint(len(f.list(t, "/templates"))), "7")
 	f.Fails(t, "wrong_state", "PUT", "/instances/"+id+"/version", obj{"minecraft_version": "1.21.5", "accept_world_upgrade": true, "warning_seconds": 0})
 
 	// One for NeoForge gets the mod that its server needs behind a proxy.
