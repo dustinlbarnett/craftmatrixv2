@@ -46,10 +46,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Check that the plugin in the repository is made from its source
+      - name: Check that the plugins in the repository are made from their source
         run: |
           lobby/build.sh
-          git diff --exit-code lobby
+          protect/build.sh
+          git diff --exit-code lobby protect
 
   contracts:
     runs-on: ubuntu-24.04

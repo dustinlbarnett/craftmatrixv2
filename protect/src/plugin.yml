@@ -1,0 +1,10 @@
+name: CraftMatrixProtect
+version: "@VERSION@"
+main: craftmatrix.protect.ProtectPlugin
+api-version: "1.20"
+description: Lets only operators change the world
+website: https://github.com/dustinlbarnett/craftmatrixv2
+permissions:
+  craftmatrix.build:
+    description: Change the world of a protected server
+    default: op

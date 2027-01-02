@@ -623,6 +623,13 @@ func TestEveryOperation(t *testing.T) {
 	}
 	c.call("GET", live+"/tile?map=the_end&level=1&x=0&z=0", nil, 204)
 	c.wait("jobs", s(c.call("PUT", live, obj{"enabled": false, "restart": true, "warning_seconds": 0}, 202), "id"), "succeeded")
+	safe := "/instances/" + instLobby + "/protection"
+	c.call("PUT", safe, obj{"protected": false}, 409)
+	c.wait("jobs", s(c.call("PUT", safe, obj{"protected": true, "restart": true, "warning_seconds": 0}, 202), "id"), "succeeded")
+	if p := c.call("GET", safe, nil, 200); p["protected"] != true || p["after_restart"] != true {
+		t.Fatal(p)
+	}
+	c.wait("jobs", s(c.call("PUT", safe, obj{"protected": false, "restart": true, "warning_seconds": 0}, 202), "id"), "succeeded")
 	fab := c.call("POST", "/instances", obj{"name": "modded", "template_id": tplFabric, "host_id": hostA, "exposure": "proxy_only", "eula_accepted": true,
 		"proxy": obj{"proxy_id": instProxy, "alias": "modded", "confirm_restarts": true}}, 202)
 	c.wait("batches", s(fab, "batch", "id"), "succeeded")

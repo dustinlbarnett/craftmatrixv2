@@ -11,7 +11,7 @@ export const actions: Record<string, string> = {
   saveConfigFile: "Save settings file", discardConfigFile: "Drop settings file", changeFiles: "Change files", uploadFile: "Upload file", unzipFile: "Unzip file", deleteVolume: "Delete data", restoreVolume: "Keep data",
   createBackup: "Back up", deleteBackup: "Delete backup", downloadBackup: "Download backup", restoreBackup: "Restore backup", restoreBackupFiles: "Restore part of backup", copyBackup: "Copy backup",
   createBackupStorage: "Add cloud storage", replaceBackupStorage: "Change cloud storage", deleteBackupStorage: "Remove cloud storage",
-  assignProxyServers: "Change servers behind proxy", setProxyBedrock: "Change access for Bedrock players", updateLobby: "Choose portals of lobby", updateMap: "Turn map on or off", setProxyAddressHost: "Match address to host",
+  assignProxyServers: "Change servers behind proxy", setProxyBedrock: "Change access for Bedrock players", updateLobby: "Choose portals of lobby", updateMap: "Turn map on or off", updateProtection: "Protect server or end that", setProxyAddressHost: "Match address to host",
   createGroup: "Create group", replaceGroup: "Change group", deleteGroup: "Delete group", restartGroup: "Restart group", startGroup: "Start group", stopGroup: "Stop group",
   createSchedule: "Create schedule", replaceSchedule: "Change schedule", deleteSchedule: "Delete schedule", cancelBatch: "Cancel the rest",
   changeInstanceVersion: "Change Minecraft version", updateModpack: "Update modpack",

@@ -148,6 +148,9 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"getMap":    s.getMap,
 		"updateMap": s.updateMap,
 
+		"getProtection":    s.getProtection,
+		"updateProtection": s.updateProtection,
+
 		"listDataPacks":   s.listDataPacks,
 		"installDataPack": s.installDataPack,
 		"uploadDataPack":  s.uploadDataPack,

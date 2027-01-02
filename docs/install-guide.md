@@ -270,6 +270,21 @@ Look at a portal and enter `/portals set survival` to choose its server, or `/po
 
 A new server still restarts the proxy once, as before, so that the proxy knows it. The lobby does not restart.
 
+## Protect a server from changes
+
+In a lobby, players should look around but leave everything as it is. Protect it, and only operators can change its worlds.
+
+1. Open the server, choose **Settings**, then **Protect server**. This installs a small plugin that is part of CraftMatrix, and restarts the server. It must be a server with Paper for Minecraft 1.20 or newer.
+2. Make yourself an operator on the **Players** tab, so that you can still build. Everyone else can only look around.
+
+- **Players can still** walk, use doors, gates, buttons, pressure plates and portals, open crafting tables and their own ender chest, and ride minecarts.
+- **Players cannot** break or place blocks, open chests, use levers and trapdoors, take things from item frames and armor stands, or hurt animals.
+- **Nothing else changes the world either:** explosions leave all blocks, fire does not spread, and mobs take and trample nothing. Plants still grow, and what you built with redstone still works.
+- **Players can still fight each other.** To stop that, turn off **Players can fight each other** on the same page.
+- **It covers the whole server**, including the Nether and the End. To let some players build without being operators, give them the permission `craftmatrix.build` with a plugin for permissions.
+
+To let everyone build again, choose **End protection**.
+
 ## A live map
 
 See your world from above, with everyone who plays. It works for Java servers with Paper 1.20, Fabric 1.21, Forge 1.20 or NeoForge 1.21 and newer, as long as BlueMap has a version for them. Bedrock servers have no map.
