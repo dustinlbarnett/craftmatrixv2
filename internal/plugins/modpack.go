@@ -135,10 +135,27 @@ func (s *Service) listModpackVersions(q *httpapi.Request) (any, error) {
 	slices.SortStableFunc(list, func(a, b packRelease) int { return b.Published.Compare(a.Published) })
 	items := []obj{}
 	for _, r := range list {
-		items = append(items, obj{"version_id": r.ID, "name": r.Name, "channel": r.Channel, "published_at": r.Published.UTC(), "size_bytes": r.Size,
-			"minecraft_version": null(r.Minecraft), "loader": null(r.Loader), "problem": r.problem()})
+		items = append(items, r.view(r.problem()))
 	}
 	return httpapi.List[obj]{Items: items}, nil
+}
+
+func (r packRelease) view(problem *string) obj {
+	return obj{"version_id": r.ID, "name": r.Name, "channel": r.Channel, "published_at": r.Published.UTC(), "size_bytes": r.Size,
+		"minecraft_version": null(r.Minecraft), "loader": null(r.Loader), "problem": problem}
+}
+
+// view is the ModpackMod schema.
+func (m packMod) view(install bool) obj {
+	o := obj{"source": m.Source, "project_id": m.ProjectID, "name": m.label(), "url": m.URL, "file_name": m.FileName, "size_bytes": m.Size,
+		"install": install, "reason": nil, "manual_url": null(m.from.ManualURL)}
+	if m.URL == nil {
+		o["url"] = null(m.page)
+	}
+	if m.clientOnly {
+		o["reason"] = "client_only"
+	}
+	return o
 }
 
 func (s *Service) getModpackContents(q *httpapi.Request) (any, error) {
@@ -160,15 +177,7 @@ func (s *Service) getModpackContents(q *httpapi.Request) (any, error) {
 	}
 	mods := []obj{}
 	for _, m := range p.mods {
-		o := obj{"source": m.Source, "project_id": m.ProjectID, "name": m.label(), "url": m.URL, "file_name": m.FileName, "size_bytes": m.Size,
-			"install": !m.clientOnly, "reason": nil, "manual_url": null(m.from.ManualURL)}
-		if m.URL == nil {
-			o["url"] = null(m.page)
-		}
-		if m.clientOnly {
-			o["reason"] = "client_only"
-		}
-		mods = append(mods, o)
+		mods = append(mods, m.view(m.install))
 	}
 	return obj{"source": source, "project_id": p.project.ID, "version_id": p.release.ID, "name": p.project.Name, "version_name": p.release.Name, "url": null(p.project.URL),
 		"software": p.Software, "minecraft_version": p.Minecraft, "loader_version": p.Loader, "image": image, "new_image": !approved,
@@ -188,46 +197,33 @@ type choices struct {
 	Mods    []string          `json:"mods"`              // refs of what the server gets
 	Uploads map[string]string `json:"uploads,omitempty"` // SHA-256 of the file for a mod, by its ref
 	Target  packTarget        `json:"target,omitzero"`   // of a server pack
+	// LeftOut are refs of mods that would run here, but that nobody wanted. An
+	// update of the pack leaves them out again.
+	LeftOut []string `json:"left_out,omitempty"`
 }
 
-func (s *Service) deployModpack(q *httpapi.Request) (any, error) {
-	var in struct {
-		lifecycle.ModpackInstance
-		Source    string   `json:"source"`
-		ProjectID string   `json:"project_id"`
-		VersionID string   `json:"version_id"`
-		Software  string   `json:"software"`
-		Minecraft string   `json:"minecraft_version"`
-		Loader    string   `json:"loader_version"`
-		LeaveOut  []modRef `json:"leave_out"`
-		Add       []modRef `json:"add"`
-		Uploads   []struct {
-			Mod      modRef `json:"mod"`
-			FileName string `json:"file_name"`
-			SHA256   string `json:"sha256"`
-		} `json:"uploads"`
-	}
-	if err := q.Bind(&in); err != nil {
-		return nil, err
-	}
-	if !in.EULAAccepted { // before the pack is downloaded
-		return nil, httpapi.Conflict("eula_not_accepted", "Accept the Minecraft EULA first")
-	}
-	ctx := q.Context()
-	p, err := s.readPack(ctx, in.Source, in.ProjectID, in.VersionID, packTarget{in.Software, in.Minecraft, in.Loader})
-	if err != nil {
-		return nil, err
-	}
-	defer p.drop()
+// packPicks is the part of a request that changes which mods a server gets.
+type packPicks struct {
+	LeaveOut []modRef `json:"leave_out"`
+	Add      []modRef `json:"add"`
+	Uploads  []struct {
+		Mod      modRef `json:"mod"`
+		FileName string `json:"file_name"`
+		SHA256   string `json:"sha256"`
+	} `json:"uploads"`
+}
 
+// choose applies the picks to what the pack suggests, and checks the uploads.
+func (s *Service) choose(p *pack, in packPicks) (choices, error) {
+	var none choices
 	install := map[string]bool{}
 	for _, m := range p.mods {
-		install[m.ref()] = !m.clientOnly
+		install[m.ref()] = m.install
 	}
 	for _, list := range [][]modRef{in.LeaveOut, in.Add} {
 		for _, m := range list {
 			if _, ok := install[m.ref()]; !ok {
-				return nil, httpapi.Invalid("The pack has no mod " + m.ProjectID)
+				return none, httpapi.Invalid("The pack has no mod " + m.ProjectID)
 			}
 		}
 	}
@@ -250,6 +246,9 @@ func (s *Service) deployModpack(q *httpapi.Request) (any, error) {
 	for _, m := range p.mods {
 		if !install[m.ref()] {
 			delete(c.Uploads, m.ref())
+			if !m.clientOnly {
+				c.LeftOut = append(c.LeftOut, m.ref())
+			}
 			continue
 		}
 		c.Mods = append(c.Mods, m.ref())
@@ -263,15 +262,45 @@ func (s *Service) deployModpack(q *httpapi.Request) (any, error) {
 			continue
 		}
 		if err := s.keepUpload(m, path, c.Uploads[m.ref()]); err != nil {
-			return nil, err
+			return none, err
 		}
 	}
 	if len(missing) > 0 {
 		e := httpapi.Conflict("plugin_manual_download", missing[0]["name"].(string)+" can only be downloaded from its own page. Upload the file, or leave the mod out")
 		e.Details = obj{"url": missing[0]["url"], "mods": missing}
-		return nil, e
+		return none, e
 	}
+	return c, nil
+}
 
+func (s *Service) deployModpack(q *httpapi.Request) (any, error) {
+	var in struct {
+		lifecycle.ModpackInstance
+		packPicks
+		Source    string `json:"source"`
+		ProjectID string `json:"project_id"`
+		VersionID string `json:"version_id"`
+		Software  string `json:"software"`
+		Minecraft string `json:"minecraft_version"`
+		Loader    string `json:"loader_version"`
+	}
+	if err := q.Bind(&in); err != nil {
+		return nil, err
+	}
+	if !in.EULAAccepted { // before the pack is downloaded
+		return nil, httpapi.Conflict("eula_not_accepted", "Accept the Minecraft EULA first")
+	}
+	ctx := q.Context()
+	p, err := s.readPack(ctx, in.Source, in.ProjectID, in.VersionID, packTarget{in.Software, in.Minecraft, in.Loader})
+	if err != nil {
+		return nil, err
+	}
+	defer p.drop()
+
+	c, err := s.choose(p, in.packPicks)
+	if err != nil {
+		return nil, err
+	}
 	in.Pack, in.ModpackInstance.Software, in.Version, in.DiskMB = p.project.Name, p.Software, p.Minecraft, p.diskMB()
 	if in.Source == "curseforge" {
 		in.Pack = "CurseForge modpack " + in.ProjectID // see item
@@ -355,6 +384,7 @@ type installed struct {
 	Source, ProjectID, VersionID string
 	Name, Version, URL           *string
 	Loader                       string
+	At                           time.Time
 	Choices                      choices
 	Files                        *string
 	By                           *string
@@ -362,9 +392,9 @@ type installed struct {
 
 func loadPack(ctx context.Context, q db.Querier, volumeID string) (*installed, error) {
 	var x installed
-	err := q.QueryRow(ctx, `SELECT source, project_id, version_id, project_name, version_name, project_url, loader_version, choices, files_sha256, installed_by
+	err := q.QueryRow(ctx, `SELECT source, project_id, version_id, project_name, version_name, project_url, loader_version, choices, files_sha256, installed_by, installed_at
 		FROM volume_modpacks WHERE volume_id = $1`, volumeID).
-		Scan(&x.Source, &x.ProjectID, &x.VersionID, &x.Name, &x.Version, &x.URL, &x.Loader, &x.Choices, &x.Files, &x.By)
+		Scan(&x.Source, &x.ProjectID, &x.VersionID, &x.Name, &x.Version, &x.URL, &x.Loader, &x.Choices, &x.Files, &x.By, &x.At)
 	if db.NotFound(err) {
 		return nil, nil
 	}

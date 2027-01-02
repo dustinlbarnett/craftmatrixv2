@@ -443,8 +443,10 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 		if in["plugins"] != nil && !m.have(in["plugins"]) {
 			code = "plugin_file_missing"
 		}
-		if pack, ok := in["pack_files"].(string); ok && !m.files[pack] {
-			code = "plugin_file_missing"
+		for _, name := range []string{"pack_files", "old_pack_files"} {
+			if pack, ok := in[name].(string); ok && !m.files[pack] {
+				code = "plugin_file_missing"
+			}
 		}
 		for _, a := range objects(in["addons"]) {
 			if m.addonFiles[a["sha256"].(string)] == nil {
@@ -482,7 +484,9 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 
 	stopped := inst != nil && inst.State == "stopped"
 	names := slices.Clone(steps[action])
-	if in["pack_files"] != nil || in["addons"] != nil {
+	if in["pack_files"] != nil && action == "configure_instance" {
+		names = slices.Insert(names, 3, "update_files")
+	} else if in["pack_files"] != nil || in["addons"] != nil {
 		names = slices.Insert(names, 2, "unpack")
 	}
 	if in["beta_apis"] == true {

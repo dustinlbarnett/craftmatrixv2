@@ -987,6 +987,30 @@ func TestEveryOperation(t *testing.T) {
 		t.Fatal(p)
 	}
 
+	// Another version of a modpack
+	packed["version_id"], packed["name"] = "1.0", "older"
+	made = c.call("POST", "/modpack-servers", packed, 202)
+	c.wait("jobs", s(made["job"].(obj), "id"), "succeeded")
+	updated := "/instances/" + s(made["instance"].(obj), "id")
+	for range 400 { // the job ends a moment before the server is free
+		if c.call("GET", updated, nil, 200)["active_job_id"] == nil {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if l := c.call("GET", updated+"/modpack-versions", nil, 200)["items"].([]any); len(l) != 2 {
+		t.Error(l)
+	}
+	if l := c.call("GET", updated+"/modpack-update?version_id=2.0", nil, 200); len(l["removed"].([]any)) != 1 {
+		t.Error(l)
+	}
+	c.call("GET", updated+"/modpack-update?version_id=quilt", nil, 409)
+	c.call("GET", updated+"/modpack-update?version_id=1.0", nil, 409)
+	c.wait("batches", s(c.call("POST", updated+"/modpack-update", obj{"version_id": "2.0"}, 202), "id"), "succeeded")
+	if p := c.call("GET", updated+"/plugins", nil, 200); p["modpack"].(obj)["version_name"] != "2.0" || len(p["items"].([]any)) != 2 {
+		t.Error(p)
+	}
+
 	// A server pack, with a resumed upload
 	sent := c.call("POST", "/modpack-files", obj{"file_name": "Creatures.zip", "size_bytes": 6}, 201)
 	upload = "/modpack-files/" + s(sent, "id")

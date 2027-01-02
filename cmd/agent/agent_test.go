@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
@@ -1312,4 +1313,55 @@ func TestReplaceWorld(t *testing.T) {
 	a.wantSteps(a.ok(with(replace(""), func(o obj) { o["world"] = nil })), "unpack (warn_players) (save_world) (stop) replace_world (start) (health_check)")
 	a.wantState(id, "stopped", "stopped")
 	is("world/region/r.mca", "plain\n")
+}
+
+func TestUpdateModpack(t *testing.T) {
+	a := start(t)
+	id := newID(36)
+	wipe(t, id)
+	pack := func(files map[string]string) string {
+		var b bytes.Buffer
+		z := gzip.NewWriter(&b)
+		w := tar.NewWriter(z)
+		for name, text := range files {
+			must(t, w.WriteHeader(&tar.Header{Name: name, Size: int64(len(text)), Mode: 0o644}))
+			io.WriteString(w, text)
+		}
+		must(t, w.Close())
+		must(t, z.Close())
+		h := sha256.Sum256(b.Bytes())
+		sum := hex.EncodeToString(h[:])
+		a.call(204, "PUT", "/pack-files/"+sum, b.Bytes())
+		return sum
+	}
+	s := with(spec(id, a.port+1), func(o obj) { o["software"] = "fabric" })
+	first := pack(map[string]string{"config/same.toml": "same", "config/mine.toml": "1", "config/theirs.toml": "1", "config/gone.toml": "1", "config/kept.toml": "1"})
+	second := pack(map[string]string{"config/same.toml": "same", "config/mine.toml": "2", "config/theirs.toml": "2", "config/new.toml": "2", "config/kept.toml": "1"})
+	o := a.ok(with(deploy(id, s), func(o obj) { o["pack_files"] = first }))
+	a.wantSteps(o, "pull_image create_volume unpack write_config create_container start health_check")
+	a.exec(id, "sh", "-c", "echo -n edited > config/mine.toml; echo -n edited > config/kept.toml")
+	all := func() string {
+		return a.exec(id, "sh", "-c", "cd config && for f in same mine theirs gone new kept; do echo -n \"$f=$(cat $f.toml 2>/dev/null) \"; done")
+	}
+	const before, after = "same=same mine=edited theirs=1 gone=1 new= kept=edited", "same=same mine=2 theirs=2 gone= new=2 kept=edited"
+	want(t, "before", all(), before)
+	update := func(change func(obj)) obj {
+		return obj{"action": "configure_instance", "instance_id": id, "spec": with(s, change), "start": true, "warning_seconds": 0, "pack_files": second}
+	}
+	// A server that does not start gets every file back.
+	a.fails("config_rolled_back", update(func(o obj) { o["settings"].(obj)["properties"] = obj{"stub-fail": "true"} }))
+	a.wantState(id, "running", "running")
+	want(t, "after a failure", all(), before)
+	if left := a.exec(id, "sh", "-c", "ls -d before-modpack-update/* .craftmatrix-restore 2>/dev/null; true"); strings.TrimSpace(left) != "" {
+		t.Error("left over:", left)
+	}
+
+	o = a.ok(update(func(obj) {}))
+	a.wantSteps(o, "warn_players save_world stop update_files write_config create_container start health_check")
+	want(t, "message", fmt.Sprint(o["steps"]), "before-modpack-update/")
+	want(t, "after", all(), after)
+	want(t, "the edited file", a.exec(id, "sh", "-c", "cat before-modpack-update/*/config/mine.toml"), "edited")
+	// The same once more changes nothing, and a proxy has no modpack.
+	a.ok(update(func(obj) {}))
+	want(t, "again", all(), after)
 }

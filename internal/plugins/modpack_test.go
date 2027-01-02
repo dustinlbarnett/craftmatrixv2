@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -31,6 +32,7 @@ type standInPack struct {
 	project, loader, minecraft string
 	manual                     bool
 	content                    []byte
+	published                  string // by default the first day
 }
 
 func zipOf(files map[string]string) []byte {
@@ -44,27 +46,30 @@ func zipOf(files map[string]string) []byte {
 	return b.Bytes()
 }
 
+// packFile is a mod in the list of a pack from Modrinth.
+func (x *standIn) packFile(project, version, server string) obj {
+	b := jar(version)
+	return obj{"path": "mods/" + version + ".jar", "hashes": obj{"sha1": sum("sha1", b), "sha512": sum("sha512", b)}, "env": obj{"client": "required", "server": server},
+		"downloads": []string{x.URL + "/modrinth/data/" + project + "/versions/" + version + "/" + version + ".jar"}, "fileSize": len(b)}
+}
+
+func packIndex(needs obj, files ...obj) string {
+	b, _ := json.Marshal(obj{"formatVersion": 1, "game": "minecraft", "versionId": "1", "name": "x", "dependencies": needs, "files": files})
+	return string(b)
+}
+
 const badName = "../../etc/passwd"
 
 // addPacks fills the stand-in with a pack for each site, and some that cannot
 // be used.
 func (x *standIn) addPacks() {
-	type file = obj
-	entry := func(project, version, server string) file {
-		b := jar(version)
-		return file{"path": "mods/" + version + ".jar", "hashes": obj{"sha1": sum("sha1", b), "sha512": sum("sha512", b)}, "env": obj{"client": "required", "server": server},
-			"downloads": []string{x.URL + "/modrinth/data/" + project + "/versions/" + version + "/" + version + ".jar"}, "fileSize": len(b)}
-	}
+	entry, index := x.packFile, packIndex
 	elsewhere := entry("SomeMod1", "elsewher", "required")
 	elsewhere["downloads"] = []string{"https://author.example/elsewhere.jar"}
 	extra := entry("DataPck1", "datapck1", "required")
 	extra["path"] = "config/extra/data.zip"
 	shader := entry("Shaders1", "shaders1", "required")
 	shader["path"] = "shaderpacks/pretty.zip"
-	index := func(needs obj, files ...file) string {
-		b, _ := json.Marshal(obj{"formatVersion": 1, "game": "minecraft", "versionId": "1", "name": "x", "dependencies": needs, "files": files})
-		return string(b)
-	}
 	fabric := obj{"minecraft": mc, "fabric-loader": "0.16.9"}
 	x.packs = map[string]standInPack{
 		"modrinth packv001": {project: "PackOne1", loader: "fabric", minecraft: mc, content: zipOf(map[string]string{
@@ -111,7 +116,7 @@ func (x *standIn) pack(w http.ResponseWriter, r *http.Request, source string, pa
 	}
 	version := func(id string) obj {
 		p := x.packs["modrinth "+id]
-		return obj{"id": id, "project_id": p.project, "version_number": "1.0-" + id, "version_type": "release", "date_published": day(""), "loaders": []string{p.loader}, "game_versions": []string{p.minecraft},
+		return obj{"id": id, "project_id": p.project, "version_number": "1.0-" + id, "version_type": "release", "date_published": cmp.Or(p.published, day("")), "loaders": []string{p.loader}, "game_versions": []string{p.minecraft},
 			"files": []obj{{"hashes": obj{"sha512": sum("sha512", p.content)}, "url": x.URL + "/modrinth/pack/" + id, "filename": "pack.mrpack", "primary": true, "size": len(p.content)}}}
 	}
 	switch source + " " + parts[0] {

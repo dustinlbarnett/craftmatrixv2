@@ -69,6 +69,13 @@ type packMod struct {
 	inside     string // name in the pack, instead of from
 	sha1       string
 	clientOnly bool
+	install    bool // unless somebody says otherwise
+
+	// For an update of the pack
+	kept    bool   // the server has this very file
+	change  string // new, updated or same
+	off     bool   // the version before is turned off
+	leftOut bool   // the server had it once, or nobody wanted it
 }
 
 func (m packMod) label() string { return cmp.Or(m.name, m.item.name()) }
@@ -482,6 +489,9 @@ func (p *pack) finish() {
 				m.clientOnly, again = false, true
 			}
 		}
+	}
+	for i := range p.mods {
+		p.mods[i].install = !p.mods[i].clientOnly
 	}
 	slices.SortStableFunc(p.mods, func(a, b packMod) int { return cmp.Compare(strings.ToLower(a.label()), strings.ToLower(b.label())) })
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -57,9 +58,9 @@ func (p pack) loader() string {
 	return map[string]string{"fabric": "0.20.1", "forge": "54.1.0", "neoforge": "21.4.150"}[p.software]
 }
 
-// mods are the ones of a pack: two for the server, one that only works in the
-// game, and one that has to be downloaded by hand.
-func (p pack) mods() []obj {
+// mods are the ones of a version: two for the server, one that only works in
+// the game, and one that has to be downloaded by hand.
+func (p pack) mods(version any) []obj {
 	mod := func(source, id, name string, install bool, manual any) obj {
 		o := obj{"source": source, "project_id": id, "name": name, "url": "https://example.invalid/mod/" + id, "file_name": strings.ReplaceAll(name, " ", "-") + "-1.0.0.jar",
 			"size_bytes": 1 << 20, "install": install, "reason": nil, "manual_url": manual}
@@ -69,7 +70,16 @@ func (p pack) mods() []obj {
 		return o
 	}
 	if p.source == "upload" {
-		return []obj{mod("manual", "Creatures-1.0.0.jar", "Creatures", true, nil), mod("manual", "Useful-Library-1.0.0.jar", "Useful Library", true, nil)}
+		list := []obj{mod("manual", "Creatures-1.0.0.jar", "Creatures", true, nil), mod("manual", "Useful-Library-1.0.0.jar", "Useful Library", true, nil)}
+		if strings.Contains(p.id, "2.0") {
+			list[0]["project_id"], list[0]["file_name"] = "Creatures-2.0.0.jar", "Creatures-2.0.0.jar"
+		}
+		return list
+	}
+	if version == "1.0" {
+		creatures := mod(p.source, "mod-creatures", "Creatures", true, nil)
+		creatures["file_name"] = "Creatures-0.9.0.jar"
+		return []obj{creatures, mod(p.source, "mod-maps", "Old Maps", true, nil), mod("manual", "Handmade-1.0.0.jar", "Handmade", true, "https://example.invalid/handmade")}
 	}
 	return []obj{
 		mod(p.source, "mod-creatures", "Creatures", true, nil),
@@ -103,6 +113,129 @@ func (m *mock) usablePack(source, version any) {
 	if version != "2.0" && version != "1.0" {
 		stop(404, "not_found", "No such version")
 	}
+}
+
+// pick returns the mods that a request chooses, as they are installed.
+func (m *mock) pick(q *req, all []obj) []obj {
+	named := func(list, key string, mod obj) (found obj) {
+		all, _ := q.in[list].([]any)
+		for _, x := range all {
+			r := x.(obj)
+			if key != "" {
+				r = r[key].(obj)
+			}
+			if sameMod(r, mod) {
+				found = x.(obj)
+			}
+		}
+		return found
+	}
+	mods := []obj{}
+	for _, x := range all {
+		if named("leave_out", "", x) != nil || x["install"] == false && named("add", "", x) == nil {
+			continue
+		}
+		if x["manual_url"] != nil {
+			up := named("uploads", "mod", x)
+			if up == nil {
+				stop(409, "plugin_manual_download", x["name"].(string)+" can only be downloaded from its own page. Upload the file, or leave the mod out")
+			}
+			if !m.uploads[up["file_name"].(string)+up["sha256"].(string)] {
+				stop(404, "not_found", "Upload the file first")
+			}
+		}
+		mods = append(mods, obj{"source": x["source"], "project_id": x["project_id"], "name": x["name"], "url": x["url"], "version_id": "pack-1", "version_name": "1.0", "file_name": x["file_name"],
+			"enabled": true, "locked": false, "installed_at": now(), "from_modpack": true})
+	}
+	return mods
+}
+
+func sameMod(a, b obj) bool { return a["source"] == b["source"] && a["project_id"] == b["project_id"] }
+
+func (p pack) versions() (items []obj) {
+	loader := map[string]string{"fabric": "Fabric", "forge": "Forge", "neoforge": "NeoForge"}[p.software]
+	for _, id := range []string{"quilt", "2.0", "1.0"} {
+		v := obj{"version_id": id, "name": id, "channel": "release", "published_at": now(), "size_bytes": 40 << 20, "minecraft_version": p.minecraft, "loader": loader, "problem": nil}
+		if id == "quilt" {
+			v["name"], v["loader"], v["problem"] = "3.0", "Quilt", "loader"
+		}
+		items = append(items, v)
+	}
+	return items
+}
+
+// newerPacks are the versions after the one that a server has.
+func (m *mock) newerPacks(have obj) []obj {
+	if have["source"] == "upload" {
+		return []obj{}
+	}
+	list := m.findPack(have["source"], have["project_id"]).versions()
+	return list[:slices.IndexFunc(list, func(v obj) bool { return v["version_id"] == have["version_id"] })]
+}
+
+// installedPack returns the modpack of a server and what came with it.
+func (m *mock) installedPack(inst obj) (have obj, mods, own []obj) {
+	vol := inst["volume_id"].(string)
+	if have = m.modpacks[vol]; have == nil {
+		stop(409, "wrong_state", inst["name"].(string)+" was not made from a modpack")
+	}
+	for _, i := range m.basePlugins(inst) {
+		if i["from_modpack"] == true {
+			mods = append(mods, i)
+		} else {
+			own = append(own, i)
+		}
+	}
+	return have, mods, own
+}
+
+// updatePlan is the ModpackUpdateCheck for a version.
+func (m *mock) updatePlan(inst obj, project, version any) (pack, obj) {
+	have, before, own := m.installedPack(inst)
+	if have["source"] != "upload" {
+		project = have["project_id"]
+	}
+	if version == have["version_id"] {
+		stop(409, "wrong_state", inst["name"].(string)+" already runs this version of the modpack")
+	}
+	p := m.findPack(have["source"], project)
+	m.usablePack(p.source, version)
+	// The name without the version, like the real one does for files of no site.
+	word := func(i obj) string {
+		if i["source"] == "manual" {
+			return strings.ToLower(strings.Split(i["file_name"].(string), "-")[0])
+		}
+		return i["project_id"].(string)
+	}
+	mods, seen := p.mods(version), map[string]bool{}
+	for _, x := range mods {
+		x["change"] = "new"
+		for _, b := range before {
+			if word(b) != word(x) {
+				continue
+			}
+			seen[word(b)] = true
+			x["install"], x["reason"], x["change"] = true, nil, "updated"
+			if b["file_name"] == x["file_name"] {
+				x["change"], x["manual_url"] = "same", nil
+			}
+		}
+		if x["change"] == "new" && slices.ContainsFunc(p.mods(have["version_id"]), func(o obj) bool { return word(o) == word(x) && o["install"] == true }) {
+			x["install"], x["reason"] = false, "left_out"
+		}
+	}
+	removed := []obj{}
+	for _, b := range before {
+		if !seen[word(b)] {
+			removed = append(removed, obj{"source": b["source"], "project_id": b["project_id"], "name": b["name"]})
+		}
+	}
+	url, name, now := any(p.url()), version, m.imageOf(inst)
+	if p.source == "upload" {
+		url, name = nil, ""
+	}
+	return p, obj{"source": p.source, "project_id": p.id, "version_id": version, "name": p.name, "version_name": name, "url": url, "minecraft_version": p.minecraft, "loader_version": p.loader(),
+		"upgrades_world": p.minecraft != inst["minecraft_version"], "image": now, "new_image": false, "mods": mods, "removed": removed, "replaced": []obj{}, "plugins": fits(own, p.minecraft)}
 }
 
 func (m *mock) modpackHandlers(h map[string]handlerFunc) {
@@ -177,16 +310,42 @@ func (m *mock) modpackHandlers(h map[string]handlerFunc) {
 		return obj{"complete": true, "software": "forge", "minecraft_version": "1.21.4", "loader_version": "54.1.0"}
 	}
 	h["listModpackVersions"] = func(q *req) any {
-		p, items := m.findPack(q.URL.Query().Get("source"), q.URL.Query().Get("project_id")), []obj{}
-		loader := map[string]string{"fabric": "Fabric", "forge": "Forge", "neoforge": "NeoForge"}[p.software]
-		for _, id := range []string{"quilt", "2.0", "1.0"} {
-			v := obj{"version_id": id, "name": id, "channel": "release", "published_at": now(), "size_bytes": 40 << 20, "minecraft_version": p.minecraft, "loader": loader, "problem": nil}
-			if id == "quilt" {
-				v["name"], v["loader"], v["problem"] = "3.0", "Quilt", "loader"
-			}
-			items = append(items, v)
+		return obj{"items": m.findPack(q.URL.Query().Get("source"), q.URL.Query().Get("project_id")).versions()}
+	}
+	h["listModpackUpdates"] = func(q *req) any {
+		have, _, _ := m.installedPack(m.find("instances", q.id()))
+		return obj{"items": m.newerPacks(have)}
+	}
+	h["checkModpackUpdate"] = func(q *req) any {
+		_, plan := m.updatePlan(m.find("instances", q.id()), q.URL.Query().Get("project_id"), q.URL.Query().Get("version_id"))
+		return plan
+	}
+	h["updateModpack"] = func(q *req) any {
+		inst := m.find("instances", q.id())
+		p, plan := m.updatePlan(inst, q.in["project_id"], q.in["version_id"])
+		if plan["upgrades_world"] == true && q.in["accept_world_upgrade"] != true {
+			stop(409, "world_upgrade_not_confirmed", "Loading the world on a newer version cannot be undone")
 		}
-		return obj{"items": items}
+		_, before, next := m.installedPack(inst)
+		changes, _ := q.in["plugin_changes"].([]any)
+		for _, c := range changes {
+			next = m.change(inst, next, c.(obj))
+		}
+		mods := m.pick(q, plan["mods"].([]obj))
+		for _, x := range mods {
+			for _, b := range before {
+				if sameMod(b, x) {
+					x["enabled"] = b["enabled"]
+				}
+			}
+		}
+		vol := inst["volume_id"].(string)
+		pack := maps.Clone(m.modpacks[vol])
+		pack["project_id"], pack["version_id"], pack["name"], pack["loader_version"] = p.id, q.in["version_id"], p.name, p.loader()
+		if p.source != "upload" {
+			pack["version_name"] = q.in["version_id"]
+		}
+		return m.changeVersion(q, inst, p.minecraft, append(mods, next...), nil, pack)
 	}
 	h["getModpackContents"] = func(q *req) any {
 		version := q.URL.Query().Get("version_id")
@@ -197,41 +356,12 @@ func (m *mock) modpackHandlers(h map[string]handlerFunc) {
 			url, name = nil, ""
 		}
 		return obj{"source": p.source, "project_id": p.id, "version_id": version, "name": p.name, "version_name": name, "url": url, "software": p.software,
-			"minecraft_version": p.minecraft, "loader_version": p.loader(), "image": "docker.io/itzg/minecraft-server:java21", "new_image": false, "memory_mb": 6144, "disk_mb": 2300, "mods": p.mods()}
+			"minecraft_version": p.minecraft, "loader_version": p.loader(), "image": "docker.io/itzg/minecraft-server:java21", "new_image": false, "memory_mb": 6144, "disk_mb": 2300, "mods": p.mods(version)}
 	}
 	h["deployModpack"] = func(q *req) any {
 		p := m.findPack(q.in["source"], q.in["project_id"])
 		m.usablePack(p.source, q.in["version_id"])
-		named := func(list, key string, mod obj) (found obj) {
-			all, _ := q.in[list].([]any)
-			for _, x := range all {
-				r := x.(obj)
-				if key != "" {
-					r = r[key].(obj)
-				}
-				if r["source"] == mod["source"] && r["project_id"] == mod["project_id"] {
-					found = x.(obj)
-				}
-			}
-			return found
-		}
-		mods := []obj{}
-		for _, x := range p.mods() {
-			if named("leave_out", "", x) != nil || x["install"] == false && named("add", "", x) == nil {
-				continue
-			}
-			if x["manual_url"] != nil {
-				up := named("uploads", "mod", x)
-				if up == nil {
-					stop(409, "plugin_manual_download", x["name"].(string)+" can only be downloaded from its own page. Upload the file, or leave the mod out")
-				}
-				if !m.uploads[up["file_name"].(string)+up["sha256"].(string)] {
-					stop(404, "not_found", "Upload the file first")
-				}
-			}
-			mods = append(mods, obj{"source": x["source"], "project_id": x["project_id"], "name": x["name"], "url": x["url"], "version_id": "pack-1", "version_name": "1.0", "file_name": x["file_name"],
-				"enabled": true, "locked": false, "installed_at": now(), "from_modpack": true})
-		}
+		mods := m.pick(q, p.mods(q.in["version_id"]))
 		// Archived, so nobody can choose it.
 		t := m.add("templates", obj{"id": newID(), "name": p.name, "kind": "server", "software": p.software, "minecraft_version": p.minecraft, "image_id": m.t["images"][0]["id"],
 			"memory_mb": 6144, "cpu_limit": nil, "stop_timeout_seconds": 120, "settings": obj{}, "forwarding_mod": forwardingMod(p.software)})

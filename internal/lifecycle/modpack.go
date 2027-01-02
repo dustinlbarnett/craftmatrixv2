@@ -2,9 +2,12 @@ package lifecycle
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 
+	"craftmatrix/internal/jobs"
 	"craftmatrix/internal/platform/db"
 	"craftmatrix/internal/platform/httpapi"
 
@@ -87,3 +90,119 @@ func (s *Service) ownTemplate(ctx context.Context, tx pgx.Tx, name, software, ve
 
 // TooOld reports whether servers with this version cannot run here.
 func TooOld(software, version string) bool { return !supportsForwarding(software, &version) }
+
+// ---------------------------------------------------------------- updates
+
+// ModpackImage is what a server runs on after a change to another version of its modpack.
+type ModpackImage struct {
+	Image   string
+	New     bool // another one than now, because Minecraft needs another Java
+	Upgrade bool // the world is loaded by a newer Minecraft
+}
+
+// CheckModpack refuses a version of Minecraft that a server with a modpack
+// cannot go to.
+func (s *Service) CheckModpack(ctx context.Context, instanceID, version string) (out ModpackImage, err error) {
+	i, err := getInstance(ctx, s.Pool, instanceID)
+	if err != nil {
+		return out, err
+	}
+	var agent *string
+	if err := s.Pool.QueryRow(ctx, `SELECT agent_version FROM hosts WHERE id = $1`, i.HostID).Scan(&agent); err != nil {
+		return out, err
+	}
+	if s.AgentOutdated != nil && s.AgentOutdated(agent) {
+		return out, httpapi.Conflict("agent_outdated", "The agent on this host is too old for this. Update it on the host's page")
+	}
+	now, err := s.imageOf(ctx, i.ID)
+	if err != nil {
+		return out, err
+	}
+	out.Image = now
+	switch c := CompareVersions(version, *i.Version); {
+	case c == 0:
+		return out, nil
+	case c < 0:
+		return out, httpapi.Conflict("world_downgrade", "This version of the modpack is for Minecraft "+version+", and the world is from "+*i.Version+". A world cannot go to an older version")
+	}
+	out.Upgrade = true
+	want, _, err := s.ImageFor(ctx, s.Pool, i.Software, version)
+	if err != nil {
+		return out, err
+	}
+	// An image of somebody's own may not say which Java it has. The health check decides then.
+	if a, b := javaTag.FindStringSubmatch(now), javaTag.FindStringSubmatch(want); a != nil && b != nil && a[1] != b[1] {
+		out.Image, out.New = want, true
+	}
+	return out, nil
+}
+
+// ModpackUpdate is what M9 passes on from updateModpack.
+type ModpackUpdate struct {
+	InstanceID             string
+	Version, Image, Loader string
+	From, To               string          // ids of the versions of the pack
+	Data                   json.RawMessage // for Modpacks, without secrets
+	Plugins                PluginJob       // never nil, and returns a job
+	WarningSeconds         int
+	Message                *string
+}
+
+// UpdateModpack moves a server to another version of its modpack. It is a change
+// of the version with other files, and is undone like one.
+func (s *Service) UpdateModpack(q *httpapi.Request, in ModpackUpdate) (out jobs.BatchView, err error) {
+	err = s.write(q.Context(), func(tx pgx.Tx) error {
+		i, err := lockInstance(q.Context(), tx, in.InstanceID)
+		if err != nil {
+			return err
+		}
+		out, err = s.startVersionChange(q, tx, i, versionChange{Version: in.Version, Image: in.Image, Plugins: in.Plugins, Pack: &in,
+			WarningSeconds: in.WarningSeconds, Message: in.Message})
+		return err
+	})
+	if err == nil {
+		s.changed(in.InstanceID)
+	}
+	return out, err
+}
+
+// packChange is what configure_instance stores about a modpack.
+type packChange struct {
+	Data   json.RawMessage `json:"data"`
+	Loader string          `json:"loader"`
+	Files  string          `json:"files,omitempty"` // set by preparePack
+	Old    string          `json:"old,omitempty"`
+}
+
+func (c packChange) request(spec *instanceSpec, body obj) error {
+	if c.Files == "" {
+		return errors.New("the files of the modpack were not sent")
+	}
+	if spec.LoaderVersion = nil; c.Loader != "" {
+		spec.LoaderVersion = &c.Loader
+	}
+	body["pack_files"] = c.Files
+	if c.Old != "" {
+		body["old_pack_files"] = c.Old
+	}
+	return nil
+}
+
+// preparePack runs before the first job of a batch that updates a modpack.
+func (s *Service) preparePack(ctx context.Context, j jobs.Job, note func(string)) error {
+	p, err := decode[params](j.Params)
+	if err != nil || !p.GetPack {
+		return err
+	}
+	const last = `batch_id = $1 AND type = 'configure_instance' AND state = 'waiting'`
+	var data json.RawMessage
+	if err := s.Pool.QueryRow(ctx, `SELECT params -> 'pack' -> 'data' FROM jobs WHERE `+last, j.BatchID).Scan(&data); err != nil {
+		return err
+	}
+	files, old, err := s.Modpacks.PrepareUpdate(ctx, j, data, note)
+	if err != nil {
+		return err
+	}
+	_, err = s.Pool.Exec(ctx, `UPDATE jobs SET params = jsonb_set(params, '{pack}', params -> 'pack' || jsonb_build_object('files', $2::text, 'old', $3::text)) WHERE `+last, j.BatchID, files, old)
+	return err
+}

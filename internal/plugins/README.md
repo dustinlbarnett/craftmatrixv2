@@ -59,7 +59,7 @@ go addons.Run(ctx) // deletes old files and pictures
 
 ## Modpacks
 
-A modpack always becomes a new server. The pack decides the software, the version of Minecraft and the exact version of Fabric, Forge or NeoForge, and `lifecycle.ImageFor` picks the image with the Java that this needs. Modrinth packs (`.mrpack`) and CurseForge packs (`.zip`) are read. A pack from Modrinth is kept for a day, so that it is downloaded once. One from CurseForge is deleted each time after it was read or installed, because the terms do not allow keeping it.
+A modpack becomes a new server, which can later move to another version of the same pack. The pack decides the software, the version of Minecraft and the exact version of Fabric, Forge or NeoForge, and `lifecycle.ImageFor` picks the image with the Java that this needs. Modrinth packs (`.mrpack`) and CurseForge packs (`.zip`) are read. A pack from Modrinth is kept for a day, so that it is downloaded once. One from CurseForge is deleted each time after it was read or installed, because the terms do not allow keeping it.
 
 A **server pack** (`.zip`) that an Admin uploads is the third kind, and needs no key. It has the mods inside, so nothing is asked of any site. `findTarget` reads the loader and the versions from `variables.txt`, the settings in scripts, the names of launchers and libraries, `manifest.json` and the mods, in that order of trust. What is missing, the console asks for. All mods are installed, because the author already chose those for a server. The file is kept in `Dir` for a day.
 
@@ -72,6 +72,7 @@ With `kind=server`, `searchModpacks` lists the servers that people publish on Mo
 | `modpack_upload.go` | Takes uploaded server packs, and finds out what they need |
 | `modpack.go` | The other operations of the API |
 | `modpack_job.go` | Downloads the mods and sends them to the host, as the step `get_files` of the `deploy` job |
+| `modpack_update.go` | Moves a server to another version of its pack |
 
 | Situation | What happens |
 | --- | --- |
@@ -83,9 +84,19 @@ With `kind=server`, `searchModpacks` lists the servers that people publish on Mo
 | The author of a mod does not allow the download | The console links to its page, and the Admin uploads the file or leaves the mod out |
 | The pack contains `server.properties`, lists of players, server programs, or worlds and settings of the game itself | They are left out, because the platform, the image or only the game uses them. From `server.properties`, a few entries that change the game are taken over (`packProperties`) |
 | A download breaks off | It is tried again, and what is there already is not fetched twice |
-| The server exists | No updates are offered for mods of the pack, and its version cannot be changed, because the author chose them to work together. Mods can be added, turned off and removed |
+| The server exists | No updates are offered for single mods of the pack, and its version cannot be changed alone, because the author chose them to work together. Mods can be added, turned off and removed |
 
-Changing a server to a newer version of its pack is not built.
+**A newer version of the pack** (`modpack_update.go`) is a batch like a change of the Minecraft version: everything is downloaded while the server still runs, then it stops, is backed up, gets the mods and the files, and starts. If it does not come up, the backup is restored. `lifecycle.UpdateModpack` makes the batch. Its `sync_plugins` job waits until `PrepareUpdate` has downloaded the mods and knows their hashes.
+
+| Situation | What happens |
+| --- | --- |
+| Which versions are offered | Those that came out after the installed one, for the same loader and not for an older Minecraft. An uploaded pack can only go to another upload, and nobody can check that it is the same pack |
+| The version needs a newer Minecraft | The Admin has to accept that the world is upgraded. The image changes only if it needs another Java |
+| A mod was left out, removed or turned off on this server | It stays so. A mod is recognized by its project, or by its file name without the version if no site knows it |
+| A mod did not change | It is not downloaded again, and nobody has to upload it again |
+| A mod was added to the server | It stays, and the same choices are offered as with a change of the Minecraft version. If the new version of the pack brings it, the one from the pack is used |
+| A settings file was edited on the server | It stays, unless the pack changes the same file. The edited one is then kept in `before-modpack-update`. The agent decides this, see [its protocol](../../contracts/agent-protocol.md#updating-a-modpack) |
+| The server is from before the host kept a list of the pack's files | The old version of the pack is read again and sent along. If that fails, every file that differs counts as edited |
 
 ## Packs
 
@@ -134,4 +145,4 @@ The check before a change of the Minecraft version covers plugins and mods, not 
 
 `go test ./internal/plugins/` runs against real mock agents, the real lifecycle module and stand-ins for the three sites. It needs PostgreSQL 16 in `CRAFTMATRIX_TEST_DATABASE_URL`, and skips almost everything without it.
 
-`CRAFTMATRIX_LIVE_SITES=1 go test -v -run TestLive ./internal/plugins/` asks the real Hangar and Modrinth, downloads a few files and reads two modpacks. CurseForge needs a key and has not been tried for real, for any of them, for worlds or for add-ons.
+`CRAFTMATRIX_LIVE_SITES=1 go test -v -run TestLive ./internal/plugins/` asks the real Hangar and Modrinth, downloads a few files, reads two modpacks, and moves a server of the mock agent to the newest version of one. CurseForge needs a key and has not been tried for real, for any of them, for worlds or for add-ons.
