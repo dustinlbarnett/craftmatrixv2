@@ -11,10 +11,11 @@ import (
 	"time"
 
 	"craftmatrix/lobby"
+	"craftmatrix/protect"
 )
 
-// TestRealLobby installs the plugin for portals on the real Paper, and gives it
-// servers while it runs.
+// TestRealLobby installs the plugins for portals and for protection on the real
+// Paper, and gives the first one servers while it runs.
 func TestRealLobby(t *testing.T) {
 	const image = "localhost/cm-test-paper"
 	a := start(t)
@@ -26,10 +27,14 @@ func TestRealLobby(t *testing.T) {
 	hash := sha256.Sum256(lobby.Jar)
 	sum := hex.EncodeToString(hash[:])
 	a.call(204, "PUT", "/plugin-files/"+sum, lobby.Jar)
+	protectHash := sha256.Sum256(protect.Jar)
+	protectSum := hex.EncodeToString(protectHash[:])
+	a.call(204, "PUT", "/plugin-files/"+protectSum, protect.Jar)
 	a.ok(with(deploy(id, with(spec(id, a.port+1), func(o obj) { o["image"], o["memory_mb"] = image, 2048 })), func(o obj) {
-		o["plugins"] = []obj{{"file_name": "craftmatrix-lobby.jar", "sha256": sum, "enabled": true}}
+		o["plugins"] = []obj{{"file_name": "craftmatrix-lobby.jar", "sha256": sum, "enabled": true}, {"file_name": protect.FileName, "sha256": protectSum, "enabled": true}}
 	}))
 	want(t, "log", a.logs(id), "Enabling CraftMatrixLobby v"+lobby.Version)
+	want(t, "log", a.logs(id), "Enabling CraftMatrixProtect v"+protect.Version)
 
 	list := `{"servers":[{"id":"a","name":"survival","state":"online"}]}`
 	to := url.Values{"path": {lobby.ServersFile}, "size_bytes": {fmt.Sprint(len(list))}, "replace": {"true"}}

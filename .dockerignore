@@ -10,6 +10,7 @@
 !license.go
 !lobby
 !pkg
+!protect
 !docs/install-guide.md
 !web
 web/node_modules

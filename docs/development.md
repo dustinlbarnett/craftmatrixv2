@@ -55,6 +55,7 @@ Decisions behind the contracts, and the assumptions still open, are in [docs/dec
 | `internal/imports/`, `internal/agent/unpack/` | M6 |
 | `internal/plugins/` | M9 |
 | [`lobby/`](../lobby/README.md) | M9, used by M3 too: the plugin for portals in a lobby |
+| [`protect/`](../protect/README.md) | M9: the plugin that lets only operators change a server |
 | `internal/observe/`, `internal/agent/observe/` | M10 |
 | `internal/updates/` | M11 |
 | `internal/alerts/` | M12 |
@@ -81,7 +82,7 @@ make check-db     # schema and its rules, needs an EMPTY PostgreSQL 16 database 
 
 `sudo deploy/test/run.sh` installs everything and tests it on two clean hosts, see [deploy](../deploy/README.md).
 
-The pipeline also checks `web/`: `npm ci`, then the `lint`, `generate:check`, `typecheck`, `test` and `build` scripts. Other jobs run `npm run e2e`, the browser tests against the mock API, check that the lobby plugin in the repository is made from its source, and run `deploy/test/run.sh` and the Compose steps from the main README.
+The pipeline also checks `web/`: `npm ci`, then the `lint`, `generate:check`, `typecheck`, `test` and `build` scripts. Other jobs run `npm run e2e`, the browser tests against the mock API, check that our own plugins in the repository are made from their source, and run `deploy/test/run.sh` and the Compose steps from the main README.
 
 ## Mocks
 

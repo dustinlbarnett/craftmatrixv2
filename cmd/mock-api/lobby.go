@@ -13,7 +13,9 @@ func (m *mock) lobbyHandlers(h map[string]handlerFunc) {
 		if inst["kind"] != "server" || inst["software"] == "bedrock" {
 			stop(409, "wrong_state", "Only Java servers can be a lobby")
 		}
-		is := func(o obj) bool { return o["source"] == lobby.Source && o["enabled"] == true }
+		is := func(o obj) bool {
+			return o["source"] == lobby.Source && o["project_id"] == lobby.Project && o["enabled"] == true
+		}
 		vol, state := inst["volume_id"].(string), "off"
 		if inst["software"] != "paper" {
 			state = "not_supported"

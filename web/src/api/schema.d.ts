@@ -1712,6 +1712,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/protection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Whether only operators can change the worlds of a server
+         * @description Refused with `wrong_state` for a Bedrock server.
+         */
+        get: operations["getProtection"];
+        /**
+         * Let only operators change the worlds of a server, or everyone again
+         * @description Installs or removes the project `protect` of the source `craftmatrix`, a
+         *     small plugin that is part of the control plane. Operators of the game can
+         *     still change everything. Takes effect with the next restart, or now if
+         *     `restart` is true.
+         *
+         *     Refused with `plugin_incompatible` for anything but Paper from 1.20 on.
+         */
+        put: operations["updateProtection"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instances/{id}/map": {
         parameters: {
             query?: never;
@@ -4517,6 +4548,24 @@ export interface components {
             /** @description False if the proxy does not answer the lobby, so that nobody gets through a portal. Null until a player was in the lobby */
             proxy_answers: boolean | null;
         };
+        Protection: {
+            /** @description False for anything but Paper from 1.20 on */
+            supported: boolean;
+            /** @description Whether only operators can change the worlds now */
+            protected: boolean;
+            /** @description The same after the next restart. It differs from `protected` while a change waits for that */
+            after_restart: boolean;
+        };
+        ProtectionChange: {
+            protected: boolean;
+            /**
+             * @description Restart now to apply the change
+             * @default false
+             */
+            restart?: boolean;
+            /** @default 30 */
+            warning_seconds?: number;
+        };
         LiveMap: {
             /**
              * @description waiting means that BlueMap is installed with the next restart. not_supported is for anything but Java servers
@@ -4856,7 +4905,7 @@ export interface components {
         /** @enum {string} */
         PluginSourceName: "hangar" | "modrinth" | "curseforge";
         /**
-         * @description geysermc has Geyser, Floodgate and MCXboxBroadcast for a proxy, which `setProxyBedrock` uses. craftmatrix has the project `lobby`, the plugin for `getLobby`, and `map`, which is BlueMap for `getMap` and only installed with `updateMap`. Neither can be searched or turned off
+         * @description geysermc has Geyser, Floodgate and MCXboxBroadcast for a proxy, which `setProxyBedrock` uses. craftmatrix has the projects `lobby`, the plugin for `getLobby`, `protect`, the one for `getProtection`, and `map`, which is BlueMap for `getMap` and only installed with `updateMap`. None of these sources can be searched or turned off
          * @enum {string}
          */
         PluginVersionSource: "hangar" | "modrinth" | "curseforge" | "geysermc" | "craftmatrix";
@@ -8111,6 +8160,48 @@ export interface operations {
                     "application/json": components["schemas"]["Lobby"];
                 };
             };
+            default: components["responses"]["Error"];
+        };
+    };
+    getProtection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Protection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Protection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateProtection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProtectionChange"];
+            };
+        };
+        responses: {
+            202: components["responses"]["JobAccepted"];
             default: components["responses"]["Error"];
         };
     };

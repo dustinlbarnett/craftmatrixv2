@@ -18,6 +18,7 @@ import (
 	"craftmatrix/internal/plugins/categories"
 	"craftmatrix/internal/worldmap"
 	"craftmatrix/lobby"
+	"craftmatrix/protect"
 )
 
 const mockBadKey = "bad-key" // the mock refuses this key and accepts any other
@@ -407,12 +408,16 @@ func (m *mock) change(inst obj, next []obj, in obj) []obj {
 	} else if source == lobby.Source && id == worldmap.Project {
 		merge(o, obj{"name": "BlueMap", "url": "https://modrinth.com/project/bluemap", "version_name": "5.16-paper", "file_name": worldmap.FileName})
 	} else if source == lobby.Source {
-		if id != lobby.Project || v != lobby.Version {
+		name, version := "CraftMatrix Lobby", lobby.Version
+		if id == protect.Project {
+			name, version = "CraftMatrix Protect", protect.Version
+		}
+		if id != lobby.Project && id != protect.Project || v != version {
 			stop(404, "not_found", "No such version")
 		} else if inst["software"] != "paper" {
 			stop(409, "plugin_incompatible", "The plugin needs Paper")
 		}
-		merge(o, obj{"name": "CraftMatrix Lobby", "url": "https://github.com/dustinlbarnett/craftmatrixv2/tree/main/lobby", "version_name": v, "file_name": "craftmatrix-lobby.jar"})
+		merge(o, obj{"name": name, "url": "https://github.com/dustinlbarnett/craftmatrixv2/tree/main/" + id, "version_name": v, "file_name": "craftmatrix-" + id + ".jar"})
 	} else {
 		p := m.lookup(source, id)
 		switch {

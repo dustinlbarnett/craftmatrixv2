@@ -12,6 +12,7 @@ import { VersionDialog } from "../updates/VersionDialog";
 import { runsMods, software, softwareNames } from "../words";
 import { GameFields } from "./GameFields";
 import { can, StopDialog, whoIsOn } from "./ServerActions";
+import { Protection } from "./Protection";
 import { useServer } from "./ServerPage";
 
 type Config = Schema["InstanceConfig"];
@@ -26,6 +27,7 @@ export function SettingsTab() {
   return (
     <Stack gap="loose">
       <QueryView query={query}>{(view) => <Editor key={versionOf(view)} view={view} />}</QueryView>
+      {server.kind === "server" && server.software !== "bedrock" && <Protection />}
       {server.kind === "server" && <Version />}
       {server.kind === "server" && admin && <Access />}
     </Stack>
