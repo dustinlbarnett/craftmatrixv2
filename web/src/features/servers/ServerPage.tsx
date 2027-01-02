@@ -45,6 +45,7 @@ function ServerFrame({ instance: i }: { instance: Instance }) {
     { to: `${to}/customizations`, label: "Customizations", also: [`${to}/plugins`, `${to}/packs`, `${to}/addons`], show: i.kind === "server" && !removed },
     { to: `${to}/proxy`, label: "Servers", show: i.kind === "proxy" && !removed },
     { to: `${to}/portals`, label: "Portals", show: i.software === "paper" && i.proxy_id !== null && !removed },
+    { to: `${to}/map`, label: "Map", show: operator && i.kind === "server" && i.software !== "bedrock" && !removed },
     { to: `${to}/performance`, label: "Performance", show: true },
     { to: `${to}/logs`, label: admin && i.kind === "server" && !removed ? "Console" : "Logs", show: operator },
     { to: `${to}/plugins`, label: "Plugins", show: i.kind === "proxy" && !removed },

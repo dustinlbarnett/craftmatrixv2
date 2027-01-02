@@ -53,7 +53,7 @@ func (s *Service) index(ctx context.Context, c *agentapi.Client, hostID string) 
 			tag, err := tx.Exec(ctx, `INSERT INTO log_sets (id, source, host_id, instance_id, first_day, last_day, size_bytes, gaps)
 				SELECT $1::uuid, CASE WHEN $1::uuid = $2::uuid THEN 'agent' ELSE 'instance' END, $2::uuid, i.id, $3::text::date, $4::text::date, $5, $6
 				FROM (SELECT) one LEFT JOIN instances i ON i.id = $1 AND i.host_id = $2 WHERE $1 = $2 OR i.id IS NOT NULL
-				ON CONFLICT (id) DO UPDATE SET first_day = excluded.first_day, last_day = excluded.last_day, size_bytes = excluded.size_bytes,
+				ON CONFLICT (id) DO UPDATE SET host_id = excluded.host_id, first_day = excluded.first_day, last_day = excluded.last_day, size_bytes = excluded.size_bytes,
 					gaps = excluded.gaps, updated_at = now()`,
 				x.ID, hostID, x.FirstDay, x.LastDay, x.Size, gaps)
 			if err != nil {

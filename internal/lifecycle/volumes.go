@@ -89,12 +89,16 @@ func (s *Service) deleteVolume(q *httpapi.Request) (any, error) {
 		if v.State != "pending_deletion" {
 			return httpapi.Conflict("wrong_state", "Mark the data for deletion first")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE volumes SET delete_after = now() WHERE id = $1`, v.ID); err != nil {
+		var left bool
+		if err := tx.QueryRow(ctx, `UPDATE volumes SET delete_after = now() WHERE id = $1 RETURNING left_by IS NOT NULL`, v.ID).Scan(&left); err != nil {
 			return err
+		}
+		*e = e.With("immediately", true)
+		if left {
+			return nil // first removeLeftovers, and then deleteDueVolumes
 		}
 		j, err := s.Runner.Start(ctx, tx, jobs.NewJob{Type: "delete_volume", HostID: v.HostID, VolumeID: v.ID}, jobs.ByUser(q))
 		e.JobID = j.ID
-		*e = e.With("immediately", true)
 		return err
 	})
 }
@@ -114,7 +118,7 @@ func (s *Service) restoreVolume(q *httpapi.Request) (any, error) {
 // failed deletion is tried again after an hour.
 func (s *Service) deleteDueVolumes(ctx context.Context) error {
 	due, err := column[string](ctx, s.Pool, `SELECT v.id::text FROM volumes v JOIN hosts h ON h.id = v.host_id
-		WHERE v.state = 'pending_deletion' AND v.delete_after <= now() AND h.status = 'online' AND h.removed_at IS NULL
+		WHERE v.state = 'pending_deletion' AND v.delete_after <= now() AND v.left_by IS NULL AND h.status = 'online' AND h.removed_at IS NULL
 			AND NOT EXISTS (SELECT FROM jobs WHERE volume_id = v.id AND type = 'delete_volume' AND (finished_at IS NULL OR finished_at > now() - interval '1 hour'))`)
 	for _, id := range due {
 		e := s.write(ctx, func(tx pgx.Tx) error {

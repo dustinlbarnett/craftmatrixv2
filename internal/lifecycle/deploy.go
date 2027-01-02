@@ -394,7 +394,7 @@ func (s *Service) insert(q *httpapi.Request, tx pgx.Tx, in creation) (out create
 			return out, err
 		}
 	}
-	if needsMod(t.Software) && s.Mods != nil {
+	if needsMod(t.Software) && s.Mods != nil && p.BackupID == "" { // a copy has what it needs
 		if err := s.Mods.AddNew(ctx, tx, volume, t.Software, *t.Version, proxy != nil); err != nil {
 			return out, err
 		}
@@ -490,13 +490,17 @@ func reuseVolume(ctx context.Context, tx pgx.Tx, id, hostID string, t template, 
 		Version            *string
 		Software           *string
 		DeletionInProgress bool
-	}](ctx, tx, "volume", `SELECT v.host_id, v.state, v.minecraft_version, t.software, EXISTS (SELECT FROM jobs WHERE volume_id = v.id AND type = 'delete_volume' AND finished_at IS NULL)
+		LeftBy             *string
+	}](ctx, tx, "volume", `SELECT v.host_id, v.state, v.minecraft_version, t.software, EXISTS (SELECT FROM jobs WHERE volume_id = v.id AND type = 'delete_volume' AND finished_at IS NULL), v.left_by::text
 		FROM volumes v LEFT JOIN templates t ON t.id = v.template_id WHERE v.id = $1 FOR UPDATE OF v`, id)
 	if err != nil {
 		return err
 	}
 	if v.State != "retained" || v.DeletionInProgress {
 		return httpapi.Conflict("wrong_state", "This data is in use, or marked for deletion")
+	}
+	if v.LeftBy != nil {
+		return errLeftover
 	}
 	if v.HostID != hostID {
 		return httpapi.Conflict("wrong_state", "This data is on another host")

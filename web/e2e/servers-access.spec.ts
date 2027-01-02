@@ -57,7 +57,7 @@ test("a friend runs their own server and never asks for more", async ({ ui, page
   }
   await ui.open(`/servers/${ids.survival}`);
   await expect(ui.text("a proxy that an admin looks after")).toBeVisible();
-  for (const tab of ["Customizations", "Performance", "Console", "Players", "Settings", "Files", "Backups"]) {
+  for (const tab of ["Customizations", "Map", "Performance", "Console", "Players", "Settings", "Files", "Backups"]) {
     await ui.tab(tab).click();
     await expect(ui.tab(tab)).toHaveAttribute("aria-current", "page");
     await page.waitForLoadState("networkidle");
@@ -98,6 +98,12 @@ test("a friend changes settings, but not the memory", async ({ ui }) => {
   await expect(ui.dialog("Kick Steve?")).toContainText("Ban them to keep them out");
   await ui.dialog("Kick Steve?").getByRole("button", { name: "Kick" }).click();
   await expect(ui.text("Steve was kicked")).toBeVisible();
+
+  await ui.open(`/servers/${ids.survival}/map`);
+  await ui.button("Turn on map").click();
+  await ui.check(/^I accept the Minecraft EULA/).check();
+  await ui.button("Turn on").click();
+  await expect(ui.row(/^Alex Overworld/)).toBeVisible();
 
   await ui.open("/servers");
   await ui.button("Restart survival").click();

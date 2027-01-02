@@ -86,7 +86,10 @@ public class StubServer {
             return "There are " + online.size() + " of a max of 20 players online: " + j;
         }
         // A world without lag: 20 ticks per second.
-        if (c.endsWith("time query gametime")) return "The time is " + System.nanoTime() / 50_000_000;
+        if (c.endsWith("time query gametime")) {
+            String end = "FORGE".equals(System.getenv("TYPE")) ? "\n" : ""; // as Forge and NeoForge do
+            return "The time is " + System.nanoTime() / 50_000_000 + end;
+        }
         return "";
     }
 
@@ -113,6 +116,7 @@ public class StubServer {
     }
 
     static void rcon(Socket s, String pw) throws Exception {
+        s.setSoTimeout(0); // like Minecraft, it lets a connection stay open without commands
         DataInputStream in = new DataInputStream(s.getInputStream());
         boolean ok = false;
         while (true) {
@@ -126,8 +130,10 @@ public class StubServer {
                 ok = body.equals(pw) && !pw.isEmpty();
                 log("rcon login ok=" + ok + " from " + s.getInetAddress().getHostAddress());
                 reply(s, ok ? id : -1, 2, "");
-            } else if (type == 2 && ok) reply(s, id, 0, run(body));
-            else { reply(s, -1, 2, ""); return; }
+            } else if (!ok) reply(s, -1, 2, "");
+            else if (type == 2) reply(s, id, 0, run(body));
+            // rcon-cli sends such a packet after each command, to find the end of the answer.
+            else reply(s, id, 0, "Unknown request " + Integer.toHexString(type));
         }
     }
 

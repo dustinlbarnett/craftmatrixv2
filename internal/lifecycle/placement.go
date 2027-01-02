@@ -37,11 +37,11 @@ type hostRoom struct {
 	DiskMB   int64
 }
 
-// Memory counts the limits of all instances, also of stopped ones, and the
-// larger one if a change is waiting. except is left out.
+// Memory counts the limits of all instances, also of stopped ones and of those
+// that are on their way here, and the larger one if a change is waiting. except is left out.
 var selectRoom = `SELECT h.id, h.status = 'online' AND h.memory_total_mb IS NOT NULL, coalesce(h.memory_total_mb, 0) - ` + strconv.Itoa(hosts.ReservedMemoryMB) + ` - coalesce((SELECT sum(m.mb) FROM instances i
 		CROSS JOIN LATERAL (SELECT max(memory_mb) AS mb FROM settings_revisions WHERE instance_id = i.id AND state IN ('active', 'pending')) m
-		WHERE i.host_id = h.id AND i.removed_at IS NULL AND i.id IS DISTINCT FROM $1::uuid), 0)::integer, coalesce(h.disk_free_mb, 0)
+		WHERE (i.host_id = h.id OR i.id IN (SELECT (previous ->> 'id')::uuid FROM job_batches WHERE kind = 'move_server' AND state = 'running' AND previous ->> 'host_id' = h.id::text)) AND i.removed_at IS NULL AND i.id IS DISTINCT FROM $1::uuid), 0)::integer, coalesce(h.disk_free_mb, 0)
 	FROM hosts h WHERE h.removed_at IS NULL`
 
 // need is what an instance takes. The port and disk may be nil.
@@ -130,7 +130,8 @@ func portError(err error, port *int) error {
 }
 
 // takenPorts lists ports on a host that belong to an instance other than
-// except: those in use, and those that a running change may have to give back.
+// except: those in use, those that a running change may have to give back, and
+// those of servers that are on their way to this host.
 const takenPorts = `SELECT host_port FROM instance_ports WHERE host_id = $1 AND host_port IS NOT NULL AND instance_id IS DISTINCT FROM $2::uuid
 	UNION ALL SELECT (j.params #>> '{previous,host_port}')::integer FROM jobs j
 		WHERE j.host_id = $1 AND j.type = 'configure_instance' AND j.finished_at IS NULL AND j.instance_id IS DISTINCT FROM $2::uuid
@@ -138,7 +139,9 @@ const takenPorts = `SELECT host_port FROM instance_ports WHERE host_id = $1 AND 
 		JOIN instances i ON i.id = (x ->> 'id')::uuid
 		WHERE b.kind = 'proxy_assignment' AND b.state = 'running' AND i.host_id = $1 AND i.id IS DISTINCT FROM $2::uuid
 	UNION ALL SELECT (b.previous #>> '{bedrock,port}')::integer FROM job_batches b JOIN instances i ON i.id = (b.previous ->> 'id')::uuid
-		WHERE b.kind = 'bedrock_players' AND b.state = 'running' AND i.host_id = $1 AND i.id IS DISTINCT FROM $2::uuid`
+		WHERE b.kind = 'bedrock_players' AND b.state = 'running' AND i.host_id = $1 AND i.id IS DISTINCT FROM $2::uuid
+	UNION ALL SELECT (b.previous ->> 'host_port')::integer FROM job_batches b
+		WHERE b.kind = 'move_server' AND b.state = 'running' AND b.previous ->> 'host_id' = $1::text AND b.previous ->> 'id' IS DISTINCT FROM $2::text AND b.previous ->> 'host_port' IS NOT NULL`
 
 func nullID(id string) *string {
 	if id == "" {

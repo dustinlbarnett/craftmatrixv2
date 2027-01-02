@@ -68,5 +68,8 @@ var SchemaServerSpeed string
 //go:embed db/0019_more_schedules.sql
 var SchemaMoreSchedules string
 
-//go:embed db/0020_server_access.sql
+//go:embed db/0020_moves.sql
+var SchemaMoves string
+
+//go:embed db/0021_server_access.sql
 var SchemaServerAccess string

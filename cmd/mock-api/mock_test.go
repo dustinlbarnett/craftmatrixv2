@@ -124,6 +124,9 @@ func TestRolesOnServers(t *testing.T) {
 	f.call("POST", "/instances/"+instSurv+"/commands", obj{"command": "list"}, 200)
 	f.call("POST", "/instances/"+instLobby+"/commands", obj{"command": "list"}, 403)
 	f.call("POST", "/instances/"+instLobby+"/kick", obj{"name": "Steve"}, 403)
+	f.call("GET", "/instances/"+instSurv+"/map", nil, 200)
+	f.call("GET", "/instances/"+instLobby+"/map/tile?map=overworld&level=1&x=0&z=0", nil, 403)
+	f.call("POST", "/instances/"+instSurv+"/move", obj{"host_id": hostB}, 403)
 	f.call("POST", "/schedules", obj{"name": "Say it", "action": "command", "command": "say hi", "target": obj{"type": "instance", "id": instSurv}, "cron": "0 4 * * *", "timezone": "UTC"}, 201)
 	id := s(f.call("GET", "/auth/session", nil, 200), "user", "id")
 	a.call("PATCH", "/users/"+id, obj{"servers": []obj{{"instance_id": instLobby, "role": "viewer"}}}, 200)
@@ -605,6 +608,14 @@ func TestEveryOperation(t *testing.T) {
 	if l := c.call("PUT", portals, obj{"hidden": []any{leads[0].(obj)["backend_id"]}}, 200); l["servers"].([]any)[0].(obj)["hidden"] != true {
 		t.Fatal(l)
 	}
+	live := "/instances/" + instSurv + "/map"
+	c.call("PUT", live, obj{"enabled": true}, 409)
+	c.wait("jobs", s(c.call("PUT", live, obj{"enabled": true, "eula_accepted": true, "restart": true, "warning_seconds": 0}, 202), "id"), "succeeded")
+	if l := c.call("GET", live, nil, 200); l["state"] != "on" || len(l["maps"].([]any)) != 3 || len(l["players"].([]any)) != 3 {
+		t.Fatal(l)
+	}
+	c.call("GET", live+"/tile?map=the_end&level=1&x=0&z=0", nil, 204)
+	c.wait("jobs", s(c.call("PUT", live, obj{"enabled": false, "restart": true, "warning_seconds": 0}, 202), "id"), "succeeded")
 	fab := c.call("POST", "/instances", obj{"name": "modded", "template_id": tplFabric, "host_id": hostA, "exposure": "proxy_only", "eula_accepted": true,
 		"proxy": obj{"proxy_id": instProxy, "alias": "modded", "confirm_restarts": true}}, 202)
 	c.wait("batches", s(fab, "batch", "id"), "succeeded")
@@ -757,7 +768,7 @@ func TestEveryOperation(t *testing.T) {
 	bkp := "/backups/" + s(bk, "id")
 	c.call("GET", bkp+"/download", nil, 200)
 	c.call("POST", bkp+"/restore", obj{"instance_id": instLobby, "confirm_name": "x"}, 409)
-	c.call("POST", bkp+"/restore", obj{"instance_id": instSurv, "confirm_name": "survival"}, 409)
+	c.call("POST", bkp+"/restore", obj{"instance_id": instProxy, "confirm_name": "main-proxy"}, 409)
 	c.wait("batches", s(c.call("POST", bkp+"/restore", obj{"instance_id": instLobby, "confirm_name": "lobby"}, 202), "id"), "succeeded")
 	if x := c.call("GET", "/backups", nil, 200)["items"].([]any)[0].(obj); x["origin"] != "before_restore" || x["delete_after"] == nil {
 		t.Fatal(x)
@@ -1121,6 +1132,28 @@ func TestEveryOperation(t *testing.T) {
 	c.call("DELETE", one, nil, 200)
 	if a := c.call("POST", strings.TrimSuffix(addons, "addons")+"commands", obj{"command": "list"}, 200); a["output"] != nil {
 		t.Fatal(a)
+	}
+
+	// Another host, and a copy
+	away := "/instances/" + instSurv + "/move"
+	c.call("POST", "/instances/"+instProxy+"/move", obj{"host_id": hostB}, 409)
+	c.call("POST", away, obj{"host_id": hostB}, 409)
+	c.call("POST", away, obj{"host_id": hostA}, 409) // the proxy restarts too
+	mock("fail-next", obj{"type": "deploy", "code": "health_check_failed"})
+	if x := c.wait("batches", s(c.call("POST", away, obj{"host_id": hostA, "confirm_restarts": true}, 202), "id"), "failed"); x["rollback"] != "succeeded" {
+		t.Fatal(x)
+	}
+	if x := c.call("GET", "/instances/"+instSurv, nil, 200); x["host_id"] != hostB || x["state"] != "running" {
+		t.Fatal(x)
+	}
+	c.wait("batches", s(c.call("POST", away, obj{"host_id": hostA, "confirm_restarts": true}, 202), "id"), "succeeded")
+	if x := c.call("GET", "/instances/"+instSurv, nil, 200); x["host_id"] != hostA || x["state"] != "running" {
+		t.Fatal(x)
+	}
+	twin := c.call("POST", "/instances/"+instSurv+"/copy", obj{"name": "twin", "host_id": hostB, "exposure": "direct", "host_port": 25570}, 202)
+	c.wait("batches", s(twin["batch"].(obj), "id"), "succeeded")
+	if x := c.call("GET", "/instances/"+s(twin["instance"].(obj), "id"), nil, 200); x["host_id"] != hostB || x["state"] != "running" || x["host_port"] != float64(25570) {
+		t.Fatal(x)
 	}
 
 	// Every operation in the contract must have been called.

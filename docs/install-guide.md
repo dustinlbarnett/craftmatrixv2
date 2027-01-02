@@ -270,6 +270,22 @@ Look at a portal and enter `/portals set survival` to choose its server, or `/po
 
 A new server still restarts the proxy once, as before, so that the proxy knows it. The lobby does not restart.
 
+## A live map
+
+See your world from above, with everyone who plays. It works for Java servers with Paper 1.20, Fabric 1.21 or Forge 1.20 and newer, as long as BlueMap has a version for them. Bedrock servers have no map.
+
+1. Open the server, choose **Map**, then **Turn on map**. This installs [BlueMap](https://bluemap.bluecolored.de/), and Fabric API on a Fabric server that lacks it.
+2. Accept the Minecraft EULA. BlueMap downloads the game from Mojang to know the color of each block, so you need to own Minecraft: Java Edition.
+3. After the restart, the map fills by itself. A large world can take hours at first and keeps one processor core busy.
+
+- **Operators and Admins see it**, and nobody else. It shows spectators and invisible players too.
+- **The host needs the internet** for the first start with the map.
+- **New worlds appear after a restart.** The Nether and the End of a new server are on the map from its second start.
+- **On Paper before Minecraft 26.1, extra worlds of plugins** such as Multiverse are not on the map. Worlds of mods and data packs are.
+- **Backups leave the map out.** It is drawn again after a restore. Turning the map off deletes it.
+
+If you installed BlueMap yourself, it stays as it is, and the map cannot be turned on next to it. Remove it first, with its folder under **Files**.
+
 ## A Bedrock server with add-ons
 
 Minecraft on phones, consoles and Windows is the Bedrock edition. It has its own servers, and those run add-ons.
@@ -388,6 +404,15 @@ To back up every night, open **Groups and schedules**, choose **New schedule** a
 **At first, the backups are only on the same machine as the server.** If its disk breaks, both are gone. Add [cloud storage](#cloud-storage-for-backups), and copies are kept there too. An Admin can also **Download** a backup and keep it somewhere else. Keep the file private, because it contains secrets.
 
 The folder on the host is `/var/lib/craftmatrix/agent/backups`. You can mount another disk there, which has to belong to the user `craftmatrix`. The disk with the server needs room for a second copy of its files during a restore.
+
+### Move or copy a server
+
+Open the server and choose **Move to another host** or **Copy server** under **More actions**. Update the agents of both hosts first, if the console offers that. The new host needs free disk space for twice the files of the server.
+
+- **A move** stops the server, sends its files to the new host and starts it there. Its settings, plugins, groups, schedules and backups stay with it. It is offline until all files have arrived. If something fails before it runs on the new host, it starts again on the old one. The old files are kept under **Backups and data** for 7 days. Players who join directly need the new address, and its port must be open on the new host.
+- **A copy** is a server of its own with the same world, plugins, files and settings. The first one keeps running.
+
+The files go from one host to the other through the control plane, so its connection sets the speed. Proxies cannot be moved or copied. Make a new one, and assign the servers to it.
 
 ### Cloud storage for backups
 

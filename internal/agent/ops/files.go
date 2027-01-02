@@ -44,7 +44,8 @@ type rule struct {
 	by     string
 }
 
-// rules holds the managed files of one instance, by path.
+// rules holds the managed files of one instance, by path. A path that ends with
+// a slash is a folder with everything in it.
 type rules map[string]rule
 
 func (o *Ops) rules(i Record) (rules, error) {
@@ -75,6 +76,9 @@ func (o *Ops) rules(i Record) (rules, error) {
 	if err != nil {
 		return nil, err
 	}
+	if mapPlugin(state.Files) {
+		out[i.Spec.mapSettings()+"/"] = rule{accessRead, "platform"}
+	}
 	for _, f := range state.Files {
 		out[path.Join(i.Spec.pluginDir(), f.onDisk())] = rule{accessRead, "plugins"}
 	}
@@ -84,6 +88,11 @@ func (o *Ops) rules(i Record) (rules, error) {
 func (r rules) of(p string) rule {
 	if x, ok := r[p]; ok {
 		return x
+	}
+	for name, x := range r {
+		if strings.HasSuffix(name, "/") && strings.HasPrefix(p+"/", name) {
+			return x
+		}
 	}
 	if volume.Aside(p) { // these can hold copies of any other file
 		return rule{accessNone, "platform"}

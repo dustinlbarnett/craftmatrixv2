@@ -99,7 +99,7 @@ function Installed({ data }: { data: Schema["InstancePlugins"] }) {
             cell: (p) => (
               <Stack gap="none">
                 {p.url ? <TextLink to={p.url}>{p.name}</TextLink> : <Text strong>{p.name}</Text>}
-                <Text tone="muted" size="small">{p.locked ? (p.source === "geysermc" ? "Bedrock players need it, so it stays" : "The proxy needs it, so it stays") : p.required_by.length > 0 ? `Needed by ${p.required_by.join(", ")}` : p.from_modpack ? "Part of the modpack" : sourceNames[p.source]}</Text>
+                <Text tone="muted" size="small">{p.locked ? (p.source === "geysermc" ? "Bedrock players need it, so it stays" : "The proxy needs it, so it stays") : p.required_by.length > 0 ? `Needed by ${p.required_by.join(", ")}` : p.from_modpack ? "Part of the modpack" : p.source === "craftmatrix" && p.project_id === "map" ? "Draws the map of this server" : sourceNames[p.source]}</Text>
               </Stack>
             ),
           },

@@ -758,6 +758,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a server with all its files to another host
+         * @description The batch stops the server, carries its files to the other host, and
+         *     starts it there if it ran before. Behind a proxy, the proxy then restarts
+         *     to learn the new address. The server keeps its id, settings, plugins,
+         *     groups, schedules and backups. Its earlier backups and logs stay where
+         *     they are, and the logs are no longer shown.
+         *
+         *     If something fails before the server runs on the new host, `rollback`
+         *     starts it again where it was. After that, the old files are kept there
+         *     as a volume in the state pending_deletion, for 7 days.
+         *
+         *     Only for servers. Fails with `wrong_state` while changes to plugins or
+         *     settings files wait for a restart.
+         */
+        post: operations["moveInstance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a new server with the same files, on the same host or another
+         * @description The server keeps running. The copy gets its files as they are now, and
+         *     its settings, version, plugins and modpack, but not its backups, groups
+         *     and schedules. The EULA was accepted for the server, and so it is for the
+         *     copy. Only for servers. One that needs a mod behind a proxy can only be
+         *     copied to behind a proxy, and back.
+         */
+        post: operations["copyInstance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/updates": {
         parameters: {
             query?: never;
@@ -1208,7 +1267,7 @@ export interface paths {
         post?: never;
         /**
          * Mark a retained volume for deletion in 7 days
-         * @description With `immediately`, a volume that is already marked is deleted at once and cannot be restored.
+         * @description With `immediately`, a volume that is already marked is deleted at once and cannot be restored. What a server has left on its old host goes as soon as its container there is removed.
          */
         delete: operations["deleteVolume"];
         options?: never;
@@ -1335,8 +1394,9 @@ export interface paths {
         /**
          * Replace all files of a server or proxy with those of a backup
          * @description The target is the instance the backup is from, or another one with the
-         *     same software. It has to be on the same host, unless the backup has a
-         *     `ready` copy in a storage, which the target's host then downloads. What the platform manages stays as it
+         *     same software. If that is on another host, its host downloads the
+         *     `ready` copy in a storage. Without one, the file comes through the
+         *     control plane, and both hosts have to be online. What the platform manages stays as it
          *     is now: memory and other settings, ports, and the servers of a proxy.
          *     Plugins go back to those of the backup, and plugin and file changes that
          *     wait for a restart are dropped.
@@ -1563,6 +1623,60 @@ export interface paths {
          * @description Reaches the lobby within seconds, without a restart.
          */
         put: operations["updateLobby"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** The worlds on the live map of a Java server, and where players are */
+        get: operations["getMap"];
+        /**
+         * Turn the live map on or off
+         * @description On installs BlueMap from Modrinth as the project `map` of the source
+         *     `craftmatrix`, and Fabric API on a Fabric server that lacks it. BlueMap then
+         *     downloads the game from Mojang for its colors, which is why the Admin has to
+         *     accept the EULA and own the game. Off removes BlueMap and deletes the map.
+         *     Either takes effect with the next restart, or now if `restart` is true.
+         *
+         *     Refused with `plugin_incompatible` if no version of BlueMap fits, and with
+         *     `conflict` if BlueMap is there already or has left its settings.
+         */
+        put: operations["updateMap"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/map/tile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One picture of the live map
+         * @description 501 pixels wide and 1002 high. The upper half has the colors. The lower half
+         *     has the height of each block: green and blue are the high and the low byte of
+         *     a signed number. The last row and column of each half repeat the next tile.
+         */
+        get: operations["getMapTile"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3629,6 +3743,31 @@ export interface components {
              */
             lan_visible?: boolean;
         };
+        InstanceMove: {
+            /** Format: uuid */
+            host_id: string;
+            /** @description On the new host. Required for a server with direct exposure */
+            host_port?: number | null;
+            /**
+             * @description Must be true for a server behind a proxy. The person was told that players on the proxy disconnect
+             * @default false
+             */
+            confirm_restarts?: boolean;
+            /** @default 30 */
+            warning_seconds?: number;
+            message?: string;
+        };
+        InstanceCopy: {
+            name: components["schemas"]["InstanceName"];
+            /** Format: uuid */
+            host_id: string;
+            exposure: components["schemas"]["Exposure"];
+            /** @description Required for direct exposure */
+            host_port?: number | null;
+            /** @description Defaults to that of the server */
+            memory_mb?: number;
+            proxy?: components["schemas"]["ProxyJoin"];
+        };
         ImportDeploy: {
             name: components["schemas"]["InstanceName"];
             /**
@@ -4163,6 +4302,46 @@ export interface components {
             /** @description False if the proxy does not answer the lobby, so that nobody gets through a portal. Null until a player was in the lobby */
             proxy_answers: boolean | null;
         };
+        LiveMap: {
+            /**
+             * @description waiting means that BlueMap is installed with the next restart. not_supported is for anything but Java servers
+             * @enum {string}
+             */
+            state: "off" | "waiting" | "on" | "not_supported";
+            /** @description One for each dimension. Empty until the server has started with the map */
+            maps: {
+                id: string;
+                /** @description Such as minecraft:the_nether */
+                dimension: string;
+            }[];
+            /** @description Everyone who is online, as of a few seconds ago, including spectators and invisible players */
+            players: {
+                name: string;
+                uuid: string;
+                /** @description The `id` of a map */
+                map: string;
+                x: number;
+                y: number;
+                z: number;
+                /** @description Where the player looks, in degrees. 0 is south and 90 is west */
+                yaw: number;
+            }[];
+        };
+        LiveMapChange: {
+            enabled: boolean;
+            /**
+             * @description Must be true to turn the map on
+             * @default false
+             */
+            eula_accepted?: boolean;
+            /**
+             * @description Restart now to apply the change
+             * @default false
+             */
+            restart?: boolean;
+            /** @default 30 */
+            warning_seconds?: number;
+        };
         LobbyChange: {
             /** @description Each `backend_id` without a portal */
             hidden: string[];
@@ -4440,14 +4619,14 @@ export interface components {
         };
         Batch: {
             /**
-             * @description Only for proxy_assignment, change_version and bedrock_players after a failure. Its jobs are added to the end of `jobs`
+             * @description Only for proxy_assignment, change_version, bedrock_players and move_server after a failure. Its jobs are added to the end of `jobs`
              * @enum {string|null}
              */
             rollback: "running" | "succeeded" | "failed" | null;
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "group_restart" | "proxy_assignment" | "deploy_with_proxy" | "remove_with_proxy" | "group_backup" | "restore_backup" | "change_version" | "replace_world" | "bedrock_players" | "group_start" | "group_stop";
+            kind: "group_restart" | "proxy_assignment" | "deploy_with_proxy" | "remove_with_proxy" | "group_backup" | "restore_backup" | "change_version" | "replace_world" | "bedrock_players" | "group_start" | "group_stop" | "copy_server" | "move_server";
             label: string;
             /** @enum {string} */
             state: "running" | "succeeded" | "failed" | "canceled";
@@ -4462,7 +4641,7 @@ export interface components {
         /** @enum {string} */
         PluginSourceName: "hangar" | "modrinth" | "curseforge";
         /**
-         * @description geysermc has Geyser, Floodgate and MCXboxBroadcast for a proxy, which `setProxyBedrock` uses. craftmatrix has the project `lobby`, the plugin for `getLobby`. Neither can be searched or turned off
+         * @description geysermc has Geyser, Floodgate and MCXboxBroadcast for a proxy, which `setProxyBedrock` uses. craftmatrix has the project `lobby`, the plugin for `getLobby`, and `map`, which is BlueMap for `getMap` and only installed with `updateMap`. Neither can be searched or turned off
          * @enum {string}
          */
         PluginVersionSource: "hangar" | "modrinth" | "curseforge" | "geysermc" | "craftmatrix";
@@ -6458,6 +6637,52 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    moveInstance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstanceMove"];
+            };
+        };
+        responses: {
+            202: components["responses"]["BatchAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    copyInstance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstanceCopy"];
+            };
+        };
+        responses: {
+            /** @description Copying started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceAccepted"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listUpdates: {
         parameters: {
             query?: never;
@@ -7600,6 +7825,86 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Lobby"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Map */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveMap"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveMapChange"];
+            };
+        };
+        responses: {
+            202: components["responses"]["JobAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getMapTile: {
+        parameters: {
+            query: {
+                /** @description An `id` from `getMap` */
+                map: string;
+                /** @description A pixel is 1 block on level 1, 5 on level 2 and 25 on level 3 */
+                level: number;
+                /** @description Tile 0 starts at block 0 */
+                x: number;
+                z: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            /** @description Nothing is drawn there */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

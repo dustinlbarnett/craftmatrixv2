@@ -24,6 +24,8 @@ const (
 	BedrockPlayers  = "bedrock_players"
 	GroupStart      = "group_start"
 	GroupStop       = "group_stop"
+	CopyServer      = "copy_server"
+	MoveServer      = "move_server"
 )
 
 // Batch is a list of jobs that run one at a time.
@@ -95,7 +97,7 @@ func (r *Runner) StartBatch(ctx context.Context, tx pgx.Tx, n NewBatch, by Reque
 // undoable batches are put back as a whole if a job fails, and cannot be
 // stopped halfway.
 func undoable(kind string) bool {
-	return kind == ProxyAssignment || kind == ChangeVersion || kind == BedrockPlayers
+	return kind == ProxyAssignment || kind == ChangeVersion || kind == BedrockPlayers || kind == MoveServer
 }
 
 // independent batches go on with the next server after one that failed. A group
@@ -194,8 +196,8 @@ func (r *Runner) advance(ctx context.Context, tx pgx.Tx, e *effects, id string) 
 			if err != nil {
 				return err
 			}
-			if len(undo) == 0 && b.Kind == ChangeVersion {
-				nothing = true // it failed before it changed anything
+			if len(undo) == 0 && (b.Kind == ChangeVersion || b.Kind == MoveServer) {
+				nothing = true // it failed before it changed anything, or after all that matters
 				continue
 			}
 			if _, err := tx.Exec(ctx, `UPDATE job_batches SET rollback = 'running' WHERE id = $1`, id); err != nil {

@@ -159,8 +159,10 @@ func (m *mock) runJob(j obj) bool {
 				}
 				inst["active_job_id"] = nil
 				switch {
-				case kind == "deploy" || kind == "import":
+				case (kind == "deploy" || kind == "import") && before == "creating":
 					m.discard(inst)
+				case kind == "deploy": // a move, so it is still on its old host
+					m.setState(inst, before)
 				case kind == "backup":
 					m.publish("instance", inst)
 				case code == "stop_timeout" || code == "config_rolled_back":
@@ -319,6 +321,9 @@ func (m *mock) batch(kind, label, by string, jobs []obj) obj {
 			if skip {
 				m.dropBackup(j)
 				m.returnImport(j)
+				if kind == "copy_server" && j["type"] == "deploy" {
+					m.discard(m.find("instances", j["instance_id"].(string)))
+				}
 			}
 			if !skip {
 				inst := m.find("instances", j["instance_id"].(string))
@@ -342,7 +347,7 @@ func (m *mock) batch(kind, label, by string, jobs []obj) obj {
 				ok = m.runJob(j)
 			}
 		}
-		if !ok && (kind == "proxy_assignment" || kind == "change_version" || kind == "bedrock_players") {
+		if !ok && (kind == "proxy_assignment" || kind == "change_version" || kind == "bedrock_players" || kind == "move_server") {
 			m.undo(b, jobs)
 		}
 		m.mu.Lock()
@@ -454,7 +459,7 @@ func (m *mock) undo(b obj, jobs []obj) {
 	}
 	b["rollback"] = "running"
 	for _, j := range slices.Backward(jobs) {
-		if b["kind"] == "change_version" || j["state"] != "succeeded" || j["type"] == "sync_plugins" {
+		if b["kind"] == "change_version" || b["kind"] == "move_server" || j["state"] != "succeeded" || j["type"] == "sync_plugins" {
 			continue
 		}
 		again := m.newJob(j["type"].(string), m.find("instances", j["instance_id"].(string)), nil, "system", "waiting", nil)

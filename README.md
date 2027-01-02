@@ -9,7 +9,7 @@ A self-hosted platform for running Minecraft servers and Velocity proxies on you
 4. Many servers and hosts in one console: including hosts behind a firewall.
 5. Shared bans and whitelists: ban someone once and it applies on every Java server.
 6. File manager in the browser: edit configs and unzip files without SFTP.
-7. Backups and restores: scheduled backups, cloud copies, and restoring a cloud copy to a different host.
+7. Backups and restores: scheduled backups, cloud copies, and restoring them on a different host. Servers can be moved to another host, or copied.
 
 ## Install
 
