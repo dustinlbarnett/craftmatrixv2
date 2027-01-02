@@ -592,6 +592,23 @@ paths:
       responses:
         '202': {$ref: '#/components/responses/JobAccepted'}
         default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/commands:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: sendCommand
+      tags: [instances]
+      x-module: M3
+      x-min-role: admin
+      summary: Run a command in the console of a running server
+      description: |
+        Answers when the server has, and is not a job. Fails with `wrong_state` if the
+        server is not running or takes no commands, and for a proxy. `stop` and `restart`
+        are refused with `invalid_request`, because they have operations of their own.
+        The audit log records the command.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CommandInput'}}}}
+      responses:
+        '200': {description: The server took the command, content: {application/json: {schema: {$ref: '#/components/schemas/CommandAnswer'}}}}
+        default: {$ref: '#/components/responses/Error'}
   /instances/{id}/exposure:
     parameters: [{$ref: '#/components/parameters/Id'}]
     put:
@@ -1387,7 +1404,7 @@ paths:
       tags: [schedules]
       x-module: M3
       x-min-role: viewer
-      summary: Scheduled restarts and backups
+      summary: Scheduled starts, stops, restarts, backups and commands
       responses:
         '200': {description: Schedules, content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleList'}}}}
         default: {$ref: '#/components/responses/Error'}
@@ -1396,7 +1413,8 @@ paths:
       tags: [schedules]
       x-module: M3
       x-min-role: operator
-      summary: Schedule restarts or backups of one instance or one group
+      summary: Start, stop, restart, back up or send a command to one instance or one group at set times
+      description: Only Admins can save a schedule that sends a command, because a command can make anyone an operator.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleWrite'}}}}
       responses:
         '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Schedule'}}}}
@@ -1409,6 +1427,7 @@ paths:
       x-module: M3
       x-min-role: operator
       summary: Change, pause or resume a schedule
+      description: Only Admins can save a schedule that sends a command.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleWrite'}}}}
       responses:
         '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/Schedule'}}}}
@@ -2948,6 +2967,18 @@ components:
           minItems: 1
           maxItems: 100
           items: {$ref: '#/components/schemas/PlayerChange'}
+    ServerCommand: {type: string, minLength: 1, maxLength: 1000, pattern: '^[^\x00-\x1f\x7f]+$', description: 'One line, with or without a slash in front'}
+    CommandInput:
+      type: object
+      additionalProperties: false
+      required: [command]
+      properties:
+        command: {$ref: '#/components/schemas/ServerCommand'}
+    CommandAnswer:
+      type: object
+      required: [output]
+      properties:
+        output: {type: string, nullable: true, description: 'What the server answered. Null for a Bedrock server, which answers only in its log'}
     AddonChange:
       type: object
       additionalProperties: false
@@ -3372,7 +3403,7 @@ components:
     LogSetList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/LogSet'}}}}
     MetricPoint:
       type: object
-      required: [time, cpu_avg, cpu_peak, memory_avg_mb, memory_peak_mb, disk_used_mb]
+      required: [time, cpu_avg, cpu_peak, memory_avg_mb, memory_peak_mb, disk_used_mb, tps_avg, tps_low]
       properties:
         time: {type: string, format: date-time, description: Start of the step}
         cpu_avg: {type: number, description: CPU cores in use}
@@ -3380,6 +3411,8 @@ components:
         memory_avg_mb: {type: integer}
         memory_peak_mb: {type: integer}
         disk_used_mb: {type: integer, format: int64, nullable: true}
+        tps_avg: {type: number, nullable: true, minimum: 0, maximum: 20, description: 'Ticks per second of the game, where 20 is full speed. Only Java servers have it. Null while it is not known, such as while the game pauses because nobody is online'}
+        tps_low: {type: number, nullable: true, minimum: 0, maximum: 20, description: The lowest measurement in the step}
     MetricSeries:
       type: object
       required: [step_seconds, limits, points]
@@ -3840,7 +3873,7 @@ components:
       properties:
         type: {type: string, enum: [instance, group]}
         id: {type: string, format: uuid}
-    ScheduleAction: {type: string, enum: [restart, backup]}
+    ScheduleAction: {type: string, enum: [restart, backup, start, stop, command]}
     ScheduleWrite:
       type: object
       additionalProperties: false
@@ -3848,21 +3881,23 @@ components:
       properties:
         name: {type: string, minLength: 1, maxLength: 64}
         action: {allOf: [{$ref: '#/components/schemas/ScheduleAction'}], default: restart}
+        command: {type: string, minLength: 1, maxLength: 1000, pattern: '^[^\x00-\x1f\x7f]+$', nullable: true, description: 'Needed for the action command. It goes to the server, or to each server of the group that runs'}
         keep: {type: integer, minimum: 1, maximum: 100, nullable: true, description: 'Needed for a backup. How many of its newest backups are kept of each instance'}
         storage_id: {type: string, format: uuid, nullable: true, description: Copies every backup to this storage. An old backup is then only deleted once a newer copy is ready}
         keep_on_host: {type: boolean, default: true, description: Only counts with a storage}
         target: {$ref: '#/components/schemas/ScheduleTarget'}
         cron: {type: string, description: 'Five fields, e.g. "0 4 * * *"', pattern: '^\S+( \S+){4}$'}
         timezone: {type: string, description: IANA name}
-        warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 300, description: 'The countdown starts at the scheduled time. A backup needs none'}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 300, description: 'Before a stop or restart. The countdown starts at the scheduled time'}
         enabled: {type: boolean, default: true}
     Schedule:
       type: object
-      required: [id, name, action, keep, storage_id, keep_on_host, target, cron, timezone, warning_seconds, enabled, next_run_at, updated_by]
+      required: [id, name, action, command, keep, storage_id, keep_on_host, target, cron, timezone, warning_seconds, enabled, next_run_at, updated_by]
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
         action: {$ref: '#/components/schemas/ScheduleAction'}
+        command: {type: string, nullable: true, description: 'For the action command'}
         keep: {type: integer, nullable: true}
         storage_id: {type: string, format: uuid, nullable: true}
         keep_on_host: {type: boolean}
@@ -3882,11 +3917,12 @@ components:
           type: array
           items:
             type: object
-            required: [due_at, outcome, reason, job_id, batch_id]
+            required: [due_at, outcome, reason, message, job_id, batch_id]
             properties:
               due_at: {type: string, format: date-time}
-              outcome: {type: string, enum: [started, skipped]}
+              outcome: {type: string, enum: [started, skipped, failed], description: 'Only a command can be failed. Anything else has a job or batch that says so'}
               reason: {type: string, nullable: true}
+              message: {type: string, nullable: true, description: What went wrong with a command}
               job_id: {type: string, format: uuid, nullable: true}
               batch_id: {type: string, format: uuid, nullable: true}
 
@@ -3944,7 +3980,7 @@ components:
           enum: [running, succeeded, failed, null]
           description: Only for proxy_assignment, change_version and bedrock_players after a failure. Its jobs are added to the end of `jobs`
         id: {type: string, format: uuid}
-        kind: {type: string, enum: [group_restart, proxy_assignment, deploy_with_proxy, remove_with_proxy, group_backup, restore_backup, change_version, replace_world, bedrock_players]}
+        kind: {type: string, enum: [group_restart, proxy_assignment, deploy_with_proxy, remove_with_proxy, group_backup, restore_backup, change_version, replace_world, bedrock_players, group_start, group_stop]}
         label: {type: string}
         state: {type: string, enum: [running, succeeded, failed, canceled]}
         jobs: {type: array, items: {$ref: '#/components/schemas/Job'}, description: In running order}

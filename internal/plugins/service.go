@@ -307,7 +307,7 @@ func getServer(ctx context.Context, q db.Querier, id string) (server, error) {
 	rows, err := q.Query(ctx, `SELECT i.id, i.name, i.software, i.minecraft_version, i.host_id, i.volume_id, i.observed_state,
 			h.status = 'online' AND h.removed_at IS NULL,
 			EXISTS (SELECT FROM jobs j LEFT JOIN job_batches b ON b.id = j.batch_id WHERE j.instance_id = i.id
-				AND (j.state IN ('queued', 'running', 'disconnected') OR j.state = 'waiting' AND b.kind NOT IN ('group_restart', 'group_backup')))
+				AND (j.state IN ('queued', 'running', 'disconnected') OR j.state = 'waiting' AND b.kind NOT IN ('group_restart', 'group_backup', 'group_start', 'group_stop')))
 		FROM instances i JOIN hosts h ON h.id = i.host_id WHERE i.id = $1`, id)
 	if err != nil {
 		return server{}, err

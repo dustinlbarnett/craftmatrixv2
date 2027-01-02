@@ -192,9 +192,11 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 
 ### Server commands
 
-The agent runs `rcon-cli` inside the container through the engine's exec call. It uses a fixed set of commands: `list`, `say`, `save-off`, `save-all flush`, `save-on`, `stop`, and for players `whitelist add`, `whitelist remove`, `op`, `deop`, `ban` and `pardon`. The control plane can only supply player names, which must match the name pattern, and warning and ban texts, which are passed with control characters removed. The prototype confirmed this on Docker 29.10 and rootless Podman 4.9, using the real image with a stand-in server file. It still needs a test with a real Minecraft server.
+The agent runs `rcon-cli` inside the container through the engine's exec call. For its own work it uses a fixed set of commands: `list`, `say`, `save-off`, `save-all flush`, `save-on`, `stop`, and for players `whitelist add`, `whitelist remove`, `op`, `deop`, `ban` and `pardon`. In those, the control plane can only supply player names, which must match the name pattern, and warning and ban texts, which are passed with control characters removed. The prototype confirmed this on Docker 29.10 and rootless Podman 4.9, using the real image with a stand-in server file. It still needs a test with a real Minecraft server.
 
 No request mentions RCON. The image creates a random password at each start, and `rcon-cli` finds it inside the container, so the control plane never holds one.
+
+`runCommand` passes on a line that an Admin typed. It is a single argument of `rcon-cli`, so no shell reads it, and it cannot begin with a dash. It is no operation and waits for none. Only what turns saving on or off is refused while a backup copies the world.
 
 ### Bedrock servers
 
@@ -204,7 +206,7 @@ Bedrock servers run Mojang's own program. The host downloads it from Mojang when
 - **Address.** The server tells the games of players where to send their UDP traffic. That is `player_address`, or else the address that the host uses for its own connections. It has to be an IP address.
 - **Local network.** With `lan_visible`, games in the network of the host find the server by themselves. They look for servers with a broadcast to UDP port 7551, which does not reach a container. So the agent listens on that port while a server on the host wants it, and passes each packet on to all of those servers. Their answers go back the same way, and so do the first messages of a player who joins. Playing uses the server's own port. The agent only answers addresses in a network that the host is connected to directly. If another program has the port, `create_container` fails with `port_unavailable`.
 - **Health.** The agent asks the server's TCP port for its status.
-- **Commands.** There is no RCON. The agent writes to the server's console with the image's `send-command`, and reads the answer in the log. It uses `list`, `say`, `stop`, `save hold`, `save query`, `save resume`, `allowlist reload` and `permission reload`.
+- **Commands.** There is no RCON. The agent writes to the server's console with the image's `send-command`, and reads the answer in the log. It uses `list`, `say`, `stop`, `save hold`, `save query`, `save resume`, `allowlist reload` and `permission reload`. A line from `runCommand` is written the same way, and its answer is only in the log.
 - **Players.** The agent edits `allowlist.json` and `permissions.json`. The second one needs the number that Microsoft gave a player, so a player can only become an operator after joining once. There are no bans.
 - **Backups.** `save hold` and `save query` list the files of the world with the length that is complete, and only that much is copied. `save resume` always follows.
 - **Not there:** plugins, proxies, imports and replacing the world. The agent refuses them with `invalid_request`.
@@ -297,6 +299,7 @@ The agent keeps the logs of every server and proxy on the host for at least 30 d
 - Every 30 seconds the agent measures CPU and RAM for the host and each running instance. Host disk use is measured each time, and volume sizes every 15 minutes, because scanning a large world is slow.
 - The agent buffers samples for 24 hours. The control plane calls `readMetrics` every minute with the time of the last sample it stored, so an outage of up to a day leaves no gap.
 - The control plane stores one row per minute with the average and peak, for 30 days by default. Reading the same samples twice is safe, because a minute is written again as a whole.
+- Every 30 seconds the agent asks each running Java server for its game time, which grows by one with each tick. Two answers give the ticks per second (TPS) in between, where 20 is full speed. This works the same with Paper, Fabric and Forge. There is no value for a proxy or a Bedrock server, and none while the game pauses because nobody is online.
 - CPU is counted in cores in use, so 1.5 means one and a half cores.
 
 ## Uploads

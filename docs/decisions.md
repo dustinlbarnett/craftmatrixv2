@@ -15,6 +15,7 @@
 - Backups can be copied to cloud storage, with any provider that speaks the S3 protocol. Only Admins can add a storage, and Operators can choose one for a backup or schedule. A host never sees the keys of a storage, only links that work for 3 days. The copies are not encrypted by CraftMatrix.
 - Operators can make backups. Only Admins can restore, download and delete them, because a backup contains secrets.
 - Operators and Admins can read logs. Viewers cannot.
+- Only Admins can send commands to a server, because a command can make anyone an operator in the game or change any setting. The audit log records each one, with its text. `stop` and `restart` have to be done with their buttons, so that CraftMatrix knows what is wanted. Proxies take no commands, because their image only offers that through a plugin by somebody else.
 - Plugin management is in the first release, with Hangar, Modrinth and CurseForge. It covers Fabric and Forge mods and Velocity plugins too, and only Admins can change them.
 - An Admin can upload a plugin by hand when a source does not allow the download. The 100 MB limit on that is a guess.
 - A modpack from Modrinth or CurseForge, or an uploaded server pack, becomes a new server, and only Admins can do that. The scripts in a server pack come from strangers, so they are never run, and CraftMatrix installs the loader itself. Packs for NeoForge and Quilt cannot run, because neither loader is supported. The pack fixes the versions of Minecraft, the loader and its mods.
@@ -30,7 +31,7 @@
 - Portals in a lobby come from a small plugin of our own, not from one of the three sites. An operator marks the spots in the game, and each server behind the proxy takes the next free one. The proxy needs no plugin. It works on Paper 1.20 or newer.
 - Servers behind an imported proxy are brought in one at a time, with a short stop for each.
 - Logs of all servers and proxies are kept for at least 30 days, also after a server is removed.
-- CPU, RAM and disk use are monitored, with history.
+- CPU, RAM and disk use are monitored, with history. For Java servers, so is the speed of the game in ticks per second (TPS), which shows lag. Bedrock servers have no way to ask for it that stays out of their log.
 - Nobody needs a CurseForge API key, and CraftMatrix needs no service of ours. The main way to add-ons, worlds and CurseForge modpacks is to download them on the site and choose the file in the console. For a modpack this is its server pack, because the normal download only lists the mods. An Admin can add a key to search CurseForge from the console.
 - The console shows which server software, plugins, agents and control plane are out of date. It checks every 6 hours and never updates anything by itself.
 - A restart installs the newest build of the same Minecraft version, so Operators can do that. Only Admins can change the version, because that makes a backup, can upgrade the world and can change plugins.

@@ -16,6 +16,7 @@ import (
 	"craftmatrix/internal/hosts"
 	"craftmatrix/internal/hosts/agentapi"
 	"craftmatrix/internal/hosts/hoststest"
+	"craftmatrix/internal/identity/audit"
 	"craftmatrix/internal/jobs"
 	"craftmatrix/internal/platform/apitest"
 	"craftmatrix/internal/platform/db"
@@ -471,6 +472,22 @@ func TestPlayersAndFiles(t *testing.T) {
 	f.do(t, "succeeded", "POST", path+"/restart", obj{})
 	equal(t, "file", f.Must(t, "GET", file, nil)["content"], any("a: 2"))
 	equal(t, "audit", f.sql(t, `SELECT string_agg(action, ' ' ORDER BY id) FROM audit_events WHERE details ? 'path'`), "saveConfigFile discardConfigFile saveConfigFile")
+}
+
+func TestCommands(t *testing.T) {
+	f := setup(t)
+	host, _ := f.host(t, "one", "10.0.0.1")
+	id := f.deploy(t, "lobby", f.paper, host, nil)
+	f.waitState(t, id, "running")
+	path := "/instances/" + id + "/commands"
+	equal(t, "answer", f.Must(t, "POST", path, obj{"command": " /list "})["output"], any("There are 1 of a max of 20 players online: Alex"))
+	for _, c := range []string{"stop", "/minecraft:stop", "Restart now", "-h", " / ", "say a\nstop", strings.Repeat("\u00e9", 900)} {
+		f.Fails(t, "invalid_request", "POST", path, obj{"command": c})
+	}
+	f.do(t, "succeeded", "POST", "/instances/"+id+"/stop", obj{})
+	f.waitState(t, id, "stopped")
+	f.Fails(t, "wrong_state", "POST", path, obj{"command": "say hi"})
+	equal(t, "audit", f.sql(t, `SELECT string_agg(outcome || ' ' || (details ->> 'command'), ', ' ORDER BY id) FROM audit_events WHERE action = 'sendCommand'`), "succeeded list, failed say hi")
 }
 
 // raw sends a request whose body or answer is not JSON.
@@ -1160,6 +1177,139 @@ func TestGroupsAndSchedules(t *testing.T) {
 	equal(t, "schedules", len(f.list(t, "/schedules")), 2)
 	f.Must(t, "DELETE", path, nil)
 	equal(t, "schedules", len(f.list(t, "/schedules")), 1)
+}
+
+// Servers can run only at certain times.
+func TestScheduledStartsAndStops(t *testing.T) {
+	f := setup(t)
+	host, agent := f.host(t, "one", "10.0.0.1")
+	a, b := f.deploy(t, "a1", f.paper, host, nil), f.deploy(t, "b1", f.paper, host, nil)
+	both := func(state string) {
+		t.Helper()
+		f.waitState(t, a, state)
+		f.waitState(t, b, state)
+	}
+	both("running")
+	group := f.Must(t, "POST", "/groups", obj{"name": "All", "instance_ids": []string{b, a}})
+	day := time.Now()
+	run := func(action, kind string, id any) obj {
+		t.Helper()
+		f.Must(t, "POST", "/schedules", obj{"name": action, "action": action, "target": obj{"type": kind, "id": id}, "cron": "0 4 * * *", "timezone": "UTC", "warning_seconds": 0})
+		s := f.list(t, "/schedules")[0]
+		day, _ = time.Parse(time.RFC3339, s["next_run_at"].(string))
+		if err := f.runSchedules(context.Background(), day.Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		r := f.list(t, "/schedules/"+s["id"].(string)+"/runs")[0]
+		f.Must(t, "DELETE", "/schedules/"+s["id"].(string), nil)
+		return r
+	}
+
+	// One that fails does not keep the other from it.
+	equal(t, "nothing to start", run("start", "group", group["id"])["reason"], any("wrong_state"))
+	agent.Control(t, "fail-next", obj{"action": "stop", "code": "stop_timeout"})
+	state, done := f.batch(t, obj{"id": run("stop", "group", group["id"])["batch_id"]})
+	equal(t, "stop", fmt.Sprint(state, done), "failed[stop b1 failed stop a1 succeeded]")
+	f.waitState(t, a, "stopped")
+	if r := run("stop", "instance", b); r["job_id"] != nil {
+		equal(t, "stop one", f.job(t, obj{"id": r["job_id"]}), "succeeded")
+	}
+	both("stopped")
+	equal(t, "already stopped", run("stop", "instance", b)["reason"], any("wrong_state"))
+
+	agent.Control(t, "fail-next", obj{"action": "start", "code": "start_failed"})
+	state, done = f.batch(t, obj{"id": run("start", "group", group["id"])["batch_id"]})
+	equal(t, "start", fmt.Sprint(state, done), "failed[start b1 failed start a1 succeeded]")
+	f.waitState(t, a, "running")
+	equal(t, "start one", f.job(t, obj{"id": run("start", "instance", b)["job_id"]}), "succeeded")
+	both("running")
+	equal(t, "audit", f.sql(t, `SELECT string_agg(DISTINCT action, ' ' ORDER BY action) FROM audit_events WHERE actor_type = 'schedule' AND outcome = 'accepted'`), "startGroup startInstance stopGroup stopInstance")
+
+	// Started by hand while it waits for its turn.
+	f.do(t, "succeeded", "POST", "/instances/"+a+"/stop", obj{"warning_seconds": 0})
+	f.do(t, "succeeded", "POST", "/instances/"+b+"/stop", obj{"warning_seconds": 0})
+	both("stopped")
+	batch := run("start", "group", group["id"])["batch_id"]
+	f.Must(t, "POST", "/instances/"+a+"/start", nil)
+	_, done = f.batch(t, obj{"id": batch})
+	equal(t, "start", done, []string{"start b1 succeeded", "start a1 skipped"})
+}
+
+// as returns a client for a new user with this role.
+func (f *fixture) as(t *testing.T, role string) *apitest.Client {
+	t.Helper()
+	var id string
+	if err := f.Pool.QueryRow(t.Context(), `INSERT INTO users (username, password_hash, role) VALUES ($1, 'x', $1) RETURNING id`, role).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := httpapi.New(httpapi.Config{Auth: apitest.Auth{User: httpapi.User{ID: id, Name: role, Role: role}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Handle(f.Service.Handlers())
+	h, err := srv.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return apitest.Serve(t, h).Client()
+}
+
+func TestScheduledCommands(t *testing.T) {
+	f := setup(t)
+	host, _ := f.host(t, "one", "10.0.0.1")
+	a, b := f.deploy(t, "a1", f.paper, host, nil), f.deploy(t, "b1", f.paper, host, nil)
+	proxy := f.deploy(t, "hub", f.velocity, host, obj{"exposure": "direct", "host_port": 25565})
+	for _, id := range []string{a, b, proxy} {
+		f.waitState(t, id, "running")
+	}
+	group := f.Must(t, "POST", "/groups", obj{"name": "All", "instance_ids": []string{b, a, proxy}})
+	body := func(kind string, id, command any) obj {
+		return obj{"name": "Count", "action": "command", "command": command, "target": obj{"type": kind, "id": id}, "cron": "0 4 * * *", "timezone": "UTC"}
+	}
+	f.Fails(t, "invalid_request", "POST", "/schedules", body("instance", a, nil))
+	f.Fails(t, "invalid_request", "POST", "/schedules", body("instance", a, "/stop"))
+	f.Fails(t, "invalid_request", "POST", "/schedules", body("instance", a, "say a\nop b"))
+	f.Fails(t, "invalid_request", "POST", "/schedules", body("instance", proxy, "list"))
+	operator := f.as(t, "operator")
+	operator.Fails(t, "forbidden", "POST", "/schedules", body("instance", a, "list"))
+
+	s := f.Must(t, "POST", "/schedules", body("group", group["id"], " /list"))
+	path := "/schedules/" + s["id"].(string)
+	equal(t, "command", s["command"], any("list"))
+	operator.Fails(t, "forbidden", "PUT", path, body("group", group["id"], "list"))
+	run := func() obj {
+		t.Helper()
+		due, _ := time.Parse(time.RFC3339, f.list(t, "/schedules")[0]["next_run_at"].(string))
+		if err := f.runSchedules(context.Background(), due.Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		return f.list(t, path+"/runs")[0]
+	}
+	const answer = "There are 1 of a max of 20 players online: Alex"
+	r := run()
+	equal(t, "group", fmt.Sprint(r["outcome"], " ", r["message"]), "started b1: "+answer+"\na1: "+answer)
+	equal(t, "a viewer sees", f.as(t, "viewer").Must(t, "GET", path+"/runs", nil)["items"].([]any)[0].(obj)["message"], nil)
+
+	one := body("instance", a, "list")
+	one["cron"] = "0 5 * * *"
+	f.Must(t, "PUT", path, one)
+	equal(t, "one", run()["message"], any(answer))
+
+	f.do(t, "succeeded", "POST", "/instances/"+a+"/stop", obj{"warning_seconds": 0})
+	f.waitState(t, a, "stopped")
+	r = run()
+	equal(t, "stopped", fmt.Sprint(r["outcome"], r["reason"]), "skippedwrong_state")
+
+	// One server of the group does not answer.
+	x := schedule{ID: s["id"].(string), Name: "Count", Command: new("list"), Target: target{Type: "group"}}
+	due, _ := time.Parse(time.RFC3339, r["due_at"].(string))
+	x.NextRunAt = &due
+	if err := f.sendScheduled(context.Background(), sending{schedule: x, servers: []receiver{{b, "b1"}, {a, "a1"}}, event: audit.Event{ActorType: "schedule", ActorName: "Count", Action: "sendCommand"}}); err != nil {
+		t.Fatal(err)
+	}
+	r = f.list(t, path+"/runs")[0]
+	equal(t, "failed", fmt.Sprint(r["outcome"], " ", r["reason"], " ", r["message"]), "failed wrong_state a1: The server takes commands only while it is running\nb1: "+answer)
+	equal(t, "audit", f.sql(t, `SELECT string_agg(outcome || ' ' || coalesce(details ->> 'command', ''), ', ' ORDER BY id) FROM audit_events WHERE action = 'sendCommand'`), "accepted list, accepted list, failed list, failed ")
 }
 
 func TestCatalog(t *testing.T) {
