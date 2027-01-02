@@ -2,6 +2,7 @@ package db_test
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"craftmatrix/internal/platform/db"
@@ -15,8 +16,12 @@ func TestOpenTwice(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer again.Close()
+	files, err := filepath.Glob("../../../contracts/db/[0-9]*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var n int
-	if err := again.QueryRow(context.Background(), `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 18 {
-		t.Errorf("%d migrations, %v", n, err)
+	if err := again.QueryRow(context.Background(), `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != len(files) {
+		t.Errorf("%d migrations for %d files, %v", n, len(files), err)
 	}
 }
