@@ -66,6 +66,8 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"readLogLines":       s.readLogLines,
 		"getHostMetrics":     s.getHostMetrics,
 		"getInstanceMetrics": s.getInstanceMetrics,
+		"listPlayerHistory":  s.listPlayerHistory,
+		"listPlayerVisits":   s.listPlayerVisits,
 		"getRetention":       s.getRetention,
 		"updateRetention":    s.updateRetention,
 	}
@@ -153,6 +155,7 @@ func (s *Service) sync(ctx context.Context, hostID string) {
 		{"sending the time to keep logs", s.sendSettings},
 		{"reading performance history", s.collect},
 		{"reading the list of logs", s.index},
+		{"reading who played", s.histories}, // needs the list
 	} {
 		err := x.do(ctx, c, hostID)
 		if errors.Is(err, agentapi.ErrNotSent) || ctx.Err() != nil {
@@ -247,6 +250,11 @@ func (s *Service) clean(ctx context.Context) error {
 		}
 		delete(s.days, day.Format(time.DateOnly))
 		err2 = errors.Join(err2, s.alter(ctx, "DROP TABLE "+pgx.Identifier{name}.Sanitize()))
+	}
+	// The history of players ends with their server.
+	for _, table := range []string{"player_visits", "player_history_reads"} {
+		_, e := s.Pool.Exec(ctx, `DELETE FROM `+table+` WHERE instance_id IN (SELECT id FROM instances WHERE removed_at IS NOT NULL)`)
+		err2 = errors.Join(err2, e)
 	}
 	return errors.Join(err, err2)
 }

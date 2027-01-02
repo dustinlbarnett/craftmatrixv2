@@ -359,6 +359,14 @@ To go back later, restore the backup from before the update. It is kept for 7 da
 
 Open a server and choose **Players**. **Online now** lists everyone who plays on it, and **Kick** disconnects a player, with a reason if you give one. Operators can do that too. A kicked player can join again, so ban them to keep them out. Players on a proxy are listed on the server that they are on.
 
+## See who played and for how long
+
+Open a server and choose **Players**. **Player history** lists everyone who played on it, with when they were last on, for how long they played and how often they came. Choose a time range or search for a name. **Visits** shows each time that somebody joined and left, for one player or for all of them, so you can see who was on last night. Operators can see this too.
+
+- **Where it comes from:** CraftMatrix reads the log of each server every minute. The first time, it goes back as far as the log does, which is 30 days or less. After that, the history is kept until you remove the server.
+- **Names only:** a player who changes their name counts as a new one. Addresses are not stored.
+- **Moments that are not exact:** if a server was killed while CraftMatrix was off, or a part of its log was lost, visits end when the log last showed a sign of the server.
+
 ## Send commands to a server
 
 Open a server and choose **Console**. Type a command under the log and press Enter, for example `time set day`. The answer appears in the log, and the up arrow brings back earlier commands.

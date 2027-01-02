@@ -2831,6 +2831,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/player-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Who played on a server, when they were last on and for how long they play
+         * @description Read from the log of the server every minute, and kept until the server is
+         *     removed. The first read goes back as far as its log does. Fails with
+         *     `invalid_request` for a proxy, whose players are on the servers behind it.
+         */
+        get: operations["listPlayerHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/player-visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Each time that somebody played on a server, the latest first */
+        get: operations["listPlayerVisits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/retention": {
         parameters: {
             query?: never;
@@ -3425,6 +3468,43 @@ export interface components {
             online: number;
             /** @description Can have fewer than `online` on a server with very many players */
             names: string[];
+        };
+        PlayerHistory: {
+            /**
+             * Format: date-time
+             * @description Nothing is known from before. Null until the log was read for the first time
+             */
+            since: string | null;
+            next_cursor: string | null;
+            items: {
+                name: string;
+                /** @description As of the last read, which is up to a minute ago */
+                online: boolean;
+                /**
+                 * Format: date-time
+                 * @description Of all times, also before `from`
+                 */
+                first_seen_at: string;
+                /** Format: date-time */
+                last_seen_at: string;
+                visits: number;
+                seconds_played: number;
+            }[];
+        };
+        PlayerVisitList: {
+            next_cursor: string | null;
+            items: {
+                name: string;
+                /** Format: date-time */
+                joined_at: string;
+                /**
+                 * Format: date-time
+                 * @description Null while they play
+                 */
+                left_at: string | null;
+                /** @description How long it was so far */
+                seconds: number;
+            }[];
         };
         Kick: {
             /** @description As in `OnlinePlayers`. Players who join through Geyser have a dot before their name */
@@ -9657,6 +9737,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MetricSeries"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listPlayerHistory: {
+        parameters: {
+            query?: {
+                /** @description next_cursor from the previous page */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                /** @description Part of a name, ignoring case */
+                q?: string;
+                /** @description Counts only the time after this */
+                from?: string;
+                /** @description The latest or the most played first */
+                sort?: "last_seen" | "time_played";
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Players */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerHistory"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listPlayerVisits: {
+        parameters: {
+            query?: {
+                /** @description next_cursor from the previous page */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                /** @description Only this player */
+                name?: string;
+                /** @description Leaves out who was gone by then */
+                from?: string;
+                /** @description Leaves out who came later */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Visits */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerVisitList"];
                 };
             };
             default: components["responses"]["Error"];

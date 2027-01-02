@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { nearest, runs, ticks } from "./chart";
 import { fromCron, sayRhythm, toCron } from "./cron";
-import { ago, bytes, count, duration, megabytes, ofMegabytes } from "./format";
+import { ago, bytes, count, duration, megabytes, ofMegabytes, playtime } from "./format";
 import { changesBetween, fittingSettings, tidy, whyLocked, whyLockedBedrock } from "./settings";
 import { compareVersions, worldFit } from "./version";
 
@@ -30,6 +30,7 @@ describe("format", () => {
     expect(count(0, "player")).toBe("0 players");
     expect(duration(0)).toBe("none");
     expect(duration(90)).toBe("1 minute 30 seconds");
+    expect([59, 60, 3_599, 3_600, 12_000, 504_000].map(playtime)).toEqual(["under 1 min", "1 min", "59 min", "1 h", "3 h 20 min", "140 h"]);
   });
 });
 

@@ -8,6 +8,7 @@ import { adding, removing as removingFrom, together, type Entry, type ListName }
 import { useShare } from "../players/useShare";
 import { QueryView } from "../QueryView";
 import { OnlinePlayers } from "./OnlinePlayers";
+import { PlayerHistory } from "./PlayerHistory";
 import { useServer } from "./ServerPage";
 
 type Change = Schema["PlayerChange"];
@@ -20,6 +21,7 @@ export function PlayersTab() {
   return (
     <Stack gap="loose">
       <OnlinePlayers />
+      <PlayerHistory key={server.id} />
       {admin && (bedrock ? <BedrockPlayers /> : <JavaPlayers />)}
     </Stack>
   );

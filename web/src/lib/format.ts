@@ -51,6 +51,15 @@ export function duration(seconds: number): string {
   return seconds % 60 ? `${count(minutes, "minute")} ${count(seconds % 60, "second")}` : count(minutes, "minute");
 }
 
+/** How long somebody played: "12 min", "3 h 20 min" or "140 h". */
+export function playtime(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return "under 1 min";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  return hours >= 100 || minutes % 60 === 0 ? `${num(hours)} h` : `${hours} h ${minutes % 60} min`;
+}
+
 export function count(n: number, one: string, many = `${one}s`): string {
   return `${num(n)} ${n === 1 ? one : many}`;
 }

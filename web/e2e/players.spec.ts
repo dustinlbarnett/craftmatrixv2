@@ -83,3 +83,32 @@ test("shows who is online and kicks a player", async ({ ui, page }) => {
   await ui.dialog("Stop lobby?").getByRole("button", { name: "Stop" }).click();
   await expect(online).toContainText("nobody can be online");
 });
+
+test("shows who played, when and for how long", async ({ ui, page }) => {
+  await ui.enter(`/servers/${ids.lobby}/players`, "operator");
+  const history = page.getByRole("region", { name: "Player history" });
+  const table = history.getByRole("table", { name: "Player history" });
+  const names = table.locator("tbody").getByRole("row");
+  await expect(names).toHaveCount(10);
+  await expect(names.first()).toContainText(/^Alex.*Online/);
+  await history.getByRole("button", { name: "More players" }).click();
+  await expect(names).toHaveCount(11);
+  await history.getByLabel("Sort by").selectOption("Time played");
+  await expect(names.nth(1)).toContainText("Mira");
+  await history.getByRole("button", { name: "24 hours" }).click();
+  await expect(names).toHaveCount(4);
+  await history.getByLabel("Find a player").fill("stev");
+  await expect(names).toHaveCount(1);
+  await history.getByRole("button", { name: "30 days" }).click();
+  await ui.button("Visits of Steve").click();
+  const visits = ui.dialog("Visits of Steve").getByRole("table").locator("tbody").getByRole("row");
+  await expect(visits).toHaveCount(5);
+  await expect(visits.first()).toContainText("Online");
+  await page.keyboard.press("Escape");
+  await history.getByLabel("Find a player").fill("nobody");
+  await expect(history).toContainText("Nobody with that name");
+  await history.getByRole("button", { name: "Visits", exact: true }).click();
+  await expect(history.getByRole("table", { name: "Visits" }).locator("tbody").getByRole("row")).toHaveCount(20);
+  await history.getByRole("button", { name: "Older visits" }).click();
+  await expect(history.getByRole("table", { name: "Visits" }).locator("tbody").getByRole("row")).toHaveCount(22);
+});

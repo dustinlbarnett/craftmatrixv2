@@ -2609,6 +2609,46 @@ paths:
       responses:
         '200': {description: History, content: {application/json: {schema: {$ref: '#/components/schemas/MetricSeries'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/player-history:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listPlayerHistory
+      tags: [metrics]
+      x-module: M10
+      x-min-role: operator
+      x-server-access: instance
+      summary: Who played on a server, when they were last on and for how long they play
+      description: |
+        Read from the log of the server every minute, and kept until the server is
+        removed. The first read goes back as far as its log does. Fails with
+        `invalid_request` for a proxy, whose players are on the servers behind it.
+      parameters:
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+        - {name: q, in: query, description: 'Part of a name, ignoring case', schema: {type: string, minLength: 1, maxLength: 64}}
+        - {name: from, in: query, description: Counts only the time after this, schema: {type: string, format: date-time}}
+        - {name: sort, in: query, description: The latest or the most played first, schema: {type: string, enum: [last_seen, time_played], default: last_seen}}
+      responses:
+        '200': {description: Players, content: {application/json: {schema: {$ref: '#/components/schemas/PlayerHistory'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/player-visits:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listPlayerVisits
+      tags: [metrics]
+      x-module: M10
+      x-min-role: operator
+      x-server-access: instance
+      summary: Each time that somebody played on a server, the latest first
+      parameters:
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+        - {name: name, in: query, description: Only this player, schema: {type: string, minLength: 1, maxLength: 64}}
+        - {name: from, in: query, description: Leaves out who was gone by then, schema: {type: string, format: date-time}}
+        - {name: to, in: query, description: Leaves out who came later, schema: {type: string, format: date-time}}
+      responses:
+        '200': {description: Visits, content: {application/json: {schema: {$ref: '#/components/schemas/PlayerVisitList'}}}}
+        default: {$ref: '#/components/responses/Error'}
   /retention:
     get:
       operationId: getRetention
@@ -3216,6 +3256,39 @@ components:
       properties:
         online: {type: integer}
         names: {type: array, items: {type: string}, description: Can have fewer than `online` on a server with very many players}
+    PlayerHistory:
+      type: object
+      required: [items, next_cursor, since]
+      properties:
+        since: {type: string, format: date-time, nullable: true, description: Nothing is known from before. Null until the log was read for the first time}
+        next_cursor: {type: string, nullable: true}
+        items:
+          type: array
+          items:
+            type: object
+            required: [name, online, first_seen_at, last_seen_at, visits, seconds_played]
+            properties:
+              name: {type: string}
+              online: {type: boolean, description: 'As of the last read, which is up to a minute ago'}
+              first_seen_at: {type: string, format: date-time, description: 'Of all times, also before `from`'}
+              last_seen_at: {type: string, format: date-time}
+              visits: {type: integer}
+              seconds_played: {type: integer}
+    PlayerVisitList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        next_cursor: {type: string, nullable: true}
+        items:
+          type: array
+          items:
+            type: object
+            required: [name, joined_at, left_at, seconds]
+            properties:
+              name: {type: string}
+              joined_at: {type: string, format: date-time}
+              left_at: {type: string, format: date-time, nullable: true, description: Null while they play}
+              seconds: {type: integer, description: How long it was so far}
     Kick:
       type: object
       additionalProperties: false
