@@ -76,7 +76,10 @@ public class StubServer {
         } catch (IOException e) { return "error " + e; }
         if (c.startsWith("save-all")) return "Saved the game";
         // A world without lag: 20 ticks per second.
-        if (c.endsWith("time query gametime")) return "The time is " + System.nanoTime() / 50_000_000;
+        if (c.endsWith("time query gametime")) {
+            String end = "FORGE".equals(System.getenv("TYPE")) ? "\n" : ""; // as Forge and NeoForge do
+            return "The time is " + System.nanoTime() / 50_000_000 + end;
+        }
         if (c.startsWith("list")) return "There are 0 of a max of 20 players online: ";
         return "";
     }
@@ -104,6 +107,7 @@ public class StubServer {
     }
 
     static void rcon(Socket s, String pw) throws Exception {
+        s.setSoTimeout(0); // like Minecraft, it lets a connection stay open without commands
         DataInputStream in = new DataInputStream(s.getInputStream());
         boolean ok = false;
         while (true) {

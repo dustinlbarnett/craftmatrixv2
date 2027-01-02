@@ -577,18 +577,22 @@ func TestLifecycle(t *testing.T) {
 	a.call(404, "GET", "/operations/"+job, nil)
 }
 
-// TestSpeed waits for the speed of a server, which takes two answers half a
-// minute apart. It uses the real Paper if CM_TEST_PAPER is set.
+// TestSpeed waits for the speed of two servers, which takes two answers half a
+// minute apart. One answers like Forge. CM_TEST_PAPER and CM_TEST_FORGE replace
+// the stand-ins with real servers.
 func TestSpeed(t *testing.T) {
 	a := start(t)
-	id := newID(1)
-	wipe(t, id)
-	s := spec(id, a.port+1)
-	if os.Getenv("CM_TEST_PAPER") != "" {
-		s["image"], s["memory_mb"] = "localhost/cm-test-paper", 2048
+	paper, forge := newID(1), newID(2)
+	wipe(t, paper, forge)
+	for i, x := range []struct{ id, software, real string }{{paper, "paper", "CM_TEST_PAPER"}, {forge, "forge", "CM_TEST_FORGE"}} {
+		s := spec(x.id, a.port+1+i)
+		s["software"] = x.software
+		if os.Getenv(x.real) != "" {
+			s["image"], s["memory_mb"] = "localhost/cm-test-"+x.software, 2048
+		}
+		a.ok(deploy(x.id, s))
 	}
-	a.ok(deploy(id, s))
-	tps := func(after time.Time) float64 {
+	tps := func(id string, after time.Time) float64 {
 		for end := time.Now().Add(100 * time.Second); time.Now().Before(end); time.Sleep(time.Second) {
 			samples := a.call(200, "GET", "/metrics?after="+url.QueryEscape(after.UTC().Format(time.RFC3339)), nil)["items"].([]any)
 			for _, x := range samples {
@@ -600,29 +604,35 @@ func TestSpeed(t *testing.T) {
 		t.Fatal("the speed was not measured")
 		return 0
 	}
-	if v := tps(time.Now()); v < 18 {
-		t.Errorf("a server without load runs at %v ticks per second", v)
+	begin := time.Now()
+	for _, id := range []string{paper, forge} {
+		// Newer versions pause a minute after the start, because nobody is online.
+		if v := tps(id, begin); v < 18 {
+			t.Errorf("a server without load runs at %v ticks per second", v)
+		}
 	}
 	if os.Getenv("CM_TEST_PAPER") != "" {
 		signal := func(name string) {
-			a.exec(id, "sh", "-c", `for p in /proc/[0-9]*; do [ "$(cat $p/comm)" != java ] || kill -`+name+` ${p#/proc/}; done`)
+			a.exec(paper, "sh", "-c", `for p in /proc/[0-9]*; do [ "$(cat $p/comm)" != java ] || kill -`+name+` ${p#/proc/}; done`)
 		}
 		begin := time.Now()
 		signal("STOP")
 		time.Sleep(12 * time.Second)
 		signal("CONT")
-		if v := tps(begin); v < 5 || v > 17 {
+		if v := tps(paper, begin); v < 5 || v > 17 {
 			t.Errorf("after a hang of 12 seconds, the server has %v ticks per second", v)
 		}
 	}
-	connections := 0
-	for l := range strings.Lines(a.logs(id)) {
-		if strings.Contains(l, "rcon login") || strings.Contains(l, "Thread RCON Client") {
-			connections++
+	for _, id := range []string{paper, forge} {
+		connections := 0
+		for l := range strings.Lines(a.logs(id)) {
+			if strings.Contains(l, "rcon login") || strings.Contains(l, "Thread RCON Client") {
+				connections++
+			}
 		}
-	}
-	if connections > 2 { // one to measure the speed
-		t.Errorf("measuring wrote %d lines to the log:\n%s", connections, a.logs(id))
+		if connections != 1 { // it stays open
+			t.Errorf("measuring wrote %d lines to the log:\n%s", connections, a.logs(id))
+		}
 	}
 }
 
