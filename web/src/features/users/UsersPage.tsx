@@ -10,7 +10,7 @@ type User = Schema["User"];
 export const roleNames: Record<Schema["Role"], string> = { viewer: "Viewer", operator: "Operator", admin: "Admin" };
 const roles = [
   { value: "viewer", label: "Viewer", description: "Sees servers, hosts, performance, plugins and activity. Cannot read logs." },
-  { value: "operator", label: "Operator", description: "Also starts, stops and restarts servers, manages schedules and reads logs." },
+  { value: "operator", label: "Operator", description: "Also starts, stops and restarts servers, kicks players, manages schedules and reads logs." },
   { value: "admin", label: "Admin", description: "Can do everything, including deploying, deleting and managing accounts." },
 ] as const;
 

@@ -185,6 +185,8 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"listSettingsRevisions":   s.listSettingsRevisions,
 		"listPlayers":             s.listPlayers,
 		"changePlayers":           s.changePlayers,
+		"listOnlinePlayers":       s.listOnlinePlayers,
+		"kickPlayer":              s.kickPlayer,
 		"listSharedPlayers":       s.listSharedPlayers,
 		"changeSharedPlayers":     s.changeSharedPlayers,
 		"listConfigFiles":         s.listConfigFiles,
