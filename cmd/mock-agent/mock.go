@@ -144,8 +144,25 @@ func (m *mock) handler() (http.Handler, error) {
 	mux.HandleFunc("GET /v1/instances/{id}/players", lock(m.forInstance(func(i *instance, w http.ResponseWriter, _ *http.Request) {
 		speccheck.WriteJSON(w, 200, i.Players.View())
 	})))
-	mux.HandleFunc("GET /v1/instances/{id}/map", lock(m.forInstance(readMap)))
-	mux.HandleFunc("GET /v1/instances/{id}/map/tile", lock(m.forInstance(readMapTile)))
+	mux.HandleFunc("GET /v1/instances/{id}/online-players", lock(m.forInstance(func(i *instance, w http.ResponseWriter, _ *http.Request) {
+		if i.State != "running" {
+			fail(w, 409, "not_running", "The server is not running")
+			return
+		}
+		speccheck.WriteJSON(w, 200, i.Players.OnlineView())
+	})))
+	mux.HandleFunc("POST /v1/instances/{id}/kick", lock(m.forInstance(func(i *instance, w http.ResponseWriter, r *http.Request) {
+		var in struct{ Name string }
+		_ = json.NewDecoder(r.Body).Decode(&in) // checked by the contract
+		switch {
+		case i.State != "running":
+			fail(w, 409, "not_running", "The server is not running")
+		case !i.Players.Kick(in.Name):
+			fail(w, 404, "not_found", in.Name+" is not online")
+		default:
+			w.WriteHeader(204)
+		}
+	})))
 	mux.HandleFunc("POST /v1/instances/{id}/command", lock(m.forInstance(func(i *instance, w http.ResponseWriter, r *http.Request) {
 		switch {
 		case i.Spec["kind"] == "proxy":
@@ -192,6 +209,8 @@ func (m *mock) handler() (http.Handler, error) {
 	}))
 	mux.HandleFunc("PUT /v1/settings", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
 	mux.HandleFunc("GET /v1/instances/{id}/plugin-files", lock(m.pluginFiles))
+	mux.HandleFunc("GET /v1/instances/{id}/map", lock(m.forInstance(readMap)))
+	mux.HandleFunc("GET /v1/instances/{id}/map/tile", lock(m.forInstance(readMapTile)))
 	mux.HandleFunc("PUT /v1/plugin-files/{sha256}", lock(m.storePluginFile))
 	mux.HandleFunc("PUT /v1/pack-files/{sha256}", lock(m.storePluginFile))
 	mux.HandleFunc("PUT /v1/addon-files/{sha256}", lock(func(w http.ResponseWriter, r *http.Request) {
@@ -508,7 +527,7 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 	// A created volume or instance exists from here, so that status shows it.
 	if creates {
 		m.instances[target] = &instance{State: "creating", Desired: "running", Spec: spec, Volume: spec["volume_name"].(string), Files: mocklog.NewFiles(), Outside: []obj{},
-			Players: mocklog.Players{Whitelist: mocklog.Strings(in["initial_whitelist"]), Operators: mocklog.Strings(in["initial_operators"])}}
+			Players: mocklog.Players{Whitelist: mocklog.Strings(in["initial_whitelist"]), Operators: mocklog.Strings(in["initial_operators"]), Online: []string{"Alex", "Steve"}}}
 	}
 	go m.run(o, action, target, in, code, stopped)
 	speccheck.WriteJSON(w, 202, o.view)

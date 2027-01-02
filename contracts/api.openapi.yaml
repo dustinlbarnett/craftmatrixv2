@@ -779,6 +779,34 @@ paths:
       responses:
         '202': {$ref: '#/components/responses/JobAccepted'}
         default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/online-players:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listOnlinePlayers
+      tags: [settings]
+      x-module: M3
+      x-min-role: operator
+      summary: Who plays on a server now
+      description: |
+        Asks the server itself. Fails with `wrong_state` if it does not run or does
+        not answer, such as while it starts.
+      responses:
+        '200': {description: Players, content: {application/json: {schema: {$ref: '#/components/schemas/OnlinePlayers'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/kick:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: kickPlayer
+      tags: [settings]
+      x-module: M3
+      x-min-role: operator
+      summary: Disconnect a player, who can join again
+      description: |
+        Fails with `not_found` if nobody with that name is online.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Kick'}}}}
+      responses:
+        '204': {description: The player is gone}
+        default: {$ref: '#/components/responses/Error'}
   /instances/{id}/addons:
     parameters: [{$ref: '#/components/parameters/Id'}]
     get:
@@ -2947,6 +2975,19 @@ components:
             type: object
             required: [name, reason]
             properties: {name: {type: string}, reason: {type: string, nullable: true}}
+    OnlinePlayers:
+      type: object
+      required: [online, names]
+      properties:
+        online: {type: integer}
+        names: {type: array, items: {type: string}, description: Can have fewer than `online` on a server with very many players}
+    Kick:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, pattern: '^[^\x00-\x1f\x7f"\\]{1,64}$', description: 'As in `OnlinePlayers`. Players who join through Geyser have a dot before their name'}
+        reason: {type: string, maxLength: 100, description: Shown to the player}
     PlayerChanges:
       type: object
       additionalProperties: false

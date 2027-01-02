@@ -27,10 +27,12 @@ const (
 // Routes adds the calls that read or stage files.
 func (o *Ops) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/instances/{id}/players", o.forInstance(o.readPlayers))
-	mux.HandleFunc("GET /v1/instances/{id}/map", o.forInstance(o.readMap))
-	mux.HandleFunc("GET /v1/instances/{id}/map/tile", o.readMapTile)
+	mux.HandleFunc("GET /v1/instances/{id}/online-players", o.forInstance(o.listOnline))
+	mux.HandleFunc("POST /v1/instances/{id}/kick", o.forInstance(o.kickPlayer))
 	mux.HandleFunc("POST /v1/instances/{id}/command", o.forInstance(o.runCommand))
 	mux.HandleFunc("GET /v1/instances/{id}/plugin-files", o.forInstance(o.listPlugins))
+	mux.HandleFunc("GET /v1/instances/{id}/map", o.forInstance(o.readMap))
+	mux.HandleFunc("GET /v1/instances/{id}/map/tile", o.readMapTile)
 	mux.HandleFunc("GET /v1/instances/{id}/config-files", o.forInstance(o.listTexts))
 	mux.HandleFunc("GET /v1/instances/{id}/config-files/content", o.forInstance(o.readText))
 	mux.HandleFunc("PUT /v1/instances/{id}/config-files/content", o.forInstance(o.stageText))

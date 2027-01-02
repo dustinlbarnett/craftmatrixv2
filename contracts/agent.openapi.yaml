@@ -199,32 +199,29 @@ paths:
       responses:
         '200': {description: Players, content: {application/json: {schema: {$ref: '#/components/schemas/PlayerLists'}}}}
         default: {$ref: '#/components/responses/Error'}
-  /instances/{id}/map:
+  /instances/{id}/online-players:
     parameters: [{$ref: '#/components/parameters/Id'}]
     get:
-      operationId: readMap
+      operationId: listOnlinePlayers
       x-module: M5
-      summary: The worlds on the live map of a Java server, and where players are
+      summary: Who plays on a server now
       description: |
-        The map is on while the list of plugins has the file `craftmatrix-map.jar`,
-        which is BlueMap. See The live map in the protocol.
+        Asks the server itself. Fails with `not_running` if it does not run, and with
+        `command_failed` if it does not answer, such as while it starts.
       responses:
-        '200': {description: Map, content: {application/json: {schema: {$ref: '#/components/schemas/LiveMap'}}}}
+        '200': {description: Players, content: {application/json: {schema: {$ref: '#/components/schemas/OnlinePlayers'}}}}
         default: {$ref: '#/components/responses/Error'}
-  /instances/{id}/map/tile:
+  /instances/{id}/kick:
     parameters: [{$ref: '#/components/parameters/Id'}]
-    get:
-      operationId: readMapTile
+    post:
+      operationId: kickPlayer
       x-module: M5
-      summary: One picture of the map
-      parameters:
-        - {name: map, in: query, required: true, description: An `id` from `readMap`, schema: {type: string, pattern: '^[a-z0-9_-]{1,100}$'}}
-        - {name: level, in: query, required: true, schema: {type: integer, minimum: 1, maximum: 3}}
-        - {name: x, in: query, required: true, schema: {type: integer, minimum: -60000, maximum: 60000}}
-        - {name: z, in: query, required: true, schema: {type: integer, minimum: -60000, maximum: 60000}}
+      summary: Disconnect a player, who can join again
+      description: |
+        Fails with `not_found` if nobody with that name is online.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Kick'}}}}
       responses:
-        '200': {description: A picture as in `getMapTile` of the control plane, content: {image/png: {schema: {type: string, format: binary}}}}
-        '204': {description: Nothing is drawn there}
+        '204': {description: The player is gone}
         default: {$ref: '#/components/responses/Error'}
   /instances/{id}/command:
     parameters: [{$ref: '#/components/parameters/Id'}]
@@ -498,6 +495,33 @@ paths:
       summary: The .jar files in the instance's plugins or mods folder
       responses:
         '200': {description: Files, content: {application/json: {schema: {$ref: '#/components/schemas/PluginFileList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/map:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readMap
+      x-module: M5
+      summary: The worlds on the live map of a Java server, and where players are
+      description: |
+        The map is on while the list of plugins has the file `craftmatrix-map.jar`,
+        which is BlueMap. See The live map in the protocol.
+      responses:
+        '200': {description: Map, content: {application/json: {schema: {$ref: '#/components/schemas/LiveMap'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/map/tile:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readMapTile
+      x-module: M5
+      summary: One picture of the map
+      parameters:
+        - {name: map, in: query, required: true, description: An `id` from `readMap`, schema: {type: string, pattern: '^[a-z0-9_-]{1,100}$'}}
+        - {name: level, in: query, required: true, schema: {type: integer, minimum: 1, maximum: 3}}
+        - {name: x, in: query, required: true, schema: {type: integer, minimum: -60000, maximum: 60000}}
+        - {name: z, in: query, required: true, schema: {type: integer, minimum: -60000, maximum: 60000}}
+      responses:
+        '200': {description: A picture as in `getMapTile` of the control plane, content: {image/png: {schema: {type: string, format: binary}}}}
+        '204': {description: Nothing is drawn there}
         default: {$ref: '#/components/responses/Error'}
   /plugin-files/{sha256}:
     parameters:
@@ -791,6 +815,19 @@ components:
             type: object
             required: [name, reason]
             properties: {name: {type: string}, reason: {type: string, nullable: true}}
+    OnlinePlayers:
+      type: object
+      required: [online, names]
+      properties:
+        online: {type: integer}
+        names: {type: array, items: {type: string}, description: Can have fewer than `online` on a server with very many players}
+    Kick:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, pattern: '^[^\x00-\x1f\x7f"\\]{1,64}$', description: 'As in `OnlinePlayers`. Players who join through Geyser have a dot before their name'}
+        reason: {type: string, maxLength: 100, description: Shown to the player}
     AddonFile:
       type: object
       additionalProperties: false

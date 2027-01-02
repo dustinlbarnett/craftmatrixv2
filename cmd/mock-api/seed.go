@@ -83,7 +83,7 @@ func (m *mock) seed() {
 			"memory_mb": t["memory_mb"], "cpu_limit": nil, "settings": t["settings"], "exposure": exposure, "host_port": port,
 			"proxy_id": proxy, "players": obj{"online": 3, "max": 20}, "usage": obj{"cpu_cores": 0.8, "memory_mb": 1900, "disk_used_mb": 850}, "active_job_id": nil, "created_at": now()})
 		m.newConfig(m.find("instances", id), "admin", 120)
-		m.players[id] = &mocklog.Players{Operators: []string{"Alex"}}
+		m.players[id] = &mocklog.Players{Operators: []string{"Alex"}, Online: []string{"Alex", ".Pocket_Sam", "Steve"}}
 	}
 	inst(instProxy, "main-proxy", tplProxy, hostA, "direct", 25565, nil)
 	inst(instLobby, "lobby", tplPaper, hostA, "proxy_only", nil, instProxy)
