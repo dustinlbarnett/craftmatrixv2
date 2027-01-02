@@ -5,6 +5,7 @@ The console shows this list on its home page, always up to the version that is i
 ## 2027-01-01
 
 - **Home page**: the name CraftMatrix in the corner leads to this page, with the numbers of your servers, the version and what is new.
+- **Protect this server**: only operators can change the world of a Paper server, which is made for lobbies. Turn it on under Settings.
 - **Restore a part of a backup**: bring back single files, or what one player had, without touching the rest.
 - **Player history**: who played on a server, when and for how long.
 - **Lag alerts**: a warning when a Java server runs too slowly for 5 minutes.
