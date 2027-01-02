@@ -31,7 +31,7 @@ test("a trusted device skips the code until it is forgotten", async ({ ui, page 
   await ui.menu("Account: admin", "Sign out");
 
   await enterPassword();
-  await expect(ui.heading("Servers")).toBeVisible();
+  await expect(ui.heading("Home")).toBeVisible();
   await ui.menu("Account: admin", "Your account");
   await ui.button("Forget trusted devices").click();
   await expect(ui.text("All your devices ask for a code")).toBeVisible();

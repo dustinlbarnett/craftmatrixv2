@@ -32,7 +32,6 @@ export function App() {
           <Routes>
             <Route path="/sign-in" element={<SignIn />} />
             <Route element={<SignedIn />}>
-              <Route index element={<Navigate to="/servers" replace />} />
               {screens.map((s) => <Route key={s.path} path={s.path} element={<Allowed role={s.role} servers={s.servers}>{s.element}</Allowed>}>{s.children}</Route>)}
               <Route path="*" element={<NotFound />} />
             </Route>

@@ -18,6 +18,10 @@ export function byProxy(instances: Instance[]): { instance: Instance; nested: bo
   ];
 }
 
+/** Players behind a proxy are counted by the proxy already. */
+export const playersOnline = (all: Instance[]) =>
+  all.filter((i) => !all.some((p) => p.id === i.proxy_id)).reduce((n, i) => n + (i.players?.online ?? 0), 0);
+
 /** What people look for in a long list. */
 export const kinds = {
   running: { label: "Running", states: ["running"] },

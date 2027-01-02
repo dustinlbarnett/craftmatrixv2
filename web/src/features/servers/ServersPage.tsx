@@ -6,7 +6,7 @@ import { EmptyState, FieldRow, Filters, Inset, LinkButton, Page, Section, Select
 import { count } from "@/lib/format";
 import { QueryView } from "../QueryView";
 import { ServerTable } from "./ServerTable";
-import { kinds, matching, type Kind } from "./tree";
+import { kinds, matching, playersOnline, type Kind } from "./tree";
 
 /** Fewer than this are easy to look through. */
 const many = 8;
@@ -22,8 +22,7 @@ export function ServersPage() {
     </>
   );
   const all = instances.data ?? [];
-  // Players behind a proxy are counted by the proxy already.
-  const online = all.filter((i) => !all.some((p) => p.id === i.proxy_id)).reduce((n, i) => n + (i.players?.online ?? 0), 0);
+  const online = playersOnline(all);
   const running = all.filter((i) => i.state === "running").length;
   return (
     <Page title="Servers" description={all.length > 0 && `${running} of ${all.length} running, ${count(online, "player")} online`} actions={all.length > 0 && buttons}>

@@ -11,6 +11,7 @@
 !lobby
 !pkg
 !docs/install-guide.md
+!docs/whats-new.md
 !web
 web/node_modules
 web/dist
