@@ -75,6 +75,8 @@ public class StubServer {
             if (w[0].equals("pardon")) return edit("banned-players.json", w[1], false, "Unbanned " + w[1]);
         } catch (IOException e) { return "error " + e; }
         if (c.startsWith("save-all")) return "Saved the game";
+        // A world without lag: 20 ticks per second.
+        if (c.endsWith("time query gametime")) return "The time is " + System.nanoTime() / 50_000_000;
         if (c.startsWith("list")) return "There are 0 of a max of 20 players online: ";
         return "";
     }

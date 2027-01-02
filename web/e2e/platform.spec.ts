@@ -158,6 +158,46 @@ test("schedules restarts and shows past runs", async ({ ui, page }) => {
   await expect(ui.heading("Restart group Everything")).toBeVisible();
 });
 
+test("schedules starts, stops and commands", async ({ ui, page }) => {
+  await ui.enter("/groups");
+  const last = async (name: string) => {
+    const { items } = await (await page.request.get("/api/v1/schedules")).json();
+    await page.request.post(`/__mock/schedules/${items.find((s: { name: string }) => s.name === name).id}/run`);
+    await ui.button(`Past runs of ${name}`).click();
+  };
+  await ui.button("New schedule").click();
+  await ui.field("Name").fill("Evening");
+  await ui.choice(/^Start/).check();
+  await expect(ui.field("Warn players for")).toBeHidden();
+  await ui.choice("Stop").check();
+  await ui.field("Server or group").selectOption("Group: Everything");
+  await ui.field("Warn players for").selectOption("10 minutes");
+  await ui.button("Save").click();
+  await expect(ui.row(/Evening Group Everything .* Stop Warns 10 minutes before/)).toBeVisible();
+
+  await ui.button("New schedule").click();
+  await ui.field("Name").fill("Good night");
+  await ui.choice("Send a command").check();
+  await ui.field("Command").fill("say Good night");
+  await ui.field("Server or group").selectOption("survival");
+  await ui.button("Save").click();
+  await expect(ui.row(/Good night survival .* Send a command say Good night/)).toBeVisible();
+  await last("Good night");
+  await expect(ui.row(/Sent/)).toBeVisible();
+
+  await ui.open("/groups");
+  await last("Evening");
+  await ui.button("Details").click();
+  await expect(ui.heading("Stop group Everything")).toBeVisible();
+
+  // Operators see it, but cannot change it.
+  await ui.enter("/groups", "operator");
+  await expect(ui.button("Edit Evening")).toBeVisible();
+  await expect(ui.button("Edit Good night")).toBeHidden();
+  await ui.button("New schedule").click();
+  await expect(ui.choice("Send a command")).toBeHidden();
+});
+
 test("manages templates and images", async ({ ui }) => {
   await ui.enter("/templates");
   await ui.button("Approve image").click();

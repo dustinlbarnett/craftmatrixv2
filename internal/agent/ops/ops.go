@@ -87,7 +87,7 @@ func New(o Options) (*Ops, error) {
 		return nil, err
 	}
 	ops := &Ops{Options: o, engine: o.Engine, store: s, files: &volume.Client{Engine: o.Engine, Binary: o.Binary, Owner: o.StateDir}, begin: time.Now(),
-		seen: monitor{live: map[string]live{}, outside: map[string][]core.OutsideServer{}, sizes: map[string]int64{}, busy: map[string]string{}}}
+		seen: monitor{live: map[string]live{}, outside: map[string][]core.OutsideServer{}, sizes: map[string]int64{}, busy: map[string]string{}, speeds: map[string]*speed{}}}
 	if err := errors.Join(ops.openBackups(), ops.dropUploads()); err != nil {
 		return nil, err
 	}

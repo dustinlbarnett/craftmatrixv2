@@ -27,7 +27,9 @@ This page is for people who work on the code. The [main README](../README.md) is
 | [contracts/db/0015_lobbies.sql](../contracts/db/0015_lobbies.sql) | What portals in a lobby add |
 | [contracts/db/0016_server_packs.sql](../contracts/db/0016_server_packs.sql) | What uploaded server packs add |
 | [contracts/db/0017_firewalled_hosts.sql](../contracts/db/0017_firewalled_hosts.sql) | What hosts behind a firewall add |
-| [contracts/db/0018_moves.sql](../contracts/db/0018_moves.sql) | What moving and copying servers add |
+| [contracts/db/0018_server_speed.sql](../contracts/db/0018_server_speed.sql) | What the speed of servers adds to the performance history |
+| [contracts/db/0019_more_schedules.sql](../contracts/db/0019_more_schedules.sql) | What scheduled starts, stops and commands add |
+| [contracts/db/0020_moves.sql](../contracts/db/0020_moves.sql) | What moving and copying servers add |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](decisions.md).
 

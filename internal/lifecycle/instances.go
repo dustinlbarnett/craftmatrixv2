@@ -104,12 +104,12 @@ type instance struct {
 }
 
 // Busy covers a job that is active, and one that still waits in a batch that
-// changes the setup. A group restart or backup that has not reached it is no obstacle.
+// changes the setup. A job of a group that has not reached it is no obstacle.
 const selectInstance = `SELECT i.id, i.name, i.kind, i.software, i.minecraft_version, i.host_id, i.volume_id, i.exposure, i.observed_state,
 	coalesce(p.bind, 'none'), p.host_port, (SELECT proxy_id FROM proxy_backends WHERE server_id = i.id), coalesce(i.players_online, 0),
 	h.status = 'online' AND h.removed_at IS NULL, i.removed_at IS NOT NULL,
 	EXISTS (SELECT FROM jobs j LEFT JOIN job_batches b ON b.id = j.batch_id WHERE j.instance_id = i.id
-		AND (j.state IN ('queued', 'running', 'disconnected') OR j.state = 'waiting' AND b.kind NOT IN ('group_restart', 'group_backup')))
+		AND (j.state IN ('queued', 'running', 'disconnected') OR j.state = 'waiting' AND b.kind NOT IN ('group_restart', 'group_backup', 'group_start', 'group_stop')))
 	FROM instances i JOIN hosts h ON h.id = i.host_id
 	LEFT JOIN instance_ports p ON p.instance_id = i.id AND p.purpose = 'game' AND p.protocol = 'tcp'`
 
@@ -154,6 +154,7 @@ var fitting = map[string][]string{
 	"start":   {"stopped", "crashed"},
 	"stop":    {"running", "unhealthy", "starting", "crashed"},
 	"restart": {"running", "unhealthy"},
+	"command": {"running", "unhealthy"},
 	"kill":    {"running", "unhealthy", "starting", "stopping", "crashed"},
 
 	"backup":         {"running", "unhealthy", "stopped", "crashed"},
@@ -168,6 +169,8 @@ var fitting = map[string][]string{
 func (i instance) fits(action string) error {
 	if !slices.Contains(fitting[action], i.State) {
 		switch action {
+		case "command":
+			action = "take a command"
 		case "backup":
 			action = "be backed up"
 		case "restore_backup":

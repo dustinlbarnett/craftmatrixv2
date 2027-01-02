@@ -209,7 +209,7 @@ test("changes settings, and shows files, logs and performance", async () => {
   await openTab("Files");
   await ui.link("config").click();
   await expect(ui.link("paper-global.yml")).toBeVisible();
-  await openTab("Logs");
+  await openTab("Console");
   await expect(page.getByRole("log", { name: "Log of survival" })).toContainText("[init]");
   await openTab("Performance");
   await expect(page.getByRole("img", { name: /^Memory over time/ })).toBeVisible({ timeout: 3 * 60_000 });
@@ -330,9 +330,9 @@ test("moves a server and its files to the other host", async () => {
   await page.goto(server);
   await expect(ui.text(/ on one$/)).toBeVisible();
   await expect(ui.button("Restart")).toBeEnabled();
-  await openTab("Files");
-  await ui.link("server.properties").click();
-  await expect(page.getByText("Hello from the test").first()).toBeVisible();
+  // The editor only shows the first lines, so look at the file itself.
+  const id = new URL(server).pathname.split("/")[2];
+  expect(await onHost("one", `docker exec cm-${id} cat /data/server.properties`)).toContain("Hello from the test");
   await ui.link("Backups and data").click();
   await deleteNow("survival"); // what it left on the old host
 });

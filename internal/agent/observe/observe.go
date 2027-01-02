@@ -27,6 +27,9 @@ type Options struct {
 	StateDir string
 	// VolumeSizeMB returns the last measured size of an instance's volume.
 	VolumeSizeMB func(instanceID string) (int64, bool)
+	// TPS returns how many ticks per second the game of an instance ran at, if
+	// that was measured since the last sample.
+	TPS func(instanceID string) (float64, bool)
 	// EngineDir returns the engine's own folder, or "" while it is not known.
 	// The disk of that folder is measured, because the volumes are there.
 	EngineDir func(context.Context) string

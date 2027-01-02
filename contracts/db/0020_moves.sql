@@ -19,7 +19,7 @@ ALTER TABLE job_batches DROP CONSTRAINT job_batches_kind_check,
     ADD CONSTRAINT job_batches_kind_check CHECK (kind IN
                     ('group_restart', 'proxy_assignment', 'deploy_with_proxy', 'remove_with_proxy',
                      'group_backup', 'restore_backup', 'change_version', 'replace_world', 'bedrock_players',
-                     'copy_server', 'move_server')),
+                     'group_start', 'group_stop', 'copy_server', 'move_server')),
     DROP CONSTRAINT job_batches_rollback_kind_check,
     ADD CONSTRAINT job_batches_rollback_kind_check CHECK (rollback IS NULL OR kind IN ('proxy_assignment', 'change_version', 'bedrock_players', 'move_server')),
     DROP CONSTRAINT job_batches_previous_check,

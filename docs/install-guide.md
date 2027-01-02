@@ -314,6 +314,14 @@ Many authors offer a **server pack** next to their modpack, a `.zip` file with t
 
 Packs for Fabric and Forge can run, but not those for NeoForge or Quilt. Some server packs only contain a script that downloads the mods. They do not work, because CraftMatrix never runs scripts from a pack. If a pack has no server pack that works, look for it in the search on the same page, or add a CurseForge key.
 
+## Send commands to a server
+
+Open a server and choose **Console**. Type a command under the log and press Enter, for example `time set day`. The answer appears in the log, and the up arrow brings back earlier commands.
+
+- **Only Admins can send commands**, because a command can make anyone an operator in the game. Operators see the same page as **Logs**, without the field. The audit log shows each command, so do not type passwords.
+- **Stop and restart with the buttons.** The console refuses these two commands, because CraftMatrix would take the server for crashed.
+- **Proxies take no commands.**
+
 ## Ban or whitelist players on all servers
 
 Open **Bans and whitelist** to ban a player everywhere, or to let someone join every server whose whitelist is on. Running servers follow within seconds, and the others once they run. New and imported servers get the lists too.
@@ -331,6 +339,14 @@ Open a server and choose **Customizations**. It lists what the server has, and *
 - **The resource pack** changes how the game looks. Players are asked to download it when they join. A server offers one at a time, and you can require it.
 
 **Players need a way to the pack.** They get packs from Modrinth directly from there. Uploaded packs and those from CurseForge come from your control plane, so players must reach its address on port 80 or 443. The page shows which address that is. If only your own network reaches it, players elsewhere can only get packs from Modrinth. With a private certificate, players use plain HTTP on port 80, because the game refuses such a certificate. The game checks that the file is the right one.
+
+## Run servers at set times
+
+Open **Groups and schedules** and choose **New schedule** to start, stop, restart or back up a server or a group at set times. To run a server only in the evening, make one schedule that starts it and another that stops it.
+
+- **Warn players for** counts down in the game before a stop or restart. The countdown begins at the set time, and is left out when nobody is online.
+- **A group** goes one server at a time, in its order. If one server does not start or stop, the others still do. Only a restart ends there.
+- **Send a command** types a command into the server, such as `say The event starts now`. In a group, every server that is running gets it. Only Admins can make such a schedule, because a command can make anyone an operator. **Past runs** shows what the server answered.
 
 ## Back up your servers
 
@@ -398,7 +414,7 @@ The **Alerts** page lists what is wrong right now, and can tell you when you are
 
 - **Offline:** a server crashes, stops by itself or does not respond, or a host cannot be reached for 2 minutes.
 - **Performance:** the CPU or memory of a host, or the CPU of a server with a limit, is over 90% for 5 minutes, or a disk is 90% full. An Admin can change these numbers.
-- **Failures:** a backup, its copy to cloud storage or a scheduled restart fails.
+- **Failures:** a backup, its copy to cloud storage or anything else on a schedule fails.
 
 You hear again when the problem is over.
 

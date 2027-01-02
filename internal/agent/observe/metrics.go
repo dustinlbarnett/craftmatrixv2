@@ -35,6 +35,7 @@ type Sample struct {
 	CPU      float64   `json:"cpu_cores"`   // average since the sample before
 	Memory   int64     `json:"memory_mb"`
 	Disk     *int64    `json:"disk_used_mb"`
+	TPS      *float64  `json:"tps"` // ticks per second of the game, nil if not known
 }
 
 // sampler measures the host and its running containers. It keeps the samples
@@ -208,6 +209,11 @@ func (s *sampler) measure(ctx context.Context, at time.Time, first bool) (out []
 			if s.VolumeSizeMB != nil {
 				if mb, ok := s.VolumeSizeMB(id); ok {
 					y.Disk = &mb
+				}
+			}
+			if s.TPS != nil {
+				if tps, ok := s.TPS(id); ok {
+					y.TPS = &tps
 				}
 			}
 			out = append(out, y)

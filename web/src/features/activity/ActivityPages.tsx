@@ -68,7 +68,7 @@ export function JobPage() {
   );
 }
 
-const batchNames: Record<Schema["Batch"]["kind"], string> = { group_restart: "Restart group", proxy_assignment: "Change servers behind", deploy_with_proxy: "Deploy", remove_with_proxy: "Remove", group_backup: "Back up group", restore_backup: "Restore a backup to", change_version: "Change the version of", replace_world: "Replace the world of", bedrock_players: "Change access for Bedrock players on", copy_server: "Make a copy named", move_server: "Move" };
+const batchNames: Record<Schema["Batch"]["kind"], string> = { group_restart: "Restart group", proxy_assignment: "Change servers behind", deploy_with_proxy: "Deploy", remove_with_proxy: "Remove", group_backup: "Back up group", group_start: "Start group", group_stop: "Stop group", restore_backup: "Restore a backup to", change_version: "Change the version of", replace_world: "Replace the world of", bedrock_players: "Change access for Bedrock players on", copy_server: "Make a copy named", move_server: "Move" };
 const batchStates: Record<Schema["Batch"]["state"], [Tone, string]> = { running: ["busy", "Running"], succeeded: ["good", "Done"], failed: ["bad", "Failed"], canceled: ["idle", "Canceled"] };
 
 export function BatchPage() {
@@ -85,8 +85,8 @@ function BatchDetail({ batch }: { batch: Schema["Batch"] }) {
   const version = batch.kind === "change_version";
   const carries = batch.kind === "move_server" || batch.kind === "copy_server";
   const jobName = (j: Job) => (version && j.type === "configure_instance" ? "Switch the version of" : carries && j.type === "backup" ? "Pack the files of" : batch.kind === "move_server" && j.type === "deploy" ? "Set up on the new host" : jobNames[j.type]);
-  // Stopping a proxy change halfway would leave it unfinished, so only group restarts offer it.
-  const canCancel = operator && ["group_restart", "group_backup", "restore_backup", "replace_world", "copy_server"].includes(batch.kind) && batch.state === "running" && batch.jobs.some((j) => j.state === "waiting");
+  // Stopping a proxy change halfway would leave it unfinished, so only jobs that do not depend on each other offer it.
+  const canCancel = operator && ["group_restart", "group_backup", "group_start", "group_stop", "restore_backup", "replace_world", "copy_server"].includes(batch.kind) && batch.state === "running" && batch.jobs.some((j) => j.state === "waiting");
   return (
     <Page title={`${batchNames[batch.kind]} ${batch.label}`} parent={parent} status={<Status tone={tone}>{word}</Status>} description={<>Started by {batch.requested_by}, <Time value={batch.created_at} exact /></>}
       actions={canCancel && <Button onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel the rest</Button>}>
