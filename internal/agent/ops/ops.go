@@ -155,6 +155,7 @@ type request struct {
 	InitialOperators []string       `json:"initial_operators"`
 	EULA             bool           `json:"eula_accepted"`
 	PackFiles        string         `json:"pack_files"`
+	OldPackFiles     string         `json:"old_pack_files"`
 	Addons           []addonUpload  `json:"addons"`
 	BetaAPIs         bool           `json:"beta_apis"`
 	Warning          int            `json:"warning_seconds"`
@@ -286,6 +287,12 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 		}
 		c2.spec = in.Spec
 		plan.Steps = slices.Concat(stopSteps, []string{"write_config", "create_container"}, end)
+		if in.PackFiles != "" {
+			if r.Spec.proxy() || r.Spec.bedrock() {
+				return nil, core.Refusef(400, "invalid_request", "Only a server with mods has a modpack")
+			}
+			plan.Steps = slices.Insert(plan.Steps, len(stopSteps), "update_files")
+		}
 		goal = running || in.Start
 	case "configure_proxy":
 		if !r.Spec.proxy() {

@@ -98,8 +98,8 @@ func TestFeatureMapIsComplete(t *testing.T) {
 			}
 		}
 	}
-	if features != 47 {
-		t.Errorf("found %d features, want 47", features)
+	if features != 48 {
+		t.Errorf("found %d features, want 48", features)
 	}
 	for col, names := range known {
 		for _, n := range names {

@@ -211,6 +211,7 @@ type versionChange struct {
 	Version, Image string
 	Restore        *backup   // goes back to these files
 	Plugins        PluginJob // or changes the plugins
+	Pack           *ModpackUpdate
 	WarningSeconds int
 	Message        *string
 }
@@ -252,7 +253,15 @@ func (s *Service) startVersionChange(q *httpapi.Request, tx pgx.Tx, i instance, 
 			list = append(list, *sync)
 		}
 	}
-	list = append(list, jobs.NewJob{Type: "configure_instance", Params: params{Version: c.Version, Image: c.Image, Start: true}})
+	last := params{Version: c.Version, Image: c.Image, Start: true}
+	if c.Pack != nil {
+		// Everything is downloaded before the first job touches the server.
+		p := list[0].Params.(params)
+		p.GetPack = true
+		list[0].Params = p
+		last.Pack = &packChange{Data: c.Pack.Data, Loader: c.Pack.Loader}
+	}
+	list = append(list, jobs.NewJob{Type: "configure_instance", Params: last})
 	for n := range list {
 		list[n].HostID, list[n].InstanceID = i.HostID, i.ID
 	}
@@ -264,6 +273,9 @@ func (s *Service) startVersionChange(q *httpapi.Request, tx pgx.Tx, i instance, 
 	e := audit.By(q, audit.Accepted).On("instance", i.ID, i.Name).With("from", *i.Version).With("to", c.Version).With("image", c.Image).With("batch_id", batch.ID)
 	if c.Restore != nil {
 		e = e.With("backup_id", c.Restore.ID).With("backup_created_at", c.Restore.CreatedAt.UTC())
+	}
+	if c.Pack != nil {
+		e = e.With("modpack_from", c.Pack.From).With("modpack_to", c.Pack.To)
 	}
 	if err := e.Write(ctx, tx); err != nil {
 		return out, err

@@ -6,7 +6,7 @@ import { CheckboxField, ConfirmDialog, Dialog, Loading, Notice, SelectField, Sta
 import { count } from "@/lib/format";
 import { whoIsOn, WarningFields } from "../servers/ServerActions";
 import { software, softwareNames } from "../words";
-import { changesFor, choicesFor, firstChoice, needsChoice, type Choice, type Fit } from "./plan";
+import { changesFor, choicesFor, firstChoice, fitHints, needsChoice, type Choice, type Fit } from "./plan";
 
 type Instance = Schema["Instance"];
 
@@ -62,7 +62,7 @@ function Pick({ instance: i, title, versions, onClose }: { instance: Instance; t
       {stuck.map((p) => <Notice key={key(p)} tone="bad" title={`${p.name} is not ready`}>The proxy needs this mod, and it has no version for Minecraft {version} yet. Choose another version, or wait.</Notice>)}
       {check.data && all.length > open.length && <Text>{open.length === 0 ? `All ${count(all.length, word)} can stay as they are.` : `${count(all.length - open.length, word)} can stay as ${all.length - open.length === 1 ? "it is" : "they are"}.`}</Text>}
       {open.filter((p) => !stuck.includes(p)).map((p) => (
-        <SelectField key={key(p)} label={p.name} value={choice(p)} onChange={(c) => setPicked({ ...picked, [key(p)]: c })} hint={hints[p.fit]} options={choicesFor(p)} />
+        <SelectField key={key(p)} label={p.name} value={choice(p)} onChange={(c) => setPicked({ ...picked, [key(p)]: c })} hint={fitHints[p.fit]} options={choicesFor(p)} />
       ))}
       <CheckboxField label={`Upgrade the world to Minecraft ${version}`} hint="The upgrade itself cannot be undone, but the backup from before can be restored." checked={upgrade} onChange={setUpgrade} required />
       <Notice title="A backup comes first">
@@ -74,10 +74,3 @@ function Pick({ instance: i, title, versions, onClose }: { instance: Instance; t
     </ConfirmDialog>
   );
 }
-
-const hints: Record<Fit["fit"], string | undefined> = {
-  fits: undefined,
-  update: "The installed version does not run there, but a newer one does.",
-  missing: "No version says that it runs there. It may still work.",
-  unknown: "Nobody can tell whether it runs there. Check its own page.",
-};

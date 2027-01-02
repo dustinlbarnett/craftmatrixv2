@@ -94,7 +94,7 @@ Step names are stable, so the UI can translate them.
 | `restart` | `warn_players`, `save_world`, `stop`, `start`, `health_check` | |
 | `kill` | `kill` | Only sent for an explicit force stop |
 | `remove` | `warn_players`, `save_world`, `stop`, `remove_container` | Keeps the volume |
-| `configure_instance` | `warn_players`, `save_world`, `stop`, `write_config`, `create_container`, `start`, `health_check` | Takes the complete spec. Always keeps the volume. If the server does not come back, restores the previous spec and fails with `config_rolled_back` |
+| `configure_instance` | `warn_players`, `save_world`, `stop`, `write_config`, `create_container`, `start`, `health_check` | Takes the complete spec. Always keeps the volume. If the server does not come back, restores the previous spec and fails with `config_rolled_back`. With `pack_files`, the step `update_files` comes after `stop`. See Updating a modpack |
 | `manage_players` | `run_commands` | Needs a running server, otherwise `not_running` |
 | `configure_proxy` | `write_config`, `stop`, `start`, `health_check` | Takes the complete server list and the domains that lead to certain servers. If the proxy does not come back, restores the last configuration and fails with `config_rolled_back` |
 | `sync_plugins` | `check_files`, then with a restart `warn_players`, `save_world`, `stop`, `write_plugins`, `start`, `health_check` | Takes the complete list. See Plugins and mods |
@@ -165,6 +165,15 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 - **File manager.** Files cannot be changed during a backup or a restore. An upload that is still being sent is in no backup, survives a restore, and is put in place after it.
 - **Disk space.** Both actions leave 2 GB free, or fail with `not_enough_disk`. A restore needs room for a second copy of the files.
 - **Deleting.** The agent never deletes a backup by itself. The control plane decides, and `deleteBackup` can be repeated.
+
+### Updating a modpack
+
+`configure_instance` with `pack_files` also changes the files of a modpack to those of another version, such as its settings and scripts. Its mods come before, with `sync_plugins`.
+
+- **What the pack brought.** `deploy` writes `.craftmatrix-pack.json` into the volume, with the SHA-256 of every file of the pack. So backups have it too. A volume from before has none, and then `old_pack_files` says what the files looked like. Without either, every file that differs counts as edited.
+- **What changes.** Only files that differ between the two versions of the pack. Files that the new version no longer has are deleted. Everything else stays as it is on the server, also if it was edited or deleted there. Files in the world stay, except for data packs and the settings of mods.
+- **Edited files.** If a file changes that somebody had edited, the new one takes its place. The edited one goes to `before-modpack-update/<time>/`, and the message of the step says so.
+- **If it fails.** The agent notes what it is going to do before it touches the first file. If the server does not come back, or the agent stops in between, it puts every file back.
 
 ### Replacing a world
 

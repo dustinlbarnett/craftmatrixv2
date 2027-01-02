@@ -52,7 +52,7 @@ function Lists({ updates }: { updates: Schema["Updates"] }) {
           <DataTable label="Servers with updates" rows={rows} rowKey={(r) => r.instance.id} columns={[
             { header: "Name", cell: ({ instance: i }) => <Stack gap="none"><TextLink to={`/servers/${i.id}`}>{i.name}</TextLink><Text tone="muted" size="small">{software(i)}</Text></Stack> },
             { header: "Minecraft", cell: ({ news, instance: i }) => news.minecraft_version ?? (i.kind === "proxy" ? <Text tone="muted">-</Text> : <None />) },
-            { header: "Server software", cell: ({ news, instance: i }) => news.software ? <Stack gap="none"><Text>{`${softwareNames[i.software]} ${news.software.latest}`}</Text><Text tone="muted" size="small">{`Has ${news.software.current}`}</Text></Stack> : <None /> },
+            { header: "Server software", cell: ({ news, instance: i }) => news.modpack ? <Stack gap="none"><Text>{`Modpack ${news.modpack.version_name}`}</Text><Text tone="muted" size="small">It brings the rest</Text></Stack> : news.software ? <Stack gap="none"><Text>{`${softwareNames[i.software]} ${news.software.latest}`}</Text><Text tone="muted" size="small">{`Has ${news.software.current}`}</Text></Stack> : <None /> },
             { header: "Plugins and mods", cell: ({ news, instance: i }) => news.plugins > 0 ? <TextLink to={`/servers/${i.id}/plugins`}>{count(news.plugins, "update")}</TextLink> : <None /> },
             { header: "Actions", actions: true, cell: ({ news, instance: i }) => <Actions news={news} instance={i} /> },
           ]} />
@@ -79,6 +79,7 @@ function Actions({ news, instance: i }: { news: Schema["InstanceUpdates"]; insta
       {news.software && operator && <Button small disabled={!can("restart", i)} label={`Restart to update ${i.name}`} onClick={() => setAsk("restart")}>Restart to update</Button>}
       {" "}
       {news.minecraft_version && admin && <Button small disabled={i.active_job_id !== null} label={`Change version of ${i.name}`} onClick={() => setAsk("version")}>Change version</Button>}
+      {news.modpack && admin && <LinkButton small label={`Update the modpack of ${i.name}`} to={`/servers/${i.id}/modpack`}>Update modpack</LinkButton>}
       {ask === "restart" && <StopDialog instance={i} restart onClose={() => setAsk(null)} />}
       {ask === "version" && <VersionDialog instance={i} onClose={() => setAsk(null)} />}
     </>

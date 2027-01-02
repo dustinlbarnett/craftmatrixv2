@@ -14,7 +14,7 @@ export const actions: Record<string, string> = {
   assignProxyServers: "Change servers behind proxy", setProxyBedrock: "Change access for Bedrock players", updateLobby: "Choose portals of lobby", setProxyAddressHost: "Match address to host",
   createGroup: "Create group", replaceGroup: "Change group", deleteGroup: "Delete group", restartGroup: "Restart group", startGroup: "Start group", stopGroup: "Stop group",
   createSchedule: "Create schedule", replaceSchedule: "Change schedule", deleteSchedule: "Delete schedule", cancelBatch: "Cancel the rest",
-  changeInstanceVersion: "Change Minecraft version",
+  changeInstanceVersion: "Change Minecraft version", updateModpack: "Update modpack",
   createImport: "Start import", cancelImport: "Cancel import", deployImport: "Import server", replaceWorld: "Replace world",
   updatePluginSource: "Change plugin source", changePlugins: "Change plugins", discardPluginChanges: "Drop plugin changes", uploadPluginFile: "Upload plugin",
   installDataPack: "Add data pack", uploadDataPack: "Upload data pack", updateDataPack: "Turn data pack on or off", removeDataPack: "Remove data pack",

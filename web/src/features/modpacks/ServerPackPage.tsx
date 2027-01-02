@@ -16,36 +16,43 @@ export function ServerPackPage() {
   const [address] = useSearchParams();
   const id = address.get("id");
   const name = address.get("name") ?? "Server pack.zip";
-  const info = useQuery({
-    queryKey: ["modpacks", "file", id],
-    queryFn: () => call(api.GET("/modpack-files/{id}", { params: { path: { id: id! } } })),
-    enabled: id !== null, staleTime: Infinity, gcTime: 0, retry: false,
-  });
+  const info = useServerPack(id);
   if (info.data) return <Wizard key={id} from={{ source: "upload", id: name, fileId: id!, info: info.data }} />;
   return (
     <Page title="New server from a modpack" parent={parent} description={id ? name : undefined}>
-      {!id ? <Sending />
-        : info.error
-          ? (
-            <Section>
-              <EmptyState title="This file cannot be used" actions={<><LinkButton to={curseforgePacks}>Browse CurseForge</LinkButton><LinkButton kind="primary" to="/browse/modpacks">Choose another file</LinkButton></>}>
-                {messageOf(info.error)}
-              </EmptyState>
-            </Section>
-          )
-          : <Section><Loading label="Reading the pack" /></Section>}
+      {!id ? <Sending place="server pack" page="/browse/modpacks/upload" cancel="/browse/modpacks" /> : <Reading error={info.error} another="/browse/modpacks" />}
     </Page>
   );
 }
 
-function Sending() {
+/** What an uploaded server pack says about itself. */
+export const useServerPack = (id: string | null) => useQuery({
+  queryKey: ["modpacks", "file", id],
+  queryFn: () => call(api.GET("/modpack-files/{id}", { params: { path: { id: id! } } })),
+  enabled: id !== null, staleTime: Infinity, gcTime: 0, retry: false,
+});
+
+/** Stands in for a server pack that is not read yet, or cannot be. */
+export function Reading({ error, another }: { error: Error | null; another: string }) {
+  if (!error) return <Section><Loading label="Reading the pack" /></Section>;
+  return (
+    <Section>
+      <EmptyState title="This file cannot be used" actions={<><LinkButton to={curseforgePacks}>Browse CurseForge</LinkButton><LinkButton kind="primary" to={another}>Choose another file</LinkButton></>}>
+        {messageOf(error)}
+      </EmptyState>
+    </Section>
+  );
+}
+
+/** Uploads a server pack, and then opens `page` with its id and name. */
+export function Sending({ place, page, cancel }: { place: string; page: string; cancel: string }) {
   const navigate = useNavigate();
-  const upload = useUpload("server pack");
+  const upload = useUpload(place);
   const { now } = upload;
   const [file, setFile] = useState<File | null>(null);
   const create = useAction((chosen: File) => call(api.POST("/modpack-files", { body: { file_name: chosen.name, size_bytes: chosen.size } })), {
     quiet: true,
-    onSuccess: (to, chosen) => upload.send(chosen, to, `/browse/modpacks/upload?${new URLSearchParams({ id: to.id, name: chosen.name })}`),
+    onSuccess: (to, chosen) => upload.send(chosen, to, `${page}?${new URLSearchParams({ id: to.id, name: chosen.name })}`),
   });
   const problem = file && packProblem(file);
   const start = (chosen: File | null) => {
@@ -74,7 +81,7 @@ function Sending() {
         <Text tone="muted">{hint}</Text>
         {now?.error && <Notice tone="warn" title="The upload is paused">{now.error}</Notice>}
         <Row spread>
-          <LinkButton to="/browse/modpacks" onClick={now?.stop}>Cancel</LinkButton>
+          <LinkButton to={cancel} onClick={now?.stop}>Cancel</LinkButton>
           {now?.state === "sending" && <Button icon="pause" onClick={upload.pause}>Pause</Button>}
           {now?.state === "paused" && <Button kind="primary" onClick={upload.resume}>Resume</Button>}
         </Row>
