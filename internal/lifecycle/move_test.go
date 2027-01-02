@@ -77,7 +77,8 @@ func TestMove(t *testing.T) {
 	left := `FROM volumes WHERE host_id = $1 AND label = 'lobby'`
 	equal(t, "left", f.sql(t, `SELECT concat_ws(' ', state, left_by = $2, delete_after > now() + interval '6 days') `+left, one, id), "pending_deletion t t")
 	old := f.sql(t, `SELECT id::text `+left, one)
-	f.Fails(t, "wrong_state", "DELETE", "/volumes/"+old+"?confirm_name=lobby&immediately=true", nil)
+	f.Must(t, "DELETE", "/volumes/"+old+"?confirm_name=lobby&immediately=true", nil)
+	equal(t, "deleted once the container is gone", f.sql(t, `SELECT concat_ws(' ', state, delete_after <= now()) `+left, one), "pending_deletion t")
 	f.Fails(t, "wrong_state", "POST", path, to(one, 25565))
 	f.Must(t, "POST", "/volumes/"+old+"/restore", nil)
 	f.Fails(t, "wrong_state", "POST", "/instances", f.body("again", f.paper, one, obj{"volume_id": old}))

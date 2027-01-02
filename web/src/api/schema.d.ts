@@ -1265,7 +1265,7 @@ export interface paths {
         post?: never;
         /**
          * Mark a retained volume for deletion in 7 days
-         * @description With `immediately`, a volume that is already marked is deleted at once and cannot be restored.
+         * @description With `immediately`, a volume that is already marked is deleted at once and cannot be restored. What a server has left on its old host goes as soon as its container there is removed.
          */
         delete: operations["deleteVolume"];
         options?: never;

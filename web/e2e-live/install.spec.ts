@@ -300,7 +300,8 @@ async function deleteNow(name: string) {
   await ui.field(`Type ${name} to confirm`).fill(name);
   await ui.check(/cannot be undone/).check();
   await ui.button("Delete for good").click();
-  await expect(ui.button(`Delete ${name} now`)).toBeHidden();
+  await expect(page.getByRole("dialog")).toBeHidden(); // it hides the list, also when it shows an error
+  await expect(ui.button(`Delete ${name} now`)).toBeHidden({ timeout: 2 * 60_000 });
 }
 
 test("copies a running server to the other host", async () => {

@@ -93,12 +93,12 @@ func (s *Service) deleteVolume(q *httpapi.Request) (any, error) {
 		if err := tx.QueryRow(ctx, `UPDATE volumes SET delete_after = now() WHERE id = $1 RETURNING left_by IS NOT NULL`, v.ID).Scan(&left); err != nil {
 			return err
 		}
+		*e = e.With("immediately", true)
 		if left {
-			return errLeftover
+			return nil // first removeLeftovers, and then deleteDueVolumes
 		}
 		j, err := s.Runner.Start(ctx, tx, jobs.NewJob{Type: "delete_volume", HostID: v.HostID, VolumeID: v.ID}, jobs.ByUser(q))
 		e.JobID = j.ID
-		*e = e.With("immediately", true)
 		return err
 	})
 }
