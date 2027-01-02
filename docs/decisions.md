@@ -55,6 +55,7 @@
 - The page **Customizations** of a server lists everything that customizes it by type, and leads to where more of each is added. For Java these are plugins or mods, data packs, the resource pack and the world. For Bedrock they are add-ons, behavior packs, resource packs and the world. A proxy only has plugins, so it keeps the page **Plugins**.
 - Data packs and the resource pack of a server are managed under **Customizations**. A server offers one resource pack. Players download it from Modrinth, or from the control plane if it was uploaded or comes from CurseForge.
 - Bedrock servers run Mojang's own server software, with add-ons in their world. Each host downloads it from Mojang after someone has accepted the EULA, so CraftMatrix passes nothing of it on. They have one port of their own and no proxy. If it is turned on, the agent answers games that look for servers in the local network, so consoles can find them without a proxy or a spare account. The servers stay in their containers, and Microsoft sign-in stays on. A world from the Bedrock game can be imported, as a new server or in place of the world of one. Whole Bedrock servers cannot, because their settings are for a program that CraftMatrix sets up itself. Admins upload add-ons or give a direct link, or pick them from CurseForge if they have a key, also for a server that they are about to make. MCPEDL is only a link, because it has no API and its terms forbid programs to read it. Since April 2025, its new and updated add-ons are on CurseForge too. Where an add-on came from is not stored, so nothing says when a newer version is out.
+- New installations use the newest release, and updates go from release to release. Installations can follow the branch `main` instead. A person starts each release by hand, and the pipeline publishes it only if all tests pass.
 - CraftMatrix is open source under AGPL-3.0. Everything it passes on is listed with its license in the console.
 
 ## Assumptions to check
@@ -84,4 +85,6 @@ The contracts work with these guesses, and each can change without a redesign.
 
 **Tested outside these files:** the host agent prototype stopped real Paper servers cleanly on Docker and rootless Podman.
 
-**Not tested yet:** alerts on real phones and in a real Discord channel, the installer, WireGuard, the firewall rule and starting again after a reboot. These need a real host and belong to M4 and M5. The plugin contracts follow the three sites' documentation and other tools' use of them, and have not been tried against the live sites.
+**Tried on real machines:** the control plane on a small VPS with Debian, updating agents from the console, Bedrock servers in a local network, and a host behind a firewall over WireGuard.
+
+**Not tested yet:** what the newest version in the [changelog](../CHANGELOG.md) lists under **Not tried yet**.

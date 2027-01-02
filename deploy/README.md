@@ -9,6 +9,7 @@ How the control plane is built, installed and tested as a whole. The [install gu
 | `Dockerfile` | Builds the images `craftmatrix-caddy` and `craftmatrix-api` from this repository |
 | `Caddyfile` | HTTPS, the console's files, and `/api` |
 | `VERSION` | The next release. Between releases, the version is this plus `-dev.` and the number of commits |
+| `release-notes.sh` | Prints what [`../CHANGELOG.md`](../CHANGELOG.md) says about a version |
 | `certs/` | Your own certificate, if you use one |
 | `test/` | The end-to-end test |
 
@@ -20,9 +21,20 @@ How the control plane is built, installed and tested as a whole. The [install gu
 - **Visitor addresses.** Caddy tells the API the address of each visitor in `X-Forwarded-For`, and drops what the visitor sent there. It believes the header `CF-Connecting-IP` only from [Cloudflare's addresses](https://www.cloudflare.com/ips/), which are listed in `Caddyfile`. If Cloudflare adds a range, add it there. Until then, visitors through that range appear with Cloudflare's address. `test/cloudflare.sh` checks this without Cloudflare.
 - **Keys.** `secret.key` and `ca.pem` are in the volume `data`. A backup contains them, the database, `.env` and Caddy's certificates.
 - **WireGuard.** The API itself listens on UDP port 51821 for hosts behind a firewall. Compose publishes the port without Caddy. It needs no kernel module and no rights, and does not answer strangers.
-- **Images.** For each commit on `main` that passes all tests, the pipeline publishes `craftmatrix-api` and `craftmatrix-caddy` for x86-64 and ARM64 at `ghcr.io/dustinlbarnett`, tagged with the commit and as `latest`. `./craftmatrix` downloads the images of exactly the commit in its folder. If there are none, if tracked files were changed, or with `--build`, it builds them.
+- **Images.** For each commit on `main` that passes all tests, the pipeline publishes `craftmatrix-api` and `craftmatrix-caddy` for x86-64 and ARM64 at `ghcr.io/dustinlbarnett`, tagged with the commit and as `edge`. A release also gets its version and `latest`. `./craftmatrix` downloads the images of exactly the commit in its folder. If there are none, if tracked files were changed, or with `--build`, it builds them.
 - **Database.** `deploy/.new-database` exists until a new database is ready for the first time. If its creation was interrupted, the next start sees that and creates it again. Nothing can be lost, because the API only starts afterwards.
 - **Another registry.** `CRAFTMATRIX_IMAGES` replaces `ghcr.io/dustinlbarnett`, for a copy of this repository or a test.
+
+## Make a release
+
+A new installation uses the newest release, and `./craftmatrix update` goes from one release to the next. An installation with `--main`, or from before the first release, follows `main` instead. The **Updates** page compares a release with `latest`, and a version from `main` with `edge`.
+
+1. Check that `deploy/VERSION` has the version and that `CHANGELOG.md` has a section for it. Merge that to `main`.
+2. On GitHub, open **Actions** > **CI** > **Run workflow**, keep the branch `main`, and enter the version.
+3. The pipeline runs all tests, publishes the images, tries them, and then makes the tag and the release on GitHub. This takes about half an hour. If something fails, there is no release, and it can be started again.
+4. Put the next version in `deploy/VERSION`. Otherwise, installations that follow `main` do not see that there is something newer.
+
+`test/release.sh` checks which version `./craftmatrix` chooses. It needs only Git.
 
 ## End-to-end test
 

@@ -28,7 +28,7 @@ func TestLive(t *testing.T) {
 	if n, err := s.java(ctx, "1.21.11"); err != nil || n != 21 {
 		t.Error("java:", n, err)
 	}
-	v, err := s.ownLatest(ctx)
+	v, err := s.ownLatest(ctx, "0.1.0")
 	if err != nil {
 		t.Error("own version:", err)
 	}

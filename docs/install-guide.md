@@ -62,7 +62,7 @@ cd craftmatrix
 sudo ./craftmatrix install
 ```
 
-It asks for the address, shows what it is about to do and asks you to confirm. If Docker is missing on Ubuntu or Debian, it offers to install it. On other systems, [install Docker Engine](https://docs.docker.com/engine/install/) first. It then downloads the finished images of your version. If there are none, it builds them on your machine, which takes a few minutes. To always build them yourself, add `--build`. It ends like this:
+It asks for the address, shows what it is about to do and asks you to confirm. If Docker is missing on Ubuntu or Debian, it offers to install it. On other systems, [install Docker Engine](https://docs.docker.com/engine/install/) first. It uses the newest release, and downloads its finished images. If there are none, it builds them on your machine, which takes a few minutes. To always build them yourself, add `--build`. It ends like this:
 
 ```
 The control plane runs. Open https://192.168.1.10
@@ -506,7 +506,7 @@ To restore a backup, on the same machine or a new one, download CraftMatrix as i
 sudo ./craftmatrix restore craftmatrix-20270101-040000.tar.gz
 ```
 
-This replaces everything the control plane knows. Hosts reconnect by themselves. Use the same version as the backup or a newer one.
+This replaces everything the control plane knows. Hosts reconnect by themselves. Use the same version as the backup or a newer one. A new download restores with the newest release, so add `--main` if the backup is from an installation that follows the newest changes.
 
 ## Update
 
@@ -514,7 +514,17 @@ This replaces everything the control plane knows. Hosts reconnect by themselves.
 sudo ./craftmatrix update
 ```
 
-It makes a backup, downloads the newest version and restarts the control plane. Game servers keep running. Finished images appear up to half an hour after a change. Until then, the update builds them on your machine.
+It makes a backup, downloads the newest release and restarts the control plane. Game servers keep running. The [release notes](https://github.com/dustinlbarnett/craftmatrixv2/releases) say what is new.
+
+**To try changes before they are released**, add `--main` when you install. Updates then get the newest changes, which are tested less. Finished images appear up to half an hour after a change, and until then, the update builds them on your machine. An installation from before version 0.1.0 works like this too. To go over to releases, wait for one that is newer than your version. Then run this in the CraftMatrix folder, with the number of that release:
+
+```
+git fetch --tags
+git checkout v0.1.0
+sudo ./craftmatrix update
+```
+
+Never go back to an older version this way, because the database cannot go back with it.
 
 The **Updates** page of the console says when a newer version of CraftMatrix is ready, and which servers, plugins and agents are out of date. It checks every 6 hours. The control plane must reach `ghcr.io` and `pkg-containers.githubusercontent.com` for its own version, and `fill.papermc.io`, `meta.fabricmc.net`, `files.minecraftforge.net`, `piston-meta.mojang.com` and `net-secondary.web.minecraft-services.net` for the servers.
 
