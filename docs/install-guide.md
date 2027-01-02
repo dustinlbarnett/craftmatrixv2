@@ -458,7 +458,7 @@ The policy for Amazon S3, with your bucket's name in place of `my-backups`:
 The **Alerts** page lists what is wrong right now, and can tell you when you are not looking. Each phone, computer and Discord channel can receive all of these or only some:
 
 - **Offline:** a server crashes, stops by itself or does not respond, or a host cannot be reached for 2 minutes.
-- **Performance:** the CPU or memory of a host, or the CPU of a server with a limit, is over 90% for 5 minutes, or a disk is 90% full. An Admin can change these numbers.
+- **Performance:** the CPU or memory of a host, or the CPU of a server with a limit, is over 90% for 5 minutes, a disk is 90% full, or a Java server lags: it runs below 15 of its 20 ticks per second (TPS) for 5 minutes. An Admin can change these numbers.
 - **Failures:** a backup, its copy to cloud storage or anything else on a schedule fails.
 
 You hear again when the problem is over.

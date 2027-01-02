@@ -48,7 +48,7 @@ func (m *mock) seed() {
 	m.shared, m.sharing = map[string]*shared{}, map[string]*shared{}
 	m.subnet, m.panel = "10.213.0.0/24", ""
 	m.keep = obj{"log_days": 30, "metric_days": 30}
-	m.limits = obj{"cpu_percent": 90, "memory_percent": 90, "disk_percent": 90, "minutes": 5}
+	m.limits = obj{"cpu_percent": 90, "memory_percent": 90, "disk_percent": 90, "min_tps": 15, "minutes": 5}
 	m.temporary = map[string]bool{}
 	m.trusted = map[string]any{}
 	m.worldFrom, m.versionOf = map[string]obj{}, map[string]string{}
