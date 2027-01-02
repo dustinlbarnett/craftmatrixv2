@@ -198,6 +198,7 @@ type fakePlugins struct {
 	mu     sync.Mutex
 	done   string
 	silent []string
+	pack   string // the newest version of every modpack, if there is a newer one
 }
 
 func (p *fakePlugins) Updates(_ context.Context, id string) (int, []string, error) {
@@ -209,20 +210,28 @@ func (p *fakePlugins) Updates(_ context.Context, id string) (int, []string, erro
 	return 2, nil, nil
 }
 
-// ModpackUpdate knows a version 2 of every modpack.
 func (p *fakePlugins) ModpackUpdate(context.Context, string) (*lifecycle.PluginUpdate, string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.silent) > 0 {
 		return nil, p.silent[0], nil
 	}
-	return &lifecycle.PluginUpdate{VersionID: "two", VersionName: "2.0"}, "", nil
+	if p.pack == "" {
+		return nil, "", nil
+	}
+	return &lifecycle.PluginUpdate{VersionID: "two", VersionName: p.pack}, "", nil
 }
 
 func (p *fakePlugins) set(done string, silent ...string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.done, p.silent = done, silent
+}
+
+func (p *fakePlugins) setPack(version string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.pack = version
 }
 
 func TestUpdates(t *testing.T) {
@@ -371,7 +380,9 @@ func TestUpdates(t *testing.T) {
 	must(err)
 	check(t, "versions of a modpack", versions(lobby), "[]")
 	check(t, "updates of a modpack", text(c.Must(t, "GET", "/updates", nil)), "lobby 2, proxy (4.4.0 build 9 > 4.4.1 build 1) 2; 0.1.0-dev.100 0.1.0-dev.110; []")
+	addons.setPack("2.0")
 	check(t, "a newer modpack", recheck(), "lobby pack 2.0 2, proxy (4.4.0 build 9 > 4.4.1 build 1) 2; 0.1.0-dev.100 0.1.0-dev.110; []")
+	addons.setPack("") // first, because servers are also checked in the background
 	_, err = pool.Exec(ctx, `UPDATE volume_modpacks SET version_id = 'two'`)
 	must(err)
 	check(t, "after its update", text(c.Must(t, "GET", "/updates", nil)), "lobby 2, proxy (4.4.0 build 9 > 4.4.1 build 1) 2; 0.1.0-dev.100 0.1.0-dev.110; []")

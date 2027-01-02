@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"fmt"
 	"net"
 	"reflect"
 	"testing"
@@ -35,12 +36,18 @@ func TestPublishedPorts(t *testing.T) {
 }
 
 func TestPortFree(t *testing.T) {
-	c, err := net.ListenPacket("udp", ":0")
+	// A port that is free for TCP, and then only taken for UDP.
+	l, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	taken := l.Addr().(*net.TCPAddr).Port
+	c, err := net.ListenPacket("udp", fmt.Sprintf(":%d", taken))
+	l.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	taken := c.LocalAddr().(*net.UDPAddr).Port
 	o := &Ops{store: &store{records: map[string]Record{"x": {ID: "x", Spec: portSpec("paper", "x", 19150)}}}}
 	bedrock := portSpec("bedrock", "a", taken)
 	if o.portFree(bedrock, nil, "") == nil {
