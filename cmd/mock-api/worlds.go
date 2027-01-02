@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -75,9 +76,7 @@ func (m *mock) worldHandlers(h map[string]handlerFunc) {
 		if q.in["confirm_name"] != inst["name"] {
 			stop(409, "confirmation_mismatch", "The name does not match")
 		}
-		if inst["software"] == "bedrock" {
-			stop(409, "unsupported_software", "The world of a Bedrock server cannot be replaced yet")
-		}
+		checkEdition(worlds, inst["software"])
 		checkVersion(worlds[0]["minecraft_version"], inst["minecraft_version"], q.in["accept_world_upgrade"])
 		m.available(inst)
 		if !canBackUp(inst) {
@@ -139,7 +138,7 @@ func (m *mock) fetchWorld(i obj, from obj) {
 
 // inspection is that of every upload, with the version of a known world.
 func (m *mock) inspection(i obj, size int64) obj {
-	out := mocklog.Inspection(i["content"].(string), size)
+	out := mocklog.Inspection(i["content"].(string), fmt.Sprint(i["filename"]), size)
 	if v := m.versionOf[i["id"].(string)]; v != "" {
 		out["worlds"].([]obj)[0]["minecraft_version"] = v
 	}

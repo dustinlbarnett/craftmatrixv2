@@ -6,13 +6,83 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 )
 
 var errNBT = errors.New("not a valid level.dat")
 
 // nbt reads just enough of Minecraft's binary format to find one text value.
-type nbt struct{ r *bufio.Reader }
+type nbt struct {
+	r *bufio.Reader
+	// little is set for Bedrock, which writes numbers with the lowest byte first.
+	little bool
+}
+
+// The editions of the game, whose worlds have nothing in common.
+const (
+	java    = "java"
+	bedrock = "bedrock"
+)
+
+// readLevel returns the edition of a level.dat with this size, and the version
+// that last saved the world, or "" if the file does not say.
+func readLevel(r io.Reader, size int64) (edition, version string, err error) {
+	in := bufio.NewReader(r)
+	// Bedrock begins with the version of the format and the size of the rest.
+	head, _ := in.Peek(9)
+	if len(head) < 9 || head[8] != 10 || int64(binary.LittleEndian.Uint32(head[4:])) != size-8 {
+		version, err = levelVersion(in)
+		return java, version, err
+	}
+	in.Discard(9)
+	n := nbt{in, true}
+	if _, err := n.text(); err != nil {
+		return bedrock, "", err
+	}
+	version, err = n.lastOpened()
+	return bedrock, version, err
+}
+
+// lastOpened looks for the version in the level.dat of a Bedrock world. It is a
+// list, of which the game shows the first three numbers.
+func (n nbt) lastOpened() (string, error) {
+	for {
+		t, err := n.r.ReadByte()
+		if err != nil {
+			return "", errNBT
+		}
+		if t == 0 {
+			return "", nil
+		}
+		name, err := n.text()
+		if err != nil {
+			return "", err
+		}
+		if name != "lastOpenedWithVersion" || t != 9 {
+			if err := n.skip(t, 0); err != nil {
+				return "", err
+			}
+			continue
+		}
+		of, err := n.r.ReadByte()
+		if err != nil {
+			return "", errNBT
+		}
+		if count, err := n.number(4); err != nil || of != 3 || count < 3 {
+			return "", errNBT
+		}
+		var parts []string
+		for range 3 {
+			v, err := n.number(4)
+			if err != nil || v > 9999 {
+				return "", errNBT
+			}
+			parts = append(parts, strconv.FormatInt(v, 10))
+		}
+		return strings.Join(parts, "."), nil
+	}
+}
 
 // levelVersion returns the Minecraft version that last saved a world. It is ""
 // for worlds from before 1.9, which do not record it.
@@ -25,7 +95,7 @@ func levelVersion(r io.Reader) (string, error) {
 		}
 		in = bufio.NewReader(io.LimitReader(gz, 64<<20))
 	}
-	n := nbt{in}
+	n := nbt{r: in}
 	if t, err := in.ReadByte(); err != nil || t != 10 {
 		return "", errNBT
 	}
@@ -41,6 +111,12 @@ func levelVersion(r io.Reader) (string, error) {
 
 func (n nbt) number(size int) (int64, error) {
 	var b [8]byte
+	if n.little {
+		if _, err := io.ReadFull(n.r, b[:size]); err != nil {
+			return 0, errNBT
+		}
+		return int64(binary.LittleEndian.Uint64(b[:])), nil
+	}
 	if _, err := io.ReadFull(n.r, b[8-size:]); err != nil {
 		return 0, errNBT
 	}

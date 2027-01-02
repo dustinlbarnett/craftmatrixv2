@@ -179,6 +179,81 @@ func TestUploadDuringRestore(t *testing.T) {
 	}
 }
 
+// The world of a Bedrock server is one folder deeper, next to other worlds.
+func TestSwapDeeper(t *testing.T) {
+	dir := t.TempDir()
+	do := func(op string, paths ...string) error {
+		_, err := Perform(dir, "", Request{Op: op, Paths: paths})
+		return err
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	put := func(name, text string) {
+		t.Helper()
+		must(os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755))
+		must(os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644))
+	}
+	const fresh = newDir + "/world/level.dat"
+	put("worlds/world/level.dat", "old")
+	put("worlds/other/level.dat", "keep")
+	put("world/file", "keep")
+	before := tree(t, dir)
+	same := func(what string) {
+		t.Helper()
+		if got := tree(t, dir); got != before {
+			t.Errorf("%s: got\n%s\nwant\n%s", what, got, before)
+		}
+	}
+
+	put(fresh, "new")
+	must(do("swap", "worlds/world"))
+	if b, _ := os.ReadFile(dir + "/worlds/world/level.dat"); string(b) != "new" {
+		t.Errorf("the world is %q", b)
+	}
+	put("worlds/world/db/1", "written meanwhile")
+	must(do("unswap"))
+	same("undone")
+
+	// Interrupted after the old world was moved aside.
+	put(fresh, "new")
+	put(swapPlace, "worlds")
+	must(os.Mkdir(dir+"/"+oldDir, 0o700))
+	must(os.Rename(dir+"/worlds/world", dir+"/"+oldDir+"/world"))
+	must(do("unswap"))
+	same("interrupted")
+
+	if put(fresh, "new"); do("swap", "worlds/world", "world") == nil {
+		t.Error("folders in two places were replaced")
+	}
+	must(do("unswap"))
+	same("refused")
+
+	put(fresh, "new")
+	must(do("swap", "worlds/world"))
+	must(do("clean"))
+	for name, want := range map[string]string{"worlds/world/level.dat": "new", "worlds/other/level.dat": "keep", "world/file": "keep"} {
+		if b, _ := os.ReadFile(filepath.Join(dir, name)); string(b) != want {
+			t.Errorf("%s has %q", name, b)
+		}
+	}
+
+	// A server that never ran has no folder for worlds yet.
+	if os.Geteuid() != 0 {
+		return // the tool gives the folder that it makes to another user, so this needs root
+	}
+	must(os.RemoveAll(dir + "/worlds"))
+	put(fresh, "new")
+	must(do("swap", "worlds/world"))
+	must(do("unswap"))
+	if _, err := os.Stat(dir + "/worlds/world"); err == nil {
+		t.Error("the new world is still there")
+	}
+}
+
 // A new world replaces only its own folders.
 func TestSwapFolders(t *testing.T) {
 	dir := t.TempDir()

@@ -58,6 +58,8 @@ public class StubServer {
         t.setDaemon(true); t.start();
     }
 
+    static final Set<String> online = new java.util.concurrent.ConcurrentSkipListSet<>();
+
     static String run(String c) {
         log("command: " + c);
         if (c.startsWith("stop")) {
@@ -65,6 +67,7 @@ public class StubServer {
             if (!stopping) { stopping = true; new Thread(StubServer::shutdown).start(); }
             return "Stopping the server";
         }
+        if (c.startsWith("minecraft:")) c = c.substring(10);
         String[] w = c.split(" ");
         try {
             if (c.startsWith("whitelist add")) return edit("whitelist.json", w[2], true, "Added " + w[2] + " to the whitelist");
@@ -75,9 +78,15 @@ public class StubServer {
             if (w[0].equals("pardon")) return edit("banned-players.json", w[1], false, "Unbanned " + w[1]);
         } catch (IOException e) { return "error " + e; }
         if (c.startsWith("save-all")) return "Saved the game";
+        if (w[0].equals("join")) { online.add(w[1]); return ""; } // only for tests
+        if (w[0].equals("kick")) return online.remove(w[1]) ? "Kicked " + w[1] : "No player was found";
+        if (c.startsWith("list")) {
+            StringJoiner j = new StringJoiner(", ");
+            for (String s : online) j.add(c.equals("list uuids") ? s + " (" + UUID.nameUUIDFromBytes(s.getBytes()) + ")" : "[VIP] " + s);
+            return "There are " + online.size() + " of a max of 20 players online: " + j;
+        }
         // A world without lag: 20 ticks per second.
         if (c.endsWith("time query gametime")) return "The time is " + System.nanoTime() / 50_000_000;
-        if (c.startsWith("list")) return "There are 0 of a max of 20 players online: ";
         return "";
     }
 
@@ -153,7 +162,7 @@ public class StubServer {
                 if (!host.equals("localhost")) log("ping from " + s.getInetAddress().getHostAddress());
                 continue;
             } else if (id == 0) {
-                byte[] j = ("{\"version\":{\"name\":\"stub\",\"protocol\":" + proto + "},\"players\":{\"max\":20,\"online\":0},"
+                byte[] j = ("{\"version\":{\"name\":\"stub\",\"protocol\":" + proto + "},\"players\":{\"max\":20,\"online\":" + online.size() + "},"
                     + "\"description\":{\"text\":\"" + motd.replace("\\", "\\\\").replace("\"", "\\\"") + "\"}}").getBytes(StandardCharsets.UTF_8);
                 varint(o, 0); varint(o, j.length); o.write(j);
             } else o.write(pkt);

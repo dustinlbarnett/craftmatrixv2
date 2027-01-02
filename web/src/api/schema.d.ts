@@ -871,6 +871,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/online-players": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Who plays on a server now
+         * @description Asks the server itself. Fails with `wrong_state` if it does not run or does
+         *     not answer, such as while it starts.
+         */
+        get: operations["listOnlinePlayers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/kick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disconnect a player, who can join again
+         * @description Fails with `not_found` if nobody with that name is online.
+         */
+        post: operations["kickPlayer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instances/{id}/addons": {
         parameters: {
             query?: never;
@@ -1816,7 +1861,7 @@ export interface paths {
         put?: never;
         /**
          * Create an instance from the inspected files
-         * @description Without `template_id`, the server runs Paper in the world's own version, on an image that is approved with this request if it was not before. That fails with `unsupported_software` if the version is unknown or too old. For a proxy, its server list is added at once, and `forwarding_change_not_confirmed` means that it does not use modern forwarding yet. Fails with `world_upgrade_not_confirmed` if the template runs a newer version than the world and `accept_world_upgrade` is false. Fails with `world_downgrade` if it runs an older one.
+         * @description Without `template_id`, the server runs Paper in the world's own version, on an image that is approved with this request if it was not before. That fails with `unsupported_software` if the version is unknown or too old. For a proxy, its server list is added at once, and `forwarding_change_not_confirmed` means that it does not use modern forwarding yet. Fails with `world_upgrade_not_confirmed` if the template runs a newer version than the world and `accept_world_upgrade` is false. Fails with `world_downgrade` if it runs an older one. A Bedrock world needs a template for Bedrock, and every other world one for Java, or it fails with `unsupported_software`. Of a Bedrock version only the release counts, so 1.26.70 and 1.26.71.1 are the same.
          */
         post: operations["deployImport"];
         delete?: never;
@@ -1840,10 +1885,10 @@ export interface paths {
          * Give an existing server the world from the inspected files, after a backup
          * @description Only the folders of the server's world change. Its settings, plugins and
          *     other files stay. What belongs to a world goes with it, which includes data
-         *     packs, inventories and positions of players. If the server does not start
+         *     packs, inventories, positions of players and the add-ons of a Bedrock server. If the server does not start
          *     with the new world, the old one returns.
          *
-         *     The world is checked against the server's version as in `deployImport`. A
+         *     The world is checked against the server's edition and version as in `deployImport`. A
          *     stopped server stays stopped. If the job fails, the import is `ready` again.
          */
         post: operations["replaceWorld"];
@@ -3179,6 +3224,17 @@ export interface components {
                 name: string;
                 reason: string | null;
             }[];
+        };
+        OnlinePlayers: {
+            online: number;
+            /** @description Can have fewer than `online` on a server with very many players */
+            names: string[];
+        };
+        Kick: {
+            /** @description As in `OnlinePlayers`. Players who join through Geyser have a dot before their name */
+            name: string;
+            /** @description Shown to the player */
+            reason?: string;
         };
         PlayerChanges: {
             changes: components["schemas"]["PlayerChange"][];
@@ -4912,7 +4968,12 @@ export interface components {
             unpacked_bytes: number;
             worlds: {
                 path: string;
-                /** @description Read from level.dat. Null when too old to say */
+                /**
+                 * @description Missing if the agent is from before Bedrock worlds. Then it is java
+                 * @enum {string}
+                 */
+                edition?: "java" | "bedrock";
+                /** @description Read from level.dat, and for Bedrock its first three numbers. Null when too old to say */
                 minecraft_version: string | null;
             }[];
             warnings: string[];
@@ -6428,6 +6489,54 @@ export interface operations {
         };
         responses: {
             202: components["responses"]["JobAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listOnlinePlayers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Players */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnlinePlayers"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    kickPlayer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Kick"];
+            };
+        };
+        responses: {
+            /** @description The player is gone */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             default: components["responses"]["Error"];
         };
     };

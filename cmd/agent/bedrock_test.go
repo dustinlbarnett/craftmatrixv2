@@ -7,12 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"craftmatrix/internal/agent/ops/engine"
 )
 
 // addonFile is a .mcaddon file with a behavior pack and a resource pack that belong
@@ -88,6 +93,20 @@ func TestBedrock(t *testing.T) {
 	}
 	want(t, "permissions.json", file(t, id, "/data/permissions.json"), `"xuid": "2535400000000001"`)
 	want(t, "the log", a.logs(id), "Command: allowlist reload", "Command: permission reload")
+
+	online := func() string { return fmt.Sprint(a.call(200, "GET", "/instances/"+id+"/online-players", nil)) }
+	want(t, "nobody online", online(), "map[names:[] online:0]")
+	_, err := engine.New(os.Getenv("CM_TEST_SOCKET")).Exec(t.Context(), "cm-"+id, "1000:1000", "send-command", "join")
+	must(t, err)
+	eventually(t, 10*time.Second, func() error {
+		if got := online(); got != "map[names:[Steve Two Words] online:2]" {
+			return errors.New(got)
+		}
+		return nil
+	})
+	a.call(404, "POST", "/instances/"+id+"/kick", obj{"name": "Alex"})
+	a.call(204, "POST", "/instances/"+id+"/kick", obj{"name": "two words", "reason": "Be nice"})
+	want(t, "online after a kick", online(), "map[names:[Steve] online:1]")
 
 	// Add-ons.
 	path := "/instances/" + id + "/addons"
@@ -165,6 +184,66 @@ func TestBedrock(t *testing.T) {
 	a.call(404, "DELETE", path+"/"+packA, nil)
 	a.wantSteps(a.ok(obj{"action": "stop", "instance_id": id, "warning_seconds": 0}), "warn_players (save_world) stop")
 	a.wantState(id, "stopped", "stopped")
+}
+
+// TestBedrockWorlds brings worlds into a new and an existing server.
+func TestBedrockWorlds(t *testing.T) {
+	a := start(t)
+	id, upload := newID(97), newID(98)
+	wipe(t, id)
+	defer wipe(t, id)
+	s := with(spec(id, a.port+1), func(o obj) {
+		o["software"], o["minecraft_version"], o["image"] = "bedrock", "1.26.71.1", "localhost/cm-test-bedrock"
+		o["settings"] = obj{}
+	})
+	send := func(name string, more map[string]string) {
+		t.Helper()
+		var b bytes.Buffer
+		z := zip.NewWriter(&b)
+		files := map[string]string{"level.dat": "\x0a\x00\x00\x00\x04\x00\x00\x00\x0a\x00\x00\x00", "db/CURRENT": "x", "levelname.txt": name}
+		maps.Copy(files, more)
+		for name, text := range files {
+			w, err := z.Create(name)
+			must(t, err)
+			io.WriteString(w, text)
+		}
+		must(t, z.Close())
+		must(t, os.MkdirAll(filepath.Join(a.dir, "import"), 0o755))
+		must(t, os.WriteFile(filepath.Join(a.dir, "import", "a.mcworld"), b.Bytes(), 0o644))
+		a.call(204, "DELETE", "/uploads/"+upload, nil)
+		a.call(201, "PUT", "/uploads/"+upload, obj{"content": "world", "folder_item": "a.mcworld"})
+		eventually(t, 20*time.Second, func() error {
+			if u := a.call(200, "GET", "/uploads/"+upload, nil); u["state"] != "ready" {
+				return fmt.Errorf("%v", u)
+			}
+			return nil
+		})
+	}
+	name := func() string { return file(t, id, "/data/worlds/world/levelname.txt") }
+	send("first", nil)
+	a.wantSteps(a.ok(obj{"action": "import", "instance_id": id, "spec": s, "upload_id": upload, "world": ".", "eula_accepted": true}),
+		"pull_image create_volume unpack write_config create_container start health_check")
+	if name() != "first" {
+		t.Errorf("the world is %q", name())
+	}
+	if p := a.exec(id, "sh", "-c", "stat -c %u /data /data/worlds /data/worlds/world/db/CURRENT"); p != "1000\n1000\n1000" {
+		t.Errorf("the files belong to %q", p)
+	}
+	a.exec(id, "sh", "-c", "mkdir /data/worlds/spare && echo mine > /data/worlds/spare/file")
+
+	replace := obj{"action": "replace_world", "instance_id": id, "upload_id": upload, "world": ".", "warning_seconds": 0}
+	send("second", nil)
+	a.wantSteps(a.ok(replace), "unpack warn_players (save_world) stop replace_world start health_check")
+	if name() != "second" {
+		t.Errorf("the world is %q", name())
+	}
+	send("broken", map[string]string{"crash": ""})
+	a.fails("config_rolled_back", replace)
+	if name() != "second" || strings.TrimSpace(file(t, id, "/data/worlds/spare/file")) != "mine" {
+		t.Errorf("the world is %q", name())
+	}
+	a.wantState(id, "running", "running")
+	a.ok(obj{"action": "stop", "instance_id": id, "warning_seconds": 0})
 }
 
 // TestBedrockOnLAN looks for servers the way a game in the local network does.
@@ -337,5 +416,47 @@ func TestRealBedrock(t *testing.T) {
 	})
 	if list = a.call(200, "GET", "/instances/"+second+"/addons", nil); list["beta_apis"] != "on" || list["restart_needed"] != false {
 		t.Errorf("got %v", list)
+	}
+
+	// The world of the first server moves into a new one, and then into the second.
+	r, err := a.try("GET", "/backups/"+backup+"/content", nil)
+	must(t, err)
+	must(t, os.MkdirAll(filepath.Join(a.dir, "import"), 0o755))
+	must(t, os.WriteFile(filepath.Join(a.dir, "import", "backup.tar.gz"), r.body, 0o644))
+	third, upload := newID(99), newID(89)
+	defer wipe(t, third)
+	send := func() {
+		a.call(201, "PUT", "/uploads/"+upload, obj{"content": "world", "folder_item": "backup.tar.gz"})
+		eventually(t, 20*time.Second, func() error {
+			u := a.call(200, "GET", "/uploads/"+upload, nil)
+			if u["state"] != "ready" {
+				return fmt.Errorf("%v", u)
+			}
+			w := u["inspection"].(obj)["worlds"].([]any)[0].(obj)
+			if w["path"] != "worlds/world" || w["edition"] != "bedrock" || w["minecraft_version"] != "1.26.71" {
+				t.Errorf("found %v", w)
+			}
+			return nil
+		})
+	}
+	send()
+	a.ok(obj{"action": "import", "instance_id": third, "upload_id": upload, "world": "worlds/world", "eula_accepted": true, "spec": with(spec(third, a.port+5), func(o obj) {
+		o["software"], o["minecraft_version"], o["image"], o["memory_mb"] = "bedrock", "1.26.71.1", image, 2048
+		o["settings"] = obj{}
+	})})
+	eventually(t, 30*time.Second, func() error {
+		if log := a.logs(third); !strings.Contains(log, "hello from the add-on") {
+			return errors.New("the imported world does not run its add-on:\n" + log)
+		}
+		return nil
+	})
+	if log := a.logs(third); strings.Contains(log, "CREATING VANILLA WORLD") {
+		t.Error("the server made a new world")
+	}
+	a.exec(second, "sh", "-c", "touch /data/worlds/world/old")
+	send()
+	a.ok(obj{"action": "replace_world", "instance_id": second, "upload_id": upload, "world": "worlds/world", "warning_seconds": 0})
+	if left := a.exec(second, "sh", "-c", "ls /data/worlds/world/old 2>/dev/null || true"); left != "" {
+		t.Error("the old world is still there")
 	}
 }

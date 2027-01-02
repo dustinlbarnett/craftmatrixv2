@@ -24,6 +24,8 @@ type Deployer interface {
 	// OwnImage returns the image for a new server that runs the version of its
 	// world, or fails if there is no such server.
 	OwnImage(ctx context.Context, version string) (string, error)
+	// Newest returns the version for a template that leaves it open, or nil.
+	Newest(ctx context.Context, templateID string) (*string, error)
 	// ReplaceWorld checks the server and starts the jobs inside the transaction.
 	ReplaceWorld(ctx context.Context, tx pgx.Tx, q *httpapi.Request, in NewWorld) (answer any, err error)
 	// AfterCommit announces what CreateImported or ReplaceWorld did.
@@ -40,6 +42,8 @@ type Imported struct {
 	World *string
 	// WorldVersion is the Minecraft version that last saved it, nil if unknown.
 	WorldVersion *string
+	// Newest is the version for a template that leaves it open.
+	Newest *string
 	// Image is set if the server runs exactly WorldVersion, without a template.
 	Image string
 	// DiskMB is the space that the unpacked files need.
@@ -66,6 +70,19 @@ type ProxyInfo struct {
 	ForwardingMode string `json:"forwarding_mode"`
 }
 
+func (w world) bedrock() bool { return w.Edition == "bedrock" }
+
+// fits fails if the server is of the other edition of Minecraft.
+func (w world) fits(software string) error {
+	switch {
+	case w.bedrock() && software != "bedrock":
+		return httpapi.Conflict("unsupported_software", "This is a Bedrock world, so only a Bedrock server can open it")
+	case !w.bedrock() && software == "bedrock":
+		return httpapi.Conflict("unsupported_software", "This is a Java world, and a Bedrock server cannot open it")
+	}
+	return nil
+}
+
 type inspection struct {
 	UnpackedBytes int64      `json:"unpacked_bytes"`
 	Worlds        []world    `json:"worlds"`
@@ -74,6 +91,7 @@ type inspection struct {
 
 type world struct {
 	Path    string  `json:"path"`
+	Edition string  `json:"edition"` // empty from an older agent, which only knows java
 	Version *string `json:"minecraft_version"`
 }
 
@@ -106,7 +124,7 @@ func (s *Service) deploy(q *httpapi.Request) (any, error) {
 	if err := json.Unmarshal(r.Inspection, &found); err != nil {
 		return nil, err
 	}
-	var kind string
+	var kind, software string
 	var version *string
 	out := Imported{UploadID: r.ID, HostID: r.HostID, Request: body, DiskMB: found.UnpackedBytes>>20 + 1, Proxy: found.Proxy}
 	if in.TemplateID == nil {
@@ -117,17 +135,25 @@ func (s *Service) deploy(q *httpapi.Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if w.bedrock() {
+			return nil, httpapi.Invalid("Pick a template for a Bedrock server")
+		}
 		if _, known := parseVersion(w.Version); !known {
 			return nil, httpapi.Conflict("unsupported_software", "The world does not say clearly which Minecraft version it is from. Pick a template")
 		}
 		if out.Image, err = s.Deployer.OwnImage(ctx, *w.Version); err != nil {
 			return nil, err
 		}
-		kind, version = "server", w.Version
-	} else if err := s.Pool.QueryRow(ctx, `SELECT kind, minecraft_version FROM templates WHERE id = $1 AND archived_at IS NULL`, *in.TemplateID).Scan(&kind, &version); db.NotFound(err) {
+		kind, software, version = "server", "paper", w.Version
+	} else if err := s.Pool.QueryRow(ctx, `SELECT kind, software, minecraft_version FROM templates WHERE id = $1 AND archived_at IS NULL`, *in.TemplateID).Scan(&kind, &software, &version); db.NotFound(err) {
 		return nil, httpapi.NotFound("template")
 	} else if err != nil {
 		return nil, err
+	} else if software == "bedrock" && version == nil {
+		if out.Newest, err = s.Deployer.Newest(ctx, *in.TemplateID); err != nil {
+			return nil, err
+		}
+		version = out.Newest
 	}
 	if (r.Content == "proxy") != (kind == "proxy") {
 		return nil, httpapi.Conflict("wrong_state", "The template does not fit the imported files")
@@ -145,12 +171,17 @@ func (s *Service) deploy(q *httpapi.Request) (any, error) {
 	} else if in.World != nil || len(found.Worlds) > 0 {
 		w, err := found.pick(r.Content, in.World)
 		if err == nil {
+			err = w.fits(software)
+		}
+		if err == nil {
 			err = w.loads(version, in.AcceptUpgrade, "the template. Pick a newer template")
 		}
 		if err != nil {
 			return nil, err
 		}
 		out.World, out.WorldVersion = &w.Path, w.Version
+	} else if software == "bedrock" {
+		return nil, httpapi.Conflict("unsupported_software", "A Bedrock server can only be made from a world")
 	}
 
 	var answer any
@@ -203,6 +234,9 @@ func (found *inspection) pick(content string, want *string) (world, error) {
 func (w world) loads(target *string, accepted bool, what string) error {
 	has, known := parseVersion(w.Version)
 	runs, ok := parseVersion(target)
+	if w.bedrock() {
+		has, runs = bedrockRelease(has), bedrockRelease(runs)
+	}
 	switch c := slices.Compare(has, runs); {
 	case known && ok && c == 0:
 		return nil
@@ -214,6 +248,20 @@ func (w world) loads(target *string, accepted bool, what string) error {
 		return httpapi.Conflict("world_upgrade_not_confirmed", "Loading the world on a newer Minecraft version cannot be undone")
 	}
 	return httpapi.Conflict("world_upgrade_not_confirmed", "The world does not say clearly which Minecraft version it is from. Loading it on another version cannot be undone")
+}
+
+// bedrockRelease leaves only what matters for a world. Of 1.26.71.1 that is
+// 1.26.7: the last digit of the third number is a correction, which devices get
+// at different times, and the game itself notes in a world that any 1.26.70 or
+// newer can open it. The server does not check that, so this has to be right.
+func bedrockRelease(v []int) []int {
+	if len(v) < 3 {
+		return v
+	}
+	if r := v[2] / 10; r > 0 {
+		return []int{v[0], v[1], r}
+	}
+	return v[:2] // 1.26.0, without its zero as in parseVersion
 }
 
 var versionRE = regexp.MustCompile(`^\d{1,4}(\.\d{1,4}){1,3}$`)

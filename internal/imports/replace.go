@@ -16,8 +16,8 @@ type NewWorld struct {
 	World    string `json:"-"`
 	// WorldVersion is the Minecraft version that last saved it, nil if unknown.
 	WorldVersion *string `json:"-"`
-	// Check fails if a server with this Minecraft version must not load it.
-	Check func(version *string) error `json:"-"`
+	// Check fails if a server with this software and Minecraft version must not load it.
+	Check func(software string, version *string) error `json:"-"`
 
 	InstanceID     string  `json:"instance_id"`
 	ConfirmName    string  `json:"confirm_name"`
@@ -58,7 +58,12 @@ func (s *Service) replaceWorld(q *httpapi.Request) (any, error) {
 		}
 		out := in.NewWorld
 		out.UploadID, out.HostID, out.World, out.WorldVersion = r.ID, r.HostID, w.Path, w.Version
-		out.Check = func(version *string) error { return w.loads(version, in.AcceptUpgrade, "the server") }
+		out.Check = func(software string, version *string) error {
+			if err := w.fits(software); err != nil {
+				return err
+			}
+			return w.loads(version, in.AcceptUpgrade, "the server")
+		}
 		if answer, err = s.Deployer.ReplaceWorld(ctx, tx, q, out); err != nil {
 			return err
 		}

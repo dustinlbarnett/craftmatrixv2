@@ -14,7 +14,7 @@ import (
 type Request struct {
 	UploadID string
 	World    *string // a path from the inspection, or nil for the first one
-	Software string  // paper, fabric, forge, neoforge or velocity
+	Software string  // paper, fabric, forge, neoforge, bedrock or velocity
 	// Folder leaves out everything but the world, and gives the place in the
 	// volume where it goes. The dimensions next to a world go next to it.
 	Folder string
@@ -72,6 +72,16 @@ func (s *Store) WriteTar(ctx context.Context, r Request, w io.Writer) error {
 		m.to, m.content = r.Folder, "world"
 	}
 
+	for _, w := range in.Worlds {
+		m.bedrock = m.bedrock || w.Path == m.from && w.Edition == bedrock
+	}
+	if m.from != "" && m.bedrock != (r.Software == bedrock) {
+		return invalid("The world is from the other edition of Minecraft than the server")
+	}
+	if r.Software == bedrock && r.Folder == "" {
+		return invalid("A Bedrock server only takes a world")
+	}
+
 	src, err := s.source(u)
 	if err != nil {
 		return err
@@ -88,7 +98,7 @@ func (s *Store) WriteTar(ctx context.Context, r Request, w io.Writer) error {
 	sink, found := &sink{w: w}, false
 	out := &output{w: tar.NewWriter(sink), dirs: map[string]bool{}}
 	_, _, err = walk(ctx, src, lim, false, func(e entry, body io.Reader) error {
-		if !e.dir && path.Base(e.name) == "session.lock" && isLocked(body) {
+		if !e.dir && (path.Base(e.name) == "session.lock" || m.bedrock && strings.HasSuffix(e.name, "db/LOCK")) && isLocked(body) {
 			return invalid("%q is in use. Stop the old server first, so that its world is complete", e.name)
 		}
 		to := m.dest(e.name)

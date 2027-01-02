@@ -168,7 +168,7 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 
 ### Replacing a world
 
-- **Which folders.** The agent reads `level-name` from the server's `server.properties` and replaces the folder of that name. On Paper these are also the two next to it that end in `_nether` and `_the_end`. The new world gets that name, so no setting changes. A server whose world is not at the top of its files is refused with `command_failed`.
+- **Which folders.** The agent reads `level-name` from the server's `server.properties` and replaces the folder of that name. On Paper these are also the two next to it that end in `_nether` and `_the_end`. The new world gets that name, so no setting changes. A server whose world is not at the top of its files is refused with `command_failed`. On Bedrock, the folder is always `worlds/world`, and its add-ons go with it. The edition of the world must match the server, otherwise it is refused with `archive_invalid`.
 - **How.** The world is unpacked beside the files in use while the server still runs, by the same rules as an import, so a damaged archive changes nothing (`archive_invalid`). Then the server stops, and the folders change places by renaming. The old ones are deleted only after the health check.
 - **What stays.** Everything outside these folders. Plugins and files that wait for a start are applied, as at any other start.
 - **The upload** is deleted on success, and stays for another try after a failure.
@@ -183,7 +183,9 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 
 ### Server commands
 
-The agent runs `rcon-cli` inside the container through the engine's exec call. For its own work it uses a fixed set of commands: `list`, `say`, `save-off`, `save-all flush`, `save-on`, `stop`, and for players `whitelist add`, `whitelist remove`, `op`, `deop`, `ban` and `pardon`. In those, the control plane can only supply player names, which must match the name pattern, and warning and ban texts, which are passed with control characters removed. The prototype confirmed this on Docker 29.10 and rootless Podman 4.9, using the real image with a stand-in server file. It still needs a test with a real Minecraft server.
+The agent runs `rcon-cli` inside the container through the engine's exec call. For its own work it uses a fixed set of commands: `list`, `list uuids`, `say`, `save-off`, `save-all flush`, `save-on`, `stop`, and for players `whitelist add`, `whitelist remove`, `op`, `deop`, `ban`, `pardon` and `kick`. In those, the control plane can only supply player names, which must match the name pattern or be online, and warning, ban and kick texts, which are passed with control characters removed. The prototype confirmed this on Docker 29.10 and rootless Podman 4.9, using the real image with a stand-in server file. It still needs a test with a real Minecraft server.
+
+**Who is online.** `list uuids` gives the real names, while `list` adds the prefix of a team. On Paper, `minecraft:` comes before `list` and `kick`, because plugins can replace the short names. Each command leaves lines in the server's log, so a status ping comes first, and a server without players is not asked. A kick only takes the name of someone who is online, and is done once the list no longer has it.
 
 No request mentions RCON. The image creates a random password at each start, and `rcon-cli` finds it inside the container, so the control plane never holds one.
 
@@ -197,10 +199,11 @@ Bedrock servers run Mojang's own program. The host downloads it from Mojang when
 - **Address.** The server tells the games of players where to send their UDP traffic. That is `player_address`, or else the address that the host uses for its own connections. It has to be an IP address.
 - **Local network.** With `lan_visible`, games in the network of the host find the server by themselves. They look for servers with a broadcast to UDP port 7551, which does not reach a container. So the agent listens on that port while a server on the host wants it, and passes each packet on to all of those servers. Their answers go back the same way, and so do the first messages of a player who joins. Playing uses the server's own port. The agent only answers addresses in a network that the host is connected to directly. If another program has the port, `create_container` fails with `port_unavailable`.
 - **Health.** The agent asks the server's TCP port for its status.
-- **Commands.** There is no RCON. The agent writes to the server's console with the image's `send-command`, and reads the answer in the log. It uses `list`, `say`, `stop`, `save hold`, `save query`, `save resume`, `allowlist reload` and `permission reload`. A line from `runCommand` is written the same way, and its answer is only in the log.
+- **Commands.** There is no RCON. The agent writes to the server's console with the image's `send-command`, and reads the answer in the log. It uses `list`, `kick`, `say`, `stop`, `save hold`, `save query`, `save resume`, `allowlist reload` and `permission reload`. A line from `runCommand` is written the same way, and its answer is only in the log.
 - **Players.** The agent edits `allowlist.json` and `permissions.json`. The second one needs the number that Microsoft gave a player, so a player can only become an operator after joining once. There are no bans.
 - **Backups.** `save hold` and `save query` list the files of the world with the length that is complete, and only that much is copied. `save resume` always follows.
-- **Not there:** plugins, proxies, imports and replacing the world. The agent refuses them with `invalid_request`.
+- **Worlds.** `import` and `replace_world` take a world of the Bedrock game, from a `.mcworld` file or any other archive. A whole Bedrock server is not taken over.
+- **Not there:** plugins and proxies. The agent refuses them with `invalid_request`.
 
 **Add-ons** are plain requests, like files. `uploadAddon` takes a `.mcaddon`, `.mcpack` or `.zip` file and puts its packs into the world. A pack with an id that the world has already replaces the old one. The running server keeps its files: a change writes new folders and the lists of the world, and the next start deletes what is no longer used. `turnOnBetaApis` changes `level.dat` at the next start, and nothing can turn it off again. A new server can start with add-ons: `storeAddonFile` brings each file first, and `deploy` unpacks them into the new volume. The game makes `level.dat` only at its first start, so with `beta_apis` the deploy ends with one more restart.
 

@@ -31,18 +31,23 @@ All files are read once during the inspection, and checked again while they are 
 | More bytes than announced, wrong checksums, a password | Refused |
 | Over 200 GB unpacked, or less than 2 GB left on the disk afterwards | Refused with `too_large` or `not_enough_disk`, without unpacking the rest |
 | Over 500,000 files and directories | Refused, so that a file list cannot fill the memory |
-| `session.lock` in use, so the old server still runs | A warning in the inspection. The import itself fails. Only possible in the import folder |
+| A Bedrock world without `db/CURRENT`, so without its blocks | Refused |
+| A whole Bedrock server | Refused, with the advice to choose the world |
+| `session.lock`, or `db/LOCK` of a Bedrock world, in use, so the old server still runs | A warning in the inspection. The import itself fails. Only possible in the import folder |
 
 ## Where files end up
 
 - **World:** the picked world becomes `world`. Other files are left out.
 - **World for an existing server** (`Request.Folder`): only the world is written, below that folder and under the name that the server uses. Nothing else of the volume is in the stream.
+- **Bedrock world:** it is always written to `Request.Folder`, which is `worlds/world`, because that is where the server looks. `db/LOCK` is left out.
 - **Server:** the directory with the topmost `server.properties` becomes the volume. World folders keep their names, because plugins may refer to them. `level-name` is set to the picked world.
 - **Proxy:** the directory with the topmost `velocity.toml` becomes the volume. The forwarding secret is left out of the files and the inspection, and only `readForwardingSecret` returns it.
 - **Left out of a server:** its `.jar` in the top folder, `cache`, `libraries`, `versions`, `eula.txt`, `user_jvm_args.txt`, RCON files and the image's own marker files. The image creates them again.
 - **Left out of `server.properties`:** the entries that the platform decides, such as RCON, ports and `online-mode`. The agent's `write_config` step then sets its own.
 
 ## World layouts
+
+A `level.dat` with the header of the Bedrock game makes a Bedrock world. Its edition and version are in the inspection. Nothing is converted between the editions.
 
 | Old server | New server | What changes |
 | --- | --- | --- |

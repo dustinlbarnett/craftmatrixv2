@@ -87,6 +87,9 @@ func (m *mock) single(q *req, kind string, inst obj, done func()) obj {
 
 func (m *mock) setState(inst obj, state string) {
 	inst["state"], inst["observed_at"], inst["players"], inst["usage"] = state, now(), nil, nil
+	if p := m.players[inst["id"].(string)]; p != nil {
+		p.Online = nil
+	}
 	if state == "running" {
 		inst["players"] = obj{"online": 0, "max": 20}
 		inst["usage"] = obj{"cpu_cores": 0.8, "memory_mb": 1900, "disk_used_mb": 850}

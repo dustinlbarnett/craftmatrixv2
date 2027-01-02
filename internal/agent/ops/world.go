@@ -9,11 +9,14 @@ import (
 	"craftmatrix/internal/agent/ops/volume"
 )
 
-// worldFolders returns the folders at the top of the volume that make up the
-// world. Paper has the Nether and the End in folders next to it.
+// worldFolders returns the folders in the volume that make up the world. Those
+// of a Java server are at its top. Paper has the Nether and the End in folders next to it.
 func (s Spec) worldFolders(level string) []string {
 	if s.Software == "paper" {
 		return []string{level, level + "_nether", level + "_the_end"}
+	}
+	if s.bedrock() {
+		return []string{bedrockWorld}
 	}
 	return []string{level}
 }
@@ -23,11 +26,13 @@ func (s Spec) worldFolders(level string) []string {
 // therefore stay as it is.
 func (a *attempt) unpackWorld(ctx context.Context) error {
 	v := a.rec.volume()
-	files, err := a.readTexts(ctx, v, []string{"server.properties"})
-	if err != nil {
-		return err
+	if a.level = bedrockWorldName; !a.rec.Spec.bedrock() {
+		files, err := a.readTexts(ctx, v, []string{"server.properties"})
+		if err != nil {
+			return err
+		}
+		a.level = a.Import.LevelName(files["server.properties"])
 	}
-	a.level = a.Import.LevelName(files["server.properties"])
 	if !volume.Clean(a.level) || strings.Contains(a.level, "/") || volume.Aside(a.level) {
 		return core.Failf("command_failed", "The world of this server is not in a folder of its own at the top of its files, so it cannot be replaced")
 	}

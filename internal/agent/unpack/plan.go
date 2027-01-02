@@ -21,6 +21,7 @@ type Inspection struct {
 // directory, or to the archive if only a world was uploaded. "." is the archive itself.
 type World struct {
 	Path    string  `json:"path"`
+	Edition string  `json:"edition"` // java or bedrock. Empty in uploads from before Bedrock worlds, which means java
 	Version *string `json:"minecraft_version"`
 }
 
@@ -37,6 +38,12 @@ type plan struct {
 	// Moved lists per world the files that Paper 26.1 and newer keeps
 	// elsewhere and that the other servers miss.
 	Moved map[string][]string `json:"moved,omitempty"`
+}
+
+// levelInfo is what a level.dat says about its world.
+type levelInfo struct {
+	version *string
+	bedrock bool
 }
 
 type finding struct {
@@ -60,27 +67,36 @@ const overworldData = "dimensions/minecraft/overworld/data/minecraft/"
 var movedFiles = []string{"game_rules.dat", "scheduled_events.dat", "wandering_trader.dat", "weather.dat", "world_gen_settings.dat"}
 
 func inspect(ctx context.Context, src source, content string, lim limits) (*finding, error) {
-	versions := map[string]*string{} // by the folder of the level.dat
+	levels := map[string]levelInfo{} // by the folder of the level.dat
 	unread := map[string]bool{}
 	texts := map[string]string{} // server.properties or velocity.toml, by path
 	want := map[string]string{"server": "server.properties", "proxy": "velocity.toml"}[content]
-	running := ""
+	running, inner := "", ""
+	busy := map[string]bool{} // folders db that a program has locked
 
 	all, total, err := walk(ctx, src, lim, true, func(e entry, body io.Reader) error {
 		switch base := path.Base(e.name); {
 		case e.dir:
-		case base == "level.dat" && content != "proxy" && len(versions) < 10_000:
-			v, err := levelVersion(body)
+		case base == "level.dat" && content != "proxy" && len(levels) < 10_000:
+			edition, v, err := readLevel(body, e.size)
 			dir := path.Dir(e.name)
-			if versions[dir] = nil; err != nil {
+			l := levelInfo{bedrock: edition == bedrock}
+			if err != nil {
 				unread[dir] = true
 			} else if v != "" {
-				versions[dir] = &v
+				l.version = &v
 			}
+			levels[dir] = l
 		case base == "session.lock" && running == "":
 			if isLocked(body) {
 				running = e.name
 			}
+		case strings.HasSuffix(e.name, "db/LOCK"):
+			if isLocked(body) {
+				busy[path.Dir(e.name)] = true
+			}
+		case inner == "" && strings.HasSuffix(strings.ToLower(base), ".mcworld"):
+			inner = e.name
 		case base == want && strings.Count(e.name, "/") <= 4 && len(texts) < 100:
 			if e.size > maxText {
 				return invalid("%q is too large for a settings file", e.name)
@@ -103,6 +119,29 @@ func inspect(ctx context.Context, src source, content string, lim limits) (*find
 			*w = append(*w, fmt.Sprintf(format, a...))
 		}
 	}
+	broken := ""
+	for dir, l := range levels {
+		if !l.bedrock {
+			continue
+		}
+		db := path.Join(dir, "db")
+		if !has(all, db+"/CURRENT") {
+			// The server would fill it with a new world, without a word.
+			delete(levels, dir)
+			broken = dir
+			warn("The Bedrock world %q is left out, because its folder db is missing or incomplete.", short(dir))
+		} else if busy[db] && running == "" {
+			running = db
+		}
+	}
+	if len(levels) == 0 && content != "proxy" {
+		if broken != "" {
+			return nil, invalid("The Bedrock world in this file is incomplete: its folder db is missing. Export the world from the game again")
+		}
+		if inner != "" {
+			return nil, invalid("The world is in %q inside this archive. Unpack the archive, and import that file", short(inner))
+		}
+	}
 	if running != "" {
 		warn("%s is in use, so the old server still seems to run. Stop it before you import, otherwise the import fails.", running)
 	}
@@ -110,9 +149,9 @@ func inspect(ctx context.Context, src source, content string, lim limits) (*find
 	case "proxy":
 		err = out.proxy(ctx, src, lim, texts, warn)
 	case "server":
-		err = out.server(all, versions, texts, warn)
+		err = out.server(all, levels, texts, warn)
 	default:
-		err = out.world(all, versions)
+		err = out.world(all, levels)
 	}
 	if err != nil {
 		return nil, err
@@ -122,7 +161,9 @@ func inspect(ctx context.Context, src source, content string, lim limits) (*find
 		if unread[full] {
 			warn("The level.dat of world %q cannot be read, so its Minecraft version is unknown.", w.Path)
 		}
-		out.plan.layout(all, w.Path, full)
+		if w.Edition == java {
+			out.plan.layout(all, w.Path, full)
+		}
 	}
 	return out, nil
 }
@@ -202,8 +243,19 @@ func (f *finding) proxy(ctx context.Context, src source, lim limits, texts map[s
 	return nil
 }
 
-func (f *finding) server(all names, versions map[string]*string, texts map[string]string, warn func(string, ...any)) error {
-	level := "world"
+func (f *finding) server(all names, levels map[string]levelInfo, texts map[string]string, warn func(string, ...any)) error {
+	java := false
+	for _, l := range levels {
+		java = java || !l.bedrock
+	}
+	for dir, l := range levels {
+		if l.bedrock && java {
+			delete(levels, dir) // such as one that a plugin converts
+		} else if l.bedrock {
+			return invalid("These files have a Bedrock world. Start again and choose “A world”, which takes the world out of them")
+		}
+	}
+	main := "world"
 	if len(texts) > 0 {
 		root, err := shallowest(texts, "server")
 		if err != nil {
@@ -212,19 +264,19 @@ func (f *finding) server(all names, versions map[string]*string, texts map[strin
 		f.plan.Root, f.plan.HasProperties = root, true
 		for _, p := range readProperties(texts[path.Join(root, "server.properties")]) {
 			if p.key == "level-name" && p.value != "" {
-				level = p.value
+				main = p.value
 			}
 		}
 	} else {
-		if len(versions) == 0 {
+		if len(levels) == 0 {
 			return invalid("There is no server.properties and no world, so this is not a server's directory")
 		}
-		if _, ok := versions["."]; ok {
+		if _, ok := levels["."]; ok {
 			return invalid("This is a single world. Import it as a world instead of a server")
 		}
 		top := map[string]string{}
-		for d := range versions {
-			if name, ok := strings.CutSuffix(d, "_nether"); !ok || !has(versions, name) {
+		for d := range levels {
+			if name, ok := strings.CutSuffix(d, "_nether"); !ok || !has(levels, name) {
 				top[path.Join(path.Dir(d), "world")] = ""
 			}
 		}
@@ -236,19 +288,19 @@ func (f *finding) server(all names, versions map[string]*string, texts map[strin
 		warn("There is no server.properties, so the server starts with default settings.")
 	}
 
-	if c, err := cleanName(level); err != nil || c == "" {
-		warn("The server's world is at %q, outside its directory.", short(level))
-		level = "world"
+	if c, err := cleanName(main); err != nil || c == "" {
+		warn("The server's world is at %q, outside its directory.", short(main))
+		main = "world"
 	} else {
-		level = c
+		main = c
 	}
-	found := map[string]*string{}
+	found := map[string]levelInfo{}
 	outside := false
-	for d, v := range versions {
+	for d, l := range levels {
 		if rel, ok := under(f.plan.Root, d); !ok {
 			outside = true
-		} else if !strings.Contains(rel, "/") || rel == level {
-			found[rel] = v
+		} else if !strings.Contains(rel, "/") || rel == main {
+			found[rel] = l
 		}
 	}
 	if outside {
@@ -257,14 +309,14 @@ func (f *finding) server(all names, versions map[string]*string, texts map[strin
 	if _, ok := found["."]; ok && f.plan.Root == "" {
 		delete(found, ".")
 	}
-	if err := f.list(found, level); err != nil {
+	if err := f.list(found, main); err != nil {
 		return err
 	}
-	if _, ok := found[level]; !ok {
+	if _, ok := found[main]; !ok {
 		if len(f.inspection.Worlds) == 0 {
 			warn("There is no world. The server creates a new one.")
 		} else {
-			warn("The server's own world %q is missing. %q is used unless you pick another one.", short(level), f.inspection.Worlds[0].Path)
+			warn("The server's own world %q is missing. %q is used unless you pick another one.", short(main), f.inspection.Worlds[0].Path)
 		}
 	}
 	return nil
@@ -272,25 +324,28 @@ func (f *finding) server(all names, versions map[string]*string, texts map[strin
 
 func has[V any](m map[string]V, k string) bool { _, ok := m[k]; return ok }
 
-func (f *finding) world(all names, versions map[string]*string) error {
-	if len(versions) == 0 {
+func (f *finding) world(all names, levels map[string]levelInfo) error {
+	if len(levels) == 0 {
 		return invalid("There is no world: no folder contains a level.dat")
 	}
-	return f.list(versions, "")
+	return f.list(levels, "")
 }
 
 // list stores the worlds, the main one first. The folders for the Nether and
 // the End belong to a world and are not worlds of their own.
-func (f *finding) list(found map[string]*string, main string) error {
-	for p, v := range found {
-		part := false
+func (f *finding) list(found map[string]levelInfo, main string) error {
+	for p, l := range found {
+		part, edition := false, java
+		if l.bedrock {
+			edition = bedrock
+		}
 		for _, d := range dimensions {
-			if name, ok := strings.CutSuffix(p, d.suffix); ok && has(found, name) {
+			if name, ok := strings.CutSuffix(p, d.suffix); ok && !l.bedrock && has(found, name) {
 				part = true
 			}
 		}
 		if !part {
-			f.inspection.Worlds = append(f.inspection.Worlds, World{p, v})
+			f.inspection.Worlds = append(f.inspection.Worlds, World{p, edition, l.version})
 		}
 	}
 	if len(f.inspection.Worlds) > maxWorlds {
@@ -338,6 +393,7 @@ type mapping struct {
 	content string
 	// from is the main world in the upload, and to its folder in the volume.
 	from, to string
+	bedrock  bool // the world is one of Bedrock
 	vanilla  bool // the server keeps all dimensions inside the world's folder
 }
 
@@ -361,7 +417,7 @@ func leaveOut(content, p string) bool {
 // dest returns the place in the volume, or "" for a file that is left out.
 func (m *mapping) dest(name string) string {
 	p, ok := under(m.Root, name)
-	if !ok || p == "" || path.Base(p) == "session.lock" {
+	if !ok || p == "" || path.Base(p) == "session.lock" || m.bedrock && strings.HasSuffix(p, "db/LOCK") {
 		return ""
 	}
 	if m.content == "proxy" {

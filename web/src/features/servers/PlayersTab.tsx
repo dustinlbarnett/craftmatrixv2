@@ -1,18 +1,27 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, queries, useAction, type Schema } from "@/api";
+import { useMay } from "@/app/session";
 import { Button, CheckboxField, Columns, ConfirmDialog, EntryList, IconButton, Notice, Row, Section, Stack, Tag, Text, TextLink } from "@/components";
 import { AddPlayer } from "../players/AddPlayer";
 import { adding, removing as removingFrom, together, type Entry, type ListName } from "../players/lists";
 import { useShare } from "../players/useShare";
 import { QueryView } from "../QueryView";
+import { OnlinePlayers } from "./OnlinePlayers";
 import { useServer } from "./ServerPage";
 
 type Change = Schema["PlayerChange"];
 type OnChange = (c: Change) => Promise<unknown>;
 
 export function PlayersTab() {
-  return useServer().software === "bedrock" ? <BedrockPlayers /> : <JavaPlayers />;
+  const admin = useMay("admin");
+  const bedrock = useServer().software === "bedrock";
+  return (
+    <Stack gap="loose">
+      <OnlinePlayers />
+      {admin && (bedrock ? <BedrockPlayers /> : <JavaPlayers />)}
+    </Stack>
+  );
 }
 
 function useChange() {

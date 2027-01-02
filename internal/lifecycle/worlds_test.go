@@ -26,7 +26,7 @@ func (f *fixture) replaceWorld(q *httpapi.Request) (out any, err error) {
 	}
 	err = pgx.BeginFunc(q.Context(), f.Pool, func(tx pgx.Tx) error {
 		b, err := f.ReplaceWorld(q, tx, NewWorld{InstanceID: in.InstanceID, ConfirmName: in.ConfirmName, UploadID: q.ID(), HostID: *in.World, World: "w", WorldVersion: new("1.20.4"),
-			BackupFirst: in.BackupFirst, WarningSeconds: in.Warning, Check: func(version *string) error {
+			BackupFirst: in.BackupFirst, WarningSeconds: in.Warning, Check: func(_ string, version *string) error {
 				if !in.Accept {
 					return httpapi.Conflict("world_upgrade_not_confirmed", *version)
 				}

@@ -206,7 +206,7 @@ func (s *Store) create(id string, in createRequest) (view, error) {
 		}
 	case in.FolderItem == nil && in.Filename != nil && in.Size != nil && *in.Size > 0:
 		if u.Filename, u.Size = *in.Filename, *in.Size; !isArchive(u.Filename) {
-			return view{}, refuse(400, "invalid_request", "The file must be a .zip or .tar.gz")
+			return view{}, refuse(400, "invalid_request", "The file must be a .zip, .tar.gz or .mcworld")
 		}
 	default:
 		return view{}, refuse(400, "invalid_request", "Give filename and size_bytes, or folder_item")
@@ -269,7 +269,12 @@ func (s *Store) prepare(u *upload) error {
 }
 
 func isArchive(name string) bool {
-	return strings.HasSuffix(name, ".zip") || strings.HasSuffix(name, ".tar.gz")
+	return isZip(name) || strings.HasSuffix(name, ".tar.gz")
+}
+
+// isZip also accepts .mcworld, the file that Bedrock exports a world to.
+func isZip(name string) bool {
+	return strings.HasSuffix(name, ".zip") || strings.HasSuffix(name, ".mcworld")
 }
 
 func bytes(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/(1<<30)) }
@@ -391,7 +396,7 @@ func (s *Store) source(u *upload) (source, error) {
 }
 
 func (s *Store) archive(f *os.File, name string) (source, error) {
-	if !strings.HasSuffix(name, ".zip") {
+	if !isZip(name) {
 		// Headers and padding of a .tar come on top of the files.
 		return &tarSource{f, s.MaxUnpacked + s.MaxUnpacked/10 + 1<<30}, nil
 	}
