@@ -85,6 +85,8 @@ public class StubServer {
             for (String s : online) j.add(c.equals("list uuids") ? s + " (" + UUID.nameUUIDFromBytes(s.getBytes()) + ")" : "[VIP] " + s);
             return "There are " + online.size() + " of a max of 20 players online: " + j;
         }
+        // A world without lag: 20 ticks per second.
+        if (c.endsWith("time query gametime")) return "The time is " + System.nanoTime() / 50_000_000;
         return "";
     }
 

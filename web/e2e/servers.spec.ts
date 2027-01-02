@@ -255,6 +255,50 @@ test("follows, searches and downloads a log", async ({ ui, page }) => {
   await expect(log).toContainText("Saved the game");
 });
 
+test("sends commands to a server", async ({ ui, page }) => {
+  await ui.enter(lobby);
+  await ui.link("Console").click();
+  const log = page.getByRole("log", { name: "Log of lobby" });
+  await ui.field("Find text").fill("joined");
+  await ui.button("Search").click();
+  await expect(log).not.toContainText("Saved the game");
+  const command = ui.field("Command");
+  await command.fill("/list");
+  await command.press("Enter");
+  await expect(log).toContainText("There are 1 of a max of 20 players online");
+  await expect(log).toContainText("Saved the game"); // the search is over, so the answer can be seen
+  await expect(command).toHaveValue("");
+  await command.fill("stop");
+  await ui.button("Send").click();
+  await expect(log).toContainText("Use the Stop button");
+  await command.press("ArrowUp");
+  await command.press("ArrowUp");
+  await expect(command).toHaveValue("/list");
+  await command.press("ArrowDown");
+  await expect(command).toHaveValue("stop");
+  await ui.open("/audit");
+  await expect(ui.row(/^Send command/).first()).toContainText("list");
+  await ui.open(`/servers/${ids.proxy}/logs`);
+  await expect(page.getByRole("log")).toBeVisible();
+  await expect(command).toBeHidden();
+});
+
+test("offers the console only to admins", async ({ ui, page }) => {
+  await ui.enter(`${lobby}/logs`, "operator");
+  await expect(page.getByRole("log")).toBeVisible();
+  await expect(ui.field("Command")).toBeHidden();
+  await expect(ui.link("Console")).toBeHidden();
+});
+
+test("takes no commands while the server is off", async ({ ui }) => {
+  await ui.enter(`${lobby}/logs`);
+  await expect(ui.field("Command")).toBeEnabled();
+  await ui.button("Stop").click();
+  await ui.dialog("Stop lobby?").getByRole("button", { name: "Stop" }).click();
+  await expect(ui.field("Command")).toBeDisabled();
+  await expect(ui.text("only while it is running")).toBeVisible();
+});
+
 test("reads every kind of log", async ({ ui, page }) => {
   await ui.enter("/logs", "operator");
   await expect(ui.row(/^lobby/)).toBeVisible();
@@ -272,6 +316,10 @@ test("charts performance over time", async ({ ui, page }) => {
   await expect(ui.button("30 days")).toHaveAttribute("aria-pressed", "true");
   await ui.button("Show Memory as a table").click();
   await expect(page.getByRole("region", { name: "Memory table" })).toContainText("GB");
+  await ui.button("Show Game speed (TPS) as a table").click();
+  await expect(page.getByRole("region", { name: "Game speed (TPS) table" })).toContainText("Lowest");
+  await expect(page.getByRole("figure", { name: "Game speed (TPS)" })).toContainText("full speed 20");
   await ui.open(`/hosts/${ids.hostA}/performance`);
   await expect(page.getByRole("img", { name: /^Disk over time/ })).toBeVisible();
+  await expect(page.getByRole("figure", { name: "Game speed (TPS)" })).toHaveCount(0);
 });

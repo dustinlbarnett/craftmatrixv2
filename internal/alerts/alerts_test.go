@@ -330,12 +330,19 @@ func TestFailures(t *testing.T) {
 	run("skipped", &stopped, "5 hours")
 	f.after(t, 0)
 	run("skipped", &offline, "4 hours")
-	f.after(t, 0, "The scheduled restart Nightly did not start")
+	f.after(t, 0, "The scheduled restart Nightly did not run")
 	f.exec(t, `WITH j AS (INSERT INTO jobs (type, host_id, instance_id, state, requester_name, error_code, error_message, finished_at) VALUES ('restart', $1, $2, 'failed', 'Nightly', 'stop_timeout', 'It did not stop', now()) RETURNING id)
 		INSERT INTO schedule_runs (schedule_id, due_at, outcome, job_id) SELECT $3, now() - interval '1 hour', 'started', id FROM j`, hostA, games, schedule)
 	f.after(t, 0, "The scheduled restart Nightly failed")
 	f.exec(t, `UPDATE jobs SET state = 'succeeded', error_code = NULL WHERE type = 'restart'`)
 	f.after(t, 0, "The scheduled restart Nightly works again")
+
+	// A command has no job.
+	f.exec(t, `UPDATE schedules SET action = 'command', command = 'list'`)
+	f.exec(t, `INSERT INTO schedule_runs (schedule_id, due_at, outcome, reason, message) VALUES ($1, now() - interval '30 minutes', 'failed', 'agent_unreachable', 'No answer')`, schedule)
+	f.after(t, 0, "The scheduled command Nightly failed")
+	run("started", nil, "10 minutes")
+	f.after(t, 0, "The scheduled command Nightly works again")
 }
 
 func TestDiscord(t *testing.T) {

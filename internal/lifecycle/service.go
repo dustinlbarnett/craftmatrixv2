@@ -168,6 +168,7 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"restartInstance":     s.restartInstance,
 		"killInstance":        s.killInstance,
 		"setInstanceExposure": s.setInstanceExposure,
+		"sendCommand":         s.sendCommandRequest,
 
 		"checkInstanceVersion":  s.checkInstanceVersion,
 		"changeInstanceVersion": s.changeInstanceVersion,

@@ -1,7 +1,9 @@
 import type { Schema } from "@/api/client";
 import type { ConsoleLine } from "@/components";
 
-type Line = Schema["LogLine"];
+/** What somebody typed here and what came back is shown between the lines of the log, but is not in it. */
+export type ShownLine = Omit<Schema["LogLine"], "stream"> & { stream: Schema["LogLine"]["stream"] | "command" | "answer" | "refusal" };
+type Line = ShownLine;
 
 const reasons: Record<Schema["LogGap"]["reason"], string> = {
   low_disk: "the host had under 2 GB of free disk",
@@ -11,7 +13,9 @@ const clock = new Intl.DateTimeFormat(undefined, { month: "short", day: "2-digit
 export const stamp = (time: string) => clock.format(new Date(time));
 
 function tone(line: Line): ConsoleLine["tone"] {
-  if (line.stream === "crash_report" || /\b(ERROR|FATAL|SEVERE)\b/.test(line.text)) return "bad";
+  if (line.stream === "command") return "sent";
+  if (line.stream === "answer") return "normal";
+  if (line.stream === "refusal" || line.stream === "crash_report" || /\b(ERROR|FATAL|SEVERE)\b/.test(line.text)) return "bad";
   return line.stream === "stderr" || /\bWARN(ING)?\b/.test(line.text) ? "warn" : "normal";
 }
 

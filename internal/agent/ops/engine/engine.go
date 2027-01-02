@@ -4,6 +4,7 @@ package engine
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -95,7 +96,7 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &e) && e.Status == http.StatusNotFound
 }
 
-func (e *Engine) raw(ctx context.Context, method, path string, contentType string, body io.Reader) (*http.Response, error) {
+func (e *Engine) raw(ctx context.Context, method, path string, contentType string, body io.Reader, headers ...string) (*http.Response, error) {
 	version, err := e.api(ctx)
 	if err != nil {
 		return nil, err
@@ -106,6 +107,9 @@ func (e *Engine) raw(ctx context.Context, method, path string, contentType strin
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
 	}
 	res, err := e.hc.Do(req)
 	if err != nil {
@@ -474,6 +478,71 @@ func (e *Engine) Exec(ctx context.Context, name, user string, cmd ...string) (st
 		return out, &ExitError{st.ExitCode, out}
 	}
 	return out, nil
+}
+
+// Session is a program in a container that stays open and takes lines.
+type Session struct {
+	conn io.ReadWriteCloser
+	out  *bufio.Reader
+	stop func() bool
+}
+
+// Open starts a program in a container. It ends with Close, with ctx or with
+// the container.
+func (e *Engine) Open(ctx context.Context, name, user string, cmd ...string) (*Session, error) {
+	var ex struct {
+		ID string `json:"Id"`
+	}
+	in := map[string]any{"AttachStdin": true, "AttachStdout": true, "AttachStderr": true, "User": user, "Cmd": cmd}
+	if err := e.do(ctx, "POST", "/containers/"+name+"/exec", in, &ex); err != nil {
+		return nil, err
+	}
+	res, err := e.raw(ctx, "POST", "/exec/"+ex.ID+"/start", "application/json", strings.NewReader(`{"Detach":false,"Tty":false}`),
+		"Connection", "Upgrade", "Upgrade", "tcp")
+	if err != nil {
+		return nil, err
+	}
+	conn, ok := res.Body.(io.ReadWriteCloser)
+	if !ok {
+		res.Body.Close()
+		return nil, fmt.Errorf("container engine: no open connection to a program, but status %d", res.StatusCode)
+	}
+	s := &Session{conn: conn, out: bufio.NewReader(&frames{r: conn})}
+	s.stop = context.AfterFunc(ctx, func() { conn.Close() }) // ctx no longer reaches an upgraded connection
+	return s, nil
+}
+
+// Ask sends a line and returns the next line of the program's output.
+func (s *Session) Ask(line string) (string, error) {
+	if _, err := io.WriteString(s.conn, line+"\n"); err != nil {
+		return "", err
+	}
+	out, err := s.out.ReadString('\n')
+	return strings.TrimSpace(out), err
+}
+
+func (s *Session) Close() error {
+	s.stop()
+	return s.conn.Close()
+}
+
+// frames reads what is inside the engine's framed stdout and stderr stream.
+type frames struct {
+	r    io.Reader
+	left int64
+}
+
+func (f *frames) Read(p []byte) (int, error) {
+	for f.left == 0 {
+		var h [8]byte
+		if _, err := io.ReadFull(f.r, h[:]); err != nil {
+			return 0, err
+		}
+		f.left = int64(binary.BigEndian.Uint32(h[4:]))
+	}
+	n, err := f.r.Read(p[:min(int64(len(p)), f.left)])
+	f.left -= int64(n)
+	return n, err
 }
 
 // demux merges the engine's framed stdout and stderr stream.

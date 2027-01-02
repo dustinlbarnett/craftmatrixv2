@@ -95,6 +95,6 @@ func (m *mock) seed() {
 	m.seedUpdates()
 	m.seedAlerts()
 	m.add("groups", obj{"id": groupAll, "name": "Everything", "instance_ids": []any{instLobby, instSurv, instProxy}})
-	m.add("schedules", obj{"id": schedule, "name": "Nightly restart", "action": "restart", "keep": nil, "storage_id": nil, "keep_on_host": true, "target": obj{"type": "group", "id": groupAll}, "cron": "0 4 * * *",
+	m.add("schedules", obj{"id": schedule, "name": "Nightly restart", "action": "restart", "command": nil, "keep": nil, "storage_id": nil, "keep_on_host": true, "target": obj{"type": "group", "id": groupAll}, "cron": "0 4 * * *",
 		"timezone": "America/Chicago", "warning_seconds": 300, "enabled": true, "next_run_at": ts(time.Now().Add(12 * time.Hour)), "updated_by": "admin"})
 }
