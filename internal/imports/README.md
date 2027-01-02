@@ -20,6 +20,7 @@ Without a `Deployer`, `deployImport` answers 404 and everything else works.
 - **CurseForge** (`fetch.go`): the control plane downloads the file, checks it and sends it to the host in parts of 32 MB, two worlds at a time. After a restart it goes on from what the host has. A download that fails, or a host that is away for 15 minutes, makes the import `rejected`.
 - **Replacing a world** (`replace.go`): the server must be on the host that has the files. A whole server can be used too, but only its world is taken.
 - **Without a template:** a world gets Paper in exactly its own version, because adventure maps often break in another one.
+- **Bedrock:** a `.mcworld` file, or a world folder in an archive. It needs a Bedrock template, and the edition of a world and its server must match. Versions are compared by release, so 1.26.70 and 1.26.71.1 are the same. Mojang's server opens worlds from newer versions without a word, so this check is the only one. A host whose agent is too old for these files is refused with `agent_outdated` before the upload.
 - **Silence:** a browser that sends nothing for a minute is disconnected, so that its next try is not blocked by a dead connection.
 - **Limits:** 4 GB for a world and 20 GB for a server or proxy. The host checks its disk space.
 - **Inspection:** `Run` asks the host every 2 seconds while one is running.

@@ -242,6 +242,10 @@ func TestEveryOperation(t *testing.T) {
 	c.wait("jobs", s(r, "job", "id"), "succeeded")
 	c.call("GET", "/instances?kind=server", nil, 200)
 
+	c.call("POST", "/instances/"+instSurv+"/kick", obj{"name": "steve", "reason": "Be nice"}, 204)
+	if l := c.call("GET", "/instances/"+instSurv+"/online-players", nil, 200); l["online"] != 2.0 {
+		t.Fatal(l)
+	}
 	at := "/instances/" + id
 	act := func(verb string, in obj, end string) {
 		t.Helper()
@@ -364,6 +368,8 @@ func TestEveryOperation(t *testing.T) {
 		t.Fatal(l)
 	}
 	c.call("POST", at+"/players", obj{"changes": []obj{{"action": "unban", "name": "griefer"}}}, 409)
+	c.call("GET", at+"/online-players", nil, 200)
+	c.call("POST", at+"/kick", obj{"name": "Nobody"}, 404)
 	c.call("GET", at+"/config-files", nil, 200)
 	c.call("GET", at+"/config-files/content?path=server.properties", nil, 200)
 	c.call("PUT", at+"/config-files/content?path=server.properties", obj{"based_on": "x", "content": "x"}, 403)
@@ -979,6 +985,30 @@ func TestEveryOperation(t *testing.T) {
 	c.wait("jobs", s(made["job"].(obj), "id"), "succeeded")
 	if p := c.call("GET", "/instances/"+s(made["instance"].(obj), "id")+"/plugins", nil, 200); p["modpack"] == nil || len(p["items"].([]any)) != 2 {
 		t.Fatal(p)
+	}
+
+	// Another version of a modpack
+	packed["version_id"], packed["name"] = "1.0", "older"
+	made = c.call("POST", "/modpack-servers", packed, 202)
+	c.wait("jobs", s(made["job"].(obj), "id"), "succeeded")
+	updated := "/instances/" + s(made["instance"].(obj), "id")
+	for range 400 { // the job ends a moment before the server is free
+		if c.call("GET", updated, nil, 200)["active_job_id"] == nil {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if l := c.call("GET", updated+"/modpack-versions", nil, 200)["items"].([]any); len(l) != 2 {
+		t.Error(l)
+	}
+	if l := c.call("GET", updated+"/modpack-update?version_id=2.0", nil, 200); len(l["removed"].([]any)) != 1 {
+		t.Error(l)
+	}
+	c.call("GET", updated+"/modpack-update?version_id=neo", nil, 409)
+	c.call("GET", updated+"/modpack-update?version_id=1.0", nil, 409)
+	c.wait("batches", s(c.call("POST", updated+"/modpack-update", obj{"version_id": "2.0"}, 202), "id"), "succeeded")
+	if p := c.call("GET", updated+"/plugins", nil, 200); p["modpack"].(obj)["version_name"] != "2.0" || len(p["items"].([]any)) != 2 {
+		t.Error(p)
 	}
 
 	// A server pack, with a resumed upload

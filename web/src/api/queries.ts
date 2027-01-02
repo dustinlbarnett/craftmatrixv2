@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { api, call, type Schema } from "./client";
 
 const items = async <T,>(p: Promise<{ items: T[] }>) => (await p).items;
@@ -19,6 +19,15 @@ export const queries = {
 
   settings: (id: string) => queryOptions({ queryKey: ["instance", id, "settings"], queryFn: () => call(api.GET("/instances/{id}/settings", at(id))) }),
   players: (id: string) => queryOptions({ queryKey: ["instance", id, "players"], queryFn: () => call(api.GET("/instances/{id}/players", at(id))) }),
+  /** Each read leaves lines in the log of the server, so it is not read often. A changed number means other names. */
+  onlinePlayers: (id: string, online?: number) =>
+    queryOptions({
+      queryKey: ["instance", id, "online", online],
+      queryFn: () => call(api.GET("/instances/{id}/online-players", at(id))),
+      placeholderData: keepPreviousData,
+      refetchInterval: 60_000,
+      retry: false,
+    }),
   sharedPlayers: () =>
     queryOptions({
       queryKey: ["shared-players"],

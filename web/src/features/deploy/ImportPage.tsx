@@ -25,12 +25,16 @@ type World = NonNullable<Import["inspection"]>["worlds"][number];
 
 const steps = ["What to import", "Files", "Server"];
 const contents: Record<Content, { label: string; description: string; limit: number }> = {
-  world: { label: "A world", description: "Only the world folder. It gets a new server. Up to 4 GB.", limit: 4 },
+  world: { label: "A world", description: "A world folder, or a .mcworld file from the Bedrock game. It gets a new server. Up to 4 GB.", limit: 4 },
   server: { label: "A whole server", description: "World, plugins and settings. Up to 20 GB.", limit: 20 },
   proxy: { label: "A Velocity proxy", description: "Its settings and plugins. Every server behind it is listed too, and you import those after it.", limit: 20 },
 };
 /** The same for a server that exists already, which only takes the world. */
 const targeted: Partial<Record<Content, string>> = { world: "Only the world folder. Up to 4 GB.", server: "Only its world is used. Up to 20 GB." };
+/** What a field for these files accepts. */
+const archives = ".zip,.gz,.mcworld";
+const isBedrock = (w: World | undefined) => w?.edition === "bedrock";
+const versionOf = (w: World) => (w.minecraft_version ? `${isBedrock(w) ? "Bedrock" : "Minecraft"} ${w.minecraft_version}` : isBedrock(w) ? "Bedrock, version not known" : "Version not known");
 const parent = { to: "/servers", label: "Servers" };
 
 export function ImportPage() {
@@ -39,7 +43,7 @@ export function ImportPage() {
   const server = useQuery({ ...queries.instance(search.get("server") ?? ""), enabled: search.has("server") }).data;
   return (
     <Page title={server ? `Replace the world of ${server.name}` : "Import"} parent={server ? { to: `/servers/${server.id}`, label: server.name } : parent}
-      description={server ? "Its settings and plugins stay. Nothing changes until the last step." : "Bring in a world or server that you already have. The original is not changed."}>
+      description={server ? `Its settings${server.software === "bedrock" ? "" : " and plugins"} stay. Nothing changes until the last step.` : "Bring in a world or server that you already have. The original is not changed."}>
       {id ? <Running id={id} /> : search.has("server") && !server ? <Loading /> : <Start key={server?.id} server={server} onCreated={(created) => setSearch((s) => { s.set("id", created.id); return s; }, { replace: true })} />}
     </Page>
   );
@@ -58,10 +62,11 @@ function Start({ server, onCreated }: { /** Gets the world, instead of a new ser
   }));
   const { set } = form;
   const { content, hostId, from, file, item } = form.value;
-  useEffect(() => receive(/\.(zip|tar\.gz)$/i, (given) => set({ file: given.at(-1)! })), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const bedrock = server?.software === "bedrock";
+  useEffect(() => receive(/\.(zip|tar\.gz|mcworld)$/i, (given) => set({ file: given.at(-1)! })), []); // eslint-disable-line react-hooks/exhaustive-deps
   const folder = useQuery({ queryKey: ["host", hostId, "import-folder"], queryFn: () => call(api.GET("/hosts/{id}/import-folder", { params: { path: { id: hostId } } })), enabled: from === "folder" && hostId !== "" });
   const limit = contents[content].limit;
-  const problem = !file ? null : !/\.(zip|tar\.gz)$/.test(file.name) ? "Pack the folder as a .zip or .tar.gz file." : file.size > limit * 1024 ** 3 ? `The file is over ${limit} GB. Put it in the import folder on the host instead.` : null;
+  const problem = !file ? null : !/\.(zip|tar\.gz|mcworld)$/.test(file.name) ? "Pack the folder as a .zip or .tar.gz file." : content !== "world" && file.name.endsWith(".mcworld") ? "A .mcworld file has only a world. Choose A world above." : file.size > limit * 1024 ** 3 ? `The file is over ${limit} GB. Put it in the import folder on the host instead.` : null;
   const create = useAction(() => call(api.POST("/imports", { body: { host_id: hostId, content, ...(from === "folder" ? { folder_item: item } : { filename: file!.name, size_bytes: file!.size }) } })), {
     quiet: true, changes: [["imports"]],
     onSuccess: (created) => {
@@ -85,8 +90,8 @@ function Start({ server, onCreated }: { /** Gets the world, instead of a new ser
       {form.notice}
       <Section>
         <Form onSubmit={guard(() => create.mutate())}>
-          {server && content === "world" && <Notice actions={<LinkButton small icon="world" to={`/browse/worlds?server=${server.id}`}>Browse worlds</LinkButton>}>Do you want a new one? CurseForge has adventure maps and finished worlds.</Notice>}
-          <ChoiceField label="What do you have?" value={content} onChange={(c) => set({ content: c })} options={(Object.keys(contents) as Content[]).filter((c) => !server || c !== "proxy").map((c) => ({ value: c, label: contents[c].label, description: server ? targeted[c] : contents[c].description }))} />
+          {server && content === "world" && <Notice actions={<LinkButton small icon="world" to={bedrock ? "/browse/bedrock-worlds" : `/browse/worlds?server=${server.id}`}>Browse worlds</LinkButton>}>Do you want a new one? CurseForge has adventure maps and finished worlds.</Notice>}
+          <ChoiceField label="What do you have?" value={content} onChange={(c) => set({ content: c })} options={(Object.keys(contents) as Content[]).filter((c) => !server || (c !== "proxy" && !(bedrock && c === "server"))).map((c) => ({ value: c, label: contents[c].label, description: bedrock ? "A .mcworld file from the game, or a world folder. Up to 4 GB." : server ? targeted[c] : contents[c].description }))} />
           <SelectField label="Host" value={hostId} onChange={(h) => set({ hostId: h, item: "" })} placeholder="Choose a host" hint={server ? `${server.name} runs there` : "The files go straight to it, and the server runs there"} required disabled={server !== undefined}
             options={(hosts.data ?? []).map((h) => ({ value: h.id, label: h.status === "online" ? h.name : `${h.name} (not connected)`, disabled: h.status !== "online" }))} />
           <ChoiceField inline label="Where are the files?" value={from} onChange={(f) => set({ from: f })} options={[
@@ -94,7 +99,7 @@ function Start({ server, onCreated }: { /** Gets the world, instead of a new ser
             { value: "folder", label: "On the host", description: "Copied from its import folder. Best for large worlds" },
           ]} />
           {from === "upload"
-            ? <><FileField required label="Archive" accept=".zip,.gz" file={file} onChange={(f) => set({ file: f })} hint="Stop the old server first, so that the world is complete" />{problem && <Notice tone="bad">{problem}</Notice>}</>
+            ? <><FileField required label="Archive" accept={archives} file={file} onChange={(f) => set({ file: f })} hint="A .zip, .tar.gz or .mcworld file. If it comes from a server, stop that first, so that the world is complete" />{problem && <Notice tone="bad">{problem}</Notice>}</>
             : !hostId ? <Text tone="muted">Choose a host to see its import folder.</Text> : (
               <QueryView query={folder}>
                 {(f) => f.items.length === 0
@@ -166,7 +171,7 @@ function Sending({ item }: { item: Import }) {
   return (
     <Section title={`Upload ${item.filename}`}>
       <Stack>
-        {idle && !(chosen?.importId === item.id) && <FileField label="Choose the same file again to go on" accept=".zip,.gz" file={file} onChange={setFile} />}
+        {idle && !(chosen?.importId === item.id) && <FileField label="Choose the same file again to go on" accept={archives} file={file} onChange={setFile} />}
         {wrong && <Notice tone="bad">{`This is not the file that you started with. That was ${item.filename} with ${bytes(size)}.`}</Notice>}
         {now && <Progress label={`${bytes(now.sent)} of ${bytes(size)}`} value={(now.sent / size) * 100} />}
         {idle && item.received_bytes > 0 && <Text tone="muted">{`${bytes(item.received_bytes)} of ${bytes(size)} is on the host already.`}</Text>}
@@ -216,12 +221,13 @@ function Configure({ item }: { item: Import }) {
           <Facts items={[
             { label: "File", value: item.filename },
             { label: "Size when unpacked", value: bytes(found.unpacked_bytes) },
-            ...(used ? [{ label: count(found.worlds.length, "world"), value: used.minecraft_version ? `Minecraft ${used.minecraft_version}` : "Version not known" }] : []),
+            ...(used ? [{ label: count(found.worlds.length, "world"), value: versionOf(used) }] : []),
             ...(found.proxy ? [{ label: "Servers behind it", value: String(found.proxy.backends.length) }, { label: "Player forwarding", value: modes[found.proxy.forwarding_mode] }] : []),
           ]} />
           {found.proxy && <EntryList label="Servers behind this proxy" entries={found.proxy.backends.map((b) => ({ key: b.alias, title: b.alias, note: `${b.address}:${b.port}`, end: found.proxy!.landing[0] === b.alias && <Text tone="muted">Players land here first</Text> }))} />}
           {found.warnings.length > 0 && <Notice tone="warn" title="Check these"><List items={found.warnings} /></Notice>}
-          {found.worlds.length > 1 && <SelectField label="World to use" value={used!.path} onChange={(w) => set({ world: w })} options={found.worlds.map((w) => ({ value: w.path, label: `${w.path}${w.minecraft_version ? `, Minecraft ${w.minecraft_version}` : ""}` }))} />}
+          {found.worlds.length > 1 && <SelectField label="World to use" value={used!.path} onChange={(w) => set({ world: w })} options={found.worlds.map((w) => ({ value: w.path, label: `${w.path}, ${versionOf(w)}` }))} />}
+          {isBedrock(used) && <Notice tone="info" title="The owner of this world starts anew">The game keeps the inventory and position of the person who made the world in a place of its own, which a server does not read. Let them put their things into a chest before the world is exported. Other players keep what they have.</Notice>}
           {choice && <ChoiceField inline label="Where should it go?" value={into} onChange={(i) => set({ into: i })} options={[
             { value: "new", label: "A new server", description: "Nothing else changes" },
             { value: "existing", label: "A server you have", description: item.content === "server" ? "Only the world. It replaces the one that is there" : "It replaces the world that is there" },
@@ -243,9 +249,11 @@ function ReplaceWorld({ item, world }: { item: Import; world: World }) {
   const { set } = form;
   const { picked, first, upgrade, seconds, message } = form.value;
   const [asking, setAsking] = useState(false);
-  const targets = instances.data?.filter((i) => i.kind === "server" && i.software !== "bedrock" && i.host_id === item.host_id) ?? [];
+  const bedrock = isBedrock(world);
+  const wanted = instances.data?.find((i) => i.id === search.get("server"));
+  const targets = instances.data?.filter((i) => i.kind === "server" && (i.software === "bedrock") === bedrock && i.host_id === item.host_id) ?? [];
   const target = targets.find((i) => i.id === picked);
-  const fit = worldFit(world.minecraft_version, target?.minecraft_version);
+  const fit = worldFit(world.minecraft_version, target?.minecraft_version, bedrock);
   const run = useAction((into: Schema["Instance"]) => call(api.POST("/imports/{id}/replace-world", {
     params: { path: { id: item.id } },
     body: {
@@ -259,10 +267,11 @@ function ReplaceWorld({ item, world }: { item: Import; world: World }) {
   const { guard, notice } = useMissing(!target ? "Choose a server." : !canBackUp(target) ? `${target.name} is not ready for this now.` : fit === "downgrade" ? "Choose a server with the version of the world or a newer one." : null);
   const stopped = target?.state === "stopped" || target?.state === "crashed";
   if (instances.isPending) return <Loading />;
-  if (targets.length === 0) return <Section><EmptyState title="No server on this host">The files are on one host, so only a server there can take them. Make a new server, or start again with another host.</EmptyState></Section>;
+  if (targets.length === 0) return <Section><EmptyState title={`No ${bedrock ? "Bedrock" : "Java"} server on this host`}>{`This is a ${bedrock ? "Bedrock" : "Java"} world, and the files are on one host, so only such a server there can take them.`} Make a new server, or start again with another host.</EmptyState></Section>;
   return (
     <Section title="The server that gets it">
       <Form onSubmit={guard(() => setAsking(true))}>
+        {wanted && (wanted.software === "bedrock") !== bedrock && <Notice tone="warn">{`${wanted.name} cannot open this world, because it is from the ${bedrock ? "Bedrock" : "Java"} edition of the game.`}</Notice>}
         <SelectField label="Server" value={target?.id ?? ""} placeholder="Choose a server" onChange={(id) => set({ picked: id, upgrade: false })} hint="Only those on the host that has the files" required
           options={targets.map((i) => ({ value: i.id, label: `${i.name}, ${software(i)}${canBackUp(i) ? "" : i.active_job_id ? " (busy)" : " (not ready)"}`, disabled: !canBackUp(i) }))} />
         {target && (
@@ -281,7 +290,7 @@ function ReplaceWorld({ item, world }: { item: Import; world: World }) {
         <ConfirmDialog title={`Replace the world of ${target.name}?`} danger action="Replace the world" typeName={target.name} busy={run.isPending} error={messageOf(run.error)} onClose={() => setAsking(false)} onConfirm={() => run.mutate(target)}
           description={`The world from ${item.filename} takes the place of the one that ${target.name} has now.`}>
           <Notice tone="warn" title="What belongs to the old world goes with it">
-            {`That is everything built there, inventories, positions of players and data packs. Settings, plugins and their files stay. ${stopped ? "The server stays stopped." : whoIsOn(target, "restarts")}`}
+            {`That is everything built there, inventories, positions of players and ${bedrock ? "add-ons. Settings and the whitelist" : "data packs. Settings, plugins and their files"} stay. ${stopped ? "The server stays stopped." : whoIsOn(target, "restarts")}`}
           </Notice>
           {!first && <Notice tone="bad">There will be no backup, so the old world cannot be brought back.</Notice>}
           <Text tone="muted" size="small">{stopped ? "The world is opened the next time that the server starts." : "If the server does not start with the new world, it gets the old one back."}</Text>
@@ -298,18 +307,22 @@ function NewServer({ item, used }: { item: Import; used?: World }) {
   const hosts = useQuery(queries.hosts());
   const instances = useQuery(queries.instances());
   const templates = useQuery(queries.templates());
-  const proxyId = item.content === "proxy" ? null : search.get("proxy");
+  const bedrock = isBedrock(used);
+  const fits = (t: Schema["Template"]) => t.kind === kind && (t.software === "bedrock") === bedrock;
+  const kind = item.content === "proxy" ? ("proxy" as const) : ("server" as const);
+  const proxyId = item.content === "proxy" || bedrock ? null : search.get("proxy");
   const target = useQuery({ ...queries.proxy(proxyId ?? ""), enabled: proxyId !== null });
   // The entry of an imported proxy that this server takes over.
   const entry = target.data?.backends.find((b) => b.id === search.get("backend") && !b.server_id);
   const oldProxy = instances.data?.find((i) => i.id === proxyId);
-  const own = item.content === "world" ? ownTemplate(used?.minecraft_version) : null;
+  const own = item.content === "world" && !bedrock ? ownTemplate(used?.minecraft_version) : null;
   const form = useKept(`import ${item.id} new ${used?.path ?? ""}`, () => ({ plan: own ? withTemplate(emptyPlan, own) : emptyPlan }));
-  const filled = form.value.plan;
+  // There is mostly one template for Bedrock, and it leaves the version open.
+  const usual = bedrock && !form.value.plan.templateId ? templates.data?.find((t) => fits(t) && !t.minecraft_version) : undefined;
+  const filled = usual ? withTemplate(form.value.plan, usual) : form.value.plan;
   const setPlan = (next: Plan) => form.set({ plan: next });
-  const plan = item.content === "proxy" ? filled : withAccess(filled, instances.data);
+  const plan = item.content === "proxy" || bedrock ? filled : withAccess(filled, instances.data);
   const template = own && plan.templateId === own.id ? own : templates.data?.find((t) => t.id === plan.templateId);
-  const kind = item.content === "proxy" ? ("proxy" as const) : ("server" as const);
   const found = item.inspection!;
   const placement = usePlacement(plan);
   const place = placement.data?.items.find((r) => r.host_id === item.host_id);
@@ -333,14 +346,14 @@ function NewServer({ item, used }: { item: Import; used?: World }) {
   const fields = { plan, onChange: setPlan };
   const { guard, notice } = useMissing(
     !template ? "Choose a template." : !plan.name ? "Give the server a name." : nameProblem(plan.name, instances.data?.map((i) => i.name) ?? [])
-      ?? (worldFit(used?.minecraft_version, template.minecraft_version) === "downgrade" ? "Choose a template with the version of the world or a newer one."
+      ?? (worldFit(used?.minecraft_version, template.minecraft_version, bedrock) === "downgrade" ? "Choose a template with the version of the world or a newer one."
         : !place ? "Wait until the host is checked." : !place.fits ? "Lower the memory, or choose another port." : null),
   );
   if (proxyId && target.isPending) return <Loading />;
   return (
       <Section title={kind === "proxy" ? "The new proxy" : "The new server"}>
         <Form onSubmit={guard(() => deploy.mutate())}>
-          <TemplateFields {...fields} fits={(t) => t.kind === kind && t.software !== "bedrock"} own={own} />
+          <TemplateFields {...fields} fits={fits} own={own} />
           {template && (
             <>
               <WorldVersion {...fields} world={used && (used.minecraft_version ?? null)} template={template} />
@@ -348,7 +361,7 @@ function NewServer({ item, used }: { item: Import; used?: World }) {
               {entry ? (
                 <CheckboxField required label={`Restart ${oldProxy?.name ?? "the proxy"} when the server is ready`} checked={plan.proxyRestart} onChange={(proxyRestart) => setPlan({ ...plan, proxyRestart })}
                   hint={`It takes over from ${entry.alias} and keeps that name and place. ${oldProxy ? whoIsOn(oldProxy, "restarts") : ""}`} />
-              ) : <JoinFields {...fields} kind={kind} />}
+              ) : <JoinFields {...fields} kind={kind} bedrock={bedrock} />}
               {place && !place.fits && <Notice tone="bad">This host has no room for it, or the port is in use there. Lower the memory or choose another port.</Notice>}
               {oldForwarding && (
                 <Stack gap="tight">

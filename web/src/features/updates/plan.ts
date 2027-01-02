@@ -15,6 +15,13 @@ export function choicesFor(p: Fit): { value: Choice; label: string }[] {
   ];
 }
 
+export const fitHints: Record<Fit["fit"], string | undefined> = {
+  fits: undefined,
+  update: "The installed version does not run there, but a newer one does.",
+  missing: "No version says that it runs there. It may still work.",
+  unknown: "Nobody can tell whether it runs there. Check its own page.",
+};
+
 /** Most plugins survive a new version. A mod that does not know it keeps the server from starting. */
 export function firstChoice(p: Fit, mods: boolean): Choice {
   if (p.update) return "update";

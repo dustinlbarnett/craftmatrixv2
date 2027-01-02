@@ -37,13 +37,17 @@ func (s *Service) CheckVersion(ctx context.Context, instanceID, version string) 
 	if err != nil {
 		return nil, err
 	}
+	return s.fit(ctx, target{x.Software, version}, r.base())
+}
+
+// fit says for each installed plugin if it runs on t.
+func (s *Service) fit(ctx context.Context, t target, list []item) ([]lifecycle.PluginFit, error) {
 	all, err := s.access(ctx, s.Pool)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, fitTimeout)
 	defer cancel()
-	t, list := target{x.Software, version}, r.base()
 	lists, _ := s.news(ctx, t, all, [][]item{list})
 	found := lists[0]
 	out := make([]lifecycle.PluginFit, len(list))
@@ -104,26 +108,8 @@ func (s *Service) PrepareVersion(ctx context.Context, instanceID, version string
 	if err := s.checkNeeds(ctx, x, r.base(), next, names); err != nil {
 		return nil, err
 	}
-	// Without its forwarding mod, nobody could join the server.
-	for n, i := range next {
-		if !i.Locked || !i.Enabled || slices.ContainsFunc(fetches, func(f fetch) bool { return f.at == n }) {
-			continue
-		}
-		all, err := s.access(ctx, s.Pool)
-		if err != nil {
-			return nil, err
-		}
-		key, err := s.open(all[i.Source])
-		if err != nil {
-			return nil, err
-		}
-		fits, err := s.fitsOn(ctx, x.target(), key, i)
-		if err != nil {
-			return nil, err
-		}
-		if !fits {
-			return nil, httpapi.Conflict("missing_dependency", i.name()+" is needed behind a proxy, and the installed version does not run on Minecraft "+version+". Update it with this change if there is a version for it, or wait for one")
-		}
+	if err := s.checkLocked(ctx, x, next, fetches); err != nil {
+		return nil, err
 	}
 	if err := s.deliver(ctx, x, next, fetches); err != nil {
 		return nil, err
@@ -142,6 +128,32 @@ func (s *Service) PrepareVersion(ctx context.Context, instanceID, version string
 		j := now.job(x, next)
 		return &j, nil
 	}, nil
+}
+
+// checkLocked refuses a list whose forwarding mod does not run on the version of
+// x. Without that mod, nobody could join the server.
+func (s *Service) checkLocked(ctx context.Context, x server, next []item, fetches []fetch) error {
+	for n, i := range next {
+		if !i.Locked || !i.Enabled || slices.ContainsFunc(fetches, func(f fetch) bool { return f.at == n }) {
+			continue
+		}
+		all, err := s.access(ctx, s.Pool)
+		if err != nil {
+			return err
+		}
+		key, err := s.open(all[i.Source])
+		if err != nil {
+			return err
+		}
+		fits, err := s.fitsOn(ctx, x.target(), key, i)
+		if err != nil {
+			return err
+		}
+		if !fits {
+			return httpapi.Conflict("missing_dependency", i.name()+" is needed behind a proxy, and the installed version does not run on Minecraft "+*x.Version+". Update it with this change if there is a version for it, or wait for one")
+		}
+	}
+	return nil
 }
 
 // Updates counts the plugins of a server that have a newer version. silent

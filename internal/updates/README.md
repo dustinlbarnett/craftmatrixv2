@@ -21,13 +21,13 @@ go news.Run(ctx)
 | A server started or its plugins changed | Only this server is checked again |
 | Which build is installed | It is in a file that the image writes into the server's directory, such as `.papermc-manifest.json`. The host is asked for it, so any agent can answer |
 | A build is newer for the same version of Minecraft | The next start or restart installs it, because the image always does that. There is no separate update job |
-| A server was made from a modpack | Neither a build nor a version is reported, because the pack fixes both |
+| A server was made from a modpack | Neither a build nor a version is reported, because the pack fixes both. A newer version of the pack is, if it can run on this server. Test versions only count if the server has one. An uploaded pack has no site to ask |
 | A version of Minecraft only has test builds | It can be chosen, but is never reported as an update |
 | A Bedrock server | Only its version is compared. Mojang offers one version at a time, and there are no builds |
 | A site or host does not answer | What was known stays, and the page names the site. A failed check never looks like "up to date" |
 | The control plane | The version in the label of the newest published image is compared. Builds without a version are never reported |
 
-Changing the version itself belongs to M3, in `internal/lifecycle/versions.go`.
+Changing the version itself belongs to M3, in `internal/lifecycle/versions.go`, and that of a modpack to M9, in `internal/plugins/modpack_update.go`.
 
 ## What is asked
 

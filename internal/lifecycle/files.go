@@ -136,6 +136,45 @@ func (s *Service) changePlayers(q *httpapi.Request) (any, error) {
 	})
 }
 
+// running refuses what only works while a server runs.
+func (s *Service) running(q *httpapi.Request) error {
+	i, err := getInstance(q.Context(), s.Pool, q.ID())
+	if err == nil && (i.Kind != "server" || i.State == "stopped" || i.State == "removed") {
+		err = httpapi.Conflict("wrong_state", "This only works for a server that is running")
+	}
+	return err
+}
+
+func (s *Service) listOnlinePlayers(q *httpapi.Request) (any, error) {
+	if err := s.running(q); err != nil {
+		return nil, err
+	}
+	_, out, err := s.ask(q, "GET", "/online-players", nil)
+	return out, err
+}
+
+func (s *Service) kickPlayer(q *httpapi.Request) (any, error) {
+	var in struct {
+		Name   string `json:"name"`
+		Reason string `json:"reason,omitempty"`
+	}
+	if err := q.Bind(&in); err != nil {
+		return nil, err
+	}
+	if err := s.running(q); err != nil {
+		return nil, err
+	}
+	i, _, err := s.askFor(q, readTimeout, "POST", "/kick", in, false)
+	if err != nil {
+		return nil, err
+	}
+	e := audit.By(q, audit.Succeeded).On("instance", i.ID, i.Name).With("player", in.Name)
+	if in.Reason != "" {
+		e = e.With("reason", in.Reason)
+	}
+	return nil, e.Write(context.WithoutCancel(q.Context()), s.Pool)
+}
+
 func (s *Service) listConfigFiles(q *httpapi.Request) (any, error) {
 	_, out, err := s.ask(q, "GET", "/config-files", nil)
 	return out, err

@@ -51,6 +51,8 @@ type ImportedInstance struct {
 	ProxyFile *ProxyFile
 	Secret    *string
 
+	Newest *string `json:"-"` // the version for a template that leaves it open
+
 	// Without a template: the version of the world, and the image from OwnImage.
 	Version string `json:"-"`
 	Image   string `json:"-"`
@@ -181,7 +183,7 @@ func (s *Service) CreateImported(q *httpapi.Request, tx pgx.Tx, in ImportedInsta
 		}
 		own = &t
 	}
-	c := creation{CreateBody: in.CreateBody, template: own, hostID: in.HostID, source: "imported", diskMB: &in.DiskMB, file: in.ProxyFile, secret: in.Secret,
+	c := creation{CreateBody: in.CreateBody, newest: in.Newest, template: own, hostID: in.HostID, source: "imported", diskMB: &in.DiskMB, file: in.ProxyFile, secret: in.Secret,
 		params: params{UploadID: in.UploadID, World: in.World}}
 	if in.Replaces != nil {
 		if in.Proxy != nil {

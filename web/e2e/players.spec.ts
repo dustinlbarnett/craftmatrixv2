@@ -66,3 +66,20 @@ test("only admins see the lists", async ({ ui }) => {
   await expect(ui.link("Hosts")).toBeVisible();
   await expect(ui.link("Bans and whitelist")).toBeHidden();
 });
+
+test("shows who is online and kicks a player", async ({ ui, page }) => {
+  await ui.enter(`/servers/${ids.lobby}`, "operator");
+  await ui.link("See who is online").click();
+  const online = page.getByRole("region", { name: "Online now" });
+  await expect(online.getByRole("listitem")).toHaveCount(3);
+  await expect(ui.heading("Bans")).toBeHidden(); // for Admins
+  await ui.button("Kick Steve").click();
+  await ui.dialog("Kick Steve?").getByLabel("Reason").fill("Be nice");
+  await ui.dialog("Kick Steve?").getByRole("button", { name: "Kick" }).click();
+  await expect(ui.text("Steve was kicked")).toBeVisible();
+  await expect(online.getByRole("listitem")).toHaveCount(2);
+  await expect(online).not.toContainText("Steve");
+  await ui.button("Stop").click();
+  await ui.dialog("Stop lobby?").getByRole("button", { name: "Stop" }).click();
+  await expect(online).toContainText("nobody can be online");
+});
