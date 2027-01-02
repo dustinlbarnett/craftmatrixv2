@@ -758,6 +758,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a server with all its files to another host
+         * @description The batch stops the server, carries its files to the other host, and
+         *     starts it there if it ran before. Behind a proxy, the proxy then restarts
+         *     to learn the new address. The server keeps its id, settings, plugins,
+         *     groups, schedules and backups. Its earlier backups and logs stay where
+         *     they are, and the logs are no longer shown.
+         *
+         *     If something fails before the server runs on the new host, `rollback`
+         *     starts it again where it was. After that, the old files are kept there
+         *     as a volume in the state pending_deletion, for 7 days.
+         *
+         *     Only for servers. Fails with `wrong_state` while changes to plugins or
+         *     settings files wait for a restart.
+         */
+        post: operations["moveInstance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a new server with the same files, on the same host or another
+         * @description The server keeps running. The copy gets its files as they are now, and
+         *     its settings, version, plugins and modpack, but not its backups, groups
+         *     and schedules. The EULA was accepted for the server, and so it is for the
+         *     copy. Only for servers. One that needs a mod behind a proxy can only be
+         *     copied to behind a proxy, and back.
+         */
+        post: operations["copyInstance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/updates": {
         parameters: {
             query?: never;
@@ -1206,7 +1265,7 @@ export interface paths {
         post?: never;
         /**
          * Mark a retained volume for deletion in 7 days
-         * @description With `immediately`, a volume that is already marked is deleted at once and cannot be restored.
+         * @description With `immediately`, a volume that is already marked is deleted at once and cannot be restored. What a server has left on its old host goes as soon as its container there is removed.
          */
         delete: operations["deleteVolume"];
         options?: never;
@@ -1333,8 +1392,9 @@ export interface paths {
         /**
          * Replace all files of a server or proxy with those of a backup
          * @description The target is the instance the backup is from, or another one with the
-         *     same software. It has to be on the same host, unless the backup has a
-         *     `ready` copy in a storage, which the target's host then downloads. What the platform manages stays as it
+         *     same software. If that is on another host, its host downloads the
+         *     `ready` copy in a storage. Without one, the file comes through the
+         *     control plane, and both hosts have to be online. What the platform manages stays as it
          *     is now: memory and other settings, ports, and the servers of a proxy.
          *     Plugins go back to those of the backup, and plugin and file changes that
          *     wait for a restart are dropped.
@@ -3665,6 +3725,31 @@ export interface components {
              */
             lan_visible?: boolean;
         };
+        InstanceMove: {
+            /** Format: uuid */
+            host_id: string;
+            /** @description On the new host. Required for a server with direct exposure */
+            host_port?: number | null;
+            /**
+             * @description Must be true for a server behind a proxy. The person was told that players on the proxy disconnect
+             * @default false
+             */
+            confirm_restarts?: boolean;
+            /** @default 30 */
+            warning_seconds?: number;
+            message?: string;
+        };
+        InstanceCopy: {
+            name: components["schemas"]["InstanceName"];
+            /** Format: uuid */
+            host_id: string;
+            exposure: components["schemas"]["Exposure"];
+            /** @description Required for direct exposure */
+            host_port?: number | null;
+            /** @description Defaults to that of the server */
+            memory_mb?: number;
+            proxy?: components["schemas"]["ProxyJoin"];
+        };
         ImportDeploy: {
             name: components["schemas"]["InstanceName"];
             /**
@@ -4516,14 +4601,14 @@ export interface components {
         };
         Batch: {
             /**
-             * @description Only for proxy_assignment, change_version and bedrock_players after a failure. Its jobs are added to the end of `jobs`
+             * @description Only for proxy_assignment, change_version, bedrock_players and move_server after a failure. Its jobs are added to the end of `jobs`
              * @enum {string|null}
              */
             rollback: "running" | "succeeded" | "failed" | null;
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "group_restart" | "proxy_assignment" | "deploy_with_proxy" | "remove_with_proxy" | "group_backup" | "restore_backup" | "change_version" | "replace_world" | "bedrock_players" | "group_start" | "group_stop";
+            kind: "group_restart" | "proxy_assignment" | "deploy_with_proxy" | "remove_with_proxy" | "group_backup" | "restore_backup" | "change_version" | "replace_world" | "bedrock_players" | "group_start" | "group_stop" | "copy_server" | "move_server";
             label: string;
             /** @enum {string} */
             state: "running" | "succeeded" | "failed" | "canceled";
@@ -6531,6 +6616,52 @@ export interface operations {
         };
         responses: {
             202: components["responses"]["BatchAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    moveInstance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstanceMove"];
+            };
+        };
+        responses: {
+            202: components["responses"]["BatchAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    copyInstance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstanceCopy"];
+            };
+        };
+        responses: {
+            /** @description Copying started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceAccepted"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

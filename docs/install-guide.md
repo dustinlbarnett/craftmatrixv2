@@ -405,6 +405,15 @@ To back up every night, open **Groups and schedules**, choose **New schedule** a
 
 The folder on the host is `/var/lib/craftmatrix/agent/backups`. You can mount another disk there, which has to belong to the user `craftmatrix`. The disk with the server needs room for a second copy of its files during a restore.
 
+### Move or copy a server
+
+Open the server and choose **Move to another host** or **Copy server** under **More actions**. Update the agents of both hosts first, if the console offers that. The new host needs free disk space for twice the files of the server.
+
+- **A move** stops the server, sends its files to the new host and starts it there. Its settings, plugins, groups, schedules and backups stay with it. It is offline until all files have arrived. If something fails before it runs on the new host, it starts again on the old one. The old files are kept under **Backups and data** for 7 days. Players who join directly need the new address, and its port must be open on the new host.
+- **A copy** is a server of its own with the same world, plugins, files and settings. The first one keeps running.
+
+The files go from one host to the other through the control plane, so its connection sets the speed. Proxies cannot be moved or copied. Make a new one, and assign the servers to it.
+
 ### Cloud storage for backups
 
 CraftMatrix can copy backups to a bucket at any provider that speaks the S3 protocol. Each provider charges for what you store there.

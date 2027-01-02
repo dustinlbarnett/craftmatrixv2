@@ -179,7 +179,7 @@ func (a *attempt) fetchBackup(ctx context.Context, note func(string)) (string, e
 	if err := json.Unmarshal(d.Info, &a.backup); err != nil {
 		return "", core.Failf("archive_invalid", "What is known about this backup cannot be read: %v", err)
 	}
-	if err := a.roomFor(ctx, d.Size); err != nil {
+	if err := a.roomFor(ctx, a.backup.Size+d.Size); err != nil {
 		return "", err
 	}
 	f, err := os.OpenFile(a.fetched(), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)

@@ -29,6 +29,7 @@ This page is for people who work on the code. The [main README](../README.md) is
 | [contracts/db/0017_firewalled_hosts.sql](../contracts/db/0017_firewalled_hosts.sql) | What hosts behind a firewall add |
 | [contracts/db/0018_server_speed.sql](../contracts/db/0018_server_speed.sql) | What the speed of servers adds to the performance history |
 | [contracts/db/0019_more_schedules.sql](../contracts/db/0019_more_schedules.sql) | What scheduled starts, stops and commands add |
+| [contracts/db/0020_moves.sql](../contracts/db/0020_moves.sql) | What moving and copying servers add |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](decisions.md).
 
@@ -120,4 +121,4 @@ Both can simulate trouble. The mock agent's controls listen on `127.0.0.1:9444`.
 | `succeeded`, `failed`, `canceled` | Finished |
 | `skipped` | An earlier job in the batch failed, so this one never ran |
 
-A batch runs its jobs one at a time. It is used for restarts and backups of a group, for changes that touch both a server and its proxy, and for restoring a backup, changing the version, replacing the world and letting Bedrock players join. If a job fails, a change to a proxy's servers, a change of version and a change for Bedrock players are undone as a whole. The others are not. An instance has at most one `queued`, `running` or `disconnected` job, which the database enforces.
+A batch runs its jobs one at a time. It is used for restarts and backups of a group, for changes that touch both a server and its proxy, and for restoring a backup, changing the version, replacing the world, letting Bedrock players join, and moving or copying a server. If a job fails, a change to a proxy's servers, a change of version, a move and a change for Bedrock players are undone as a whole. The others are not. An instance has at most one `queued`, `running` or `disconnected` job, which the database enforces.

@@ -94,8 +94,8 @@ type Action struct {
 	Done func(ctx context.Context, tx pgx.Tx, j Job, o Outcome) error
 }
 
-// Rollback returns the jobs that put everything back after a proxy_assignment
-// or change_version failed. done holds the batch's jobs in their final states.
+// Rollback returns the jobs that put everything back after an undoable batch
+// failed. done holds the batch's jobs in their final states.
 type Rollback func(ctx context.Context, tx pgx.Tx, b Batch, done []Job) ([]NewJob, error)
 
 type Config struct {

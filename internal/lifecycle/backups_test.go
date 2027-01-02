@@ -55,7 +55,6 @@ func TestBackups(t *testing.T) {
 		return o
 	}
 	f.Fails(t, "confirmation_mismatch", "POST", one+"/restore", restore(id, "games", nil))
-	f.Fails(t, "wrong_state", "POST", one+"/restore", restore(far, "far", nil))
 	f.Fails(t, "unsupported_software", "POST", one+"/restore", restore(proxy, "proxy", nil))
 	f.exec(t, `UPDATE backups SET minecraft_version = '26.4'`)
 	f.Fails(t, "world_downgrade", "POST", one+"/restore", restore(id, "lobby", nil))
@@ -88,6 +87,13 @@ func TestBackups(t *testing.T) {
 	state, done = f.batch(t, f.Must(t, "POST", one+"/restore", restore(second, "games", upgrade)))
 	equal(t, "restore", fmt.Sprint(state, done), "succeeded[restore_backup games succeeded]")
 
+	// A server on another host gets the file through the control plane.
+	batch = f.Must(t, "POST", one+"/restore", restore(far, "far", obj{"accept_world_upgrade": true, "backup_first": false}))
+	state, done = f.batch(t, batch)
+	equal(t, "restore elsewhere", fmt.Sprint(state, done), "succeeded[restore_backup far succeeded]")
+	steps := f.Must(t, "GET", "/batches/"+batch["id"].(string), nil)["jobs"].([]any)[0].(obj)["steps"].([]any)
+	equal(t, "first step", fmt.Sprint(steps[0].(obj)["name"], " ", steps[0].(obj)["state"]), "get_files succeeded")
+
 	// The time of the one before the restore is over.
 	f.exec(t, `UPDATE backups SET delete_after = now() WHERE delete_after IS NOT NULL`)
 	if err := f.deleteDueBackups(ctx); err != nil {
@@ -106,6 +112,7 @@ func TestBackups(t *testing.T) {
 	equal(t, "audit", f.sql(t, `SELECT target_name FROM audit_events WHERE action = 'downloadBackup'`), "lobby")
 	agent.Stop()
 	f.waitHost(t, host, "offline")
+	f.Fails(t, "host_offline", "POST", one+"/restore", restore(far, "far", obj{"accept_world_upgrade": true}))
 	f.Fails(t, "host_offline", "GET", one+"/download", nil)
 	f.Must(t, "DELETE", one, nil)
 	equal(t, "list", f.backups(t), []string{"lobby manual deleting"})

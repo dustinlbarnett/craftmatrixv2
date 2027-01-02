@@ -280,22 +280,66 @@ test("a backup restores the control plane, and hosts reconnect", async () => {
   for (const name of ["main-proxy", "lobby", "survival"]) await running(name);
 });
 
-test("removes a server but keeps its world, then deletes that", async () => {
-  await ui.link("survival").click();
-  await ui.menu("More actions for survival", "Remove server");
-  await ui.field("Type survival to confirm").fill("survival");
-  await ui.check(/Also restart main-proxy/).check();
+async function remove(name: string, proxy: boolean) {
+  await page.goto("/servers");
+  await ui.link(name).click();
+  await ui.menu(`More actions for ${name}`, "Remove server");
+  await ui.field(`Type ${name} to confirm`).fill(name);
+  if (proxy) await ui.check(/Also restart main-proxy/).check();
   await ui.button("Remove server").click();
-  await expect(ui.row(/^survival/)).toBeHidden({ timeout: 4 * 60_000 });
+  await expect(ui.row(new RegExp(`^${name}`))).toBeHidden({ timeout: 4 * 60_000 });
   await ui.link("Backups and data").click();
-  await ui.button("Delete survival").click();
-  await ui.field("Type survival to confirm").fill("survival");
+  await ui.button(`Delete ${name}`).click();
+  await ui.field(`Type ${name} to confirm`).fill(name);
   await ui.button("Delete in 7 days").click();
-  await ui.button("Delete survival now").click();
-  await ui.field("Type survival to confirm").fill("survival");
+  await deleteNow(name);
+}
+
+async function deleteNow(name: string) {
+  await ui.button(`Delete ${name} now`).click();
+  await ui.field(`Type ${name} to confirm`).fill(name);
   await ui.check(/cannot be undone/).check();
   await ui.button("Delete for good").click();
-  await expect(ui.row(/^survival/)).toBeHidden();
+  await expect(page.getByRole("dialog")).toBeHidden(); // it hides the list, also when it shows an error
+  await expect(ui.button(`Delete ${name} now`)).toBeHidden({ timeout: 2 * 60_000 });
+}
+
+test("copies a running server to the other host", async () => {
+  await ui.link("lobby").click();
+  await ui.menu("More actions for lobby", "Copy server");
+  await ui.field("Name").fill("twin");
+  await ui.choice(/^two/).check();
+  await ui.choice(/^Directly/).check();
+  await ui.field("Port").fill("25570");
+  await ui.button("Copy server").click();
+  await expect(ui.text("Everything is done.")).toBeVisible({ timeout: 6 * 60_000 });
+  expect((await ping(await addressOf("two"), 25570)).players.max).toBeGreaterThan(0);
+  await page.goto("/servers");
+  for (const name of ["lobby", "twin"]) await running(name);
+  await remove("twin", false);
+});
+
+test("moves a server and its files to the other host", async () => {
+  await page.goto("/servers");
+  await ui.link("survival").click();
+  const server = page.url();
+  await ui.menu("More actions for survival", "Move to another host");
+  await ui.choice(/^one/).check();
+  await ui.check(/Also restart main-proxy/).check();
+  await ui.button("Move server").click();
+  await expect(ui.text("Everything is done.")).toBeVisible({ timeout: 6 * 60_000 });
+  await page.goto(server);
+  await expect(ui.text(/ on one$/)).toBeVisible();
+  await expect(ui.button("Restart")).toBeEnabled();
+  // The editor only shows the first lines, so look at the file itself.
+  const id = new URL(server).pathname.split("/")[2];
+  expect(await onHost("one", `docker exec cm-${id} cat /data/server.properties`)).toContain("Hello from the test");
+  await ui.link("Backups and data").click();
+  await deleteNow("survival"); // what it left on the old host
+});
+
+test("removes a server but keeps its world, then deletes that", async () => {
+  await remove("survival", true);
 });
 
 test("removes an empty host, and its agent", async () => {

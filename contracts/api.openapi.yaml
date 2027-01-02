@@ -677,6 +677,49 @@ paths:
       responses:
         '202': {$ref: '#/components/responses/BatchAccepted'}
         default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/move:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: moveInstance
+      tags: [instances]
+      x-module: M3
+      x-min-role: admin
+      summary: Move a server with all its files to another host
+      description: |
+        The batch stops the server, carries its files to the other host, and
+        starts it there if it ran before. Behind a proxy, the proxy then restarts
+        to learn the new address. The server keeps its id, settings, plugins,
+        groups, schedules and backups. Its earlier backups and logs stay where
+        they are, and the logs are no longer shown.
+
+        If something fails before the server runs on the new host, `rollback`
+        starts it again where it was. After that, the old files are kept there
+        as a volume in the state pending_deletion, for 7 days.
+
+        Only for servers. Fails with `wrong_state` while changes to plugins or
+        settings files wait for a restart.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/InstanceMove'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/BatchAccepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/copy:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: copyInstance
+      tags: [instances]
+      x-module: M3
+      x-min-role: admin
+      summary: Make a new server with the same files, on the same host or another
+      description: |
+        The server keeps running. The copy gets its files as they are now, and
+        its settings, version, plugins and modpack, but not its backups, groups
+        and schedules. The EULA was accepted for the server, and so it is for the
+        copy. Only for servers. One that needs a mod behind a proxy can only be
+        copied to behind a proxy, and back.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/InstanceCopy'}}}}
+      responses:
+        '202': {description: Copying started, content: {application/json: {schema: {$ref: '#/components/schemas/InstanceAccepted'}}}}
+        default: {$ref: '#/components/responses/Error'}
 
   # -------------------------------------------------------------- M11 updates
   /updates:
@@ -1088,7 +1131,7 @@ paths:
       x-module: M3
       x-min-role: admin
       summary: Mark a retained volume for deletion in 7 days
-      description: With `immediately`, a volume that is already marked is deleted at once and cannot be restored.
+      description: With `immediately`, a volume that is already marked is deleted at once and cannot be restored. What a server has left on its old host goes as soon as its container there is removed.
       parameters:
         - {$ref: '#/components/parameters/ConfirmName'}
         - {name: immediately, in: query, schema: {type: boolean, default: false}}
@@ -1169,8 +1212,9 @@ paths:
       summary: Replace all files of a server or proxy with those of a backup
       description: |
         The target is the instance the backup is from, or another one with the
-        same software. It has to be on the same host, unless the backup has a
-        `ready` copy in a storage, which the target's host then downloads. What the platform manages stays as it
+        same software. If that is on another host, its host downloads the
+        `ready` copy in a storage. Without one, the file comes through the
+        control plane, and both hosts have to be online. What the platform manages stays as it
         is now: memory and other settings, ports, and the servers of a proxy.
         Plugins go back to those of the backup, and plugin and file changes that
         wait for a restart are dropped.
@@ -3360,6 +3404,27 @@ components:
         host_port: {type: integer, minimum: 1024, maximum: 65535, description: For players of the Java edition}
         bedrock: {$ref: '#/components/schemas/BedrockAccess'}
         lan_visible: {type: boolean, default: false, description: Java games in the network of the host list the proxy by themselves}
+    InstanceMove:
+      type: object
+      additionalProperties: false
+      required: [host_id]
+      properties:
+        host_id: {type: string, format: uuid}
+        host_port: {type: integer, nullable: true, minimum: 1024, maximum: 65535, description: On the new host. Required for a server with direct exposure}
+        confirm_restarts: {type: boolean, default: false, description: Must be true for a server behind a proxy. The person was told that players on the proxy disconnect}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 30}
+        message: {type: string, maxLength: 200}
+    InstanceCopy:
+      type: object
+      additionalProperties: false
+      required: [name, host_id, exposure]
+      properties:
+        name: {$ref: '#/components/schemas/InstanceName'}
+        host_id: {type: string, format: uuid}
+        exposure: {$ref: '#/components/schemas/Exposure'}
+        host_port: {type: integer, nullable: true, minimum: 1024, maximum: 65535, description: Required for direct exposure}
+        memory_mb: {type: integer, minimum: 256, description: Defaults to that of the server}
+        proxy: {$ref: '#/components/schemas/ProxyJoin'}
     ImportDeploy:
       type: object
       additionalProperties: false
@@ -4111,9 +4176,9 @@ components:
           type: string
           nullable: true
           enum: [running, succeeded, failed, null]
-          description: Only for proxy_assignment, change_version and bedrock_players after a failure. Its jobs are added to the end of `jobs`
+          description: Only for proxy_assignment, change_version, bedrock_players and move_server after a failure. Its jobs are added to the end of `jobs`
         id: {type: string, format: uuid}
-        kind: {type: string, enum: [group_restart, proxy_assignment, deploy_with_proxy, remove_with_proxy, group_backup, restore_backup, change_version, replace_world, bedrock_players, group_start, group_stop]}
+        kind: {type: string, enum: [group_restart, proxy_assignment, deploy_with_proxy, remove_with_proxy, group_backup, restore_backup, change_version, replace_world, bedrock_players, group_start, group_stop, copy_server, move_server]}
         label: {type: string}
         state: {type: string, enum: [running, succeeded, failed, canceled]}
         jobs: {type: array, items: {$ref: '#/components/schemas/Job'}, description: In running order}

@@ -14,9 +14,11 @@ test("stops, starts and kills a server with live progress", async ({ ui, page })
   await expect(ui.row(/^lobby .*Paper 1.21.4 .*Running/)).toBeVisible();
 
   await ui.link("lobby").click();
+  await ui.holdJobs(true); // on a slow machine, the restart would be over before the page shows it
   await ui.button("Restart").click();
   await ui.dialog("Restart lobby?").getByRole("button", { name: "Restart" }).click();
   await expect(page.getByRole("list", { name: "Steps" })).toContainText("Save the world");
+  await ui.holdJobs(false);
   await expect(ui.button("Restart")).toBeEnabled();
 
   await ui.menu("More actions for lobby", "Force kill");

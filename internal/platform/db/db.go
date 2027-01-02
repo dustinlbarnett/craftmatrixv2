@@ -24,7 +24,7 @@ type Querier interface {
 }
 
 // migrations run in order, each once. Add new ones at the end.
-var migrations = []string{contracts.Schema, contracts.SchemaBackups, contracts.SchemaBackupStorage, contracts.SchemaAgentUpdates, contracts.SchemaVersionChanges, contracts.SchemaSharedPlayers, contracts.SchemaAlerts, contracts.SchemaTrustedDevices, contracts.SchemaModpacks, contracts.SchemaPacks, contracts.SchemaWorlds, contracts.SchemaBackupModpacks, contracts.SchemaBedrock, contracts.SchemaBedrockPlayers, contracts.SchemaLobbies, contracts.SchemaServerPacks, contracts.SchemaFirewalledHosts, contracts.SchemaServerSpeed, contracts.SchemaMoreSchedules}
+var migrations = []string{contracts.Schema, contracts.SchemaBackups, contracts.SchemaBackupStorage, contracts.SchemaAgentUpdates, contracts.SchemaVersionChanges, contracts.SchemaSharedPlayers, contracts.SchemaAlerts, contracts.SchemaTrustedDevices, contracts.SchemaModpacks, contracts.SchemaPacks, contracts.SchemaWorlds, contracts.SchemaBackupModpacks, contracts.SchemaBedrock, contracts.SchemaBedrockPlayers, contracts.SchemaLobbies, contracts.SchemaServerPacks, contracts.SchemaFirewalledHosts, contracts.SchemaServerSpeed, contracts.SchemaMoreSchedules, contracts.SchemaMoves}
 
 const migrationLock = 0x43726d78 // any number that nothing else uses
 

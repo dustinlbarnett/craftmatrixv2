@@ -279,7 +279,8 @@ func (s *Service) series(q *httpapi.Request, l limits, hostID string, instanceID
 	rows, err := s.Pool.Query(q.Context(), `SELECT date_bin($5::interval, minute, 'epoch'), avg(cpu_avg)::float8, max(cpu_peak)::float8,
 			round(avg(memory_avg_mb))::bigint, max(memory_peak_mb)::bigint, (array_agg(disk_used_mb ORDER BY minute DESC) FILTER (WHERE disk_used_mb IS NOT NULL))[1],
 			round(avg(tps_avg)::numeric, 1)::float8, round(min(tps_low)::numeric, 1)::float8
-		FROM metric_samples WHERE host_id = $1 AND instance_id IS NOT DISTINCT FROM $2::uuid AND minute >= date_bin($5::interval, $3, 'epoch') AND minute <= $4
+		FROM metric_samples WHERE host_id = ANY(ARRAY(SELECT id FROM hosts WHERE id = $1 OR $2::uuid IS NOT NULL)) -- a server can have moved
+			AND instance_id IS NOT DISTINCT FROM $2::uuid AND minute >= date_bin($5::interval, $3, 'epoch') AND minute <= $4
 		GROUP BY 1 ORDER BY 1`, hostID, instanceID, from, to, step)
 	if err != nil {
 		return nil, err
