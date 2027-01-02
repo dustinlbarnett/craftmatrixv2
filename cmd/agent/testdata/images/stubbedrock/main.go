@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -82,6 +83,8 @@ func main() {
 	}
 
 	most, _ := strconv.Atoi(set["max-players"])
+	var online []string
+	var playing atomic.Int32
 	go http.ListenAndServe(":"+set["server-port"], http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/join" {
 			w.WriteHeader(404)
@@ -90,7 +93,7 @@ func main() {
 		if set["enable-lan-visibility"] == "false" {
 			return // Mojang's server says nothing then
 		}
-		json.NewEncoder(w).Encode(map[string]any{"name": set["server-name"], "protocol": 1, "version": "1.26.71", "level": set["level-name"], "players": 0, "maxPlayers": most, "gameType": 0})
+		json.NewEncoder(w).Encode(map[string]any{"name": set["server-name"], "protocol": 1, "version": "1.26.71", "level": set["level-name"], "players": playing.Load(), "maxPlayers": most, "gameType": 0})
 	}))
 	if set["enable-lan-visibility"] == "true" {
 		go lan(set["server-name"])
@@ -111,6 +114,14 @@ func main() {
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
 		switch line := in.Text(); line {
+		case "list":
+			say("There are %d/%d players online:\n%s", len(online), most, strings.Join(online, ", "))
+		case "join": // only for tests
+			online = []string{"Steve", "Two Words"}
+			playing.Store(2)
+		case `kick "Two Words" Be nice`:
+			online = online[:1]
+			playing.Store(1)
 		case "stop":
 			say("Server stop requested.")
 			time.Sleep(300 * time.Millisecond)
