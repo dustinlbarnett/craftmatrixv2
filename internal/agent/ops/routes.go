@@ -31,6 +31,8 @@ func (o *Ops) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/instances/{id}/kick", o.forInstance(o.kickPlayer))
 	mux.HandleFunc("POST /v1/instances/{id}/command", o.forInstance(o.runCommand))
 	mux.HandleFunc("GET /v1/instances/{id}/plugin-files", o.forInstance(o.listPlugins))
+	mux.HandleFunc("GET /v1/instances/{id}/map", o.forInstance(o.readMap))
+	mux.HandleFunc("GET /v1/instances/{id}/map/tile", o.readMapTile)
 	mux.HandleFunc("GET /v1/instances/{id}/config-files", o.forInstance(o.listTexts))
 	mux.HandleFunc("GET /v1/instances/{id}/config-files/content", o.forInstance(o.readText))
 	mux.HandleFunc("PUT /v1/instances/{id}/config-files/content", o.forInstance(o.stageText))
@@ -114,6 +116,9 @@ func (o *Ops) listTexts(r *http.Request, i Record) (any, error) {
 	skip := slices.Concat(notSettings, notEditable)
 	if i.Spec.bedrock() {
 		skip = append(skip, bedrockFolders...)
+	}
+	if state, err := o.store.plugins(i.Spec.VolumeName); err == nil && mapPlugin(state.Files) {
+		skip = append(skip, i.Spec.mapSettings())
 	}
 	res, err := o.files.Do(r.Context(), i.volume(), volume.Request{Op: "texts", Ext: textTypes, Skip: skip}, nil)
 	if err != nil {

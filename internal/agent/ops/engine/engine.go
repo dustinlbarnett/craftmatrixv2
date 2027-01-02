@@ -583,20 +583,33 @@ func (e *Engine) GetTar(ctx context.Context, name, path string) (io.ReadCloser, 
 
 // ReadFile returns one file of a container that need not run.
 func (e *Engine) ReadFile(ctx context.Context, name, path string, limit int64) ([]byte, error) {
+	b, _, err := e.ReadFileAt(ctx, name, path, limit)
+	return b, err
+}
+
+// ErrNoFile says that there is a folder, a link or something else instead.
+var ErrNoFile = errors.New("this is not a regular file")
+
+// ReadFileAt is ReadFile, and also returns when the file was last written.
+func (e *Engine) ReadFileAt(ctx context.Context, name, path string, limit int64) ([]byte, time.Time, error) {
 	body, err := e.GetTar(ctx, name, path)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
 	defer body.Close()
 	tr := tar.NewReader(body)
 	h, err := tr.Next()
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
+	}
+	if h.Typeflag != tar.TypeReg {
+		return nil, time.Time{}, ErrNoFile
 	}
 	if h.Size > limit {
-		return nil, fmt.Errorf("%s has %d bytes, more than %d", path, h.Size, limit)
+		return nil, time.Time{}, fmt.Errorf("%s has %d bytes, more than %d", path, h.Size, limit)
 	}
-	return io.ReadAll(tr)
+	b, err := io.ReadAll(tr)
+	return b, h.ModTime, err
 }
 
 // Events blocks while the engine runs, and returns when it goes away.

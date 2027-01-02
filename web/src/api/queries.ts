@@ -17,6 +17,7 @@ export const queries = {
   proxy: (id: string) => queryOptions({ queryKey: ["instance", id, "proxy"], queryFn: () => call(api.GET("/instances/{id}/proxy", at(id))) }),
   lobby: (id: string) => queryOptions({ queryKey: ["instance", id, "lobby"], queryFn: () => call(api.GET("/instances/{id}/lobby", at(id))) }),
 
+  map: (id: string) => queryOptions({ queryKey: ["instance", id, "map"], queryFn: () => call(api.GET("/instances/{id}/map", at(id))) }),
   settings: (id: string) => queryOptions({ queryKey: ["instance", id, "settings"], queryFn: () => call(api.GET("/instances/{id}/settings", at(id))) }),
   players: (id: string) => queryOptions({ queryKey: ["instance", id, "players"], queryFn: () => call(api.GET("/instances/{id}/players", at(id))) }),
   /** Each read leaves lines in the log of the server, so it is not read often. A changed number means other names. */

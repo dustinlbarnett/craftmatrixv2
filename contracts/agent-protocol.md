@@ -281,6 +281,16 @@ Paper and Velocity load files from `plugins`. Fabric and Forge load them from `m
 - The agent changes only files it installed itself. If a new file has the name of another one, the operation fails with `plugin_file_conflict`.
 - Plugins run with the server's full rights inside its container. The hash check proves that the file is the published one, not that it is safe.
 
+### The live map
+
+The file `craftmatrix-map.jar` in the list of plugins is BlueMap, and turns the map on. No other field is needed.
+
+- Before every start, the agent writes all settings of BlueMap: one map for each dimension that the world has then, no 3D models, no web server, no statistics and no pictures of players. Files in that folder are read-only for everyone else.
+- BlueMap keeps everything in `.craftmatrix-map` in the volume. Backups leave that out.
+- `readMap` lists the maps and where players are, which BlueMap writes every 3 seconds. `readMapTile` returns one picture. Both read from the container of the server, also while it is stopped.
+- While the map is off, `readMap` says with `conflict` if another BlueMap is there or has left its settings, which the agent would replace.
+- When the file leaves the list, the agent deletes the map and the settings. It does the same when a change that added the file is rolled back.
+
 ## Reads
 
 - **Status:** the control plane calls `getStatus` every 10 seconds. After 30 seconds without an answer, the host shows as offline and its instances as `unknown`.

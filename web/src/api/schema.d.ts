@@ -1568,6 +1568,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** The worlds on the live map of a Java server, and where players are */
+        get: operations["getMap"];
+        /**
+         * Turn the live map on or off
+         * @description On installs BlueMap from Modrinth as the project `map` of the source
+         *     `craftmatrix`, and Fabric API on a Fabric server that lacks it. BlueMap then
+         *     downloads the game from Mojang for its colors, which is why the Admin has to
+         *     accept the EULA and own the game. Off removes BlueMap and deletes the map.
+         *     Either takes effect with the next restart, or now if `restart` is true.
+         *
+         *     Refused with `plugin_incompatible` if no version of BlueMap fits, and with
+         *     `conflict` if BlueMap is there already or has left its settings.
+         */
+        put: operations["updateMap"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/map/tile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One picture of the live map
+         * @description 501 pixels wide and 1002 high. The upper half has the colors. The lower half
+         *     has the height of each block: green and blue are the high and the low byte of
+         *     a signed number. The last row and column of each half repeat the next tile.
+         */
+        get: operations["getMapTile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/groups": {
         parameters: {
             query?: never;
@@ -4145,6 +4199,46 @@ export interface components {
             /** @description False if the proxy does not answer the lobby, so that nobody gets through a portal. Null until a player was in the lobby */
             proxy_answers: boolean | null;
         };
+        LiveMap: {
+            /**
+             * @description waiting means that BlueMap is installed with the next restart. not_supported is for anything but Java servers
+             * @enum {string}
+             */
+            state: "off" | "waiting" | "on" | "not_supported";
+            /** @description One for each dimension. Empty until the server has started with the map */
+            maps: {
+                id: string;
+                /** @description Such as minecraft:the_nether */
+                dimension: string;
+            }[];
+            /** @description Everyone who is online, as of a few seconds ago, including spectators and invisible players */
+            players: {
+                name: string;
+                uuid: string;
+                /** @description The `id` of a map */
+                map: string;
+                x: number;
+                y: number;
+                z: number;
+                /** @description Where the player looks, in degrees. 0 is south and 90 is west */
+                yaw: number;
+            }[];
+        };
+        LiveMapChange: {
+            enabled: boolean;
+            /**
+             * @description Must be true to turn the map on
+             * @default false
+             */
+            eula_accepted?: boolean;
+            /**
+             * @description Restart now to apply the change
+             * @default false
+             */
+            restart?: boolean;
+            /** @default 30 */
+            warning_seconds?: number;
+        };
         LobbyChange: {
             /** @description Each `backend_id` without a portal */
             hidden: string[];
@@ -4444,7 +4538,7 @@ export interface components {
         /** @enum {string} */
         PluginSourceName: "hangar" | "modrinth" | "curseforge";
         /**
-         * @description geysermc has Geyser, Floodgate and MCXboxBroadcast for a proxy, which `setProxyBedrock` uses. craftmatrix has the project `lobby`, the plugin for `getLobby`. Neither can be searched or turned off
+         * @description geysermc has Geyser, Floodgate and MCXboxBroadcast for a proxy, which `setProxyBedrock` uses. craftmatrix has the project `lobby`, the plugin for `getLobby`, and `map`, which is BlueMap for `getMap` and only installed with `updateMap`. Neither can be searched or turned off
          * @enum {string}
          */
         PluginVersionSource: "hangar" | "modrinth" | "curseforge" | "geysermc" | "craftmatrix";
@@ -7582,6 +7676,86 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Lobby"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Map */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveMap"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveMapChange"];
+            };
+        };
+        responses: {
+            202: components["responses"]["JobAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getMapTile: {
+        parameters: {
+            query: {
+                /** @description An `id` from `getMap` */
+                map: string;
+                /** @description A pixel is 1 block on level 1, 5 on level 2 and 25 on level 3 */
+                level: number;
+                /** @description Tile 0 starts at block 0 */
+                x: number;
+                z: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            /** @description Nothing is drawn there */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

@@ -307,8 +307,8 @@ func (s *Service) listPluginVersions(q *httpapi.Request) (any, error) {
 	for _, v := range releases {
 		needs := []obj{}
 		for _, n := range v.Needs {
-			needs = append(needs, obj{"source": name, "project_id": null(n.ProjectID), "name": n.Name, "required": n.Required,
-				"installed": have.has(name, n.ProjectID, n.Name)})
+			needs = append(needs, obj{"source": cmp.Or(n.Source, name), "project_id": null(n.ProjectID), "name": n.Name, "required": n.Required,
+				"installed": have.has(cmp.Or(n.Source, name), n.ProjectID, n.Name)})
 		}
 		o := obj{"version_id": v.ID, "name": v.Name, "channel": v.Channel, "published_at": v.Published.UTC(), "size_bytes": nil,
 			"manual_url": null(v.ManualURL), "dependencies": needs}
