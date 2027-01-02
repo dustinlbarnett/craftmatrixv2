@@ -126,6 +126,8 @@ func (a *attempt) step(ctx context.Context, p *core.Progress, name string) (stri
 		return "", a.unpackWorld(ctx)
 	case "replace_world":
 		return "", a.replaceWorld(ctx)
+	case "update_files":
+		return a.updatePack(ctx)
 	case "write_config":
 		if t.Restore != nil {
 			return "", a.writeRestoredConfig(ctx)
@@ -203,7 +205,7 @@ func (a *attempt) commit(ctx context.Context) error {
 		a.result["plugins_revision"] = plugins.Revision
 		a.next.Staged = nil
 	}
-	if t.replaces() {
+	if t.aside() {
 		a.next.Replaced = true
 	}
 	a.rec = a.next
@@ -215,7 +217,7 @@ func (a *attempt) commit(ctx context.Context) error {
 			return err
 		}
 	}
-	if t.replaces() {
+	if t.aside() {
 		var err error
 		if a.rec, err = a.dropReplaced(ctx, a.rec); err != nil {
 			return err
@@ -319,6 +321,11 @@ func (o *Ops) undo(ctx context.Context, r Record) (Record, error) {
 		}
 		o.dropMap(ctx, r, failed.Files)
 		r.Staged = nil
+	}
+	if t.Pack { // last, because the settings files were changed after it
+		if _, err := o.files.Do(ctx, r.volume(), volume.Request{Op: "undo_pack"}, nil); err != nil {
+			return r, err
+		}
 	}
 	if len(t.Texts) > 0 {
 		kept, err := o.store.texts(r.ID)

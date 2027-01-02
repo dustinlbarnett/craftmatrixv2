@@ -36,9 +36,9 @@ const (
 // Request is one job for the tool. Paths are relative to the volume.
 type Request struct {
 	// read, texts, jars, apply, size, list, stat, change, place, unzip, archive, unpack, swap, unswap, clean,
-	// packs, experiments, map, unmap or own
+	// packs, experiments, map, unmap, own, update_pack or undo_pack
 	Op     string   `json:"op"`
-	Paths  []string `json:"paths,omitempty"` // for `swap`, the only folders that are replaced
+	Paths  []string `json:"paths,omitempty"` // for `swap`, the only folders that are replaced, all in the same folder
 	Dir    string   `json:"dir,omitempty"`
 	Skip   []string `json:"skip,omitempty"`
 	Ext    []string `json:"ext,omitempty"`
@@ -59,6 +59,10 @@ type Request struct {
 	Replace bool   `json:"replace,omitempty"`
 	// Keep is how much of the disk `unzip` leaves free.
 	Keep int64 `json:"keep,omitempty"`
+	// Known is for `update_pack`: SHA-256 by path of what the old version
+	// brought. Dir is then where edited files are kept, and File the folder of
+	// the world.
+	Known map[string]string `json:"known,omitempty"`
 }
 
 // Only lists the files of a folder that belong in a backup, with the size up
@@ -130,7 +134,7 @@ func Tool() error {
 	if err := json.Unmarshal(b, &in); err != nil {
 		return err
 	}
-	if in.File != "" || in.Op == "unzip" {
+	if in.File != "" && in.Op != "update_pack" || in.Op == "unzip" {
 		// Leave the processor to the servers. This covers all threads.
 		_ = syscall.Setpriority(syscall.PRIO_PGRP, 0, 10)
 	}
@@ -225,6 +229,10 @@ func Perform(dir, job string, in Request) (out Response, err error) {
 		err = prepareMap(root, job, in)
 	case "unmap":
 		err = removeMap(root, in)
+	case "update_pack":
+		out, err = updatePack(root, in)
+	case "undo_pack":
+		err = undoPack(root)
 	case "own":
 		// The Bedrock image runs the server as the owner of the volume.
 		err = root.Chown(".", ServerID, ServerID)

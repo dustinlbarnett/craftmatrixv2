@@ -126,7 +126,7 @@ func (m *mock) backupHandlers(h map[string]handlerFunc) {
 		}
 		from, ok := b["minecraft_version"].(string)
 		if ok && q.in["use_backup_version"] == true && from != inst["minecraft_version"] {
-			return m.changeVersion(q, inst, from, nil, b)
+			return m.changeVersion(q, inst, from, nil, b, nil)
 		}
 		if ok {
 			switch c := compareVersions(from, inst["minecraft_version"].(string)); {

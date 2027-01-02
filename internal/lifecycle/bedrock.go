@@ -48,14 +48,17 @@ func (t *template) checkBedrock(in creation) error {
 	switch {
 	case t.Version == nil:
 		return httpapi.Conflict("source_unavailable", "Nobody knows the newest Bedrock version right now. Try again later, or write a version into the template")
-	case in.source == "imported":
-		return httpapi.Conflict("unsupported_software", "Worlds and servers cannot be imported into a Bedrock server yet")
 	case in.Proxy != nil || in.Exposure != "direct":
 		return httpapi.Conflict("unsupported_software", "A Bedrock server cannot be behind a proxy, so players have to reach it directly")
 	case len(in.params.Operators) > 0:
 		return httpapi.Invalid("A Bedrock player has to join once before they can become an operator")
 	}
 	return nil
+}
+
+// Newest is newestFor for module M6, which compares the version with that of a world.
+func (s *Service) Newest(ctx context.Context, templateID string) (*string, error) {
+	return s.newestFor(ctx, templateID)
 }
 
 // newestFor looks up the version for a template that leaves it open. Creating

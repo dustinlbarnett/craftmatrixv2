@@ -1664,7 +1664,7 @@ paths:
       x-module: M6
       x-min-role: admin
       summary: Create an instance from the inspected files
-      description: Without `template_id`, the server runs Paper in the world's own version, on an image that is approved with this request if it was not before. That fails with `unsupported_software` if the version is unknown or too old. For a proxy, its server list is added at once, and `forwarding_change_not_confirmed` means that it does not use modern forwarding yet. Fails with `world_upgrade_not_confirmed` if the template runs a newer version than the world and `accept_world_upgrade` is false. Fails with `world_downgrade` if it runs an older one.
+      description: Without `template_id`, the server runs Paper in the world's own version, on an image that is approved with this request if it was not before. That fails with `unsupported_software` if the version is unknown or too old. For a proxy, its server list is added at once, and `forwarding_change_not_confirmed` means that it does not use modern forwarding yet. Fails with `world_upgrade_not_confirmed` if the template runs a newer version than the world and `accept_world_upgrade` is false. Fails with `world_downgrade` if it runs an older one. A Bedrock world needs a template for Bedrock, and every other world one for Java, or it fails with `unsupported_software`. Of a Bedrock version only the release counts, so 1.26.70 and 1.26.71.1 are the same.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ImportDeploy'}}}}
       responses:
         '202': {description: Import started, content: {application/json: {schema: {$ref: '#/components/schemas/InstanceAccepted'}}}}
@@ -1680,10 +1680,10 @@ paths:
       description: |
         Only the folders of the server's world change. Its settings, plugins and
         other files stay. What belongs to a world goes with it, which includes data
-        packs, inventories and positions of players. If the server does not start
+        packs, inventories, positions of players and the add-ons of a Bedrock server. If the server does not start
         with the new world, the old one returns.
 
-        The world is checked against the server's version as in `deployImport`. A
+        The world is checked against the server's edition and version as in `deployImport`. A
         stopped server stays stopped. If the job fails, the import is `ready` again.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ImportReplaceWorld'}}}}
       responses:
@@ -2025,6 +2025,68 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModpackDeploy'}}}}
       responses:
         '202': {description: Deployment started, content: {application/json: {schema: {$ref: '#/components/schemas/InstanceAccepted'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/modpack-versions:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      operationId: listModpackUpdates
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Versions of its modpack that are newer than the one a server has, newest first
+      description: |
+        Also those that cannot run on it, which have a `problem`. Versions for an
+        older Minecraft are left out. Empty for a pack that was uploaded.
+      responses:
+        '200': {description: Versions, content: {application/json: {schema: {$ref: '#/components/schemas/ModpackVersionList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/modpack-update:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      operationId: checkModpackUpdate
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: What would change with another version of the modpack
+      description: |
+        Downloads the pack to read it, like `getModpackContents`, and fails for
+        the same reasons. A server of an uploaded pack can only go to another
+        upload, and the others only to versions from `listModpackUpdates`.
+
+        Mods that the server does without already stay left out, and those that
+        are turned off stay off.
+      parameters:
+        - {name: version_id, in: query, required: true, schema: {type: string}}
+        - {name: project_id, in: query, description: 'Required for source `upload`, and only for it, like the next three', schema: {type: string}}
+        - {name: software, in: query, schema: {$ref: '#/components/schemas/ModpackSoftware'}}
+        - {name: minecraft_version, in: query, schema: {$ref: '#/components/schemas/ModpackGameVersion'}}
+        - {name: loader_version, in: query, schema: {$ref: '#/components/schemas/ModpackLoaderVersion'}}
+      responses:
+        '200': {description: What would happen, content: {application/json: {schema: {$ref: '#/components/schemas/ModpackUpdateCheck'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: updateModpack
+      tags: [plugins]
+      x-module: M9
+      x-min-role: admin
+      summary: Move a server to another version of its modpack
+      description: |
+        Downloads everything while the server still runs. Then it stops, is backed
+        up, gets the mods and files of the new version, and starts. If it does not
+        come up, the backup is restored.
+
+        Settings that were edited on the server stay unless the new version
+        changes the same file. A copy of the edited file is then kept in
+        `before-modpack-update`. Worlds, players and added mods stay.
+
+        Fails with `world_upgrade_not_confirmed` if the version is for a newer
+        Minecraft and the request does not accept that, and with
+        `plugin_manual_download` like `deployModpack`.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModpackUpdate'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/BatchAccepted'}
         default: {$ref: '#/components/responses/Error'}
   /worlds:
     get:
@@ -3611,27 +3673,28 @@ components:
         plugins:
           type: array
           description: Every plugin or mod that the platform installed
-          items:
-            type: object
-            required: [source, project_id, name, enabled, locked, fit, update]
-            properties:
-              source: {$ref: '#/components/schemas/PluginOrigin'}
-              project_id: {type: string}
-              name: {type: string}
-              enabled: {type: boolean}
-              locked: {type: boolean, description: The forwarding mod of a server behind a proxy. The change is refused unless it fits}
-              fit:
-                type: string
-                enum: [fits, update, missing, unknown]
-                description: |
-                  `fits` can stay. `update` needs the version in `update`.
-                  `missing` has no version that says it runs there, though it may
-                  still work. `unknown` is a manual file, or its source did not answer.
-              update:
-                type: object
-                nullable: true
-                required: [version_id, version_name]
-                properties: {version_id: {type: string}, version_name: {type: string}}
+          items: {$ref: '#/components/schemas/PluginFit'}
+    PluginFit:
+      type: object
+      required: [source, project_id, name, enabled, locked, fit, update]
+      properties:
+        source: {$ref: '#/components/schemas/PluginOrigin'}
+        project_id: {type: string}
+        name: {type: string}
+        enabled: {type: boolean}
+        locked: {type: boolean, description: The forwarding mod of a server behind a proxy. The change is refused unless it fits}
+        fit:
+          type: string
+          enum: [fits, update, missing, unknown]
+          description: |
+            `fits` can stay. `update` needs the version in `update`.
+            `missing` has no version that says it runs there, though it may
+            still work. `unknown` is a manual file, or its source did not answer.
+        update:
+          type: object
+          nullable: true
+          required: [version_id, version_name]
+          properties: {version_id: {type: string}, version_name: {type: string}}
     VersionChange:
       type: object
       additionalProperties: false
@@ -3659,7 +3722,7 @@ components:
         instances: {type: array, items: {$ref: '#/components/schemas/InstanceUpdates'}, description: Only those with an update}
     InstanceUpdates:
       type: object
-      required: [instance_id, minecraft_version, software, plugins]
+      required: [instance_id, minecraft_version, software, plugins, modpack]
       properties:
         instance_id: {type: string, format: uuid}
         minecraft_version: {type: string, nullable: true, description: The newest stable version of the server software if it is newer}
@@ -3672,6 +3735,12 @@ components:
             current: {type: string, description: 'Such as `build 270`, `loader 0.19.5` or `4.4.0`'}
             latest: {type: string}
         plugins: {type: integer, description: Plugins or mods with an update}
+        modpack:
+          type: object
+          nullable: true
+          description: The newest version of its modpack if it is newer and can run on this server. Null for a server without one
+          required: [version_id, version_name]
+          properties: {version_id: {type: string}, version_name: {type: string}}
 
     ProxyConfig:
       type: object
@@ -4545,8 +4614,9 @@ components:
         file_name: {type: string}
         size_bytes: {type: integer, format: int64}
         install: {type: boolean, description: Whether the server gets it unless the request says otherwise}
-        reason: {type: string, nullable: true, enum: [client_only, null], description: Why it is left out}
+        reason: {type: string, nullable: true, enum: [client_only, left_out, null], description: Why it is left out. `left_out` is only for an update and means that the server does without it already}
         manual_url: {type: string, nullable: true, description: Set when its author does not let the platform download it}
+        change: {type: string, enum: [new, updated, same], description: Only for an update. Compared with what the server has}
     ModpackContents:
       type: object
       required: [source, project_id, version_id, name, version_name, url, software, minecraft_version, loader_version, image, new_image, memory_mb, disk_mb, mods]
@@ -4565,6 +4635,61 @@ components:
         memory_mb: {type: integer, description: 'A good start for this many mods'}
         disk_mb: {type: integer, description: Needed on the host}
         mods: {type: array, items: {$ref: '#/components/schemas/ModpackMod'}}
+    ModpackUpdateCheck:
+      type: object
+      required: [source, project_id, version_id, name, version_name, url, minecraft_version, loader_version, upgrades_world, image, new_image, mods, removed, replaced, plugins]
+      properties:
+        source: {$ref: '#/components/schemas/ModpackOrigin'}
+        project_id: {type: string}
+        version_id: {type: string}
+        name: {type: string}
+        version_name: {type: string, description: Empty for an upload}
+        url: {type: string, nullable: true}
+        minecraft_version: {type: string}
+        loader_version: {type: string, description: Empty for the newest one}
+        upgrades_world: {type: boolean, description: 'The version is for a newer Minecraft, which changes the world for good'}
+        image: {type: string, description: The image that the server would run on}
+        new_image: {type: boolean, description: 'True if that is another one than now, because the version needs a newer Java'}
+        mods: {type: array, items: {$ref: '#/components/schemas/ModpackMod'}}
+        removed: {type: array, items: {$ref: '#/components/schemas/ModpackModName'}, description: Mods that came with the pack and are not in this version}
+        replaced: {type: array, items: {$ref: '#/components/schemas/ModpackModName'}, description: Mods that somebody added and that this version brings itself}
+        plugins: {type: array, items: {$ref: '#/components/schemas/PluginFit'}, description: The other mods that somebody added}
+    ModpackModName:
+      type: object
+      required: [source, project_id, name]
+      properties:
+        source: {$ref: '#/components/schemas/PluginOrigin'}
+        project_id: {type: string}
+        name: {type: string}
+    ModpackUpdate:
+      type: object
+      additionalProperties: false
+      required: [version_id]
+      properties:
+        project_id: {type: string, description: 'Only for source `upload`, like the next three'}
+        version_id: {type: string}
+        software: {$ref: '#/components/schemas/ModpackSoftware'}
+        minecraft_version: {$ref: '#/components/schemas/ModpackGameVersion'}
+        loader_version: {$ref: '#/components/schemas/ModpackLoaderVersion'}
+        leave_out: {type: array, maxItems: 1000, items: {$ref: '#/components/schemas/ModpackModRef'}, description: Mods that the server does not get}
+        add: {type: array, maxItems: 1000, items: {$ref: '#/components/schemas/ModpackModRef'}, description: Mods to install although they are marked as left out}
+        uploads: {$ref: '#/components/schemas/ModpackUploads'}
+        plugin_changes: {type: array, maxItems: 200, items: {$ref: '#/components/schemas/PluginChange'}, description: To the mods in `plugins`}
+        accept_world_upgrade: {type: boolean, default: false}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 30}
+        message: {type: string, maxLength: 200}
+    ModpackUploads:
+      type: array
+      maxItems: 200
+      description: Files from `uploadPluginFile` for mods with a `manual_url`. Each has to be exactly the file that the pack names
+      items:
+        type: object
+        additionalProperties: false
+        required: [mod, file_name, sha256]
+        properties:
+          mod: {$ref: '#/components/schemas/ModpackModRef'}
+          file_name: {$ref: '#/components/schemas/PluginFileName'}
+          sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
     ModpackModRef:
       type: object
       additionalProperties: false
@@ -4585,18 +4710,7 @@ components:
         loader_version: {$ref: '#/components/schemas/ModpackLoaderVersion'}
         leave_out: {type: array, maxItems: 1000, items: {$ref: '#/components/schemas/ModpackModRef'}, description: Mods that the server does not get}
         add: {type: array, maxItems: 1000, items: {$ref: '#/components/schemas/ModpackModRef'}, description: Mods to install although they are marked as left out}
-        uploads:
-          type: array
-          maxItems: 200
-          description: Files from `uploadPluginFile` for mods with a `manual_url`. Each has to be exactly the file that the pack names
-          items:
-            type: object
-            additionalProperties: false
-            required: [mod, file_name, sha256]
-            properties:
-              mod: {$ref: '#/components/schemas/ModpackModRef'}
-              file_name: {$ref: '#/components/schemas/PluginFileName'}
-              sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        uploads: {$ref: '#/components/schemas/ModpackUploads'}
         name: {$ref: '#/components/schemas/InstanceName'}
         host_id: {type: string, format: uuid}
         exposure: {$ref: '#/components/schemas/Exposure'}
@@ -4616,7 +4730,7 @@ components:
       properties:
         host_id: {type: string, format: uuid}
         content: {type: string, enum: [world, server, proxy]}
-        filename: {type: string, pattern: '\.(zip|tar\.gz)$'}
+        filename: {type: string, pattern: '\.(zip|tar\.gz|mcworld)$'}
         size_bytes: {type: integer, format: int64, minimum: 1}
         folder_item: {$ref: '#/components/schemas/FolderItem'}
         curseforge:
@@ -4638,7 +4752,8 @@ components:
             required: [path, minecraft_version]
             properties:
               path: {type: string}
-              minecraft_version: {type: string, nullable: true, description: Read from level.dat. Null when too old to say}
+              edition: {type: string, enum: [java, bedrock], description: Missing if the agent is from before Bedrock worlds. Then it is java}
+              minecraft_version: {type: string, nullable: true, description: 'Read from level.dat, and for Bedrock its first three numbers. Null when too old to say'}
         warnings: {type: array, items: {type: string}}
     Import:
       type: object

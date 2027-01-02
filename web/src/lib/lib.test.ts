@@ -101,6 +101,9 @@ test("compares Minecraft versions by number", () => {
   expect(worldFit("1.21.4", "1.20.4")).toBe("downgrade");
   expect(worldFit(null, "1.21.4")).toBe("unknown");
   expect(worldFit("24w14a", "1.21.4")).toBe("unknown");
+  expect(worldFit("1.26.72", "1.26.71.1", true)).toBe("same");
+  expect(worldFit("1.26.60", "1.26.71.1", true)).toBe("upgrade");
+  expect(worldFit("1.27.0", "1.26.71.1", true)).toBe("downgrade");
 });
 
 describe("settings of a Bedrock server", () => {
