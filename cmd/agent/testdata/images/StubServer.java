@@ -117,8 +117,10 @@ public class StubServer {
                 ok = body.equals(pw) && !pw.isEmpty();
                 log("rcon login ok=" + ok + " from " + s.getInetAddress().getHostAddress());
                 reply(s, ok ? id : -1, 2, "");
-            } else if (type == 2 && ok) reply(s, id, 0, run(body));
-            else { reply(s, -1, 2, ""); return; }
+            } else if (!ok) reply(s, -1, 2, "");
+            else if (type == 2) reply(s, id, 0, run(body));
+            // rcon-cli sends such a packet after each command, to find the end of the answer.
+            else reply(s, id, 0, "Unknown request " + Integer.toHexString(type));
         }
     }
 
