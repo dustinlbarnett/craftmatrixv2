@@ -54,6 +54,8 @@ SELECT pg_temp.must_fail('stored name of a CurseForge modpack', $$UPDATE volume_
 SELECT create_metric_partition('2026-01-01');
 INSERT INTO metric_samples VALUES ('2026-01-01 00:00Z', '00000000-0000-4000-8000-00000000000a', NULL, 1, 2, 10, 20, 5);
 SELECT pg_temp.must_fail('the same host minute twice', $$INSERT INTO metric_samples VALUES ('2026-01-01 00:00Z', '00000000-0000-4000-8000-00000000000a', NULL, 1, 2, 10, 20, 5)$$);
+SELECT pg_temp.must_fail('average TPS under the lowest', $$UPDATE metric_samples SET tps_avg = 10, tps_low = 12$$);
+SELECT pg_temp.must_fail('average TPS without the lowest', $$UPDATE metric_samples SET tps_avg = 10$$);
 SELECT pg_temp.must_fail('public WireGuard range', $$UPDATE wireguard_settings SET subnet = '8.8.8.0/24'$$);
 SELECT pg_temp.must_fail('logs kept under 30 days', $$UPDATE retention_settings SET log_days = 29$$);
 INSERT INTO log_sets (id, source, host_id, instance_id) VALUES ('00000000-0000-4000-8000-000000000041', 'instance', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041');
@@ -79,6 +81,8 @@ SELECT pg_temp.must_fail('backup schedule that keeps everything', $$INSERT INTO 
 SELECT pg_temp.must_fail('finished backup without a size', $$INSERT INTO backups (host_id, instance_id, volume_id, name, kind, software, origin, requester_name, state) VALUES ('00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041', '00000000-0000-4000-8000-000000000031', 's1', 'server', 'fabric', 'manual', 'x', 'ready')$$);
 INSERT INTO backup_storage (id, name, provider, endpoint, region, bucket, access_key_id, secret_key_enc) VALUES ('00000000-0000-4000-8000-000000000051', 'b2', 'backblaze', 'https://s3.example.com', 'r', 'b', 'k', 'x');
 SELECT pg_temp.must_fail('restart schedule with a storage', $$INSERT INTO schedules (name, action, instance_id, cron, timezone, next_run_at, storage_id) VALUES ('b', 'restart', '00000000-0000-4000-8000-000000000041', '0 4 * * *', 'UTC', now(), '00000000-0000-4000-8000-000000000051')$$);
+SELECT pg_temp.must_fail('command schedule without a command', $$INSERT INTO schedules (name, action, instance_id, cron, timezone, next_run_at) VALUES ('b', 'command', '00000000-0000-4000-8000-000000000041', '0 4 * * *', 'UTC', now())$$);
+SELECT pg_temp.must_fail('start schedule with a command', $$INSERT INTO schedules (name, action, instance_id, cron, timezone, next_run_at, command) VALUES ('b', 'start', '00000000-0000-4000-8000-000000000041', '0 4 * * *', 'UTC', now(), 'list')$$);
 SELECT pg_temp.must_fail('copy without a storage', $$INSERT INTO backups (host_id, instance_id, volume_id, name, kind, software, origin, requester_name, copy_state) VALUES ('00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041', '00000000-0000-4000-8000-000000000031', 's1', 'server', 'fabric', 'manual', 'x', 'waiting')$$);
 SELECT pg_temp.must_fail('upload with an instance', $$INSERT INTO jobs (type, host_id, instance_id, requester_name) VALUES ('upload_backup', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041', 'x')$$);
 INSERT INTO alerts (kind, subject_id, title, detail, link) VALUES ('server_down', '00000000-0000-4000-8000-000000000041', 't', 'd', '/');

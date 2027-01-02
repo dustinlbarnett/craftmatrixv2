@@ -521,6 +521,14 @@ func TestLifecycle(t *testing.T) {
 	want(t, "players", fmt.Sprint(a.call(200, "GET", "/instances/"+id+"/players", nil)), "Mallory", "whitelist:[]")
 	a.fails("command_failed", obj{"action": "manage_players", "instance_id": id, "changes": []obj{{"action": "whitelist_add", "name": "Nobody"}}})
 
+	say := func(status int, command string) obj {
+		return a.call(status, "POST", "/instances/"+id+"/command", obj{"command": command})
+	}
+	want(t, "answer", fmt.Sprint(say(200, "whitelist add Bob")["output"]), "Bob")
+	want(t, "whitelist", fmt.Sprint(a.call(200, "GET", "/instances/"+id+"/players", nil)), "whitelist:[Bob]")
+	say(400, "--host example.com")
+	say(400, "say one\nstop")
+
 	a.wantSteps(a.ok(obj{"action": "restart", "instance_id": id, "warning_seconds": 2}), "warn_players save_world stop start health_check")
 	if got := file(t, id, "/data/stub-state"); got != "running" {
 		t.Error("state", got)
@@ -537,6 +545,9 @@ func TestLifecycle(t *testing.T) {
 	a.wantState(id, "stopped", "stopped")
 	time.Sleep(2 * time.Second) // the restart policy must not bring it back
 	a.wantState(id, "stopped", "stopped")
+	if e := say(409, "list"); e["code"] != "not_running" {
+		t.Error("a command to a stopped server", e)
+	}
 	a.fails("not_running", obj{"action": "manage_players", "instance_id": id, "changes": []obj{{"action": "unban", "name": "Mallory"}}})
 
 	a.wantSteps(a.ok(obj{"action": "start", "instance_id": id}), "start health_check")
@@ -564,6 +575,55 @@ func TestLifecycle(t *testing.T) {
 
 	a.call(204, "DELETE", "/operations/"+job, nil)
 	a.call(404, "GET", "/operations/"+job, nil)
+}
+
+// TestSpeed waits for the speed of a server, which takes two answers half a
+// minute apart. It uses the real Paper if CM_TEST_PAPER is set.
+func TestSpeed(t *testing.T) {
+	a := start(t)
+	id := newID(1)
+	wipe(t, id)
+	s := spec(id, a.port+1)
+	if os.Getenv("CM_TEST_PAPER") != "" {
+		s["image"], s["memory_mb"] = "localhost/cm-test-paper", 2048
+	}
+	a.ok(deploy(id, s))
+	tps := func(after time.Time) float64 {
+		for end := time.Now().Add(100 * time.Second); time.Now().Before(end); time.Sleep(time.Second) {
+			samples := a.call(200, "GET", "/metrics?after="+url.QueryEscape(after.UTC().Format(time.RFC3339)), nil)["items"].([]any)
+			for _, x := range samples {
+				if v, ok := x.(obj)["tps"].(float64); ok && x.(obj)["instance_id"] == id {
+					return v
+				}
+			}
+		}
+		t.Fatal("the speed was not measured")
+		return 0
+	}
+	if v := tps(time.Now()); v < 18 {
+		t.Errorf("a server without load runs at %v ticks per second", v)
+	}
+	if os.Getenv("CM_TEST_PAPER") != "" {
+		signal := func(name string) {
+			a.exec(id, "sh", "-c", `for p in /proc/[0-9]*; do [ "$(cat $p/comm)" != java ] || kill -`+name+` ${p#/proc/}; done`)
+		}
+		begin := time.Now()
+		signal("STOP")
+		time.Sleep(12 * time.Second)
+		signal("CONT")
+		if v := tps(begin); v < 5 || v > 17 {
+			t.Errorf("after a hang of 12 seconds, the server has %v ticks per second", v)
+		}
+	}
+	connections := 0
+	for l := range strings.Lines(a.logs(id)) {
+		if strings.Contains(l, "rcon login") || strings.Contains(l, "Thread RCON Client") {
+			connections++
+		}
+	}
+	if connections > 2 { // one to measure the speed
+		t.Errorf("measuring wrote %d lines to the log:\n%s", connections, a.logs(id))
+	}
 }
 
 func grep(text, part string) string {

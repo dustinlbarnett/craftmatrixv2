@@ -107,7 +107,6 @@ func TestAccessPerServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The id of the friend's object and of others of each kind.
-	id := func(n int) string { return fmt.Sprintf("00000000-0000-4000-8000-0000000000%02d", n) }
 	mine := map[string]string{"instance": id(41), "job": id(61), "batch": id(51), "backup": id(81), "schedule": id(91), "host": id(1)}
 	others := map[string][]string{"instance": {id(42)}, "job": {id(62)}, "batch": {id(52), id(53)}, "backup": {id(82)}, "schedule": {id(92), id(93)}, "host": {id(2)}}
 	// Without one of these, an id can be that of anything.
@@ -183,6 +182,8 @@ func TestAccessPerServer(t *testing.T) {
 		friend.Fails(t, "forbidden", x.method, x.path, x.body)
 	}
 	friend.Must(t, "POST", "/schedules", obj{"name": "x", "target": obj{"type": "instance", "id": id(41)}, "cron": "0 4 * * *", "timezone": "UTC"})
+	friend.Must(t, "POST", "/schedules", command(41))
+	friend.Fails(t, "forbidden", "POST", "/schedules", command(42))
 
 	// Live updates are about the same servers as the lists.
 	req, _ := http.NewRequestWithContext(ctx, "GET", api.URL+"/events", nil)
@@ -244,6 +245,9 @@ func TestAccessPerServer(t *testing.T) {
 	if list := friend.Must(t, "GET", "/log-sets", nil)["items"].([]any); len(list) != 1 || list[0].(obj)["id"] != id(41) {
 		t.Error(list)
 	}
+	// Commands need the role Admin on the very server.
+	friend.Fails(t, "forbidden", "POST", "/schedules", command(41))
+	friend.Fails(t, "forbidden", "POST", "/instances/"+id(41)+"/commands", obj{"command": "list"})
 	friend.Fails(t, "forbidden", "POST", "/instances/"+id(42)+"/restart", obj{})
 	friend.Fails(t, "host_offline", "POST", "/instances/"+id(41)+"/restart", obj{})
 
@@ -263,4 +267,11 @@ func TestAccessPerServer(t *testing.T) {
 	if len(u["servers"].([]any)) != 1 || u["role"] != "limited" {
 		t.Error(u)
 	}
+}
+
+func id(n int) string { return fmt.Sprintf("00000000-0000-4000-8000-0000000000%02d", n) }
+
+// command schedules a command for one server.
+func command(server int) obj {
+	return obj{"name": fmt.Sprint("command ", server), "action": "command", "command": "list", "target": obj{"type": "instance", "id": id(server)}, "cron": "0 4 * * *", "timezone": "UTC"}
 }

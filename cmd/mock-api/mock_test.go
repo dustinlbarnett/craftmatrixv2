@@ -121,6 +121,9 @@ func TestRolesOnServers(t *testing.T) {
 	f.call("GET", "/groups", nil, 403)
 	f.call("DELETE", "/instances/"+instSurv+"?confirm_name=survival", nil, 403)
 	f.call("GET", "/instances/"+instSurv+"/files", nil, 200)
+	f.call("POST", "/instances/"+instSurv+"/commands", obj{"command": "list"}, 200)
+	f.call("POST", "/instances/"+instLobby+"/commands", obj{"command": "list"}, 403)
+	f.call("POST", "/schedules", obj{"name": "Say it", "action": "command", "command": "say hi", "target": obj{"type": "instance", "id": instSurv}, "cron": "0 4 * * *", "timezone": "UTC"}, 201)
 	id := s(f.call("GET", "/auth/session", nil, 200), "user", "id")
 	a.call("PATCH", "/users/"+id, obj{"servers": []obj{{"instance_id": instLobby, "role": "viewer"}}}, 200)
 	f.call("GET", "/instances/"+instLobby, nil, 200)
@@ -860,6 +863,28 @@ func TestEveryOperation(t *testing.T) {
 	if x := c.wait("batches", s(runs[len(runs)-1], "batch_id"), "failed")["jobs"].([]any); x[0].(obj)["state"] != "failed" || x[1].(obj)["state"] != "succeeded" {
 		t.Fatal(x)
 	}
+	for _, x := range [][2]string{{"stop", "succeeded"}, {"stop", ""}, {"start", "succeeded"}, {"start", ""}} {
+		sc["action"] = x[0]
+		c.call("PUT", "/schedules/"+sid, sc, 200)
+		mock("schedules/"+sid+"/run", nil)
+		runs = c.call("GET", "/schedules/"+sid+"/runs", nil, 200)["items"].([]any)
+		if last := runs[len(runs)-1].(obj); x[1] == "" {
+			if last["reason"] != "wrong_state" {
+				t.Fatal(x, last)
+			}
+		} else if b := c.wait("batches", s(last, "batch_id"), x[1]); b["kind"] != "group_"+x[0] {
+			t.Fatal(b)
+		}
+	}
+	sc["action"] = "command"
+	c.call("PUT", "/schedules/"+sid, sc, 400)
+	sc["command"] = "list"
+	c.call("PUT", "/schedules/"+sid, sc, 200)
+	mock("schedules/"+sid+"/run", nil)
+	runs = c.call("GET", "/schedules/"+sid+"/runs", nil, 200)["items"].([]any)
+	if last := runs[len(runs)-1].(obj); last["outcome"] != "started" || last["message"] == nil {
+		t.Fatal(last)
+	}
 	sc["enabled"] = false
 	if c.call("PUT", "/schedules/"+sid, sc, 200)["next_run_at"] != nil {
 		t.Fatal("a paused schedule has a next run")
@@ -1063,6 +1088,9 @@ func TestEveryOperation(t *testing.T) {
 		t.Fatal(a)
 	}
 	c.call("DELETE", one, nil, 200)
+	if a := c.call("POST", strings.TrimSuffix(addons, "addons")+"commands", obj{"command": "list"}, 200); a["output"] != nil {
+		t.Fatal(a)
+	}
 
 	// Every operation in the contract must have been called.
 	k, _ := speccheck.New(contracts.API)

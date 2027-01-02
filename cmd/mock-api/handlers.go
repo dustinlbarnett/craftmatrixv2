@@ -332,14 +332,24 @@ func (m *mock) schedule(q *req) obj {
 		stop(400, "invalid_request", "Bad cron expression: "+err.Error())
 	}
 	action, keep := orDefault(in, "action", "restart"), in["keep"]
-	if action == "restart" {
+	if action != "backup" {
 		keep = nil
 	} else if keep == nil {
 		stop(400, "invalid_request", "Say how many backups to keep")
 	}
 	storage, onHost := in["storage_id"], in["keep_on_host"] != false
-	if action == "restart" {
+	if action != "backup" {
 		storage = nil
+	}
+	command := in["command"]
+	if action != "command" {
+		command = nil
+	} else if !m.sees(q.user, rank["admin"], "schedule", in) {
+		stop(403, "forbidden", "Only Admins can schedule commands")
+	} else if command == nil {
+		stop(400, "invalid_request", "Say which command to send")
+	} else if t["type"] == "instance" && m.find("instances", t["id"].(string))["kind"] != "server" {
+		stop(400, "invalid_request", "Only servers take commands, not proxies")
 	}
 	if storage == nil {
 		onHost = true
@@ -351,7 +361,7 @@ func (m *mock) schedule(q *req) obj {
 	if enabled == true {
 		next = ts(c.Next(time.Now().In(loc)))
 	}
-	return obj{"name": in["name"], "action": action, "keep": keep, "storage_id": storage, "keep_on_host": onHost, "target": t, "cron": in["cron"], "timezone": in["timezone"], "enabled": enabled,
+	return obj{"name": in["name"], "action": action, "command": command, "keep": keep, "storage_id": storage, "keep_on_host": onHost, "target": t, "cron": in["cron"], "timezone": in["timezone"], "enabled": enabled,
 		"warning_seconds": orDefault(in, "warning_seconds", 300), "next_run_at": next, "updated_by": nameOf(q.user)}
 }
 
@@ -702,6 +712,22 @@ func (m *mock) handlers() map[string]handlerFunc {
 	h["stopInstance"] = action("stop", "running", "unhealthy", "starting", "crashed")
 	h["restartInstance"] = action("restart", "running", "unhealthy")
 	h["killInstance"] = action("kill", "running", "unhealthy", "starting", "stopping", "crashed")
+	h["sendCommand"] = func(q *req) any {
+		inst := m.find("instances", q.id())
+		command := strings.TrimPrefix(strings.TrimSpace(q.in["command"].(string)), "/")
+		switch {
+		case inst["kind"] != "server":
+			stop(409, "wrong_state", "A proxy takes no commands")
+		case m.find("hosts", inst["host_id"].(string))["status"] != "online":
+			stop(409, "host_offline", "The host is not reachable")
+		case inst["state"] != "running":
+			stop(409, "wrong_state", "The server takes commands only while it is running")
+		case command == "stop":
+			stop(400, "invalid_request", "Use the Stop button of the server instead of this command")
+		}
+		m.audit("user", q.user, q.op, "instance", inst, "succeeded")["details"] = obj{"command": command}
+		return mocklog.Answer(inst["software"], command)
+	}
 	h["setInstanceExposure"] = func(q *req) any {
 		inst := m.find("instances", q.id())
 		direct := q.in["exposure"] == "direct"
@@ -782,7 +808,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 	}
 	h["restartGroup"] = func(q *req) any {
 		g := m.find("groups", q.id())
-		b := m.groupRestart(g, nameOf(q.user))
+		b := m.groupJobs("restart", g, nameOf(q.user))
 		m.audit("user", q.user, q.op, "group", g, "accepted")
 		return b
 	}

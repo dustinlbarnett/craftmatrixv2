@@ -218,6 +218,11 @@ describe("log lines", () => {
     expect(out.map((l) => l.text)).toEqual(["a", "a", "c", "d"]);
     expect(new Set(out.map((l) => l.key)).size).toBe(4);
   });
+  test("shows commands and answers where they came in", () => {
+    const at = "2026-01-01T00:00:00Z"; // the clock of the browser can be behind that of the host
+    const out = consoleLines([page([line("2026-01-01T00:00:01Z", "a")])], [{ time: at, stream: "command", text: "list" }, { time: at, stream: "answer", text: "ERROR is only a word here" }, { time: at, stream: "refusal", text: "no" }]);
+    expect(out.map((l) => l.tone)).toEqual(["normal", "sent", "normal", "bad"]);
+  });
   test("marks problems and gaps", () => {
     const gap = { from: "2026-01-01T00:00:02Z", to: "2026-01-01T00:00:05Z", reason: "low_disk" } as Schema["LogGap"];
     const out = consoleLines([page([line("2026-01-01T00:00:01Z", "[main/WARN]: slow"), line("2026-01-01T00:00:06Z", "[main/ERROR]: no")], [gap])], []);

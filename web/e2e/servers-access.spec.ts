@@ -57,7 +57,7 @@ test("a friend runs their own server and never asks for more", async ({ ui, page
   }
   await ui.open(`/servers/${ids.survival}`);
   await expect(ui.text("a proxy that an admin looks after")).toBeVisible();
-  for (const tab of ["Customizations", "Performance", "Logs", "Players", "Settings", "Files", "Backups"]) {
+  for (const tab of ["Customizations", "Performance", "Console", "Players", "Settings", "Files", "Backups"]) {
     await ui.tab(tab).click();
     await expect(ui.tab(tab)).toHaveAttribute("aria-current", "page");
     await page.waitForLoadState("networkidle");
@@ -82,8 +82,15 @@ test("a friend changes settings, but not the memory", async ({ ui }) => {
   await ui.field("Name").fill("Every night");
   await expect(ui.field("Server").getByRole("option")).toHaveText(["Choose a server", "survival"]);
   await ui.field("Server").selectOption("survival");
+  await ui.choice("Send a command").check();
+  await ui.field("Command").fill("say Good night");
   await ui.button("Save").click();
-  await expect(ui.row(/^Every night survival/)).toBeVisible();
+  await expect(ui.row(/^Every night survival/)).toContainText("say Good night");
+
+  await ui.open(`/servers/${ids.survival}/logs`);
+  await ui.field("Command").fill("list");
+  await ui.field("Command").press("Enter");
+  await expect(ui.text(/players online/).first()).toBeVisible();
 
   await ui.open("/servers");
   await ui.button("Restart survival").click();

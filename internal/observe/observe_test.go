@@ -205,20 +205,21 @@ func TestHistoryHasNoGapAfterAnOutage(t *testing.T) {
 	ctx := context.Background()
 	id, other := server, stranger
 	disk := int64(850)
-	add := func(at time.Time, cpu float64) {
-		f.agent.samples = append(f.agent.samples, sample{at, nil, cpu * 2, 8000, &disk}, sample{at, &id, cpu, 2000, nil}, sample{at, &other, 1, 1, nil})
+	half := 10.5
+	add := func(at time.Time, cpu float64, tps *float64) {
+		f.agent.samples = append(f.agent.samples, sample{at, nil, cpu * 2, 8000, &disk, nil}, sample{at, &id, cpu, 2000, nil, tps}, sample{at, &other, 1, 1, nil, nil})
 	}
 	now := time.Now().UTC().Truncate(time.Minute)
 	begin := now.Add(-23 * time.Hour)
 	// The first read ends in the middle of a minute.
-	add(begin, 1)
+	add(begin, 1, new(20.0))
 	f.sync(ctx, host)
 	if p := f.points(t, "/instances/"+server+"/metrics"); len(p) != 1 || num(p[0], "cpu_avg") != 1 || num(p[0], "cpu_peak") != 1 {
 		t.Fatalf("got %v", p)
 	}
-	add(begin.Add(30*time.Second), 3)
+	add(begin.Add(30*time.Second), 3, &half)
 	for at := begin.Add(time.Minute); at.Before(now); at = at.Add(30 * time.Second) { // 23 hours without the control plane
-		add(at, 1)
+		add(at, 1, nil)
 	}
 	f.sync(ctx, host)
 	f.sync(ctx, host) // reading again changes nothing
@@ -232,6 +233,9 @@ func TestHistoryHasNoGapAfterAnOutage(t *testing.T) {
 	p := f.points(t, "/instances/"+server+"/metrics?max_points=2000")
 	if num(p[0], "cpu_avg") != 2 || num(p[0], "cpu_peak") != 3 || p[0].(map[string]any)["disk_used_mb"] != nil {
 		t.Errorf("the first minute must be complete now: %v", p[0])
+	}
+	if num(p[0], "tps_avg") != 15.3 || num(p[0], "tps_low") != 10.5 || p[1].(map[string]any)["tps_avg"] != nil {
+		t.Errorf("got the speeds %v and %v", p[0], p[1])
 	}
 	out := f.Must(t, "GET", "/hosts/"+host+"/metrics?max_points=100", nil)
 	p = out["points"].([]any)
@@ -266,9 +270,9 @@ func TestHistoryHasNoGapAfterAnOutage(t *testing.T) {
 func TestWrongClock(t *testing.T) {
 	f := setup(t)
 	now := time.Now().UTC().Truncate(time.Minute)
-	f.agent.samples = []sample{{now.AddDate(-20, 0, 0), nil, 1, 1, nil}, {now.Add(-time.Minute), nil, 1, 1, nil}, {now.Add(3 * time.Hour), nil, 1, 1, nil}, {now.AddDate(5, 0, 0), nil, 1, 1, nil}}
+	f.agent.samples = []sample{{now.AddDate(-20, 0, 0), nil, 1, 1, nil, nil}, {now.Add(-time.Minute), nil, 1, 1, nil, nil}, {now.Add(3 * time.Hour), nil, 1, 1, nil, nil}, {now.AddDate(5, 0, 0), nil, 1, 1, nil, nil}}
 	f.sync(context.Background(), host)
-	f.agent.samples = []sample{{now, nil, 1, 1, nil}}
+	f.agent.samples = []sample{{now, nil, 1, 1, nil, nil}}
 	f.sync(context.Background(), host)
 	if p := f.points(t, "/hosts/"+host+"/metrics?max_points=2000"); len(p) != 2 {
 		t.Errorf("samples from the future must not stop new ones: %v", p)
