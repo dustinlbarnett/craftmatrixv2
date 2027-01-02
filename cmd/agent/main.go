@@ -176,6 +176,7 @@ func run(config string) error {
 	var backend *ops.Ops
 	monitoring, err := observe.New(observe.Options{Socket: c.EngineSocket, StateDir: c.StateDir,
 		VolumeSizeMB: func(id string) (int64, bool) { return backend.VolumeSizeMB(id) },
+		TPS:          func(id string) (float64, bool) { return backend.TPS(id) },
 		EngineDir:    func(ctx context.Context) string { i, _ := backend.Engine(ctx); return i.DataDir }})
 	if err != nil {
 		return err

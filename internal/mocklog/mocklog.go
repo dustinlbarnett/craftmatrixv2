@@ -91,8 +91,17 @@ func Usage(t time.Time) (cpu float64, memoryMB int) {
 	return math.Round((0.3+wave)*100) / 100, 1500 + int(800*wave)
 }
 
+// TPS gives ticks per second: full speed, except for a slow quarter of an hour
+// every four hours.
+func TPS(t time.Time) float64 {
+	if t.Unix()%(4*3600) < 900 {
+		return 12.5
+	}
+	return 20
+}
+
 // Series answers a metrics request in the control plane's format.
-func Series(q url.Values, limits obj, diskMB int) obj {
+func Series(q url.Values, limits obj, diskMB int, ticks bool) obj {
 	from, to := span(q)
 	if q.Get("from") == "" {
 		from = to.Add(-24 * time.Hour)
@@ -106,8 +115,29 @@ func Series(q url.Values, limits obj, diskMB int) obj {
 	points := []obj{}
 	for t := from.Truncate(step).Add(step); t.Before(to) && len(points) < limit; t = t.Add(step) {
 		cpu, memory := Usage(t)
+		var tps, low any
+		if ticks {
+			tps, low = TPS(t), max(TPS(t)-1.5, 0)
+		}
 		points = append(points, obj{"time": t.UTC().Format(time.RFC3339), "cpu_avg": cpu, "cpu_peak": cpu + 0.4,
-			"memory_avg_mb": memory, "memory_peak_mb": memory + 120, "disk_used_mb": diskMB})
+			"memory_avg_mb": memory, "memory_peak_mb": memory + 120, "disk_used_mb": diskMB, "tps_avg": tps, "tps_low": low})
 	}
 	return obj{"step_seconds": int(step.Seconds()), "limits": limits, "points": points}
+}
+
+// Answer is what a server says to a command. Bedrock servers answer only in
+// their log.
+func Answer(software any, command string) obj {
+	word, rest, _ := strings.Cut(command, " ")
+	switch {
+	case software == "bedrock":
+		return obj{"output": nil}
+	case word == "list":
+		return obj{"output": "There are 1 of a max of 20 players online: Alex"}
+	case word == "say":
+		return obj{"output": ""} // it is only in the log
+	case word == "time" && rest != "":
+		return obj{"output": "Set the time to 1000"}
+	}
+	return obj{"output": "Unknown or incomplete command, see below for error\n" + command + "<--[HERE]"}
 }

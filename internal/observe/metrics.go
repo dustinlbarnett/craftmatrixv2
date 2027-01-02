@@ -26,6 +26,7 @@ type sample struct {
 	CPU      float64   `json:"cpu_cores"`
 	Memory   int64     `json:"memory_mb"`
 	Disk     *int64    `json:"disk_used_mb"`
+	TPS      *float64  `json:"tps"` // missing from older agents
 }
 
 // collect stores all samples that are new since the last time. A minute may
@@ -86,6 +87,8 @@ type minute struct {
 	cpu, cpuPeak      float64
 	memory, memoryMax int64
 	disk              *int64
+	ticked            int // samples with a TPS
+	tps, tpsLow       float64
 }
 
 // store writes whole minutes.
@@ -115,6 +118,13 @@ func (s *Service) store(ctx context.Context, hostID string, items []sample) erro
 		if x.Disk != nil {
 			m.disk = x.Disk
 		}
+		if x.TPS != nil && *x.TPS >= 0 && *x.TPS <= 20 {
+			if m.ticked == 0 || *x.TPS < m.tpsLow {
+				m.tpsLow = *x.TPS
+			}
+			m.ticked++
+			m.tps += *x.TPS
+		}
 	}
 	if len(sums) == 0 {
 		return nil
@@ -128,6 +138,7 @@ func (s *Service) store(ctx context.Context, hostID string, items []sample) erro
 	minutes, ids := make([]time.Time, 0, n), make([]*string, 0, n)
 	cpu, cpuPeak := make([]float64, 0, n), make([]float64, 0, n)
 	memory, memoryPeak, disk := make([]int64, 0, n), make([]int64, 0, n), make([]*int64, 0, n)
+	tps, tpsLow := make([]*float64, 0, n), make([]*float64, 0, n)
 	for k, m := range sums {
 		id := &k.instance
 		if k.instance == "" {
@@ -137,18 +148,24 @@ func (s *Service) store(ctx context.Context, hostID string, items []sample) erro
 		minutes, ids = append(minutes, k.minute), append(ids, id)
 		cpu, cpuPeak = append(cpu, avg), append(cpuPeak, max(avg, m.cpuPeak))
 		memory, memoryPeak, disk = append(memory, m.memory/int64(m.n)), append(memoryPeak, m.memoryMax), append(disk, m.disk)
+		var speed, low *float64
+		if m.ticked > 0 {
+			speed, low = new(max(m.tps/float64(m.ticked), m.tpsLow)), &m.tpsLow
+		}
+		tps, tpsLow = append(tps, speed), append(tpsLow, low)
 	}
 	var changed []string
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		// Samples of an instance that we do not know of are left out.
-		rows, err := tx.Query(ctx, `INSERT INTO metric_samples (minute, host_id, instance_id, cpu_avg, cpu_peak, memory_avg_mb, memory_peak_mb, disk_used_mb)
-			SELECT r.minute, $1, r.instance, r.cpu, r.cpu_peak, r.memory, r.memory_peak, r.disk
-			FROM unnest($2::timestamptz[], $3::uuid[], $4::float8[], $5::float8[], $6::bigint[], $7::bigint[], $8::bigint[])
-				AS r (minute, instance, cpu, cpu_peak, memory, memory_peak, disk)
+		rows, err := tx.Query(ctx, `INSERT INTO metric_samples (minute, host_id, instance_id, cpu_avg, cpu_peak, memory_avg_mb, memory_peak_mb, disk_used_mb, tps_avg, tps_low)
+			SELECT r.minute, $1, r.instance, r.cpu, r.cpu_peak, r.memory, r.memory_peak, r.disk, r.tps, r.tps_low
+			FROM unnest($2::timestamptz[], $3::uuid[], $4::float8[], $5::float8[], $6::bigint[], $7::bigint[], $8::bigint[], $9::float8[], $10::float8[])
+				AS r (minute, instance, cpu, cpu_peak, memory, memory_peak, disk, tps, tps_low)
 			WHERE r.instance IS NULL OR EXISTS (SELECT FROM instances i WHERE i.id = r.instance AND i.host_id = $1)
 			ON CONFLICT (host_id, instance_id, minute) DO UPDATE SET cpu_avg = excluded.cpu_avg, cpu_peak = excluded.cpu_peak,
-				memory_avg_mb = excluded.memory_avg_mb, memory_peak_mb = excluded.memory_peak_mb, disk_used_mb = excluded.disk_used_mb
-			RETURNING coalesce(instance_id::text, '')`, hostID, minutes, ids, cpu, cpuPeak, memory, memoryPeak, disk)
+				memory_avg_mb = excluded.memory_avg_mb, memory_peak_mb = excluded.memory_peak_mb, disk_used_mb = excluded.disk_used_mb,
+				tps_avg = excluded.tps_avg, tps_low = excluded.tps_low
+			RETURNING coalesce(instance_id::text, '')`, hostID, minutes, ids, cpu, cpuPeak, memory, memoryPeak, disk, tps, tpsLow)
 		if err != nil {
 			return err
 		}
@@ -216,6 +233,8 @@ type point struct {
 	Memory     int64     `json:"memory_avg_mb"`
 	MemoryPeak int64     `json:"memory_peak_mb"`
 	Disk       *int64    `json:"disk_used_mb"`
+	TPS        *float64  `json:"tps_avg"`
+	TPSLow     *float64  `json:"tps_low"`
 }
 
 // steps are the lengths of time that a chart shows well, in minutes.
@@ -258,14 +277,15 @@ func (s *Service) series(q *httpapi.Request, l limits, hostID string, instanceID
 	}
 	step := stepFor(max(0, to.Sub(from)), most)
 	rows, err := s.Pool.Query(q.Context(), `SELECT date_bin($5::interval, minute, 'epoch'), avg(cpu_avg)::float8, max(cpu_peak)::float8,
-			round(avg(memory_avg_mb))::bigint, max(memory_peak_mb)::bigint, (array_agg(disk_used_mb ORDER BY minute DESC) FILTER (WHERE disk_used_mb IS NOT NULL))[1]
+			round(avg(memory_avg_mb))::bigint, max(memory_peak_mb)::bigint, (array_agg(disk_used_mb ORDER BY minute DESC) FILTER (WHERE disk_used_mb IS NOT NULL))[1],
+			round(avg(tps_avg)::numeric, 1)::float8, round(min(tps_low)::numeric, 1)::float8
 		FROM metric_samples WHERE host_id = $1 AND instance_id IS NOT DISTINCT FROM $2::uuid AND minute >= date_bin($5::interval, $3, 'epoch') AND minute <= $4
 		GROUP BY 1 ORDER BY 1`, hostID, instanceID, from, to, step)
 	if err != nil {
 		return nil, err
 	}
 	points, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p point, err error) {
-		err = row.Scan(&p.Time, &p.CPU, &p.CPUPeak, &p.Memory, &p.MemoryPeak, &p.Disk)
+		err = row.Scan(&p.Time, &p.CPU, &p.CPUPeak, &p.Memory, &p.MemoryPeak, &p.Disk, &p.TPS, &p.TPSLow)
 		p.Time = p.Time.UTC()
 		p.CPU, p.CPUPeak = math.Round(p.CPU*1000)/1000, math.Round(p.CPUPeak*1000)/1000
 		return p, err

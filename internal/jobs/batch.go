@@ -22,6 +22,8 @@ const (
 	ChangeVersion   = "change_version"
 	ReplaceWorld    = "replace_world"
 	BedrockPlayers  = "bedrock_players"
+	GroupStart      = "group_start"
+	GroupStop       = "group_stop"
 )
 
 // Batch is a list of jobs that run one at a time.
@@ -39,7 +41,7 @@ type Batch struct {
 // NewBatch describes a batch to start.
 type NewBatch struct {
 	Kind    string
-	GroupID string // for a group restart or backup
+	GroupID string // for a kind that acts on a group
 	Label   string // name of the group, server or proxy
 	// Previous is what a Rollback restores. Required if the batch is
 	// undoable, and never holds secrets.
@@ -48,8 +50,8 @@ type NewBatch struct {
 }
 
 // StartBatch adds a batch inside the caller's transaction. The first job that
-// fails ends it, and the rest is skipped, except in a group backup. A group
-// restart also skips a server that was stopped meanwhile. It returns
+// fails ends it, and the rest is skipped, unless the jobs are independent. A
+// group also skips a server that needs nothing any more. It returns
 // instance_busy if the group still has a batch, and the caller must then roll
 // back.
 func (r *Runner) StartBatch(ctx context.Context, tx pgx.Tx, n NewBatch, by Requester) (Batch, error) {
@@ -71,7 +73,7 @@ func (r *Runner) StartBatch(ctx context.Context, tx pgx.Tx, n NewBatch, by Reque
 		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
 		n.Kind, null(n.GroupID), n.Label, null(by.UserID), by.Name, null(by.ScheduleID), json.RawMessage(previous)).Scan(&id)
 	if db.IsUnique(err, "job_batches_one_per_group_idx") {
-		return Batch{}, httpapi.Conflict(CodeInstanceBusy, "This group is still being restarted or backed up")
+		return Batch{}, httpapi.Conflict(CodeInstanceBusy, "Another job is not finished on this group")
 	}
 	if err != nil {
 		return Batch{}, err
@@ -94,6 +96,12 @@ func (r *Runner) StartBatch(ctx context.Context, tx pgx.Tx, n NewBatch, by Reque
 // stopped halfway.
 func undoable(kind string) bool {
 	return kind == ProxyAssignment || kind == ChangeVersion || kind == BedrockPlayers
+}
+
+// independent batches go on with the next server after one that failed. A group
+// restart does not, because what broke one server could break them all.
+func independent(kind string) bool {
+	return kind == GroupBackup || kind == GroupStart || kind == GroupStop
 }
 
 func lockBatch(ctx context.Context, tx pgx.Tx, id string) (Batch, error) {
@@ -155,7 +163,7 @@ func (r *Runner) advance(ctx context.Context, tx pgx.Tx, e *effects, id string) 
 		}
 		undoing := b.Rollback != nil
 
-		if next != nil && failed && !undoing && b.Kind != GroupBackup {
+		if next != nil && failed && !undoing && !independent(b.Kind) {
 			for _, j := range list {
 				if j.State == Waiting {
 					if err := r.settle(ctx, tx, e, j, Outcome{State: Skipped}); err != nil {
@@ -165,10 +173,10 @@ func (r *Runner) advance(ctx context.Context, tx pgx.Tx, e *effects, id string) 
 			}
 			continue
 		}
-		if next != nil && b.Kind == GroupRestart {
-			if off, err := stopped(ctx, tx, *next); err != nil {
+		if next != nil {
+			if yes, err := pointless(ctx, tx, b.Kind, *next); err != nil {
 				return err
-			} else if off {
+			} else if yes {
 				if err := r.settle(ctx, tx, e, *next, Outcome{State: Skipped}); err != nil {
 					return err
 				}
@@ -220,6 +228,21 @@ func (r *Runner) advance(ctx context.Context, tx pgx.Tx, e *effects, id string) 
 		_, err = tx.Exec(ctx, `UPDATE job_batches SET state = $2, rollback = $3, finished_at = now() WHERE id = $1`, id, state, rollback)
 		return err
 	}
+}
+
+// pointless reports whether a server needs the job of its group no more,
+// because of what happened while it waited.
+func pointless(ctx context.Context, tx pgx.Tx, kind string, j Job) (yes bool, err error) {
+	switch kind {
+	case GroupRestart, GroupStop:
+		return stopped(ctx, tx, j)
+	case GroupStart:
+		// The observed state follows a moment after somebody else's start.
+		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM instances WHERE id = $1 AND observed_state NOT IN ('stopped', 'crashed')) OR EXISTS (SELECT FROM jobs
+			WHERE instance_id = $1 AND type = 'start' AND state IN ('queued', 'running', 'disconnected', 'succeeded')
+			AND created_at > (SELECT created_at FROM jobs WHERE id = $2))`, j.InstanceID, j.ID).Scan(&yes)
+	}
+	return yes, err
 }
 
 // stopped reports whether somebody stopped or removed the server of a waiting

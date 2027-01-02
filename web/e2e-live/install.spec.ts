@@ -209,7 +209,7 @@ test("changes settings, and shows files, logs and performance", async () => {
   await openTab("Files");
   await ui.link("config").click();
   await expect(ui.link("paper-global.yml")).toBeVisible();
-  await openTab("Logs");
+  await openTab("Console");
   await expect(page.getByRole("log", { name: "Log of survival" })).toContainText("[init]");
   await openTab("Performance");
   await expect(page.getByRole("img", { name: /^Memory over time/ })).toBeVisible({ timeout: 3 * 60_000 });
