@@ -64,17 +64,15 @@ export function useLiveUpdates(onNews: (job: Schema["Job"]) => void): boolean {
   useEffect(() => {
     let source: EventSource;
     let retry: ReturnType<typeof setTimeout>;
-    let lost = false;
     function open() {
       source = new EventSource("/api/v1/events");
       source.onopen = () => {
         setConnected(true);
-        // Events are not replayed, so everything on screen may be old.
-        if (lost) void client.invalidateQueries();
-        lost = false;
+        // Events are not replayed, so everything on screen may be old. That also
+        // goes for the first time: a job can end after the page has read it.
+        void client.invalidateQueries();
       };
       source.onerror = () => {
-        lost = true;
         setConnected(false);
         // The browser reconnects by itself, except after an error answer.
         if (source.readyState === EventSource.CLOSED) retry = setTimeout(open, 5_000);

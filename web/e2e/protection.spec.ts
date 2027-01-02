@@ -11,7 +11,7 @@ test("protects a server and ends that", async ({ ui, page }) => {
   await expect(ui.text("The server is protected after the next restart")).toBeVisible();
   await ui.button("Restart now").click();
   await page.getByRole("dialog").getByRole("button", { name: /^Restart/ }).click();
-  await expect(ui.text("Protected")).toBeVisible();
+  await expect(page.getByText("Protected", { exact: true })).toBeVisible();
 
   // It is no lobby because of that.
   await ui.open(`/servers/${ids.lobby}/portals`);

@@ -325,3 +325,22 @@ test("charts performance over time", async ({ ui, page }) => {
   await expect(page.getByRole("img", { name: /^Disk over time/ })).toBeVisible();
   await expect(page.getByRole("figure", { name: "Game speed (TPS)" })).toHaveCount(0);
 });
+
+test("notices a job that ends while the page is still connecting", async ({ ui, page }) => {
+  await ui.enter(lobby);
+  await ui.holdJobs(true);
+  await ui.button("Restart").click();
+  await ui.dialog("Restart lobby?").getByRole("button", { name: "Restart" }).click();
+  await expect(ui.button("Restart")).toBeDisabled();
+
+  // The page loads what it shows, but hears of changes only later.
+  let connect = () => {};
+  const late = new Promise<void>((done) => { connect = done; });
+  await page.route("**/api/v1/events", async (route) => { await late; await route.continue(); });
+  await ui.open(lobby);
+  await expect(ui.button("Restart")).toBeDisabled();
+  await ui.holdJobs(false);
+  await expect.poll(async () => (await (await page.request.get(`/api/v1/instances/${ids.lobby}`)).json()).active_job_id, { timeout: 10_000 }).toBeNull();
+  connect();
+  await expect(ui.button("Restart")).toBeEnabled();
+});
