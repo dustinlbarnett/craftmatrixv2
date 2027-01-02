@@ -89,6 +89,7 @@ SELECT pg_temp.must_fail('copy without a storage', $$INSERT INTO backups (host_i
 SELECT pg_temp.must_fail('upload with an instance', $$INSERT INTO jobs (type, host_id, instance_id, requester_name) VALUES ('upload_backup', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000041', 'x')$$);
 INSERT INTO alerts (kind, subject_id, title, detail, link) VALUES ('server_down', '00000000-0000-4000-8000-000000000041', 't', 'd', '/');
 SELECT pg_temp.must_fail('the same open alert twice', $$INSERT INTO alerts (kind, subject_id, title, detail, link) VALUES ('server_down', '00000000-0000-4000-8000-000000000041', 't', 'd', '/')$$);
+SELECT pg_temp.must_fail('a lag alert at nearly full speed', $$UPDATE alert_settings SET min_tps = 19$$);
 SELECT pg_temp.must_fail('phone without a user', $$INSERT INTO alert_channels (type, name, address_enc, address_hash, categories) VALUES ('push', 'x', 'x', 'x', '{offline}')$$);
 SELECT pg_temp.must_fail('unknown alert category', $$INSERT INTO alert_channels (type, name, address_enc, address_hash, categories) VALUES ('discord', 'x', 'x', 'x', '{weather}')$$);
 INSERT INTO users (id, username, password_hash, role) VALUES ('00000000-0000-4000-8000-000000000061', 'robin', 'x', 'viewer');

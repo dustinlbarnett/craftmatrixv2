@@ -40,20 +40,26 @@ func Aside(p string) bool {
 }
 
 // archive writes the whole volume to file as a compressed tar, and returns the
-// size of the files in it. Files can change and disappear meanwhile.
-func archive(root *os.Root, file string, only *Only) (size int64, err error) {
+// size of the files in it and a list of them, unless there are too many. Files
+// can change and disappear meanwhile.
+func archive(root *os.Root, file string, only *Only) (size int64, index *Index, err error) {
 	f, err := os.OpenFile(file, os.O_WRONLY|os.O_TRUNC, 0)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer f.Close()
 	b := bufio.NewWriterSize(f, 1<<20)
 	z, _ := gzip.NewWriterLevel(b, gzip.BestSpeed) // worlds are already compressed
-	t := tar.NewWriter(z)
+	t := &indexed{Writer: tar.NewWriter(z), index: &Index{Files: []Entry{}, Names: []PlayerName{}}}
 	if err := pack(root, t, ".", &size, only); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	return size, errors.Join(t.Close(), z.Close(), b.Flush(), f.Sync())
+	if t.index != nil {
+		if err := t.index.readTexts(root); err != nil {
+			return 0, nil, err
+		}
+	}
+	return size, t.index, errors.Join(t.Close(), z.Close(), b.Flush(), f.Sync())
 }
 
 func gone(err error) bool { return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) }
@@ -68,7 +74,7 @@ func entries(root *os.Root, dir string) ([]fs.DirEntry, error) {
 	return d.ReadDir(-1)
 }
 
-func pack(root *os.Root, t *tar.Writer, dir string, size *int64, only *Only) error {
+func pack(root *os.Root, t *indexed, dir string, size *int64, only *Only) error {
 	list, err := entries(root, dir)
 	if dir != "." && gone(err) {
 		return nil
@@ -120,7 +126,7 @@ func pack(root *os.Root, t *tar.Writer, dir string, size *int64, only *Only) err
 	return nil
 }
 
-func header(t *tar.Writer, name string, info fs.FileInfo, link string) error {
+func header(t *indexed, name string, info fs.FileInfo, link string) error {
 	h, err := tar.FileInfoHeader(info, link)
 	if err != nil {
 		return err
@@ -131,7 +137,7 @@ func header(t *tar.Writer, name string, info fs.FileInfo, link string) error {
 }
 
 // packFile adds the first bytes of a file, up to most.
-func packFile(root *os.Root, t *tar.Writer, p string, size *int64, most int64) error {
+func packFile(root *os.Root, t *indexed, p string, size *int64, most int64) error {
 	f, err := root.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if errors.Is(err, syscall.ELOOP) {
 		return nil // became a link just now
@@ -166,9 +172,9 @@ type zeros struct{}
 
 func (zeros) Read(b []byte) (int, error) { clear(b); return len(b), nil }
 
-// unpack writes the archive to newDir. A damaged archive fails here, before
-// anything in use has changed.
-func unpack(root *os.Root, file string) error {
+// unpack writes the archive to newDir, or only what is in take. A damaged
+// archive fails here, before anything in use has changed.
+func unpack(root *os.Root, file string, take []Take) error {
 	if err := root.RemoveAll(restoreDir); err != nil {
 		return err
 	}
@@ -190,10 +196,19 @@ func unpack(root *os.Root, file string) error {
 		return err
 	}
 	t := tar.NewReader(z)
+	found := make([]bool, len(take))
 	for {
 		h, err := t.Next()
 		if err == io.EOF {
 			break
+		}
+		if err == nil && len(take) > 0 {
+			name, nth := taken(take, path.Clean(h.Name))
+			if nth < 0 {
+				continue
+			}
+			h.Name, found[nth] = name, true
+			err = to.MkdirAll(path.Dir(name), 0o700)
 		}
 		if err == nil {
 			err = unpackOne(to, t, h)
@@ -201,6 +216,9 @@ func unpack(root *os.Root, file string) error {
 		if err != nil {
 			return err
 		}
+	}
+	if nth := slices.Index(found, false); nth >= 0 {
+		return refuse("missing", "There is no %s in this backup", take[nth].Path)
 	}
 	// The end of the compressed stream holds its checksum.
 	if _, err := io.Copy(io.Discard, z); err != nil {

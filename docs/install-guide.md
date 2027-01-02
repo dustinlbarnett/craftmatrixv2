@@ -409,6 +409,11 @@ To back up every night, open **Groups and schedules**, choose **New schedule** a
 
 **Restore** replaces all files of the server with those of the backup. The console backs up the current files first, unless you turn that off, and keeps them for 7 days. If the server does not start with the backup, its files from before return.
 
+**To bring back only a part,** choose **Look inside** beside a backup:
+
+- **Players** gives one player back their inventory, ender chest, experience, health and place, and also their advancements and statistics. The server keeps running and nobody else loses anything. A player who is online is disconnected for a moment. Bedrock servers keep their players inside the world, so this is only for Java servers.
+- **Files** brings back single files or folders, such as the settings of a plugin. The page shows what is different on the server now. Files of a world need a restart. Files that the console manages, such as `server.properties`, are changed on their own pages instead.
+
 **At first, the backups are only on the same machine as the server.** If its disk breaks, both are gone. Add [cloud storage](#cloud-storage-for-backups), and copies are kept there too. An Admin can also **Download** a backup and keep it somewhere else. Keep the file private, because it contains secrets.
 
 The folder on the host is `/var/lib/craftmatrix/agent/backups`. You can mount another disk there, which has to belong to the user `craftmatrix`. The disk with the server needs room for a second copy of its files during a restore.
@@ -466,7 +471,7 @@ The policy for Amazon S3, with your bucket's name in place of `my-backups`:
 The **Alerts** page lists what is wrong right now, and can tell you when you are not looking. Each phone, computer and Discord channel can receive all of these or only some:
 
 - **Offline:** a server crashes, stops by itself or does not respond, or a host cannot be reached for 2 minutes.
-- **Performance:** the CPU or memory of a host, or the CPU of a server with a limit, is over 90% for 5 minutes, or a disk is 90% full. An Admin can change these numbers.
+- **Performance:** the CPU or memory of a host, or the CPU of a server with a limit, is over 90% for 5 minutes, a disk is 90% full, or a Java server lags: it runs below 15 of its 20 ticks per second (TPS) for 5 minutes. An Admin can change these numbers.
 - **Failures:** a backup, its copy to cloud storage or anything else on a schedule fails.
 
 You hear again when the problem is over.

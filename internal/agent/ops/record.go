@@ -45,6 +45,7 @@ type Trial struct {
 	Texts    []string     `json:"texts,omitempty"`   // waiting files that were written
 	Restore  *Restore     `json:"restore,omitempty"` // a backup was at least partly unpacked
 	World    bool         `json:"world,omitempty"`   // the same for a new world
+	Part     bool         `json:"part,omitempty"`    // and for some files of a backup
 	Pack     bool         `json:"pack,omitempty"`    // and for the files of a modpack
 }
 
@@ -63,7 +64,7 @@ func (t *Trial) aside() bool { return t.replaces() || t.Pack }
 
 // replaces reports whether undoing the change also brings files back that it
 // moved aside.
-func (t *Trial) replaces() bool { return t.Restore != nil || t.World }
+func (t *Trial) replaces() bool { return t.Restore != nil || t.World || t.Part }
 
 // PluginState is kept by volume, because it stays true when the instance is
 // removed and its volume is used again.

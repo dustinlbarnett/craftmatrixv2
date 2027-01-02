@@ -77,5 +77,11 @@ var SchemaNeoForge string
 //go:embed db/0022_server_access.sql
 var SchemaServerAccess string
 
-//go:embed db/0023_player_history.sql
+//go:embed db/0023_lag_alerts.sql
+var SchemaLagAlerts string
+
+//go:embed db/0024_restore_parts.sql
+var SchemaRestoreParts string
+
+//go:embed db/0025_player_history.sql
 var SchemaPlayerHistory string

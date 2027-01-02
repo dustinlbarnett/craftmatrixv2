@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -21,6 +22,7 @@ func (m *mock) newBackup(inst obj, by, state, origin string, note, scheduleID an
 			b["delete_after"] = ts(time.Now().AddDate(0, 0, 7))
 		}
 		m.backedUp[id] = slices.Clone(m.plugins[inst["volume_id"].(string)])
+		m.saved[id] = m.files[inst["id"].(string)].Saved()
 		m.prune(scheduleID, inst["volume_id"])
 		m.startCopy(b)
 	})
@@ -153,6 +155,98 @@ func (m *mock) backupHandlers(h map[string]handlerFunc) {
 	}
 }
 
+func (m *mock) partHandlers(h map[string]handlerFunc) {
+	look := func(q *req) (b obj, saved mocklog.Files) {
+		if b = m.find("backups", q.id()); b["state"] != "ready" {
+			stop(409, "wrong_state", "This backup is not ready")
+		}
+		if saved = m.saved[q.id()]; saved == nil {
+			stop(409, "wrong_state", "This backup is only in "+b["copy"].(obj)["storage_name"].(string)+", and it was made before CraftMatrix kept a list of the files in it. You can still restore all of it, or download it")
+		}
+		return b, saved
+	}
+	h["listBackupFiles"] = func(q *req) any {
+		b, saved := look(q)
+		out, problem := m.files[b["instance_id"].(string)].SavedFolder(saved, q.URL.Query().Get("path"), b["created_at"].(string))
+		if problem != "" {
+			stop(404, "not_found", "There is no such folder in this backup")
+		}
+		return out
+	}
+	java := func(b obj) {
+		if b["kind"] != "server" || b["software"] == "bedrock" {
+			stop(409, "unsupported_software", "Only Java servers keep a file for each player")
+		}
+	}
+	h["listBackupPlayers"] = func(q *req) any {
+		b, _ := look(q)
+		java(b)
+		made, _ := time.Parse(time.RFC3339, b["created_at"].(string))
+		items := []obj{}
+		for _, p := range mocklog.SavedPlayers {
+			var name any
+			if p.Name != "" {
+				name = p.Name
+			}
+			items = append(items, obj{"uuid": p.UUID, "name": name, "saved_at": ts(made.Add(-p.Ago))})
+		}
+		return obj{"items": items}
+	}
+	h["restoreBackupFiles"] = func(q *req) any {
+		b, saved := look(q)
+		inst := m.find("instances", b["instance_id"].(string))
+		paths, _ := q.in["paths"].([]any)
+		player, _ := q.in["player"].(string)
+		if (len(paths) > 0) == (player != "") {
+			stop(400, "invalid_request", "Choose either files or a player")
+		}
+		m.available(inst)
+		if !canBackUp(inst) {
+			stop(409, "wrong_state", inst["name"].(string)+" is "+inst["state"].(string))
+		}
+		world, restart := player != "", player == "" && q.in["restart"] != false
+		takes := map[string]string{}
+		if player != "" {
+			java(b)
+			file := "world/playerdata/" + player + ".dat"
+			if !saved.Has(file) {
+				stop(404, "not_found", "There is no such player in this backup")
+			}
+			takes[file] = file
+		}
+		for _, x := range paths {
+			p := x.(string)
+			if !saved.Has(p) {
+				stop(404, "not_found", "There is no such file "+p+" in this backup")
+			}
+			takes[p] = p
+			if p == "world" || strings.HasPrefix(p, "world/") {
+				world = true
+				if !restart && inst["state"] != "stopped" {
+					stop(409, "wrong_state", p+" belongs to a world. A running server would write over it, so this needs a restart")
+				}
+			}
+		}
+		if from, ok := b["minecraft_version"].(string); ok && world && compareVersions(from, inst["minecraft_version"].(string)) > 0 {
+			stop(409, "world_downgrade", "The backup was made with Minecraft "+from+", which is newer than "+inst["name"].(string))
+		}
+		by, jobs := nameOf(q.user), []obj{}
+		if q.in["backup_first"] != false {
+			jobs = append(jobs, m.newBackup(inst, by, "waiting", "before_restore", nil, nil, m.copyTo(nil, nil)))
+		}
+		j := m.newJob("restore_files", inst, nil, by, "waiting", func() { m.files[inst["id"].(string)].PutBack(saved, takes) })
+		steps := []string{"restore_files"}
+		if restart {
+			steps = []string{"warn_players", "save_world", "stop", "restore_files", "start", "health_check"}
+		}
+		for _, s := range steps {
+			j["steps"] = append(j["steps"].([]obj), obj{"name": s, "state": "pending", "message": nil})
+		}
+		m.audit("user", q.user, q.op, "instance", inst, "accepted")
+		return m.batch("restore_backup", inst["name"].(string), by, append(jobs, j))
+	}
+}
+
 func (m *mock) downloadBackup(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="backup.tar.gz"`)
 	mocklog.Archive(w)
@@ -161,10 +255,21 @@ func (m *mock) downloadBackup(w http.ResponseWriter, _ *http.Request) {
 func (m *mock) seedBackups() {
 	add := func(instance string, days int, origin, by string, note, version any, mb int, to obj) {
 		i := m.find("instances", instance)
-		b := m.add("backups", merge(obj{"id": newID(), "host_id": i["host_id"], "instance_id": i["id"], "volume_id": i["volume_id"], "name": i["name"],
+		id := fmt.Sprintf("00000000-0000-4000-8000-%012d", 900+len(m.t["backups"]))
+		b := m.add("backups", merge(obj{"id": id, "host_id": i["host_id"], "instance_id": i["id"], "volume_id": i["volume_id"], "name": i["name"],
 			"kind": i["kind"], "software": i["software"], "minecraft_version": version, "origin": origin, "note": note, "state": "ready", "size_bytes": mb << 20,
 			"delete_after": nil, "created_by": by, "created_at": ts(time.Now().AddDate(0, 0, -days))}, to))
 		m.backedUp[b["id"].(string)] = slices.Clone(m.plugins[i["volume_id"].(string)])
+		// Somebody has changed a few files since.
+		saved := m.files[instance].Saved()
+		saved["bukkit.yml"]["current"] = "settings:\n  allow-end: true\n  shutdown-message: See you soon\n"
+		saved["plugins/Demo/config.yml"]["current"] = "greeting: Welcome back\nworlds:\n  - world\n"
+		for p, text := range map[string]string{"plugins/Shop/config.yml": "currency: emerald\n", "plugins/Shop/prices.yml": "diamond: 12\nbread: 1\n"} {
+			saved[p] = map[string]string{"current": text}
+		}
+		if b["on_host"] != false { // or else it is from before there were lists
+			m.saved[b["id"].(string)] = saved
+		}
 	}
 	m.add("backup_storage", obj{"id": storageB2, "name": "Backblaze", "provider": "backblaze", "endpoint": "https://s3.us-west-004.backblazeb2.com", "region": "us-west-004",
 		"bucket": "example-backups", "prefix": "", "access_key_id": "004a1b2c3d4e5f60000000001", "upload_limit_mbit": 50, "created_at": now()})

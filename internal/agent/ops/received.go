@@ -215,7 +215,7 @@ func (o *Ops) appendBackup(id string, offset int64, in io.Reader) (int64, error)
 // removeBackup deletes everything of a backup. That it is gone is no error.
 func (o *Ops) removeBackup(id string) (err error) {
 	// The info goes last, because without it nobody would look for the rest.
-	for _, end := range []string{partialEnd, archiveEnd, infoEnd} {
+	for _, end := range []string{partialEnd, archiveEnd, filesEnd, infoEnd} {
 		if e := os.Remove(o.backupPath(id, end)); e != nil && !errors.Is(e, fs.ErrNotExist) {
 			err = errors.Join(err, e)
 		}

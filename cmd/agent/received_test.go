@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -147,7 +148,7 @@ func TestBackupFromAnotherHost(t *testing.T) {
 	if got := to.backups(); got != "" {
 		t.Error("the received backup is still there:", got)
 	}
-	if got := from.backups(); got != "json gz" && got != "gz json" {
+	if got := strings.Fields(from.backups()); len(got) != 3 || !slices.Contains(got, "json") || !slices.Contains(got, "gz") || !slices.Contains(got, "files") {
 		t.Error("the backup of the first host:", got)
 	}
 

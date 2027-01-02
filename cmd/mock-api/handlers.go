@@ -787,6 +787,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 	}
 
 	m.backupHandlers(h)
+	m.partHandlers(h)
 	m.storageHandlers(h)
 	m.sharedHandlers(h)
 

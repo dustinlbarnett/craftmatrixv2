@@ -152,11 +152,12 @@ type settings struct {
 	CPU     int `json:"cpu_percent"`
 	Memory  int `json:"memory_percent"`
 	Disk    int `json:"disk_percent"`
+	MinTPS  int `json:"min_tps"`
 	Minutes int `json:"minutes"`
 }
 
 func (s *Service) settings(ctx context.Context, q db.Querier) (x settings, err error) {
-	err = q.QueryRow(ctx, `SELECT cpu_percent, memory_percent, disk_percent, minutes FROM alert_settings`).Scan(&x.CPU, &x.Memory, &x.Disk, &x.Minutes)
+	err = q.QueryRow(ctx, `SELECT cpu_percent, memory_percent, disk_percent, min_tps, minutes FROM alert_settings`).Scan(&x.CPU, &x.Memory, &x.Disk, &x.MinTPS, &x.Minutes)
 	return x, err
 }
 
@@ -171,7 +172,7 @@ func (s *Service) updateSettings(q *httpapi.Request) (any, error) {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE alert_settings SET cpu_percent = $1, memory_percent = $2, disk_percent = $3, minutes = $4`, in.CPU, in.Memory, in.Disk, in.Minutes); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE alert_settings SET cpu_percent = $1, memory_percent = $2, disk_percent = $3, min_tps = $4, minutes = $5`, in.CPU, in.Memory, in.Disk, in.MinTPS, in.Minutes); err != nil {
 			return err
 		}
 		return audit.By(q, audit.Succeeded).With("before", old).With("after", in).Write(ctx, tx)

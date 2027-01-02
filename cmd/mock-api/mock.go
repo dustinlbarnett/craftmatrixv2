@@ -65,6 +65,7 @@ type mock struct {
 	uploads   map[string]bool           // file name and SHA-256 of uploaded plugins
 	newAddons map[string][]byte         // add-ons for new servers, by SHA-256
 	backedUp  map[string][]obj          // backup id to its plugins
+	saved     map[string]mocklog.Files  // and to its files
 	backupOf  map[string]string         // job id to the backup it makes
 	madeBy    map[string]any            // backup id to its schedule
 	copyOf    map[string]obj            // job id to the copy it makes
@@ -436,6 +437,9 @@ func (m *mock) controls() http.Handler {
 		m.publish("host", h)
 		m.share()
 		m.hostAlert(h)
+	})
+	handle("POST /__mock/servers/{id}/lag", func(in obj, r *http.Request) {
+		m.lagAlert(m.find("instances", r.PathValue("id")), in["lagging"].(bool))
 	})
 	handle("POST /__mock/hosts/{id}/outdated", func(_ obj, r *http.Request) {
 		h := m.find("hosts", r.PathValue("id"))

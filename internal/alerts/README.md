@@ -10,6 +10,7 @@ Notices when servers and hosts have a problem, and tells phones, browsers and Di
 - **Failures** of backups, their copies and scheduled restarts carry the id of what failed. The next failure is a new alert, and the next success ends it.
 - **Together:** the same problem of several servers on one host is one message.
 - **Messages** wait in `alert_messages` and are sent in order for each channel. After a failure they are tried again, for up to a day.
+- **Lag** is an alert when a Java server runs below the limit in ticks per second on average. A server pauses while nobody is on, and then has no speed. That ends the alert without a message.
 
 There is no alert for the memory of a single server. Java keeps the memory that it once used, so it would always be high.
 

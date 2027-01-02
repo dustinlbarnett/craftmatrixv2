@@ -14,7 +14,7 @@
 - Servers and proxies are backed up on demand and on a schedule, while they run. They are kept on the host of the server, and an Admin can download them.
 - Backups can be copied to cloud storage, with any provider that speaks the S3 protocol. Only Admins can add a storage, and Operators can choose one for a backup or schedule. A host never sees the keys of a storage, only links that work for 3 days. The copies are not encrypted by CraftMatrix.
 - An Admin can move a server to another host, or copy it. The files go through the control plane, so this also works for hosts behind a firewall. The server is offline while its files travel, because sending them while it runs and then once more would be much more complicated. Until it runs on the new host, nothing changes for the old one, and if it fails, the server starts there again. Its old files are kept for 7 days. Its logs stay behind and are no longer shown. Proxies cannot be moved or copied, because players connect to their address.
-- Operators can make backups. Only Admins can restore, download and delete them, because a backup contains secrets.
+- Operators can make backups. Only Admins can restore, download and delete them, because a backup contains secrets. The same goes for looking into one and bringing back a part of it. For one player, the server does not restart, but the player is disconnected for a moment, because the server would otherwise write over their files.
 - Operators and Admins can read logs. Viewers cannot.
 - Only Admins can send commands to a server, because a command can make anyone an operator in the game or change any setting. The audit log records each one, with its text. `stop` and `restart` have to be done with their buttons, so that CraftMatrix knows what is wanted. Proxies take no commands, because their image only offers that through a plugin by somebody else.
 - Plugin management is in the first release, with Hangar, Modrinth and CurseForge. It covers mods for Fabric, Forge and NeoForge and Velocity plugins too, and only Admins can change them.
@@ -77,7 +77,7 @@ The contracts work with these guesses, and each can change without a redesign.
 | A17 | A failed change to a proxy's servers puts the servers and proxies back as they were | `Batch.rollback` |
 | A18 | An upload in the file manager can be up to 4 GB, and has to start again if the connection breaks for more than a minute | `uploadFile` |
 | A19 | A file deleted in the file manager is gone at once, unlike a whole server, which can be restored for 7 days | `changeFiles` |
-| A20 | High use means 90% of CPU or memory for 5 minutes, or a disk that is 90% full | `updateAlertSettings` |
+| A20 | High use means 90% of CPU or memory for 5 minutes, or a disk that is 90% full. Lag means that a Java server runs below 15 ticks per second on average for 5 minutes | `updateAlertSettings` |
 | A21 | Anyone who knows the address of a resource pack on the control plane can download it, because the games of players have no account. The address contains the hash of the file | `downloadResourcePack` |
 
 **Searching CurseForge needs an API key** that you apply for, so it is an optional extra. When an Admin adds one, the console tries it against CurseForge and saves it only if it works. CurseForge's terms restrict saving data from its API, so the platform keeps only the ids and file details of an installed CurseForge file. Whether that is allowed is a question for CurseForge.

@@ -27,7 +27,7 @@ export const looksLikeText = (e: Entry) =>
 const byName = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
 /** Folders first, and numbers in names in the order people count. */
-export const sorted = (items: Entry[]) =>
+export const sorted = <T extends { name: string; type: string }>(items: T[]) =>
   [...items].sort((a, b) => Number(b.type === "folder") - Number(a.type === "folder") || byName.compare(a.name, b.name));
 
 /** What is wrong with a name for a file or folder, or null. */

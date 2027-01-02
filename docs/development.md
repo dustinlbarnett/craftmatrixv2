@@ -32,7 +32,9 @@ This page is for people who work on the code. The [main README](../README.md) is
 | [contracts/db/0020_moves.sql](../contracts/db/0020_moves.sql) | What moving and copying servers add |
 | [contracts/db/0021_neoforge.sql](../contracts/db/0021_neoforge.sql) | What NeoForge servers add |
 | [contracts/db/0022_server_access.sql](../contracts/db/0022_server_access.sql) | What roles on single servers add |
-| [contracts/db/0023_player_history.sql](../contracts/db/0023_player_history.sql) | What the history of players adds |
+| [contracts/db/0023_lag_alerts.sql](../contracts/db/0023_lag_alerts.sql) | What alerts about slow servers add |
+| [contracts/db/0024_restore_parts.sql](../contracts/db/0024_restore_parts.sql) | What bringing back single files of a backup adds |
+| [contracts/db/0025_player_history.sql](../contracts/db/0025_player_history.sql) | What the history of players adds |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](decisions.md).
 
@@ -100,6 +102,7 @@ Both can simulate trouble. The mock agent's controls listen on `127.0.0.1:9444`.
 | --- | --- | --- |
 | API | `POST /__mock/fail-next {"type":"stop","code":"stop_timeout"}` | The next stop job fails |
 | API | `POST /__mock/hosts/{id}/status {"status":"offline"}` | A host goes offline, which is an alert until it is `online` again |
+| API | `POST /__mock/servers/{id}/lag {"lagging":true}` | A server lags, which is an alert until `false` is sent |
 | API | `POST /__mock/hosts/{id}/outdated` | The agent of a host counts as older than the control plane |
 | API | `POST /__mock/fail-next {"type":"restart","code":"config_rolled_back"}` | The next restart rejects staged plugins, settings and files |
 | API | `POST /__mock/fail-next {"type":"enroll","code":"enrollment_failed"}` | The next new host fails to enroll. `agent_unreachable` works too |

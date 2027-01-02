@@ -159,6 +159,7 @@ var fitting = map[string][]string{
 
 	"backup":         {"running", "unhealthy", "stopped", "crashed"},
 	"restore_backup": {"running", "unhealthy", "stopped", "crashed"},
+	"restore_files":  {"running", "unhealthy", "stopped", "crashed"},
 	"change_version": {"running", "unhealthy", "stopped", "crashed"},
 	"replace_world":  {"running", "unhealthy", "stopped", "crashed"},
 	"copy":           {"running", "unhealthy", "stopped", "crashed"},
@@ -173,7 +174,7 @@ func (i instance) fits(action string) error {
 			action = "take a command"
 		case "backup":
 			action = "be backed up"
-		case "restore_backup":
+		case "restore_backup", "restore_files":
 			action = "take a backup back"
 		case "change_version":
 			action = "change its version"
