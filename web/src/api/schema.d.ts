@@ -871,6 +871,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/instances/{id}/online-players": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Who plays on a server now
+         * @description Asks the server itself. Fails with `wrong_state` if it does not run or does
+         *     not answer, such as while it starts.
+         */
+        get: operations["listOnlinePlayers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/kick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disconnect a player, who can join again
+         * @description Fails with `not_found` if nobody with that name is online.
+         */
+        post: operations["kickPlayer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instances/{id}/addons": {
         parameters: {
             query?: never;
@@ -3179,6 +3224,17 @@ export interface components {
                 name: string;
                 reason: string | null;
             }[];
+        };
+        OnlinePlayers: {
+            online: number;
+            /** @description Can have fewer than `online` on a server with very many players */
+            names: string[];
+        };
+        Kick: {
+            /** @description As in `OnlinePlayers`. Players who join through Geyser have a dot before their name */
+            name: string;
+            /** @description Shown to the player */
+            reason?: string;
         };
         PlayerChanges: {
             changes: components["schemas"]["PlayerChange"][];
@@ -6428,6 +6484,54 @@ export interface operations {
         };
         responses: {
             202: components["responses"]["JobAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listOnlinePlayers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Players */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnlinePlayers"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    kickPlayer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Kick"];
+            };
+        };
+        responses: {
+            /** @description The player is gone */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             default: components["responses"]["Error"];
         };
     };
