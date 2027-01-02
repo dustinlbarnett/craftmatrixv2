@@ -14,7 +14,7 @@ func TestPlayers(t *testing.T) {
 		tags         []string
 		want         string
 	}{
-		{anyMod, []string{"client_and_server"}, []string{"fabric", "neoforge", "forge"}, "required [Fabric Forge]"},
+		{anyMod, []string{"client_and_server"}, []string{"fabric", "neoforge", "forge"}, "required [Fabric Forge NeoForge]"},
 		{anyMod, []string{"server_only", "client_and_server"}, []string{"fabric"}, "required [Fabric]"},
 		{anyMod, []string{"server_only", "unknown"}, []string{"fabric"}, "nothing []"},
 		{anyMod, []string{"client_or_server_prefers_both"}, []string{"fabric"}, "optional [Fabric]"},

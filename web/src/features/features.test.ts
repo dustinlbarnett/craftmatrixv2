@@ -141,11 +141,11 @@ describe("modpack", () => {
     expect(byChange(mods).map((m) => m.name)).toEqual(["d", "c", "game", "a", "b"]);
   });
   test("starts with the newest finished version that can run here", () => {
-    const list = [version("4", { problem: "loader", loader: "NeoForge" }), version("3", { channel: "beta" }), version("2")];
+    const list = [version("4", { problem: "loader", loader: "Quilt" }), version("3", { channel: "beta" }), version("2")];
     expect(firstVersion(list)?.version_id).toBe("2");
     expect(firstVersion(list.slice(0, 2))?.version_id).toBe("3");
     expect(firstVersion(list.slice(0, 1))).toBeUndefined();
-    expect(list.map(versionLabel)).toEqual(["4 for NeoForge 1.21.1 (cannot run here)", "3 for Fabric 1.21.1 (beta)", "2 for Fabric 1.21.1"]);
+    expect(list.map(versionLabel)).toEqual(["4 for Quilt 1.21.1 (cannot run here)", "3 for Fabric 1.21.1 (beta)", "2 for Fabric 1.21.1"]);
   });
 
   test("refuses files that cannot be a server pack before the upload", () => {

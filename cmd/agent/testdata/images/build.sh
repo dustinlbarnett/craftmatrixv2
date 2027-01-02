@@ -9,10 +9,13 @@
 #   localhost/cm-test-fabric  the real server image with a Fabric server inside (only if FABRIC_DIR is set).
 #                             FABRIC_DIR is a folder where Fabric's server launcher, as fabric.jar, ran once up
 #                             to the EULA, with Fabric API and FabricProxy-Lite in mods/
+#   localhost/cm-test-neoforge  the real server image with a NeoForge server inside (only if NEOFORGE_DIR is set).
+#                             NEOFORGE_DIR is the /data of the server image after it ran with TYPE=NEOFORGE,
+#                             VERSION=1.21.11 and SETUP_ONLY=true, with Proxy Compatible Forge in mods/
 #   localhost/cm-test-forge   the real server image with a Forge server inside (only if FORGE_DIR is set).
 #                             FORGE_DIR is a folder where Forge's installer ran with --installServer
 # The jars are built in because the test machine may not let containers download.
-# Usage: ENGINE=docker VELOCITY_JAR=/path/velocity.jar [BEDROCK_ZIP=...] [PAPER_JAR=...] [FABRIC_DIR=...] [FORGE_DIR=...] ./build.sh   (needs a JDK 17+)
+# Usage: ENGINE=docker VELOCITY_JAR=/path/velocity.jar [BEDROCK_ZIP=...] [PAPER_JAR=...] [FABRIC_DIR=...] [FORGE_DIR=...] [NEOFORGE_DIR=...] ./build.sh   (needs a JDK 17+)
 set -eu
 cd "$(dirname "$0")"
 work=$(mktemp -d)
@@ -33,6 +36,7 @@ COPY stub.jar /server.jar
 COPY start-stub /image/scripts/start-deployPaper
 COPY start-stub /image/scripts/start-deployFabric
 COPY start-stub /image/scripts/start-deployForge
+COPY start-stub /image/scripts/start-deployNeoForge
 EOF
 "$engine" build -q -t localhost/cm-test-stub "$work"
 
@@ -118,6 +122,28 @@ COPY start /image/scripts/start-deployFabric
 RUN chmod -R a+rX /fabric-cache
 EOF
   "$engine" build -q -t localhost/cm-test-fabric "$work/fabric"
+fi
+
+if [ -n "${NEOFORGE_DIR:-}" ]; then
+  mkdir "$work/neoforge"
+  cp -r "$NEOFORGE_DIR" "$work/neoforge/cache"
+  (cd "$work/neoforge/cache" && rm -rf config logs eula.txt server.properties)
+  # With an exact version that is there already, the image downloads nothing.
+  cat >"$work/neoforge/start" <<'EOF'
+#!/bin/bash
+cp -rn /neoforge-cache/. /data/
+export VERSION=1.21.11 NEOFORGE_VERSION=$(jq -r .forgeVersion /data/.neoforge-manifest.json)
+exec /image/scripts/start-deployNeoForge-real "$@"
+EOF
+  chmod 755 "$work/neoforge/start"
+  cat >"$work/neoforge/Dockerfile" <<'EOF'
+FROM docker.io/itzg/minecraft-server:latest
+RUN mv /image/scripts/start-deployNeoForge /image/scripts/start-deployNeoForge-real
+COPY cache /neoforge-cache
+COPY start /image/scripts/start-deployNeoForge
+RUN chmod -R a+rX /neoforge-cache
+EOF
+  "$engine" build -q -t localhost/cm-test-neoforge "$work/neoforge"
 fi
 
 if [ -n "${FORGE_DIR:-}" ]; then

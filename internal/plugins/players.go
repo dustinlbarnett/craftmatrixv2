@@ -59,7 +59,7 @@ func (p project) matches(kind, wanted string) bool {
 var (
 	forServer = []string{"server_only", "dedicated_server_only", "client_or_server", "server_only_client_optional", "client_or_server_prefers_both"}
 	forBoth   = []string{"client_and_server", "client_only_server_optional", "client_only"}
-	loaderTag = [][2]string{{"fabric", "Fabric"}, {"forge", "Forge"}}
+	loaderTag = [][2]string{{"fabric", "Fabric"}, {"forge", "Forge"}, {"neoforge", "NeoForge"}}
 	shaderTag = [][2]string{{"iris", "Iris"}, {"optifine", "OptiFine"}, {"canvas", "Canvas"}}
 )
 

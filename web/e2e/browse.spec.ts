@@ -27,7 +27,7 @@ test("has a section for each kind, by the edition that can use it", async ({ ui,
   await expect(tabs).toHaveText(["Mods", "Modpacks", "Servers", "Resource packs", "Shaders", "Skins", "Customization", "Mod add-ons"]);
   await expect(found("mods")).toHaveText(["Mighty Machines"]);
   await ui.tab("Modpacks").click();
-  await expect(found("modpacks")).toHaveText(["Cobble Valley", "Hundred Nights"]);
+  await expect(found("modpacks")).toHaveText(["Cobble Valley", "Hundred Nights", "Gearworks"]);
   await ui.tab("Servers").click();
   await expect(found("servers")).toHaveText(["Nightfall Online", "Pebble Bay"]);
   await ui.tab("Resource packs").click();
@@ -73,7 +73,7 @@ test("goes back to the same place in the results", async ({ ui, page }) => {
 test("marks what players must install in their own game", async ({ ui, page }) => {
   const tile = (name: string) => page.getByRole("listitem").filter({ has: page.getByRole("heading", { name, exact: true }) });
   await ui.enter("/browse/mods");
-  await expect(tile("Mighty Machines")).toContainText("Players must install Fabric or Forge and this mod");
+  await expect(tile("Mighty Machines")).toContainText("Players must install Fabric, Forge or NeoForge and this mod");
   await page.getByRole("link", { name: "Server-side mods" }).click();
   await expect(tile("Lithium")).toContainText("Players install nothing");
   await expect(tile("Voices Nearby")).toContainText("Players can join without it, and get more with it");
@@ -151,7 +151,7 @@ test("leads to the upload when only the author has the file", async ({ ui }) => 
 test("says what a mod needs when no server can use it", async ({ ui }) => {
   await ui.enter("/browse/server-mods");
   await ui.button("Choose version of Lithium").click();
-  await expect(ui.text("It needs a Fabric or Forge server.")).toBeVisible();
+  await expect(ui.text("It needs a Fabric, Forge or NeoForge server.")).toBeVisible();
   await expect(ui.link("New server")).toHaveAttribute("href", "/deploy");
 });
 

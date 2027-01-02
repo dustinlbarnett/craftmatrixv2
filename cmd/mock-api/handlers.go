@@ -294,7 +294,7 @@ func forwardingMod(software any) any {
 	switch software {
 	case "fabric":
 		return "fabricproxy-lite"
-	case "forge":
+	case "forge", "neoforge":
 		return "proxy-compatible-forge"
 	}
 	return nil
@@ -310,7 +310,7 @@ func (m *mock) template(in obj) obj {
 	if (in["kind"] == "proxy") != (in["software"] == "velocity") {
 		stop(400, "invalid_request", "The software does not match the kind")
 	}
-	oldest := map[string]string{"paper": "1.13", "fabric": "1.13", "forge": "1.14"}[in["software"].(string)]
+	oldest := map[string]string{"paper": "1.13", "fabric": "1.13", "forge": "1.14", "neoforge": "1.20.1"}[in["software"].(string)]
 	if oldest != "" && compareVersions(in["minecraft_version"].(string), oldest) < 0 {
 		stop(409, "unsupported_software", "The oldest supported version is "+oldest)
 	}

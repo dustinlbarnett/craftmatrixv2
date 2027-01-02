@@ -71,5 +71,8 @@ var SchemaMoreSchedules string
 //go:embed db/0020_moves.sql
 var SchemaMoves string
 
-//go:embed db/0021_server_access.sql
+//go:embed db/0021_neoforge.sql
+var SchemaNeoForge string
+
+//go:embed db/0022_server_access.sql
 var SchemaServerAccess string

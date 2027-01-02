@@ -87,7 +87,7 @@ public class StubServer {
         }
         // A world without lag: 20 ticks per second.
         if (c.endsWith("time query gametime")) {
-            String end = "FORGE".equals(System.getenv("TYPE")) ? "\n" : ""; // as Forge and NeoForge do
+            String end = String.valueOf(System.getenv("TYPE")).endsWith("FORGE") ? "\n" : ""; // as Forge and NeoForge do
             return "The time is " + System.nanoTime() / 50_000_000 + end;
         }
         return "";

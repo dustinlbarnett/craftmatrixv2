@@ -12,7 +12,7 @@ func TestLive(t *testing.T) {
 		t.Skip("set CRAFTMATRIX_LIVE_SITES to ask the real sites")
 	}
 	s, ctx := newSites(RealSites, "version-check-test/1.0"), context.Background()
-	for software, version := range map[string]string{"paper": "1.21.11", "fabric": "1.21.11", "forge": "1.21.11", "velocity": ""} {
+	for software, version := range map[string]string{"paper": "1.21.11", "fabric": "1.21.11", "forge": "1.21.11", "neoforge": "1.21.1", "velocity": ""} {
 		t.Run(software, func(t *testing.T) {
 			all, err := s.releases(ctx, software, version)
 			if err != nil || len(all) == 0 {

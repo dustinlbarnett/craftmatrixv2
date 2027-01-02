@@ -118,6 +118,7 @@ var standInVersions = []standInVersion{
 	{source: "modrinth", project: "Rivalxxx", id: "rival001", version: "1", software: []string{"paper"}, conflicts: []string{"LuckPerm"}},
 	{source: "modrinth", project: "8dI2tmqs", id: "fabprox1", version: "2.9", software: []string{"fabric"}, needs: []string{"P7dR8mSH"}},
 	{source: "modrinth", project: "P7dR8mSH", id: "fabapi01", version: "0.119", software: []string{"fabric"}},
+	{source: "modrinth", project: "vDyrHl8l", id: "pcfneo01", version: "1.3", software: []string{"neoforge"}},
 	{source: "curseforge", project: "21", id: "2101", version: "WorldEdit 7.3", software: []string{"paper"}},
 	{source: "curseforge", project: "21", id: "2102", version: "WorldEdit 7.4", software: []string{"paper"}},
 	{source: "curseforge", project: "22", id: "2201", version: "NoTools 1", software: []string{"paper"}, manual: "x"},
@@ -139,6 +140,7 @@ var standInVersions = []standInVersion{
 	{source: "modrinth", project: "swbUV1cr", id: "blue0516", version: "5.16-paper", software: []string{"paper"}},
 	{source: "modrinth", project: "swbUV1cr", id: "blue516f", version: "5.16-fabric", software: []string{"fabric"}, needs: []string{"P7dR8mSH"}},
 	{source: "modrinth", project: "swbUV1cr", id: "blue054o", version: "5.4-forge", software: []string{"forge"}},
+	{source: "modrinth", project: "swbUV1cr", id: "blue516n", version: "5.16-neoforge", software: []string{"neoforge"}},
 	{source: "curseforge", project: "23", id: "2301", version: "WorldGuard 7", software: []string{"paper"}, needs: []string{"21"}},
 }
 

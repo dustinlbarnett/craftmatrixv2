@@ -49,7 +49,7 @@ export function FindPlugins({ kind, content, installed, add }: FindProps) {
 const packSources: Source[] = ["modrinth", "curseforge"];
 /** The sites that have something for a kind of server, or for all of them. */
 export const sourcesFor = (of: Schema["Software"] | ""): Source[] =>
-  of === "fabric" || of === "forge" ? ["modrinth", "curseforge"] : of === "velocity" ? ["hangar", "modrinth"] : ["hangar", "modrinth", "curseforge"];
+  of === "fabric" || of === "forge" || of === "neoforge" ? ["modrinth", "curseforge"] : of === "velocity" ? ["hangar", "modrinth"] : ["hangar", "modrinth", "curseforge"];
 
 type ProjectSearchProps = {
   /** One of them, in words. */

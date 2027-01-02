@@ -17,7 +17,7 @@ import (
 
 // forwardingMods are the projects on Modrinth that let a server accept players
 // from Velocity: FabricProxy-Lite and Proxy Compatible Forge.
-var forwardingMods = map[string]string{"fabric": "8dI2tmqs", "forge": "vDyrHl8l"}
+var forwardingMods = map[string]string{"fabric": "8dI2tmqs", "forge": "vDyrHl8l", "neoforge": "vDyrHl8l"}
 
 // modPrefix keeps these files apart from a copy that came with an import. The
 // host refuses to replace a file that it did not install.

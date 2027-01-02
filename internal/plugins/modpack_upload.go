@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"craftmatrix/internal/lifecycle"
 	"craftmatrix/internal/platform/httpapi"
 )
 
@@ -287,7 +288,7 @@ var (
 
 	// These are in the names of files and in the scripts.
 	neoForgeName = regexp.MustCompile(`neoforged/(?:neo)?forge/|neoforge-` + versionText)
-	neoForgeAt   = regexp.MustCompile(`(?:neoforged/neoforge/|neoforge-)(` + versionText + `)`)
+	neoForgeAt   = regexp.MustCompile(`(?:neoforged/(?:neo)?forge/|neoforge-)(` + versionText + `(?:-` + versionText + `)?(?:-beta)?)`)
 	forgeAt      = regexp.MustCompile(`(?:^|[^a-zA-Z])forge[/-](` + versionText + `)-(` + versionText + `)`)
 	fabricAt     = regexp.MustCompile(`fabric-server-mc\.(` + versionText + `)-loader\.(` + versionText + `)-|fabricmc\.net/v2/versions/loader/(` + versionText + `)/(` + versionText + `)/`)
 	fabricLoader = regexp.MustCompile(`net/fabricmc/fabric-loader/(` + versionText + `)/|fabric-loader-(` + versionText + `)\.jar`)
@@ -423,6 +424,9 @@ func findTarget(z *zip.Reader, folder string) (packTarget, bool) {
 		loader(loaderOfMods(jars), "")
 	}
 	loader(t.Software, first("modloaderversion", "loaderversion")) // if only the version was written there
+	if t.Software == "neoforge" {
+		game(lifecycle.NeoForgeGame(t.Loader))
+	}
 	if t.Minecraft != "" && t.Software != "" && t.Loader != "" {
 		return t, true
 	}

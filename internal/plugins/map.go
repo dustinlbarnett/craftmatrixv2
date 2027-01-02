@@ -68,7 +68,7 @@ func (o *ourOwn) mapVersion(ctx context.Context, t target, versionID string) (pr
 }
 
 func (t target) javaServer() bool {
-	return t.Software == "paper" || t.Software == "fabric" || t.Software == "forge"
+	return t.Software == "paper" || lifecycle.RunsMods(t.Software)
 }
 
 // liveMap is the LiveMap schema, and with conflict that of the agent.

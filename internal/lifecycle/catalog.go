@@ -190,6 +190,9 @@ func (s *Service) saveTemplate(q *httpapi.Request, store func(tx pgx.Tx, in temp
 	var out template
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		in, err := bindTemplate(ctx, q, tx)
+		if err == nil {
+			err = s.checkFinished(ctx, in)
+		}
 		if err != nil {
 			return err
 		}
@@ -203,6 +206,19 @@ func (s *Service) saveTemplate(q *httpapi.Request, store func(tx pgx.Tx, in temp
 		return audit.By(q, audit.Succeeded).On("template", id, out.Name).Write(ctx, tx)
 	})
 	return out, err
+}
+
+// checkFinished refuses a version that NeoForge only has test builds for. There
+// are many of them, and a server would not start, because the image only installs
+// finished builds. If nobody knows, the server finds out.
+func (s *Service) checkFinished(ctx context.Context, t template) error {
+	if t.Software != "neoforge" || s.Versions == nil {
+		return nil
+	}
+	if ok, err := s.Versions.Has(ctx, t.Software, *t.Version); err != nil || ok {
+		return nil
+	}
+	return httpapi.Conflict("unsupported_software", "NeoForge has no finished build for Minecraft "+*t.Version)
 }
 
 func (s *Service) archiveTemplate(q *httpapi.Request) (any, error) {

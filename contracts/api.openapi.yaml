@@ -2025,7 +2025,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
-      summary: Search or browse Modrinth and CurseForge for modpacks for Fabric and Forge
+      summary: Search or browse Modrinth and CurseForge for modpacks for Fabric, Forge and NeoForge
       description: |
         Works like `searchPlugins`. Packs that only exist for other loaders are left out.
 
@@ -2814,7 +2814,7 @@ components:
         role: {$ref: '#/components/schemas/ServerRole'}
     ServerAccessList: {type: array, maxItems: 500, items: {$ref: '#/components/schemas/ServerAccess'}}
     InstanceKind: {type: string, enum: [server, proxy]}
-    Software: {type: string, enum: [paper, fabric, forge, bedrock, velocity], description: 'Paper is the recommended server type. Paper, Fabric and Forge can run behind Velocity. Bedrock is Mojang''s own server for phones, consoles and Windows'}
+    Software: {type: string, enum: [paper, fabric, forge, neoforge, bedrock, velocity], description: 'Paper is the recommended server type. Paper, Fabric, Forge and NeoForge can run behind Velocity. Bedrock is Mojang''s own server for phones, consoles and Windows'}
     Password: {type: string, format: password, minLength: 12, maxLength: 256}
     Username: {type: string, pattern: '^[A-Za-z0-9._-]{3,32}$'}
     InstanceName: {type: string, pattern: '^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$'}
@@ -3425,7 +3425,7 @@ components:
         name: {type: string, minLength: 1, maxLength: 64}
         kind: {$ref: '#/components/schemas/InstanceKind'}
         software: {$ref: '#/components/schemas/Software'}
-        minecraft_version: {type: string, nullable: true, description: 'Required for Java servers: 1.13 or newer, and 1.14 or newer for forge. Older versions return `unsupported_software`. For Bedrock a complete version such as 1.26.71.1, or null for the newest one at the time of the deployment'}
+        minecraft_version: {type: string, nullable: true, description: 'Required for Java servers: 1.13 or newer, 1.14 or newer for forge, and 1.20.1 or newer for neoforge. Older versions return `unsupported_software`. For Bedrock a complete version such as 1.26.71.1, or null for the newest one at the time of the deployment'}
         image_id: {type: string, format: uuid}
         memory_mb: {type: integer, minimum: 256}
         cpu_limit: {type: number, nullable: true, minimum: 0.1}
@@ -4455,7 +4455,7 @@ components:
             version_name: {type: string, nullable: true}
             url: {type: string, nullable: true}
             loader_version: {type: string, description: Empty if the server follows the newest one}
-        kind: {type: string, enum: [plugin, mod], description: mod for fabric and forge}
+        kind: {type: string, enum: [plugin, mod], description: 'mod for fabric, forge and neoforge'}
         items: {type: array, items: {$ref: '#/components/schemas/InstalledPlugin'}, description: What runs now}
         staged:
           type: object
@@ -4624,7 +4624,7 @@ components:
 
     ModpackSource: {type: string, enum: [modrinth, curseforge]}
     ModpackOrigin: {type: string, enum: [modrinth, curseforge, upload], description: 'For `upload`, project_id is the name of the file and version_id the id from `createModpackFile`'}
-    ModpackSoftware: {type: string, enum: [fabric, forge]}
+    ModpackSoftware: {type: string, enum: [fabric, forge, neoforge]}
     ModpackGameVersion: {type: string, pattern: '^[0-9]+(\.[0-9]+){1,3}$', maxLength: 20}
     ModpackLoaderVersion: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$', description: 'Without it, every start installs the newest one for this version of Minecraft'}
     ModpackFileCreate:
@@ -4645,7 +4645,7 @@ components:
       required: [complete, software, minecraft_version, loader_version]
       properties:
         complete: {type: boolean, description: 'If false, a person has to say or confirm the rest, which can also be guesses'}
-        software: {type: string, nullable: true, enum: [fabric, forge, null]}
+        software: {type: string, nullable: true, enum: [fabric, forge, neoforge, null]}
         minecraft_version: {type: string, nullable: true}
         loader_version: {type: string, nullable: true}
     Modpack:
@@ -4686,7 +4686,7 @@ components:
         published_at: {type: string, format: date-time}
         size_bytes: {type: integer, format: int64, description: Of the pack file. Most mods are not in it}
         minecraft_version: {type: string, nullable: true}
-        loader: {type: string, nullable: true, description: 'Such as Fabric or NeoForge. Null if the source does not say'}
+        loader: {type: string, nullable: true, description: 'Such as Fabric or Quilt. Null if the source does not say'}
         problem: {type: string, nullable: true, enum: [loader, too_old, null], description: Why it cannot run here}
     ModpackVersionList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModpackVersion'}}}}
     WorldProject:
@@ -4821,7 +4821,7 @@ components:
         name: {type: string}
         version_name: {type: string, description: Empty for an upload}
         url: {type: string, nullable: true}
-        software: {type: string, enum: [fabric, forge]}
+        software: {type: string, enum: [fabric, forge, neoforge]}
         minecraft_version: {type: string}
         loader_version: {type: string, description: Empty for the newest one}
         image: {type: string}

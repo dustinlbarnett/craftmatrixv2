@@ -41,6 +41,7 @@ func TestLiveSites(t *testing.T) {
 		{"Modrinth for Fabric", newModrinth(agent), target{"fabric", "1.21.4"}, "Lithium", "Lithium", ""},
 		{"Mod for Fabric", newModrinth(agent), target{"fabric", "1.21.4"}, "", "FabricProxy-Lite", forwardingMods["fabric"]},
 		{"Mod for Forge", newModrinth(agent), target{"forge", "1.20.1"}, "", "Proxy Compatible Forge", forwardingMods["forge"]},
+		{"Mod for NeoForge", newModrinth(agent), target{"neoforge", "1.21.1"}, "", "Proxy Compatible Forge", forwardingMods["neoforge"]},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -254,8 +255,9 @@ func TestLiveModpacks(t *testing.T) {
 		t.Fatal(list, err)
 	}
 	for _, c := range []struct{ project, version, on string }{
-		{"5FFgwNNP", "YQpPe5Iu", "fabric 1.21.1 0.20.1"}, // Cobblemon
-		{"l9m9tuPN", "M8j2mfGj", "forge 1.20.1 47.4.10"}, // Zombie Invade 100 Days
+		{"5FFgwNNP", "YQpPe5Iu", "fabric 1.21.1 0.20.1"},     // Cobblemon
+		{"l9m9tuPN", "M8j2mfGj", "forge 1.20.1 47.4.10"},     // Zombie Invade 100 Days
+		{"mHMxXbIu", "fF4SbfGc", "neoforge 1.21.1 21.1.264"}, // Cobblemon for NeoForge
 	} {
 		t.Run(c.project, func(t *testing.T) {
 			p := &pack{path: files.pack("modrinth", c.version)}

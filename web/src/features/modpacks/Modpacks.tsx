@@ -89,7 +89,7 @@ function PackSearch({ servers = false, players }: { servers?: boolean; players?:
             </Form>
           </Filters>
           <Text tone="muted" size="small">
-            {`${servers ? "Servers with packs" : "Packs"} for Fabric and Forge can run here. Those that only exist for NeoForge or Quilt are not listed.${quiet ? " CurseForge is not included, because searching it needs an API key." : ""}`}
+            {`${servers ? "Servers with packs" : "Packs"} for Fabric, Forge and NeoForge can run here. Those that only exist for Quilt are not listed.${quiet ? " CurseForge is not included, because searching it needs an API key." : ""}`}
           </Text>
           {quiet && !servers && <SameOnCurseForge category={category} />}
           <WithoutCategory sources={unavailable.filter((u) => u.reason === "no_category").map((u) => u.source)} />

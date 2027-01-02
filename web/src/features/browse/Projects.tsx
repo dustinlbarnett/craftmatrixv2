@@ -72,7 +72,7 @@ function AddTo({ project, kind, servers, server: given, onClose }: { project: Pr
   );
 }
 
-const needed: Record<Kind, string> = { plugin: "a Paper server or a Velocity proxy", mod: "a Fabric or Forge server", data_pack: "a Java server", resource_pack: "a Java server" };
+const needed: Record<Kind, string> = { plugin: "a Paper server or a Velocity proxy", mod: "a Fabric, Forge or NeoForge server", data_pack: "a Java server", resource_pack: "a Java server" };
 
 function ChooseServer({ project, kind, servers, onChoose, onClose }: { project: Project; kind: Kind; servers: Instance[]; onChoose: (id: string) => void; onClose: () => void }) {
   const [picked, setPicked] = useState(servers.length === 1 ? servers[0]!.id : "");

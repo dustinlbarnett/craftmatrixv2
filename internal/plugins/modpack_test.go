@@ -85,7 +85,7 @@ func (x *standIn) addPacks() {
 			"overrides/ops.json":                "[]",
 			"overrides/server.properties":       "level-type=minecraft\\:large_biomes\nonline-mode=false\nallow-flight=true\n",
 		})},
-		"modrinth packneo1": {project: "PackOne1", loader: "neoforge", minecraft: mc, content: zipOf(map[string]string{"modrinth.index.json": index(obj{"minecraft": mc, "neoforge": "21.1"})})},
+		"modrinth packneo1": {project: "PackOne1", loader: "neoforge", minecraft: mc, content: zipOf(map[string]string{"modrinth.index.json": index(obj{"minecraft": mc, "neoforge": "21.4.156"})})},
 		"modrinth packquil": {project: "PackOne1", loader: "fabric", minecraft: mc, content: zipOf(map[string]string{"modrinth.index.json": index(obj{"minecraft": mc, "quilt-loader": "0.2"})})},
 		"modrinth packold1": {project: "PackOne1", loader: "forge", minecraft: "1.12.2", content: zipOf(map[string]string{"modrinth.index.json": index(obj{"minecraft": "1.12.2", "forge": "14.23"})})},
 		"modrinth packbad1": {project: "PackOne1", loader: "fabric", minecraft: mc, content: zipOf(map[string]string{"modrinth.index.json": index(fabric), "overrides/" + badName: "x"})},
@@ -244,7 +244,7 @@ func (x *standIn) pack(w http.ResponseWriter, r *http.Request, source string, pa
 		return send(obj{"data": x.world(id)})
 	case path == "mods/search" && q.Get("classId") == strconv.Itoa(cursePacks):
 		other := curseMod(91, cursePacks)
-		other["latestFilesIndexes"] = []obj{{"gameVersion": mc, "modLoader": 6}}
+		other["latestFilesIndexes"] = []obj{{"gameVersion": mc, "modLoader": 5}}
 		return send(obj{"data": []obj{other, curseMod(90, cursePacks)}, "pagination": obj{"totalCount": 2}})
 	case path == "mods/90/files":
 		return send(obj{"data": []obj{pack("9001"), pack("9002")}})
@@ -351,15 +351,17 @@ func TestBrowseModpacks(t *testing.T) {
 	for _, v := range f.list(t, "/modpacks/versions?source=modrinth&project_id=PackOne1") {
 		found = append(found, fmt.Sprint(v["version_id"], " ", v["loader"], " ", v["problem"]))
 	}
-	check(t, "versions", strings.Join(found, ", "), "packbad1 Fabric <nil>, packneo1 NeoForge loader, packold1 Forge too_old, packquil Fabric <nil>, packtxt1 Fabric <nil>, packv001 Fabric <nil>")
+	check(t, "versions", strings.Join(found, ", "), "packbad1 Fabric <nil>, packneo1 NeoForge <nil>, packold1 Forge too_old, packquil Fabric <nil>, packtxt1 Fabric <nil>, packv001 Fabric <nil>")
 	check(t, "versions on CurseForge", fmt.Sprint(len(f.list(t, "/modpacks/versions?source=curseforge&project_id=90"))), "2")
 
 	path := "/modpacks/contents?source=modrinth&project_id=PackOne1&version_id="
-	for version, code := range map[string]string{"packneo1": "unsupported_software", "packquil": "unsupported_software", "packold1": "unsupported_software", "packbad1": "archive_invalid",
+	for version, code := range map[string]string{"packquil": "unsupported_software", "packold1": "unsupported_software", "packbad1": "archive_invalid",
 		"packtxt1": "archive_invalid", "unknown1": "not_found"} {
 		f.Fails(t, code, "GET", path+version, nil)
 	}
 	f.Fails(t, "plugin_manual_download", "GET", "/modpacks/contents?source=curseforge&project_id=90&version_id=9002", nil)
+	out = f.Must(t, "GET", path+"packneo1", nil)
+	check(t, "for NeoForge", fmt.Sprint(out["software"], " ", out["minecraft_version"], " ", out["loader_version"]), "neoforge 1.21.4 21.4.156")
 	out = f.Must(t, "GET", path+"packv001", nil)
 	check(t, "contents", contents(out), "Bundled-Mod.jar, !elsewher.jar, -Name of ClientOn, -Name of EnvOnly1, Name of LibOnly1, Name of MainMod1, Name of P7dR8mSH")
 	check(t, "made for", fmt.Sprint(out["software"], " ", out["minecraft_version"], " ", out["loader_version"], " ", out["image"], " ", out["new_image"]),
@@ -419,8 +421,15 @@ func TestDeployModpack(t *testing.T) {
 		"get_files succeeded, pull_image succeeded, create_volume succeeded, unpack succeeded, write_config succeeded, create_container succeeded, start succeeded, health_check succeeded")
 	check(t, "progress", f.sql(t, `SELECT s.message FROM job_steps s JOIN jobs j ON j.id = s.job_id WHERE s.name = 'get_files' AND j.instance_id = $1`, id), "6 of 6 mods")
 	check(t, "image", f.sql(t, `SELECT string_agg(reference, ' ') FROM approved_images WHERE reference LIKE '%java21'`), "docker.io/itzg/minecraft-server:java21")
-	check(t, "templates", fmt.Sprint(len(f.list(t, "/templates"))), "6")
+	check(t, "templates", fmt.Sprint(len(f.list(t, "/templates"))), "7")
 	f.Fails(t, "wrong_state", "PUT", "/instances/"+id+"/version", obj{"minecraft_version": "1.21.5", "accept_world_upgrade": true, "warning_seconds": 0})
+
+	// One for NeoForge gets the mod that its server needs behind a proxy.
+	out = f.Must(t, "POST", "/modpack-servers", packBody(f, "gears", "modrinth", "PackOne1", "packneo1", obj{"proxy": obj{"proxy_id": proxy, "alias": "gears", "confirm_restarts": true}}))
+	gears := out["instance"].(obj)["id"].(string)
+	check(t, "deployed for NeoForge", f.batch(t, out["batch"]), "succeeded")
+	check(t, "software", out["instance"].(obj)["software"].(string), "neoforge")
+	check(t, "mods for NeoForge", f.plugins(t, gears), "Proxy Compatible Forge pcfneo01!")
 
 	// The mods are managed like any other.
 	f.state(t, id, "running")
@@ -430,7 +439,7 @@ func TestDeployModpack(t *testing.T) {
 	f.sites.set(func() { f.sites.damaged["mainmod1"] = true })
 	out = f.Must(t, "POST", "/modpack-servers", body("broken", obj{"leave_out": []obj{manual("elsewher.jar")}}))
 	check(t, "damaged", f.job(t, out["job"]), "failed download_mismatch")
-	check(t, "removed", f.sql(t, `SELECT string_agg(i.name, ' ') FROM instances i JOIN volumes v ON v.id = i.volume_id JOIN volume_modpacks p ON p.volume_id = v.id WHERE v.state <> 'deleted'`), "packed")
+	check(t, "removed", f.sql(t, `SELECT string_agg(i.name, ' ') FROM instances i JOIN volumes v ON v.id = i.volume_id JOIN volume_modpacks p ON p.volume_id = v.id WHERE v.state <> 'deleted'`), "packed gears")
 }
 
 func TestDeployCurseForgePack(t *testing.T) {

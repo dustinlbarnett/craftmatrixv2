@@ -36,12 +36,12 @@ var catalog = []project{
 	{"hangar", "ViaVersion/ViaVersion", "ViaVersion", "Lets newer clients join older servers", []string{"paper", "velocity"}, "", false, "gameplay", 9000},
 	{"hangar", "ViaVersion/ViaBackwards", "ViaBackwards", "Lets older clients join newer servers", []string{"paper", "velocity"}, "ViaVersion/ViaVersion", false, "gameplay", 8000},
 	{"hangar", "mock/ExternalOnly", "ExternalOnly", "Hosted on the author's own site", []string{"paper"}, "", true, "chat-and-social", 300},
-	{"modrinth", "mock-luckperms", "LuckPerms", "Permissions", []string{"paper", "fabric", "forge", "velocity"}, "", false, "admin-tools", 20000},
+	{"modrinth", "mock-luckperms", "LuckPerms", "Permissions", []string{"paper", "fabric", "forge", "neoforge", "velocity"}, "", false, "admin-tools", 20000},
 	{"modrinth", "mock-lithium", "Lithium", "Server performance", []string{"fabric"}, "", false, "performance", 15000},
-	{"curseforge", "100001", "WorldEdit", "Edits many blocks at once", []string{"paper", "fabric", "forge"}, "", false, "world-management", 30000},
+	{"curseforge", "100001", "WorldEdit", "Edits many blocks at once", []string{"paper", "fabric", "forge", "neoforge"}, "", false, "world-management", 30000},
 	{"curseforge", "100002", "NoThirdParty", "The author does not allow other tools to distribute it", []string{"paper"}, "", true, "economy", 500},
-	{"modrinth", "mock-voice", "Voices Nearby", "Talk to players who are close", []string{"fabric", "forge"}, "", false, "social", 12000},
-	{"modrinth", "mock-machines", "Mighty Machines", "Belts, gears and engines", []string{"fabric", "forge"}, "", false, "technology", 11000},
+	{"modrinth", "mock-voice", "Voices Nearby", "Talk to players who are close", []string{"fabric", "forge", "neoforge"}, "", false, "social", 12000},
+	{"modrinth", "mock-machines", "Mighty Machines", "Belts, gears and engines", []string{"fabric", "forge", "neoforge"}, "", false, "technology", 11000},
 	{"modrinth", "mock-veinminer", "VeinMiner", "Mines a whole vein of ore at once", []string{dataPack}, "", false, "game-mechanics", 9000},
 	{"modrinth", "mock-terralith", "Terralith", "New landscapes made of vanilla blocks", []string{dataPack}, "", false, "world-generation", 8000},
 	{"modrinth", "mock-villages", "Better Villages", "Larger villages", []string{dataPack}, "mock-terralith", false, "world-generation", 700},
@@ -61,9 +61,9 @@ var catalog = []project{
 // setups are what players need for some of these.
 var setups = map[string]obj{
 	"LuckPerms": {"needs": "nothing", "loaders": []string{}}, "Lithium": {"needs": "nothing", "loaders": []string{}},
-	"Voices Nearby": {"needs": "optional", "loaders": []string{"Fabric", "Forge"}}, "Mighty Machines": {"needs": "required", "loaders": []string{"Fabric", "Forge"}},
+	"Voices Nearby": {"needs": "optional", "loaders": []string{"Fabric", "Forge", "NeoForge"}}, "Mighty Machines": {"needs": "required", "loaders": []string{"Fabric", "Forge", "NeoForge"}},
 	"Complementary": {"needs": "required", "loaders": []string{"Iris", "OptiFine"}},
-	"Cobble Valley": {"needs": "required", "loaders": []string{"Fabric"}}, "Hundred Nights": {"needs": "required", "loaders": []string{"Forge"}}, "Quiet Hours": {"needs": "nothing", "loaders": []string{}},
+	"Cobble Valley": {"needs": "required", "loaders": []string{"Fabric"}}, "Hundred Nights": {"needs": "required", "loaders": []string{"Forge"}}, "Gearworks": {"needs": "required", "loaders": []string{"NeoForge"}}, "Quiet Hours": {"needs": "nothing", "loaders": []string{}},
 	"Pebble Bay": {"needs": "required", "loaders": []string{"Fabric"}}, "Nightfall Online": {"needs": "required", "loaders": []string{"Forge"}},
 }
 
@@ -194,7 +194,7 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 			return items
 		}
 		kind := "plugin"
-		if inst["software"] == "fabric" || inst["software"] == "forge" {
+		if runsMods(inst) {
 			kind = "mod"
 		}
 		out := obj{"kind": kind, "modpack": nil, "items": view(installed(inst)), "staged": nil, "other_files": []string{}}
@@ -259,7 +259,7 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 			return search(q, kind, []string{kind}, m.packsOf(inst, kind))
 		}
 		kind := "plugin"
-		if inst["software"] == "fabric" || inst["software"] == "forge" {
+		if runsMods(inst) {
 			kind = "mod"
 		}
 		return search(q, kind, []string{inst["software"].(string)}, installed(inst))
@@ -267,7 +267,7 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 	h["browseProjects"] = func(q *req) any {
 		v := q.URL.Query()
 		kind, only := v.Get("kind"), v.Get("software")
-		runs := map[string][]string{"plugin": {"paper", "velocity"}, "mod": {"fabric", "forge"}}[kind]
+		runs := map[string][]string{"plugin": {"paper", "velocity"}, "mod": {"fabric", "forge", "neoforge"}}[kind]
 		if only != "" {
 			if !slices.Contains(runs, only) {
 				stop(400, "invalid_request", "This software does not run what you are looking for")
@@ -460,7 +460,9 @@ func (m *mock) pluginsFailed(inst obj) {
 	}
 }
 
-// lockForwardingMod adds or unlocks the mod that Fabric and Forge need behind a
+func runsMods(inst obj) bool { return forwardingMod(inst["software"]) != nil }
+
+// lockForwardingMod adds or unlocks the mod that modded servers need behind a
 // proxy. It reports whether the server needs one.
 func (m *mock) lockForwardingMod(inst obj, locked bool) bool {
 	id, ok := forwardingMod(inst["software"]).(string)
