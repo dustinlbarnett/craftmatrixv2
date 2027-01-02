@@ -24,9 +24,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Plugins counts the plugins with an update. M9 implements it.
+// Plugins finds updates of plugins and of modpacks. M9 implements it.
 type Plugins interface {
 	Updates(ctx context.Context, instanceID string) (count int, silent []string, err error)
+	// ModpackUpdate returns nil if there is nothing newer, or no modpack.
+	// silent is the site if it did not answer.
+	ModpackUpdate(ctx context.Context, instanceID string) (newest *lifecycle.PluginUpdate, silent string, err error)
 }
 
 type Config struct {
@@ -65,6 +68,8 @@ type target struct{ Software, Version string }
 type findings struct {
 	installed *build
 	plugins   int
+	pack      *lifecycle.PluginUpdate
+	packOf    string // the version that the server had then
 	// again is true if the host did not answer.
 	again bool
 }
@@ -163,6 +168,8 @@ type instanceView struct {
 	Version  *string       `json:"minecraft_version"`
 	Software *softwareView `json:"software"`
 	Plugins  int           `json:"plugins"`
+	// Modpack is its newest version.
+	Modpack *lifecycle.PluginUpdate `json:"modpack"`
 }
 
 type softwareView struct {
@@ -174,12 +181,12 @@ type instance struct {
 	ID, HostID, Software string
 	Version              *string
 	Online               bool
-	Pack                 bool // made from a modpack, which fixes its versions
+	Pack                 string // the version of its modpack, which fixes its others. Empty without one
 }
 
 func (s *Service) instances(ctx context.Context) ([]instance, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT i.id, i.host_id, i.software, i.minecraft_version, h.status = 'online',
-		EXISTS (SELECT FROM volume_modpacks p WHERE p.volume_id = i.volume_id) FROM instances i
+		coalesce((SELECT version_id FROM volume_modpacks p WHERE p.volume_id = i.volume_id), '') FROM instances i
 		JOIN hosts h ON h.id = i.host_id WHERE i.volume_id IS NOT NULL ORDER BY lower(i.name), i.id`)
 	if err != nil {
 		return nil, err
@@ -209,20 +216,24 @@ func (s *Service) view(ctx context.Context) (view, error) {
 		out.Unavailable = []string{}
 	}
 	if newerThan(s.own, s.Version) {
-		out.ControlPlane.Latest = &s.own
+		own := s.own // the answer is read after the lock is gone
+		out.ControlPlane.Latest = &own
 	}
 	for _, i := range list {
 		f, version := s.found[i.ID], i.version()
 		v := instanceView{ID: i.ID, Plugins: f.plugins}
-		if newest := s.stable[i.Software]; version != "" && newest != "" && !i.Pack && lifecycle.CompareVersions(newest, version) > 0 {
+		if newest := s.stable[i.Software]; version != "" && newest != "" && i.Pack == "" && lifecycle.CompareVersions(newest, version) > 0 {
 			v.Version = &newest
 		}
 		newest, known := s.newest[target{i.Software, version}]
 		// A server whose version was changed since is checked again soon.
-		if has := f.installed; known && !i.Pack && has != nil && has.before(newest) && (version == "" || has.Version == version) {
+		if has := f.installed; known && i.Pack == "" && has != nil && has.before(newest) && (version == "" || has.Version == version) {
 			v.Software = &softwareView{has.label(i.Software), newest.label(i.Software)}
 		}
-		if v.Version != nil || v.Software != nil || v.Plugins > 0 {
+		if i.Pack != "" && f.packOf == i.Pack {
+			v.Modpack = f.pack
+		}
+		if v.Version != nil || v.Software != nil || v.Plugins > 0 || v.Modpack != nil {
 			out.Instances = append(out.Instances, v)
 		}
 	}
@@ -375,6 +386,16 @@ func (s *Service) check(ctx context.Context, list []instance, silent map[string]
 				} else {
 					f.plugins = max(count, f.plugins) // from before, as far as nobody knows better
 					missing = append(missing, quiet...)
+				}
+			}
+			if s.Plugins != nil && i.Pack != "" {
+				newest, quiet, err := s.Plugins.ModpackUpdate(ctx, i.ID)
+				if err != nil {
+					slog.Warn("looking for a modpack update", "instance", i.ID, "error", err)
+				} else if quiet != "" {
+					missing = append(missing, quiet)
+				} else {
+					f.pack, f.packOf = newest, i.Pack
 				}
 			}
 			if ok {

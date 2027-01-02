@@ -201,6 +201,16 @@ func (p *fakePlugins) Updates(_ context.Context, id string) (int, []string, erro
 	return 2, nil, nil
 }
 
+// ModpackUpdate knows a version 2 of every modpack.
+func (p *fakePlugins) ModpackUpdate(context.Context, string) (*lifecycle.PluginUpdate, string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.silent) > 0 {
+		return nil, p.silent[0], nil
+	}
+	return &lifecycle.PluginUpdate{VersionID: "two", VersionName: "2.0"}, "", nil
+}
+
 func (p *fakePlugins) set(done string, silent ...string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -298,6 +308,9 @@ func TestUpdates(t *testing.T) {
 			if b, ok := i["software"].(obj); ok {
 				s += fmt.Sprintf(" (%s > %s)", b["current"], b["latest"])
 			}
+			if p, ok := i["modpack"].(obj); ok {
+				s += fmt.Sprint(" pack ", p["version_name"])
+			}
 			list = append(list, fmt.Sprint(s, " ", i["plugins"]))
 		}
 		own := v["control_plane"].(obj)
@@ -350,6 +363,10 @@ func TestUpdates(t *testing.T) {
 	must(err)
 	check(t, "versions of a modpack", versions(lobby), "[]")
 	check(t, "updates of a modpack", text(c.Must(t, "GET", "/updates", nil)), "lobby 2, proxy (4.4.0 build 9 > 4.4.1 build 1) 2; 0.1.0-dev.100 0.1.0-dev.110; []")
+	check(t, "a newer modpack", recheck(), "lobby pack 2.0 2, proxy (4.4.0 build 9 > 4.4.1 build 1) 2; 0.1.0-dev.100 0.1.0-dev.110; []")
+	_, err = pool.Exec(ctx, `UPDATE volume_modpacks SET version_id = 'two'`)
+	must(err)
+	check(t, "after its update", text(c.Must(t, "GET", "/updates", nil)), "lobby 2, proxy (4.4.0 build 9 > 4.4.1 build 1) 2; 0.1.0-dev.100 0.1.0-dev.110; []")
 	_, err = pool.Exec(ctx, `DELETE FROM volume_modpacks`)
 	must(err)
 

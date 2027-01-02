@@ -85,6 +85,7 @@ const steps: Record<string, string> = {
   unpack: "Unpack the files",
   write_config: "Write settings",
   write_files: "Apply settings files",
+  update_files: "Update the files of the modpack",
   write_plugins: "Apply plugins",
   check_files: "Check plugin files",
   create_container: "Create the container",

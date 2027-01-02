@@ -18,6 +18,7 @@ const pluginWord = (i: Pick<Instance, "software">) => (i.software === "fabric" |
 export function inShort(news: News, i: Pick<Instance, "software">): string {
   return [
     news.minecraft_version && `Minecraft ${news.minecraft_version}`,
+    news.modpack && `modpack ${news.modpack.version_name}`,
     news.software && softwareNames[i.software],
     news.plugins > 0 && count(news.plugins, pluginWord(i)),
   ].filter(Boolean).join(", ");

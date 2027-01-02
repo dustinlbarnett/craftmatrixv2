@@ -83,6 +83,7 @@ export const screens: Screen[] = [
       </>
     ),
   },
+  { path: "/servers/:id/modpack", servers: true, role: "admin", element: later(() => import("@/features/modpacks/ModpackUpdatePage"), "ModpackUpdatePage") },
   { path: "/deploy", role: "admin", element: later(() => import("@/features/deploy/DeployPage"), "DeployPage") },
   { path: "/browse", role: "admin", element: later(() => import("@/features/browse/BrowsePage"), "BrowseStart") },
   { path: "/browse/addons", servers: true, role: "admin", element: later(() => import("@/features/browse/BrowsePage"), "BedrockAddonsPage") },

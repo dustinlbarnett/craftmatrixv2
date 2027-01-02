@@ -1,6 +1,9 @@
 package mocklog
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 var folder = map[string]string{"old-proxy": "directory", "old-survival": "directory", "world.zip": "archive"}
 
@@ -15,11 +18,18 @@ func ImportFolder() obj {
 	return obj{"path": "/var/lib/craftmatrix/import", "items": items}
 }
 
+// BedrockWorld is the version of every Bedrock world.
+const BedrockWorld = "1.26.60"
+
 // Inspection is what the agent finds in any upload or folder item.
-func Inspection(content string, size int64) obj {
+func Inspection(content, name string, size int64) obj {
 	out := obj{"unpacked_bytes": size * 2, "warnings": []string{}, "worlds": []obj{}, "proxy": nil}
+	if strings.HasSuffix(name, ".mcworld") {
+		out["worlds"] = []obj{{"path": ".", "edition": "bedrock", "minecraft_version": BedrockWorld}}
+		return out
+	}
 	if content != "proxy" {
-		out["worlds"] = []obj{{"path": "world", "minecraft_version": "1.20.4"}}
+		out["worlds"] = []obj{{"path": "world", "edition": "java", "minecraft_version": "1.20.4"}}
 		return out
 	}
 	out["proxy"] = obj{

@@ -1863,7 +1863,7 @@ export interface paths {
         put?: never;
         /**
          * Create an instance from the inspected files
-         * @description Without `template_id`, the server runs Paper in the world's own version, on an image that is approved with this request if it was not before. That fails with `unsupported_software` if the version is unknown or too old. For a proxy, its server list is added at once, and `forwarding_change_not_confirmed` means that it does not use modern forwarding yet. Fails with `world_upgrade_not_confirmed` if the template runs a newer version than the world and `accept_world_upgrade` is false. Fails with `world_downgrade` if it runs an older one.
+         * @description Without `template_id`, the server runs Paper in the world's own version, on an image that is approved with this request if it was not before. That fails with `unsupported_software` if the version is unknown or too old. For a proxy, its server list is added at once, and `forwarding_change_not_confirmed` means that it does not use modern forwarding yet. Fails with `world_upgrade_not_confirmed` if the template runs a newer version than the world and `accept_world_upgrade` is false. Fails with `world_downgrade` if it runs an older one. A Bedrock world needs a template for Bedrock, and every other world one for Java, or it fails with `unsupported_software`. Of a Bedrock version only the release counts, so 1.26.70 and 1.26.71.1 are the same.
          */
         post: operations["deployImport"];
         delete?: never;
@@ -1887,10 +1887,10 @@ export interface paths {
          * Give an existing server the world from the inspected files, after a backup
          * @description Only the folders of the server's world change. Its settings, plugins and
          *     other files stay. What belongs to a world goes with it, which includes data
-         *     packs, inventories and positions of players. If the server does not start
+         *     packs, inventories, positions of players and the add-ons of a Bedrock server. If the server does not start
          *     with the new world, the old one returns.
          *
-         *     The world is checked against the server's version as in `deployImport`. A
+         *     The world is checked against the server's edition and version as in `deployImport`. A
          *     stopped server stays stopped. If the job fails, the import is `ready` again.
          */
         post: operations["replaceWorld"];
@@ -2253,6 +2253,70 @@ export interface paths {
          *     is neither in `uploads` nor in `leave_out`.
          */
         post: operations["deployModpack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/modpack-versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Versions of its modpack that are newer than the one a server has, newest first
+         * @description Also those that cannot run on it, which have a `problem`. Versions for an
+         *     older Minecraft are left out. Empty for a pack that was uploaded.
+         */
+        get: operations["listModpackUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/instances/{id}/modpack-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What would change with another version of the modpack
+         * @description Downloads the pack to read it, like `getModpackContents`, and fails for
+         *     the same reasons. A server of an uploaded pack can only go to another
+         *     upload, and the others only to versions from `listModpackUpdates`.
+         *
+         *     Mods that the server does without already stay left out, and those that
+         *     are turned off stay off.
+         */
+        get: operations["checkModpackUpdate"];
+        put?: never;
+        /**
+         * Move a server to another version of its modpack
+         * @description Downloads everything while the server still runs. Then it stops, is backed
+         *     up, gets the mods and files of the new version, and starts. If it does not
+         *     come up, the backup is restored.
+         *
+         *     Settings that were edited on the server stay unless the new version
+         *     changes the same file. A copy of the edited file is then kept in
+         *     `before-modpack-update`. Worlds, players and added mods stay.
+         *
+         *     Fails with `world_upgrade_not_confirmed` if the version is for a newer
+         *     Minecraft and the request does not accept that, and with
+         *     `plugin_manual_download` like `deployModpack`.
+         */
+        post: operations["updateModpack"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3970,25 +4034,26 @@ export interface components {
             /** @description True if that is another one than now, because the version needs a newer Java */
             new_image: boolean;
             /** @description Every plugin or mod that the platform installed */
-            plugins: {
-                source: components["schemas"]["PluginOrigin"];
-                project_id: string;
-                name: string;
-                enabled: boolean;
-                /** @description The forwarding mod of a server behind a proxy. The change is refused unless it fits */
-                locked: boolean;
-                /**
-                 * @description `fits` can stay. `update` needs the version in `update`.
-                 *     `missing` has no version that says it runs there, though it may
-                 *     still work. `unknown` is a manual file, or its source did not answer.
-                 * @enum {string}
-                 */
-                fit: "fits" | "update" | "missing" | "unknown";
-                update: {
-                    version_id: string;
-                    version_name: string;
-                } | null;
-            }[];
+            plugins: components["schemas"]["PluginFit"][];
+        };
+        PluginFit: {
+            source: components["schemas"]["PluginOrigin"];
+            project_id: string;
+            name: string;
+            enabled: boolean;
+            /** @description The forwarding mod of a server behind a proxy. The change is refused unless it fits */
+            locked: boolean;
+            /**
+             * @description `fits` can stay. `update` needs the version in `update`.
+             *     `missing` has no version that says it runs there, though it may
+             *     still work. `unknown` is a manual file, or its source did not answer.
+             * @enum {string}
+             */
+            fit: "fits" | "update" | "missing" | "unknown";
+            update: {
+                version_id: string;
+                version_name: string;
+            } | null;
         };
         VersionChange: {
             minecraft_version: components["schemas"]["ReleaseVersion"];
@@ -4030,6 +4095,11 @@ export interface components {
             } | null;
             /** @description Plugins or mods with an update */
             plugins: number;
+            /** @description The newest version of its modpack if it is newer and can run on this server. Null for a server without one */
+            modpack: {
+                version_id: string;
+                version_name: string;
+            } | null;
         };
         ProxyConfig: {
             /** Format: uuid */
@@ -4898,12 +4968,17 @@ export interface components {
             /** @description Whether the server gets it unless the request says otherwise */
             install: boolean;
             /**
-             * @description Why it is left out
+             * @description Why it is left out. `left_out` is only for an update and means that the server does without it already
              * @enum {string|null}
              */
-            reason: "client_only" | null;
+            reason: "client_only" | "left_out" | null;
             /** @description Set when its author does not let the platform download it */
             manual_url: string | null;
+            /**
+             * @description Only for an update. Compared with what the server has
+             * @enum {string}
+             */
+            change?: "new" | "updated" | "same";
         };
         ModpackContents: {
             source: components["schemas"]["ModpackOrigin"];
@@ -4927,6 +5002,62 @@ export interface components {
             disk_mb: number;
             mods: components["schemas"]["ModpackMod"][];
         };
+        ModpackUpdateCheck: {
+            source: components["schemas"]["ModpackOrigin"];
+            project_id: string;
+            version_id: string;
+            name: string;
+            /** @description Empty for an upload */
+            version_name: string;
+            url: string | null;
+            minecraft_version: string;
+            /** @description Empty for the newest one */
+            loader_version: string;
+            /** @description The version is for a newer Minecraft, which changes the world for good */
+            upgrades_world: boolean;
+            /** @description The image that the server would run on */
+            image: string;
+            /** @description True if that is another one than now, because the version needs a newer Java */
+            new_image: boolean;
+            mods: components["schemas"]["ModpackMod"][];
+            /** @description Mods that came with the pack and are not in this version */
+            removed: components["schemas"]["ModpackModName"][];
+            /** @description Mods that somebody added and that this version brings itself */
+            replaced: components["schemas"]["ModpackModName"][];
+            /** @description The other mods that somebody added */
+            plugins: components["schemas"]["PluginFit"][];
+        };
+        ModpackModName: {
+            source: components["schemas"]["PluginOrigin"];
+            project_id: string;
+            name: string;
+        };
+        ModpackUpdate: {
+            /** @description Only for source `upload`, like the next three */
+            project_id?: string;
+            version_id: string;
+            software?: components["schemas"]["ModpackSoftware"];
+            minecraft_version?: components["schemas"]["ModpackGameVersion"];
+            loader_version?: components["schemas"]["ModpackLoaderVersion"];
+            /** @description Mods that the server does not get */
+            leave_out?: components["schemas"]["ModpackModRef"][];
+            /** @description Mods to install although they are marked as left out */
+            add?: components["schemas"]["ModpackModRef"][];
+            uploads?: components["schemas"]["ModpackUploads"];
+            /** @description To the mods in `plugins` */
+            plugin_changes?: components["schemas"]["PluginChange"][];
+            /** @default false */
+            accept_world_upgrade?: boolean;
+            /** @default 30 */
+            warning_seconds?: number;
+            message?: string;
+        };
+        /** @description Files from `uploadPluginFile` for mods with a `manual_url`. Each has to be exactly the file that the pack names */
+        ModpackUploads: {
+            mod: components["schemas"]["ModpackModRef"];
+            file_name: components["schemas"]["PluginFileName"];
+            sha256: string;
+        }[];
         ModpackModRef: {
             source: components["schemas"]["PluginOrigin"];
             project_id: string;
@@ -4942,12 +5073,7 @@ export interface components {
             leave_out?: components["schemas"]["ModpackModRef"][];
             /** @description Mods to install although they are marked as left out */
             add?: components["schemas"]["ModpackModRef"][];
-            /** @description Files from `uploadPluginFile` for mods with a `manual_url`. Each has to be exactly the file that the pack names */
-            uploads?: {
-                mod: components["schemas"]["ModpackModRef"];
-                file_name: components["schemas"]["PluginFileName"];
-                sha256: string;
-            }[];
+            uploads?: components["schemas"]["ModpackUploads"];
             name: components["schemas"]["InstanceName"];
             /** Format: uuid */
             host_id: string;
@@ -4986,7 +5112,12 @@ export interface components {
             unpacked_bytes: number;
             worlds: {
                 path: string;
-                /** @description Read from level.dat. Null when too old to say */
+                /**
+                 * @description Missing if the agent is from before Bedrock worlds. Then it is java
+                 * @enum {string}
+                 */
+                edition?: "java" | "bedrock";
+                /** @description Read from level.dat, and for Bedrock its first three numbers. Null when too old to say */
                 minecraft_version: string | null;
             }[];
             warnings: string[];
@@ -8485,6 +8616,78 @@ export interface operations {
                     "application/json": components["schemas"]["InstanceAccepted"];
                 };
             };
+            default: components["responses"]["Error"];
+        };
+    };
+    listModpackUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModpackVersionList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    checkModpackUpdate: {
+        parameters: {
+            query: {
+                version_id: string;
+                /** @description Required for source `upload`, and only for it, like the next three */
+                project_id?: string;
+                software?: components["schemas"]["ModpackSoftware"];
+                minecraft_version?: components["schemas"]["ModpackGameVersion"];
+                loader_version?: components["schemas"]["ModpackLoaderVersion"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What would happen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModpackUpdateCheck"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateModpack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModpackUpdate"];
+            };
+        };
+        responses: {
+            202: components["responses"]["BatchAccepted"];
             default: components["responses"]["Error"];
         };
     };

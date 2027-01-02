@@ -68,8 +68,9 @@ function Bedrock() {
           description="Changes to how the game works." />
         <Kind {...kind} title="Resource packs" word="resource pack" add={{ to: browse, label: "Add resource packs" }} rows={(d) => addonRows(d, "resource")}
           description="How the game looks and sounds." />
+        <World bedrock />
       </Columns>
-      <Text tone="muted" size="small" block>Bedrock servers cannot run plugins or mods, and add-ons take their place. The world of a Bedrock server cannot be replaced yet.</Text>
+      <Text tone="muted" size="small" block>Bedrock servers cannot run plugins or mods, and add-ons take their place.</Text>
     </>
   );
 }
@@ -124,13 +125,13 @@ function State({ row }: { row: Row }): ReactNode {
   return row.update ? <Tag>{`${row.update} available`}</Tag> : null;
 }
 
-function World() {
+function World({ bedrock = false }: { bedrock?: boolean }) {
   const server = useServer();
   const admin = useMay("admin");
   return (
-    <Section title="World" description="An adventure map or another finished world."
-      actions={admin && <LinkButton small icon="world" label="Replace world" to={`/browse/worlds?server=${server.id}`}>Replace</LinkButton>}>
-      <Text tone="muted">{`It takes the place of the world that is there, and of its data packs. ${runsMods(server) ? "Mods" : "Plugins"} and settings stay.`}</Text>
+    <Section title="World" description={bedrock ? "A world from the Bedrock game, as a .mcworld file." : "An adventure map or another finished world."}
+      actions={admin && <LinkButton small icon="world" label="Replace world" to={`/${bedrock ? "import" : "browse/worlds"}?server=${server.id}`}>Replace</LinkButton>}>
+      <Text tone="muted">{bedrock ? "It takes the place of the world that is there, and of its add-ons and packs. Settings stay." : `It takes the place of the world that is there, and of its data packs. ${runsMods(server) ? "Mods" : "Plugins"} and settings stay.`}</Text>
     </Section>
   );
 }

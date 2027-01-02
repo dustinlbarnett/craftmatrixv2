@@ -8,7 +8,7 @@ import { narrowed, serversFor, type Kind } from "./browse/sections";
 import { addonRows, pluginRows, resourcePackRows } from "./customizations/rows";
 import { openFailure } from "./jobs/failures";
 import { consoleLines } from "./logs/lines";
-import { firstVersion, isOn, modsRequest, needsFile, noChoices, packProblem, versionLabel, type Mod } from "./modpacks/choices";
+import { byChange, changeText, firstVersion, isOn, modsRequest, needsFile, noChoices, packProblem, versionLabel, type Mod } from "./modpacks/choices";
 import { hostOf, isPrivateAddress, largestPack, packName } from "./packs/files";
 import { adding, together } from "./players/lists";
 import { playersMark } from "./plugins/players";
@@ -131,6 +131,14 @@ describe("modpack", () => {
     expect(mods.filter((m) => needsFile(m, noChoices)).map((m) => m.name)).toEqual(["hand", "other"]);
     expect(mods.filter((m) => needsFile(m, choices))).toEqual([]);
     expect(isOn(mods[2]!, noChoices)).toBe(false);
+  });
+  test("tells what an update changes", () => {
+    const of = (id: string, change: Mod["change"], install = true) => ({ ...mod(id, install), change });
+    const mods = [of("a", "same"), of("b", "same"), of("c", "new"), of("d", "updated"), of("game", "new", false)];
+    expect(changeText(mods, noChoices)).toBe("1 mod gets another version, 1 mod is new and 2 mods stay the same.");
+    expect(changeText(mods, { on: { "modrinth d": false, "modrinth c": false }, files: {} })).toBe("2 mods stay the same.");
+    expect(changeText([], noChoices)).toBe("The server gets no mods.");
+    expect(byChange(mods).map((m) => m.name)).toEqual(["d", "c", "game", "a", "b"]);
   });
   test("starts with the newest finished version that can run here", () => {
     const list = [version("4", { problem: "loader", loader: "NeoForge" }), version("3", { channel: "beta" }), version("2")];
