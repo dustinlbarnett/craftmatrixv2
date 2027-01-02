@@ -54,7 +54,7 @@ cmd/agent/testdata/hosts/build.sh debian:13
 CM_TEST_HOST_IMAGE=cm-host-debian13 CM_TEST_HOST_ENGINE=podman go test -run TestInstaller ./cmd/agent
 ```
 
-`TestSpeed` measures the speed of `StubServer.java`, or of the real Paper if `CM_TEST_PAPER` is set, which it also makes hang.
+`TestSpeed` measures the speed of two servers that `StubServer.java` stands in for. `CM_TEST_PAPER` takes the real Paper for one, and also makes it hang. `CM_TEST_FORGE` takes the real Forge for the other.
 
 `StubServer.java` stands in for Minecraft in most tests. It speaks the real status and RCON protocols, and can refuse to start or stop. `TestRealForwarding` uses the real Paper and Velocity, `TestRealLobby` the real Paper with the plugin for portals, `TestRealFabric` the real Fabric with FabricProxy-Lite, and `TestRealNeoForge` the real NeoForge with Proxy Compatible Forge. `TestRealBedrock` runs Mojang's own Bedrock server with an add-on; its image is built only if `BEDROCK_ZIP` names the server's zip file.
 

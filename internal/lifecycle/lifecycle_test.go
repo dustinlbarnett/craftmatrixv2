@@ -115,7 +115,7 @@ func setup(t *testing.T) *fixture {
 	runner.Register("sync_plugins", jobs.Action{Request: func(_ context.Context, _ db.Querier, j jobs.Job) (any, error) {
 		return obj{"action": "sync_plugins", "instance_id": j.InstanceID, "revision": 1, "plugins": []any{}, "restart": false, "warning_seconds": 0}, nil
 	}, Done: func(context.Context, pgx.Tx, jobs.Job, jobs.Outcome) error { return nil }})
-	f.Service = New(Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: f.inventory, Mods: f.mods, Started: f.mods.started, CheckEvery: time.Hour,
+	f.Service = New(Config{Pool: pool, Box: box, Hub: hub, Runner: runner, Agents: f.inventory, Mods: f.mods, Started: f.mods.started, CheckEvery: time.Hour, SendAgain: 20 * time.Millisecond,
 		ImportDone: func(_ context.Context, _ pgx.Tx, id string, ok bool) error {
 			f.imports <- fmt.Sprint(id, " ", ok)
 			return nil

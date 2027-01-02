@@ -12,8 +12,10 @@
 #   localhost/cm-test-neoforge  the real server image with a NeoForge server inside (only if NEOFORGE_DIR is set).
 #                             NEOFORGE_DIR is the /data of the server image after it ran with TYPE=NEOFORGE,
 #                             VERSION=1.21.11 and SETUP_ONLY=true, with Proxy Compatible Forge in mods/
+#   localhost/cm-test-forge   the real server image with a Forge server inside (only if FORGE_DIR is set).
+#                             FORGE_DIR is a folder where Forge's installer ran with --installServer
 # The jars are built in because the test machine may not let containers download.
-# Usage: ENGINE=docker VELOCITY_JAR=/path/velocity.jar [BEDROCK_ZIP=...] [PAPER_JAR=...] [FABRIC_DIR=...] [NEOFORGE_DIR=...] ./build.sh   (needs a JDK 17+)
+# Usage: ENGINE=docker VELOCITY_JAR=/path/velocity.jar [BEDROCK_ZIP=...] [PAPER_JAR=...] [FABRIC_DIR=...] [FORGE_DIR=...] [NEOFORGE_DIR=...] ./build.sh   (needs a JDK 17+)
 set -eu
 cd "$(dirname "$0")"
 work=$(mktemp -d)
@@ -142,4 +144,24 @@ COPY start /image/scripts/start-deployNeoForge
 RUN chmod -R a+rX /neoforge-cache
 EOF
   "$engine" build -q -t localhost/cm-test-neoforge "$work/neoforge"
+fi
+
+if [ -n "${FORGE_DIR:-}" ]; then
+  mkdir "$work/forge"
+  cp -r "$FORGE_DIR" "$work/forge/server"
+  cat >"$work/forge/start" <<'EOF'
+#!/bin/bash
+cp -rn /forge-server/. /data/
+CUSTOM_SERVER=$(ls /data/forge-*-shim.jar)
+export CUSTOM_SERVER VERSION=${VERSION/LATEST/1.21.11}
+exec /image/scripts/start-deployCustom "$@"
+EOF
+  chmod 755 "$work/forge/start"
+  cat >"$work/forge/Dockerfile" <<'EOF'
+FROM docker.io/itzg/minecraft-server:latest
+COPY server /forge-server
+COPY start /image/scripts/start-deployForge
+RUN chmod -R a+rX /forge-server
+EOF
+  "$engine" build -q -t localhost/cm-test-forge "$work/forge"
 fi

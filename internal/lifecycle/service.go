@@ -123,6 +123,7 @@ type Config struct {
 
 	// Timing. Zero uses the default.
 	CheckEvery time.Duration // schedules, due volumes and due backups, 10 seconds
+	SendAgain  time.Duration // after a transfer between two hosts broke off, 5 seconds
 	UndoFor    time.Duration // before deleted data is really deleted, 7 days
 }
 
@@ -140,6 +141,9 @@ func New(cfg Config) *Service {
 	}
 	if cfg.UndoFor == 0 {
 		cfg.UndoFor = 7 * 24 * time.Hour
+	}
+	if cfg.SendAgain == 0 {
+		cfg.SendAgain = 5 * time.Second
 	}
 	s := &Service{Config: cfg, wake: make(chan struct{}, 1), wakeSync: make(chan struct{}, 1), wakeLobby: make(chan struct{}, 1)}
 	s.registerJobs()
@@ -174,6 +178,8 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"stopInstance":        s.stopInstance,
 		"restartInstance":     s.restartInstance,
 		"killInstance":        s.killInstance,
+		"moveInstance":        s.moveInstance,
+		"copyInstance":        s.copyInstance,
 		"setInstanceExposure": s.setInstanceExposure,
 		"sendCommand":         s.sendCommandRequest,
 
@@ -263,6 +269,9 @@ func (s *Service) Run(ctx context.Context) {
 	for {
 		if err := s.runSchedules(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			slog.Error("running schedules", "error", err)
+		}
+		if err := s.removeLeftovers(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("removing what moved servers left", "error", err)
 		}
 		if err := s.deleteDueVolumes(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("deleting volumes", "error", err)

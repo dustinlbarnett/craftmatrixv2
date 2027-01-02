@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -36,6 +35,8 @@ type backupInfo struct {
 	Created  time.Time   `json:"created_at"`
 	Size     int64       `json:"files_bytes"` // unpacked
 	Plugins  PluginState `json:"plugins"`
+	// Received is the size of an archive that came from another host.
+	Received int64 `json:"received_bytes,omitempty"`
 }
 
 func (o *Ops) backupPath(id, end string) string {
@@ -48,6 +49,7 @@ func (o *Ops) openBackups() error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	o.dropOldReceived()
 	list, err := os.ReadDir(dir)
 	for _, f := range list {
 		id, isInfo := strings.CutSuffix(f.Name(), infoEnd)
@@ -232,11 +234,9 @@ func (o *Ops) deleteBackup(w http.ResponseWriter, r *http.Request) {
 		core.WriteError(w, core.Refusef(400, "invalid_request", "The id must be a lower case UUID"))
 		return
 	}
-	for _, end := range []string{archiveEnd, infoEnd} {
-		if err := os.Remove(o.backupPath(id, end)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			core.WriteError(w, err)
-			return
-		}
+	if err := o.removeBackup(id); err != nil {
+		core.WriteError(w, err)
+		return
 	}
 	w.WriteHeader(204)
 }
@@ -262,8 +262,7 @@ func (o *Ops) readBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/gzip")
-	w.Header().Set("Content-Length", fmt.Sprint(i.Size()))
-	_, _ = io.Copy(w, f)
+	http.ServeContent(w, r, "", i.ModTime(), f) // knows Range
 }
 
 // ---------------------------------------------------------------- restore
@@ -292,7 +291,7 @@ func (a *attempt) unpackBackup(ctx context.Context) (string, error) {
 	if _, err := os.Stat(file); err != nil {
 		return "", missing
 	}
-	if err := a.roomFor(ctx, 0); err != nil {
+	if err := a.roomFor(ctx, a.backup.Size); err != nil {
 		return "", err
 	}
 	a.rec.Trial.Restore = &Restore{}
@@ -308,18 +307,18 @@ func (a *attempt) unpackBackup(ctx context.Context) (string, error) {
 	return size(a.backup.Size), nil
 }
 
-// roomFor fails if the unpacked files and as much more do not fit on the disk.
-func (a *attempt) roomFor(ctx context.Context, more int64) error {
-	e, err := a.engineInfo(ctx)
+// roomFor fails if files of this size do not fit on the disk.
+func (o *Ops) roomFor(ctx context.Context, bytes int64) error {
+	e, err := o.engineInfo(ctx)
 	if err != nil {
 		return engineError(err)
 	}
 	// Docker's own folder is closed to the agent, but can usually be measured.
-	if _, free, err := core.DiskSpace(e.DataDir, a.StateDir); err != nil {
+	if _, free, err := core.DiskSpace(e.DataDir, o.StateDir); err != nil {
 		return err
-	} else if need := (a.backup.Size+more)>>20 + keepFreeMB; free < need {
-		return core.Failf("not_enough_disk", "The files need %s, and %d GB must stay free on this host. The files from before are only deleted once the server runs with the backup",
-			size(a.backup.Size+more), keepFreeMB>>10)
+	} else if need := bytes>>20 + keepFreeMB; free < need {
+		return core.Failf("not_enough_disk", "The files need %s, and %d GB must stay free on this host. Files from before are only deleted once the server runs with the backup",
+			size(bytes), keepFreeMB>>10)
 	}
 	return nil
 }

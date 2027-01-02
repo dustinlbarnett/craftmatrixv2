@@ -512,13 +512,20 @@ func (e *Engine) Open(ctx context.Context, name, user string, cmd ...string) (*S
 	return s, nil
 }
 
-// Ask sends a line and returns the next line of the program's output.
+// Ask sends a line and returns the next line of the program's output that is
+// not blank. Forge and NeoForge end an answer with a line break, which leaves
+// a line with only a color code behind.
 func (s *Session) Ask(line string) (string, error) {
 	if _, err := io.WriteString(s.conn, line+"\n"); err != nil {
 		return "", err
 	}
-	out, err := s.out.ReadString('\n')
-	return strings.TrimSpace(out), err
+	for {
+		out, err := s.out.ReadString('\n')
+		out = strings.TrimSpace(strings.ReplaceAll(out, "\x1b[0m", ""))
+		if out != "" || err != nil {
+			return out, err
+		}
+	}
 }
 
 func (s *Session) Close() error {
