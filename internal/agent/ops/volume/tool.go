@@ -38,7 +38,7 @@ type Request struct {
 	// read, texts, jars, apply, size, list, stat, change, place, unzip, archive, unpack, swap, unswap, clean,
 	// packs, experiments or own
 	Op     string   `json:"op"`
-	Paths  []string `json:"paths,omitempty"` // for `swap`, the only folders that are replaced
+	Paths  []string `json:"paths,omitempty"` // for `swap`, the only folders that are replaced, all in the same folder
 	Dir    string   `json:"dir,omitempty"`
 	Skip   []string `json:"skip,omitempty"`
 	Ext    []string `json:"ext,omitempty"`

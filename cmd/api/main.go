@@ -112,7 +112,8 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	uploads := imports.New(imports.Config{Pool: pool, Hub: hub, Agents: inventory})
+	uploads := imports.New(imports.Config{Pool: pool, Hub: hub, Agents: inventory,
+		AgentOutdated: func(v *string) bool { return hosts.Outdated(v, version) }})
 	inventory.OnRemove(runner.HostRemoved)
 	inventory.OnRemove(uploads.HostRemoved)
 	inventory.OnOnline(runner.HostOnline)

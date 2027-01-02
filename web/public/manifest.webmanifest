@@ -8,7 +8,8 @@
   "scope": "/",
   "display": "standalone",
   "file_handlers": [
-    { "action": "/browse/addons", "accept": { "application/vnd.craftmatrix.addon": [".mcaddon", ".mcpack"] } }
+    { "action": "/browse/addons", "accept": { "application/vnd.craftmatrix.addon": [".mcaddon", ".mcpack"] } },
+    { "action": "/import", "accept": { "application/vnd.craftmatrix.world": [".mcworld"] } }
   ],
   "background_color": "#1b2230",
   "theme_color": "#1b2230",

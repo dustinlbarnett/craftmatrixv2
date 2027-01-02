@@ -47,7 +47,7 @@ type operation struct {
 }
 
 type upload struct {
-	content        string
+	content, name  string
 	size, received int64
 	view           obj
 }
@@ -1003,7 +1003,7 @@ func (m *mock) createUpload(w http.ResponseWriter, r *http.Request) {
 		speccheck.WriteJSON(w, 201, u.view)
 		return
 	}
-	u := &upload{content: in["content"].(string), view: obj{"id": id, "size_bytes": in["size_bytes"], "received_bytes": 0, "state": "uploading", "inspection": nil, "error": nil}}
+	u := &upload{content: in["content"].(string), name: fmt.Sprint(in["filename"], in["folder_item"]), view: obj{"id": id, "size_bytes": in["size_bytes"], "received_bytes": 0, "state": "uploading", "inspection": nil, "error": nil}}
 	if item, ok := in["folder_item"].(string); ok {
 		if !mocklog.InFolder(item) {
 			fail(w, 404, "not_found", "Not in the import folder")
@@ -1038,7 +1038,7 @@ func (m *mock) inspect(u *upload) {
 			u.view["state"], u.view["error"] = "rejected", obj{"code": code, "message": "Simulated failure: " + code}
 			return
 		}
-		u.view["state"], u.view["inspection"] = "ready", mocklog.Inspection(u.content, u.size)
+		u.view["state"], u.view["inspection"] = "ready", mocklog.Inspection(u.content, u.name, u.size)
 	})
 }
 

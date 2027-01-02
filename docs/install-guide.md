@@ -293,6 +293,19 @@ Some add-ons need the experiment **Beta APIs**. The page says so, and turns it o
 
 A Bedrock server has a whitelist and operators but no bans, and it cannot be behind a Velocity proxy. Its hosts must reach `www.minecraft.net`, from where they download the server. The server also signs in to Minecraft's online services, and stops after a minute if it cannot reach them. An agent from before Bedrock servers has to be updated first, on the page of its host.
 
+### Bring a Bedrock world
+
+A world from the Bedrock game becomes a new server, or replaces the world of a Bedrock server that you have.
+
+1. In the game, on a phone, tablet or Windows computer, choose the pencil next to the world, and then **Export World** at the bottom of its settings. On an iPad or iPhone, save it to the app **Files**. You get a file that ends in `.mcworld`.
+2. In the console, open **Servers** and choose **Import**. Choose **A world**, the host and the file.
+3. Choose **A new server** or **A server you have**.
+
+- **The one who made the world loses what they carry.** The game keeps their inventory and position in a place of its own, which a server does not read. Let them put their things into a chest before the export. Other players keep theirs.
+- **Versions.** A new server gets the newest version of the game. A world cannot go to a server with an older version, so change the version of that server first. A world that moves to a newer version cannot go back.
+- **Add-ons in the world come with it.** When you replace a world, the add-ons of the old one go with it.
+- A Bedrock world cannot go to a Java server, or the other way round.
+
 ### Find a Bedrock server from a console
 
 Xbox, PlayStation and Switch have no field for the address of a server. In the same network, they can list it by themselves: tick **Show on the local network** in the **Settings** of the server and restart it. The server then appears in the game among the LAN games. Several servers on one host can do this at the same time.

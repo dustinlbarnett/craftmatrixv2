@@ -166,7 +166,7 @@ export function EulaField({ plan, onChange }: Props) {
 
 /** Warns when a world meets another Minecraft version. */
 export function WorldVersion({ world, template, plan, onChange }: Props & { world: string | null | undefined; template: Template }) {
-  const fit = worldFit(world, template.minecraft_version);
+  const fit = worldFit(world, template.minecraft_version, template.software === "bedrock");
   if (template.kind === "proxy" || fit === "same") return null;
   if (world === undefined) return null;
   if (template.software === "bedrock" && !template.minecraft_version) return <CheckboxField label="Upgrade the world" hint={`The server gets the newest version of Minecraft. If that is newer than ${world ?? "the one of the world"}, the world is upgraded, which cannot be undone.`} checked={plan.upgrade} onChange={(upgrade) => onChange({ ...plan, upgrade })} required />;

@@ -302,3 +302,62 @@ test("takes a file that was opened with the app", async ({ ui, page }) => {
   await finish(ui, files);
   await expect(page.getByRole("table", { name: "Add-ons" }).getByRole("row", { name: /^Dragons/ })).toBeVisible();
 });
+
+const mcworld = { name: "island.mcworld", mimeType: "application/octet-stream", buffer: Buffer.alloc(300_000) };
+
+/** Uploads a world from the Bedrock game, up to the last step. */
+async function bringWorld(ui: Console) {
+  await ui.field("Archive").setInputFiles(mcworld);
+  await ui.button("Continue").click();
+  await ui.button("Start upload").click();
+  await expect(ui.heading("What was found")).toBeVisible();
+  await expect(ui.text("Bedrock 1.26.60")).toBeVisible();
+  await expect(ui.text("The owner of this world starts anew")).toBeVisible();
+}
+
+test("makes a server from a Bedrock world", async ({ ui, page }) => {
+  await ui.enter("/import");
+  await ui.field("Host").selectOption("host-a");
+  await ui.choice(/^A whole server/).check();
+  await ui.field("Archive").setInputFiles(mcworld);
+  await expect(ui.text("A .mcworld file has only a world. Choose A world above.")).toBeVisible();
+  await ui.choice(/^A world/).check();
+  await bringWorld(ui);
+  // Only what can open the world is offered, and the only one is chosen.
+  await expect(ui.choice(/^Bedrock/)).toBeChecked();
+  await expect(ui.choice(/^Paper/)).toHaveCount(0);
+  await ui.field("Name").fill("island");
+  await ui.check("Upgrade the world").check();
+  await ui.check(/Minecraft EULA/).check();
+  await ui.button("Import").click();
+  await expect(ui.heading("island")).toBeVisible();
+  await expect(ui.text("Bedrock 1.26.71.1 on host-a")).toBeVisible();
+  await expect(ui.button("Restart")).toBeEnabled();
+  await expect(page).toHaveURL(/\/servers\//);
+});
+
+test("replaces the world of a Bedrock server", async ({ ui, page }) => {
+  await deploy(ui);
+  await ui.tab("Customizations").click();
+  await ui.link("Replace world").click();
+  await expect(ui.heading("Replace the world of pocket")).toBeVisible();
+  await expect(ui.choice(/^A whole server/)).toHaveCount(0);
+  await bringWorld(ui);
+  await expect(ui.field("Server").locator("option")).toHaveText(["Choose a server", /^pocket, Bedrock/]);
+  await ui.check("Upgrade the world to Minecraft 1.26.71.1").check();
+  await ui.button("Replace world").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("inventories, positions of players and add-ons");
+  await dialog.getByLabel("Type pocket to confirm").fill("pocket");
+  await dialog.getByRole("button", { name: "Replace the world" }).click();
+  await expect(ui.text("Everything is done.")).toBeVisible();
+});
+
+test("lets an iPad choose a Bedrock world", async ({ ui, page }) => {
+  // The file picker there grays out everything when a field names a type that it does not know.
+  await page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)" }));
+  await ui.enter("/import");
+  await ui.choice(/^A world/).check();
+  await expect(ui.field("Archive")).toBeVisible();
+  await expect(ui.field("Archive")).not.toHaveAttribute("accept");
+});

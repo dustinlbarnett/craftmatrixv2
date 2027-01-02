@@ -15,7 +15,7 @@ Each feature from phases 1 and 2 of the design, with the API operation, agent ca
 | Approved images and templates | `listImages`, `approveImage`, `deleteImage`, `listTemplates`, `createTemplate`, `replaceTemplate`, `archiveTemplate` | None needed | `approved_images`, `templates` |
 | Template deployment | `checkPlacement`, `deployInstance` | `deploy` | `instances`, `settings_revisions`, `instance_ports`, `volumes`, `jobs`, `job_steps` |
 | A server for Java and Bedrock with its own proxy, which Java games in the local network list | `checkPlacement`, `deployInstance` | `storePluginFile`, `deploy`, `configure_proxy` | `instances`, `settings_revisions`, `instance_ports`, `volumes`, `proxy_configs`, `proxy_backends`, `plugin_syncs`, `volume_plugins`, `job_batches`, `jobs`, `job_steps` |
-| Import of worlds and servers | `createImport`, `listImports`, `getImport`, `cancelImport`, `getUploadOffset`, `uploadChunk`, `deployImport` | `createUpload`, `getUpload`, `writeUploadChunk`, `deleteUpload`, `import` | `imports`, `instances`, `volumes`, `jobs` |
+| Import of worlds, also from the Bedrock game, and servers | `createImport`, `listImports`, `getImport`, `cancelImport`, `getUploadOffset`, `uploadChunk`, `deployImport` | `createUpload`, `getUpload`, `writeUploadChunk`, `deleteUpload`, `import` | `imports`, `instances`, `volumes`, `jobs` |
 | Restart | `restartInstance` | `restart` | `jobs`, `job_steps` |
 | Job progress and history | `listJobs`, `getJob` | `startOperation`, `getOperation`, `listOperations`, `acknowledgeOperation` | `jobs`, `job_steps` |
 | Audit log | `listAuditEvents` | None needed | `audit_events` |
