@@ -54,7 +54,7 @@ func (f Files) Folder(dir string) (obj, Problem) {
 	for name := range names {
 		p := path.Join(dir, name)
 		access, by := Access(p)
-		e := obj{"name": name, "type": f.kind(p), "size_bytes": nil, "modified_at": time.Now().UTC().Format(time.RFC3339), "access": access, "managed_by": by, "versions": others(f[p])}
+		e := obj{"name": name, "type": f.kind(p), "size_bytes": nil, "modified_at": born.Format(time.RFC3339), "access": access, "managed_by": by, "versions": others(f[p])}
 		if e["type"] == "file" {
 			e["size_bytes"] = len(f[p]["current"])
 		}

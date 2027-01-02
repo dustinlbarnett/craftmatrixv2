@@ -32,6 +32,7 @@ This page is for people who work on the code. The [main README](../README.md) is
 | [contracts/db/0020_moves.sql](../contracts/db/0020_moves.sql) | What moving and copying servers add |
 | [contracts/db/0021_neoforge.sql](../contracts/db/0021_neoforge.sql) | What NeoForge servers add |
 | [contracts/db/0022_server_access.sql](../contracts/db/0022_server_access.sql) | What roles on single servers add |
+| [contracts/db/0023_restore_parts.sql](../contracts/db/0023_restore_parts.sql) | What bringing back single files of a backup adds |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](decisions.md).
 

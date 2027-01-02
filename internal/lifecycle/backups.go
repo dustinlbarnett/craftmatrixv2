@@ -85,7 +85,7 @@ const selectBackups = `SELECT b.id, b.host_id, b.instance_id, b.volume_id, b.nam
 // inUse is true for a backup that an open job still needs, or that a version
 // change may have to go back to.
 const inUse = `EXISTS (SELECT FROM jobs j LEFT JOIN job_batches x ON x.id = j.batch_id AND x.kind = 'change_version' AND x.state = 'running'
-	WHERE (j.finished_at IS NULL OR x.id IS NOT NULL) AND j.type IN ('backup', 'restore_backup', 'upload_backup', 'deploy') AND j.params ->> 'backup_id' = b.id::text)`
+	WHERE (j.finished_at IS NULL OR x.id IS NOT NULL) AND j.type IN ('backup', 'restore_backup', 'restore_files', 'upload_backup', 'deploy') AND j.params ->> 'backup_id' = b.id::text)`
 
 func (s *Service) listBackups(q *httpapi.Request) (any, error) {
 	return items(collect[backup](q.Context(), s.Pool, selectBackups+` WHERE NOT b.transfer AND ($1::uuid[] IS NULL OR b.instance_id = ANY($1)) ORDER BY b.created_at DESC, b.id`, q.Servers()))
@@ -478,16 +478,16 @@ func (s *Service) requestRestore(ctx context.Context, q db.Querier, j jobs.Job, 
 		}
 	}
 	body["revision"] = revision
+	return body, s.addDownload(ctx, q, j, p, body)
+}
+
+// addDownload tells a host where the backup is if it does not have the file.
+func (s *Service) addDownload(ctx context.Context, q db.Querier, j jobs.Job, p params, body obj) error {
 	b, err := one[backup](ctx, q, "backup", selectBackups+` WHERE b.id = $1`, p.BackupID)
-	if err != nil {
-		return nil, err
+	if err == nil && (b.HostID != j.HostID || !b.OnHost) && b.stored() { // or else prepareRestore has sent it
+		body["download"], err = s.download(ctx, q, b.ID)
 	}
-	if (b.HostID != j.HostID || !b.OnHost) && b.stored() { // or else prepareRestore has sent it
-		if body["download"], err = s.download(ctx, q, b.ID); err != nil {
-			return nil, err
-		}
-	}
-	return body, nil
+	return err
 }
 
 // The modpack of the volume is that of the files now.

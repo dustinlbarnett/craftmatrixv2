@@ -54,6 +54,7 @@ func (o *Ops) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/backups/{id}", backupRequest(o.getBackup))
 	mux.HandleFunc("PUT /v1/backups/{id}", backupRequest(o.receiveBackup))
 	mux.HandleFunc("GET /v1/backups/{id}/content", o.readBackup)
+	mux.HandleFunc("GET /v1/backups/{id}/files", backupRequest(o.listBackup))
 	mux.HandleFunc("PATCH /v1/backups/{id}/content", backupRequest(o.writeBackupChunk))
 }
 

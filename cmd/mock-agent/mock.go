@@ -66,8 +66,9 @@ type mock struct {
 	volumes    map[string]bool
 	ops        map[string]*operation
 	uploads    map[string]*upload
-	logged     map[string]bool // instances that ever ran, also removed ones
-	backups    map[string]obj  // what a restore brings back
+	logged     map[string]bool          // instances that ever ran, also removed ones
+	backups    map[string]obj           // what a restore brings back
+	saved      map[string]mocklog.Files // what is in each backup that was made here
 	received   map[string]*received
 	files      map[string]bool   // SHA-256 of stored plugin files
 	addonFiles map[string][]byte // by SHA-256
@@ -79,7 +80,7 @@ type mock struct {
 
 func newMock(hostID string, step time.Duration) *mock {
 	return &mock{hostID: hostID, step: step, version: "0.1.0-mock", instances: map[string]*instance{}, volumes: map[string]bool{},
-		ops: map[string]*operation{}, uploads: map[string]*upload{}, files: map[string]bool{}, addonFiles: map[string][]byte{}, backups: map[string]obj{}, received: map[string]*received{}, logged: map[string]bool{hostID: true}, failNext: map[string]string{}}
+		ops: map[string]*operation{}, uploads: map[string]*upload{}, files: map[string]bool{}, addonFiles: map[string][]byte{}, backups: map[string]obj{}, saved: map[string]mocklog.Files{}, received: map[string]*received{}, logged: map[string]bool{hostID: true}, failNext: map[string]string{}}
 }
 
 var steps = map[string][]string{
@@ -98,6 +99,7 @@ var steps = map[string][]string{
 	"backup":             {"pause_saving", "copy_files", "resume_saving"},
 	"upload_backup":      {"upload"},
 	"restore_backup":     {"unpack_backup", "warn_players", "save_world", "stop", "restore_files", "write_config", "start", "health_check"},
+	"restore_files":      {"unpack_backup"},
 	"replace_world":      {"unpack", "warn_players", "save_world", "stop", "replace_world", "start", "health_check"},
 }
 
@@ -225,6 +227,7 @@ func (m *mock) handler() (http.Handler, error) {
 	}))
 	mux.HandleFunc("DELETE /v1/backups/{id}", lock(func(w http.ResponseWriter, r *http.Request) {
 		delete(m.backups, r.PathValue("id"))
+		delete(m.saved, r.PathValue("id"))
 		delete(m.received, r.PathValue("id"))
 		w.WriteHeader(204)
 	}))
@@ -234,6 +237,13 @@ func (m *mock) handler() (http.Handler, error) {
 			return
 		}
 		fail(w, 404, "not_found", "No such backup")
+	}))
+	mux.HandleFunc("GET /v1/backups/{id}/files", lock(func(w http.ResponseWriter, r *http.Request) {
+		if m.backup(r.PathValue("id")) == nil {
+			fail(w, 404, "not_found", "No such backup")
+			return
+		}
+		speccheck.WriteJSON(w, 200, m.saved[r.PathValue("id")].Contents())
 	}))
 	mux.HandleFunc("PUT /v1/backups/{id}", lock(m.receiveBackup))
 	mux.HandleFunc("PATCH /v1/backups/{id}/content", receive(m.writeBackup))
@@ -483,7 +493,7 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 		code = "not_running"
 	case action == "upload_backup" && m.backups[in["backup_id"].(string)] == nil:
 		code = "upload_failed"
-	case action == "restore_backup" && in["download"] == nil && m.backup(in["backup_id"].(string)) == nil:
+	case (action == "restore_backup" || action == "restore_files") && in["download"] == nil && m.backup(in["backup_id"].(string)) == nil:
 		code = "backup_missing"
 	case action == "sync_plugins" && !m.have(slices.DeleteFunc(slices.Clone(in["plugins"].([]any)), func(p any) bool {
 		return slices.ContainsFunc(inst.Plugins, func(q any) bool { return q.(obj)["sha256"] == p.(obj)["sha256"] }) // it is there
@@ -515,14 +525,19 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 	if in["beta_apis"] == true {
 		names = append(names, "turn_on_beta_apis")
 	}
+	if action == "restore_files" && in["restart"] == true {
+		names = append(names, "warn_players", "save_world", "stop", "restore_files", "start", "health_check")
+	} else if action == "restore_files" {
+		names = append(names, "restore_files")
+	}
 	if action == "sync_plugins" && stopped {
 		names = append(names, "write_plugins")
 	} else if action == "sync_plugins" && in["restart"] == true {
 		names = append(names, "warn_players", "save_world", "stop", "write_plugins", "start", "health_check")
-	} else if at := slices.Index(names, "start"); at >= 0 && inst != nil && inst.Staged != nil && action != "restore_backup" && !(stopped && action == "replace_world") {
+	} else if at := slices.Index(names, "start"); at >= 0 && inst != nil && inst.Staged != nil && action != "restore_backup" && !(stopped && (action == "replace_world" || action == "restore_files")) {
 		names = slices.Insert(names, at, "write_plugins")
 	}
-	if at := slices.Index(names, "start"); at >= 0 && inst != nil && inst.Files.Waiting() && action != "restore_backup" && !(stopped && action == "replace_world") {
+	if at := slices.Index(names, "start"); at >= 0 && inst != nil && inst.Files.Waiting() && action != "restore_backup" && !(stopped && (action == "replace_world" || action == "restore_files")) {
 		names = slices.Insert(names, at, "write_files")
 	}
 	if in["download"] != nil {
@@ -532,7 +547,7 @@ func (m *mock) startOp(w http.ResponseWriter, r *http.Request) {
 	isProxy := inst != nil && inst.Spec["kind"] == "proxy"
 	for i, n := range names {
 		state := "pending"
-		restored := stopped && (action == "restore_backup" || action == "replace_world") && (n == "start" || n == "health_check")
+		restored := stopped && (action == "restore_backup" || action == "restore_files" || action == "replace_world") && (n == "start" || n == "health_check")
 		configure := action == "configure_instance" && in["start"] != true || action == "configure_proxy"
 		if (isProxy || stopped) && (n == "warn_players" || n == "save_world" || n == "pause_saving" || n == "resume_saving") || restored ||
 			configure && stopped && (n == "stop" || n == "start" || n == "health_check" || n == "write_files" || n == "write_plugins") ||
@@ -697,6 +712,7 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 			}
 		case "backup":
 			m.backups[in["backup_id"].(string)] = obj{"plugins": slices.Clone(inst.Plugins)}
+			m.saved[in["backup_id"].(string)] = inst.Files.Saved()
 			result["size_bytes"] = len(mocklog.ArchiveFile())
 		case "upload_backup":
 			sum := sha256.Sum256(mocklog.ArchiveFile())
@@ -713,6 +729,18 @@ func (m *mock) run(o *operation, action, target string, in obj, code string, was
 				inst.Files.Discard(path)
 			}
 			result["plugins_revision"] = inst.Revision
+			if !wasStopped {
+				inst.State = "running"
+			}
+		case "restore_files":
+			m.useBackup(in["backup_id"].(string))
+			if saved := m.saved[in["backup_id"].(string)]; saved != nil { // otherwise it came from another mock
+				takes := map[string]string{}
+				for _, f := range objects(in["files"]) {
+					takes[f["path"].(string)] = f["to"].(string)
+				}
+				inst.Files.PutBack(saved, takes)
+			}
 			if !wasStopped {
 				inst.State = "running"
 			}

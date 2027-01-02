@@ -1296,6 +1296,66 @@ paths:
       responses:
         '202': {$ref: '#/components/responses/BatchAccepted'}
         default: {$ref: '#/components/responses/Error'}
+  /backups/{id}/files:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listBackupFiles
+      tags: [backups]
+      x-module: M3
+      x-min-role: admin
+      x-server-access: backup
+      summary: The entries of one folder in a backup
+      description: |
+        Comes from the list that the host makes with each backup. For an older
+        backup, the first request can take minutes. Fails with `wrong_state` if
+        that list is not known and only a storage has the backup.
+      parameters:
+        - {name: path, in: query, description: The top folder if it is missing or empty, schema: {type: string, maxLength: 1000}}
+      responses:
+        '200': {description: Files, content: {application/json: {schema: {$ref: '#/components/schemas/BackupFileList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /backups/{id}/players:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listBackupPlayers
+      tags: [backups]
+      x-module: M3
+      x-min-role: admin
+      x-server-access: backup
+      summary: The players whose inventories are in a backup
+      description: Only for Java servers, otherwise `unsupported_software`. Waits like `listBackupFiles`.
+      responses:
+        '200': {description: Players, content: {application/json: {schema: {$ref: '#/components/schemas/BackupPlayerList'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /backups/{id}/restore-files:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: restoreBackupFiles
+      tags: [backups]
+      x-module: M3
+      x-min-role: admin
+      x-server-access: backup
+      summary: Bring back some files of a backup, or what one player had
+      description: |
+        The target is always the server or proxy that the backup is of.
+        Everything that is not chosen stays as it is.
+
+        A folder becomes as it was in the backup, except for files that the
+        platform manages. Such a file cannot be chosen itself.
+
+        With `player`, the inventory, ender chest, experience, health and place
+        of the player become those of the backup, and so do their advancements
+        and statistics. Players who are online are disconnected for a moment.
+
+        The files of a world need `restart` if the server runs. Fails with
+        `world_downgrade` if they, or those of a player, are from a newer
+        Minecraft version than the server has now. Minecraft 26.1 keeps worlds in
+        other folders. So parts of an older world do not fit into a newer one
+        (`wrong_state`), while the files of a player do.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BackupFilesRestore'}}}}
+      responses:
+        '202': {$ref: '#/components/responses/BatchAccepted'}
+        default: {$ref: '#/components/responses/Error'}
   /backups/{id}/copy:
     parameters: [{$ref: '#/components/parameters/Id'}]
     post:
@@ -3848,6 +3908,48 @@ components:
         use_backup_version: {type: boolean, default: false, description: Also change the server to the Minecraft version of the backup}
         warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 30}
         message: {type: string, maxLength: 200}
+    BackupFileList:
+      type: object
+      required: [path, items, truncated]
+      properties:
+        path: {type: string, description: Empty for the top folder}
+        truncated: {type: boolean, description: The folder has more than the 5000 entries listed here}
+        items:
+          type: array
+          items:
+            type: object
+            required: [name, type, size_bytes, modified_at, world]
+            properties:
+              name: {type: string}
+              type: {type: string, enum: [file, folder, link]}
+              size_bytes: {type: integer, format: int64, description: 'For a folder, of everything in it'}
+              modified_at: {type: string, format: date-time, nullable: true}
+              world: {type: boolean, description: 'Belongs to a world or has one in it, so a running server has to restart for it'}
+    BackupPlayerList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The last who were saved come first
+          items:
+            type: object
+            required: [uuid, name, saved_at]
+            properties:
+              uuid: {type: string, format: uuid}
+              name: {type: string, nullable: true, description: Null if the files of the server did not have it}
+              saved_at: {type: string, format: date-time, description: When the server last saved the player before the backup}
+    BackupFilesRestore:
+      type: object
+      description: Needs either `paths` or `player`.
+      additionalProperties: false
+      properties:
+        paths: {type: array, minItems: 1, maxItems: 100, items: {$ref: '#/components/schemas/FilePath'}}
+        player: {type: string, format: uuid}
+        backup_first: {type: boolean, default: true, description: Backs up the current files before some are replaced. Nothing is restored if that fails}
+        restart: {type: boolean, default: true, description: 'Stops a running server meanwhile and starts it again. Ignored for a player, because that needs no restart'}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600, default: 30}
+        message: {type: string, maxLength: 200}
 
     ReleaseVersion: {type: string, pattern: '^[0-9]+(\.[0-9]+){1,3}$', description: 'A Minecraft release, such as 26.3 or 1.21.11'}
     GameVersion:
@@ -4255,7 +4357,7 @@ components:
 
     JobType:
       type: string
-      enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume, backup, restore_backup, upload_backup, replace_world]
+      enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume, backup, restore_backup, restore_files, upload_backup, replace_world]
     JobState:
       type: string
       enum: [waiting, queued, running, disconnected, succeeded, failed, canceled, skipped]

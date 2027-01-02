@@ -23,6 +23,7 @@ var jobSteps = map[string][]string{
 	"backup":             {"pause_saving", "copy_files", "resume_saving"},
 	"upload_backup":      {"upload"},
 	"restore_backup":     {"unpack_backup", "warn_players", "save_world", "stop", "restore_files", "write_config", "start", "health_check"},
+	"restore_files":      {"unpack_backup"},
 	"replace_world":      {"unpack", "warn_players", "save_world", "stop", "replace_world", "start", "health_check"},
 }
 
@@ -123,7 +124,7 @@ func (m *mock) runJob(j obj) bool {
 	m.publish("job", j)
 	for i, s := range steps {
 		skip := inst != nil && inst["kind"] == "proxy" && (s["name"] == "warn_players" || s["name"] == "save_world")
-		if kind == "backup" || kind == "restore_backup" || kind == "replace_world" {
+		if kind == "backup" || kind == "restore_backup" || kind == "restore_files" || kind == "replace_world" {
 			running := []string{"warn_players", "save_world", "stop", "start", "health_check", "pause_saving", "resume_saving"}
 			skip = skip || before == "stopped" && slices.Contains(running, s["name"].(string)) || inst["kind"] == "proxy" && strings.HasSuffix(s["name"].(string), "_saving")
 		}
@@ -189,6 +190,11 @@ func (m *mock) runJob(j obj) bool {
 			m.setState(inst, "stopped")
 		case "remove":
 		case "backup": // nobody notices
+			m.publish("instance", inst)
+		case "restore_files":
+			if inst["state"] != before { // or else nobody notices
+				m.setState(inst, before)
+			}
 			m.publish("instance", inst)
 		case "sync_plugins", "manage_players":
 			m.setState(inst, before) // a stopped instance stays stopped

@@ -55,12 +55,15 @@ go servers.Run(ctx) // schedules, volumes and backups that are due, copies of ba
 | World replaced | Its version is stored with the volume. A running server is upgraded at once, and a stopped one keeps the version of the world until it starts |
 | Replacing a world fails | The host puts the old world back, and nothing changes in the database. The backup from before stays for 7 days |
 | Restore fails | The files and plugins from before are back, and nothing changes in the database |
+| Part of a backup is restored | Plugins, settings and versions in the database stay as they are. Files that the console manages are refused, and so is a part of a world from a newer Minecraft version |
 | Server removed, or schedule deleted | The backups stay until someone deletes them |
 | Schedule is more than 10 minutes late | That run is skipped as `missed` |
 | Scheduled start or stop has nothing to do | That run is skipped as `wrong_state`, which is no alert |
 | Scheduled command is due | The run is stored first and the command is sent after that, without a job. So it is never sent twice, but is lost if the control plane ends at that moment. In a group, it goes to all servers that run at once |
 
 **Copies of backups** (`copies.go`, `storage.go`) go straight from the host to the storage. The control plane starts a multipart upload, sends the host one signed link for each part with an `upload_backup` job, and finishes the upload itself. So a host never has the keys. The job has no instance, and the server can be used meanwhile. Each host sends one copy at a time. A restore on a host without the file gets a signed link to the copy.
+
+**A part of a backup** (`parts.go`) is some files, or what one player had. The list of what is in a backup comes from its host and is kept with the backup, so a backup whose host is gone can still be looked into if the list was fetched before. Players and worlds are read out of that list, in both layouts that Minecraft has used for player files. Who can restore the whole backup can also do this, with the same role on that server. A part only goes back to the server the backup is from.
 
 **Moves and copies** (`move.go`, `transfer.go`) are batches around a backup that the list does not show. A copy is a backup and the deploy of a new server from it. A move is a stop, a backup, and a deploy of the same instance on the new host. The database names the old host until that deploy has succeeded, and then `doneMove` switches the instance, its volume and its ports at once. `bringBackup` sends the file from host to host and goes on after a break. A move is refused while changes to plugins or settings files wait, because those are not in the files.
 

@@ -48,6 +48,12 @@ type params struct {
 	// remove takes away the container of this instance, which runs elsewhere now.
 	Leftover string `json:"leftover,omitempty"`
 
+	// restore_files: what to take from the backup, and how much that is.
+	Files     []take `json:"files,omitempty"`
+	FileBytes int64  `json:"files_bytes,omitempty"`
+	Player    string `json:"player,omitempty"`
+	Restart   bool   `json:"restart,omitempty"`
+
 	// A change_version batch
 	Version      string `json:"version,omitempty"` // configure_instance
 	Image        string `json:"image,omitempty"`
@@ -88,6 +94,7 @@ func (s *Service) registerJobs() {
 		"delete_volume":      requestDeleteVolume,
 		"backup":             requestBackup,
 		"restore_backup":     s.requestRestore,
+		"restore_files":      s.requestFiles,
 		"upload_backup":      s.requestUpload,
 		"replace_world":      requestWorld,
 	} {
@@ -95,7 +102,7 @@ func (s *Service) registerJobs() {
 		switch name {
 		case "deploy":
 			prepare = s.prepareDeploy
-		case "restore_backup":
+		case "restore_backup", "restore_files":
 			prepare = s.prepareRestore
 		case "stop", "backup":
 			prepare = s.preparePack
@@ -543,6 +550,10 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 			exec(worldReplaced, j.VolumeID, j.InstanceID, p.WorldVersion)
 		}
 		exec(comparePlayers, j.InstanceID)
+	case "restore_files":
+		if p.Restart {
+			exec(comparePlayers, j.InstanceID)
+		}
 	case "upload_backup":
 		err = s.doneUpload(ctx, tx, p, o)
 	case "delete_volume":
@@ -565,6 +576,10 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 				return nil // the list is that of the files, and nothing of it waited
 			}
 			return s.Started(ctx, tx, j, o)
+		case "restore_files":
+			if p.Restart && (worked || o.State == jobs.Failed) {
+				return s.Started(ctx, tx, j, o)
+			}
 		case "start", "restart", "configure_instance", "configure_proxy", "replace_world":
 			if worked || o.State == jobs.Failed {
 				return s.Started(ctx, tx, j, o)

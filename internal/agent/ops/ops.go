@@ -66,9 +66,11 @@ type Ops struct {
 	receiving sync.Map
 	// recovering holds the instances that Recover has not looked at yet.
 	recovering sync.Map
-	begin      time.Time
-	lanOpen    atomic.Bool // ShowOnLAN has its port
-	info       struct {
+	// indexing is held while the list of what is in a backup is made.
+	indexing sync.Mutex
+	begin    time.Time
+	lanOpen  atomic.Bool // ShowOnLAN has its port
+	info     struct {
 		sync.Mutex
 		engine.Info
 		at time.Time
@@ -170,6 +172,9 @@ type request struct {
 	Changes          []playerChange  `json:"changes"`
 	BackupID         string          `json:"backup_id"`
 	Download         *download       `json:"download"`
+	Files            []volume.Take   `json:"files"`
+	FilesBytes       int64           `json:"files_bytes"`
+	Player           string          `json:"player"`
 	PartBytes        int64           `json:"part_bytes"`
 	URLs             []string        `json:"urls"`
 	LimitMbit        *int            `json:"limit_mbit"`
@@ -226,7 +231,7 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 		}
 		return plan, nil
 	}
-	if (in.Action == "backup" || in.Action == "restore_backup") && !core.ValidID(in.BackupID) {
+	if slices.Contains([]string{"backup", "restore_backup", "restore_files"}, in.Action) && !core.ValidID(in.BackupID) {
 		return nil, core.Refusef(400, "invalid_request", "backup_id must be a lower case UUID")
 	}
 	switch in.Action {
@@ -330,6 +335,18 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 		}
 		// A server that crashed should run, so it gets another try.
 		goal = running || r.Desired == "running"
+	case "restore_files":
+		if err := o.planParts(r, in); err != nil {
+			return nil, err
+		}
+		plan.Steps, goal = []string{"unpack_backup", "restore_files"}, false
+		if in.Restart {
+			plan.Steps = slices.Concat([]string{"unpack_backup"}, stopSteps, []string{"restore_files"}, end)
+			goal = running || r.Desired == "running"
+		}
+		if in.Download != nil {
+			plan.Steps = append([]string{"fetch_backup"}, plan.Steps...)
+		}
 	case "replace_world":
 		if r.Spec.proxy() {
 			return nil, core.Refusef(400, "invalid_request", "A proxy has no world")

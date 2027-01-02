@@ -81,7 +81,7 @@ func (m *mock) addSettingsSteps(j, inst obj) {
 		}
 		j["steps"] = steps
 	}
-	if m.revision(inst, "pending") != nil && inst["kind"] != nil && j["type"] != "deploy" && j["type"] != "import" && j["type"] != "replace_world" {
+	if m.revision(inst, "pending") != nil && inst["kind"] != nil && j["type"] != "deploy" && j["type"] != "import" && j["type"] != "replace_world" && j["type"] != "restore_files" {
 		add("write_config", "create_container")
 	}
 	if m.files[inst["id"].(string)].Waiting() {
@@ -102,7 +102,7 @@ func (m *mock) settingsDone(inst obj, steps []obj, worked bool) {
 		a.Started()
 	}
 	p := m.revision(inst, "pending")
-	if p == nil || hasStep(steps, "replace_world") { // it only starts the same container again
+	if p == nil || hasStep(steps, "replace_world") || hasStep(steps, "restore_files") { // it only starts the same container again
 		return
 	}
 	if !worked {

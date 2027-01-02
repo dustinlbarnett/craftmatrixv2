@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Schema } from "@/api/client";
 import { fromAddress, toAddress } from "./backups/providers";
-import { restoreTargets } from "./backups/targets";
+import { compare, restoreTargets } from "./backups/targets";
 import { fileProblem, firstFile, namesOf, needBeta, versionLabel as addonLabel } from "./addons/addons";
 import { badGamertags, badNames, emptyPlan, gamertags, nameProblem, ownTemplate, playerNames, toRequest, withAccess, withTemplate } from "./deploy/plan";
 import { narrowed, serversFor, type Kind } from "./browse/sections";
@@ -254,6 +254,16 @@ test("a backup goes back to its own server first, and only where it fits", () =>
   const copied = { ...backup, on_host: false, copy: { state: "ready" } } as Schema["Backup"];
   expect(restoreTargets(copied, all).map((i) => i.id)).toEqual(["lobby", "a", "far"]);
   expect(restoreTargets({ ...copied, copy: { ...copied.copy!, state: "uploading" } }, all)).toEqual([]);
+});
+
+test("a backup says what is different on the server now", () => {
+  const entry = (name: string, more = {}) => ({ name, type: "file" as const, size_bytes: 5, modified_at: "2026-10-01T10:00:00Z", world: false, ...more });
+  const live = (name: string, more = {}) => ({ name, type: "file" as const, size_bytes: 5, modified_at: "2026-10-01T10:00:00.25Z", access: "full" as const, managed_by: null, ...more });
+  const saved = [entry("same"), entry("longer"), entry("later"), entry("gone"), entry("folder", { type: "folder", modified_at: null }), entry("swapped"), entry("ops.json")];
+  const now = [live("same"), live("longer", { size_bytes: 6 }), live("later", { modified_at: "2026-10-01T10:00:01Z" }), live("folder", { type: "folder", size_bytes: null }), live("swapped", { type: "folder", size_bytes: null }), live("ops.json", { access: "read", managed_by: "players" })];
+  expect(compare(saved, now).map((e) => e.now)).toEqual(["same", "changed", "changed", "gone", undefined, "changed", "same"]);
+  expect(compare(saved, now).filter((e) => e.managed).map((e) => e.name)).toEqual(["ops.json"]);
+  expect(compare(saved, undefined)).toEqual(saved);
 });
 
 test("a provider and a region make the address of a storage, and back", () => {
