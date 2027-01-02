@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { queries, type Schema } from "@/api";
+import { queries } from "@/api";
 import { useMay } from "@/app/session";
-import { EmptyState, EntryList, Facts, Page, Section, Stack, Text, TextLink, Time } from "@/components";
+import { EmptyState, EntryList, Page, Section, Stack, Text, TextLink } from "@/components";
 import { QueryView } from "../QueryView";
+import { VersionFacts } from "./VersionFacts";
 
 /** Whoever changes CraftMatrix and lets others use it has to offer them that source code here. The AGPL asks for it. */
 const source = "https://github.com/dustinlbarnett/craftmatrixv2";
@@ -14,7 +15,7 @@ export function AboutPage() {
   return (
     <Page title="About CraftMatrix" description="Runs Minecraft servers and Velocity proxies on your own machines.">
       <Section title="Version">
-        <QueryView query={updates}>{(u) => <Own updates={u} />}</QueryView>
+        <QueryView query={updates}>{(u) => <VersionFacts updates={u} />}</QueryView>
       </Section>
       {everything && <Section title="Host agents" description="Each host runs an agent, which has a version of its own.">
         <QueryView query={hosts}>
@@ -35,18 +36,5 @@ export function AboutPage() {
         </Stack>
       </Section>
     </Page>
-  );
-}
-
-function Own({ updates: { control_plane: own, checked_at, unavailable } }: { updates: Schema["Updates"] }) {
-  const newest = own.latest ? <TextLink to="/updates">{`Version ${own.latest} is available`}</TextLink>
-    : !checked_at || unavailable.includes("CraftMatrix") ? "Not known"
-    : <>No newer version found, checked <Time value={checked_at} /></>;
-  return (
-    <Facts items={[
-      { label: "Control plane and console", value: <Text mono>{own.version}</Text> },
-      { label: "Newest version", value: newest },
-      { label: "Help", value: <TextLink to="/guide.html">Install guide</TextLink> },
-    ]} />
   );
 }

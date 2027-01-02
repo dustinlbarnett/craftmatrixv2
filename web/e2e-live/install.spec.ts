@@ -66,7 +66,7 @@ test("the installer's token creates the first admin", async () => {
   await ui.button("Turn on").click();
   await ui.check("I saved these codes somewhere safe").check();
   await ui.button("Go to the console").click();
-  await expect(ui.heading("Servers")).toBeVisible();
+  await expect(ui.heading("Home")).toBeVisible();
   expect(await run("./craftmatrix", ["token"])).toContain("exists already");
 });
 

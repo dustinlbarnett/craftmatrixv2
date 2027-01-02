@@ -66,6 +66,7 @@ Decisions behind the contracts, and the assumptions still open, are in [docs/dec
 
 - Each module owns its own directories and database tables, and reaches other modules only through the contracts. Every table and operation names its owning module.
 - Each module ships its own tests, and keeps the README in its directory up to date with the interfaces it offers.
+- A change that people who run CraftMatrix can notice gets a line in [docs/whats-new.md](whats-new.md), under the day it is made. The home page of the console shows that list.
 - A contract change goes in its own pull request, and is reviewed before any code depends on it. `docs/feature-map.md` has to change with it when an operation, action or table is added or removed, or the tests fail.
 - In the YAML contracts, put quotes around a description inside `{...}` that contains a comma. Otherwise the schema breaks.
 

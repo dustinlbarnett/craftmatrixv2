@@ -60,6 +60,7 @@ export const navigation: (Omit<NavGroup, "items"> & { items: (NavItem & Needs & 
 type Screen = Needs & { path: string; element: ReactNode; children?: ReactNode };
 
 export const screens: Screen[] = [
+  { path: "/", servers: true, element: later(() => import("@/features/home/HomePage"), "HomePage") },
   { path: "/servers", servers: true, element: <ServersPage /> },
   {
     path: "/servers/:id",

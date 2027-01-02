@@ -72,19 +72,19 @@ export function NavChoice<T extends string>({ label, value, onChange, options }:
   );
 }
 
-/** The frame around every signed-in screen. The version leads to the page about it. */
+/** The frame around every signed-in screen. The name leads to the home page, and the version leads to the page about it. */
 export function AppShell(props: { nav: NavGroup[]; account: ReactNode; version?: string; notice?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className={css.shell}>
       <a className={css.skip} href="#content">Skip to content</a>
       <aside className={css.side}>
-        <Brand />
+        <Link to="/" className={css.home}><Brand /></Link>
         <Nav groups={props.nav} />
         <Account version={props.version}>{props.account}</Account>
       </aside>
       <header className={css.top}>
-        <Brand />
+        <Link to="/" className={css.home}><Brand /></Link>
         <Radix.Root open={open} onOpenChange={setOpen}>
           <Radix.Trigger className={css.menuButton} aria-label="Open menu"><MenuIcon size={20} /></Radix.Trigger>
           <Radix.Portal>

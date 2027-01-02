@@ -8,7 +8,7 @@ import { Button, CheckboxField, CopyText, Form, GateLayout, Loading, Notice, QrC
 export function SignIn() {
   const client = useQueryClient();
   // The state of the page that the person was on comes back with it, such as the step of a form.
-  const { from = "/servers", state } = (useLocation().state as { from?: string; state?: unknown } | null) ?? {};
+  const { from = "/", state } = (useLocation().state as { from?: string; state?: unknown } | null) ?? {};
   const session = useQuery(queries.session());
   const setup = useQuery(queries.setup());
   // Recovery codes are shown once, so the person confirms before moving on.

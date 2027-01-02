@@ -5,6 +5,7 @@ import { Marked } from "marked";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 import { licenses } from "./licenses.ts";
+import { whatsNew } from "./whats-new.ts";
 
 // The mock API by default. Point it at a real control plane to try the console on one.
 const api = process.env.CRAFTMATRIX_API ?? "http://127.0.0.1:8080";
@@ -33,7 +34,7 @@ function installGuide(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), installGuide(), licenses()],
+  plugins: [react(), installGuide(), licenses(), whatsNew()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // Small files stay files, so that a strict content security policy needs no exceptions.
   build: { rolldownOptions: { input: ["index.html", "guide.html", "licenses.html"] }, assetsInlineLimit: 0, chunkSizeWarningLimit: 600 },

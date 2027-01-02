@@ -17,6 +17,10 @@ export function ago(value: string, now = Date.now()): string {
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 export const when = (value: string) => dateTime.format(new Date(value));
 
+const date = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeZone: "UTC" });
+/** A date without a time, such as "2027-01-01", which is the same day everywhere. */
+export const day = (value: string) => date.format(new Date(value));
+
 const number = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 export const num = (value: number) => number.format(value);
 
