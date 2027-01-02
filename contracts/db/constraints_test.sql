@@ -37,6 +37,7 @@ SELECT pg_temp.must_fail('proxy behind a proxy', $$INSERT INTO proxy_backends (p
 SELECT pg_temp.must_fail('port used twice on a host', $$INSERT INTO instance_ports VALUES ('00000000-0000-4000-8000-000000000043', '00000000-0000-4000-8000-00000000000a', 'game', 25565, 25565, 'tcp', 'public')$$);
 SELECT pg_temp.must_fail('port row on the wrong host', $$INSERT INTO instance_ports VALUES ('00000000-0000-4000-8000-000000000043', '00000000-0000-4000-8000-00000000000b', 'game', 25565, 25565, 'tcp', 'public')$$);
 SELECT pg_temp.must_fail('server without the EULA', $$UPDATE instances SET eula_accepted_at = NULL WHERE name = 's1'$$);
+INSERT INTO templates (name, kind, software, minecraft_version, image_id, memory_mb) VALUES ('neoforge', 'server', 'neoforge', '1.21.1', '00000000-0000-4000-8000-000000000011', 2048);
 SELECT pg_temp.must_fail('vanilla template', $$UPDATE templates SET software = 'vanilla' WHERE name = 'fabric'$$);
 SELECT pg_temp.must_fail('Java template without a version', $$UPDATE templates SET minecraft_version = NULL WHERE name = 'fabric'$$);
 INSERT INTO templates (name, kind, software, image_id, memory_mb) VALUES ('bedrock', 'server', 'bedrock', '00000000-0000-4000-8000-000000000011', 2048);
@@ -74,6 +75,7 @@ INSERT INTO audit_events (actor_type, actor_name, action, outcome) VALUES ('syst
 SELECT pg_temp.must_fail('changing the audit log', $$DELETE FROM audit_events$$);
 DO $$ BEGIN
     ASSERT (SELECT forwarding_mod FROM templates WHERE name = 'fabric') = 'fabricproxy-lite';
+    ASSERT (SELECT forwarding_mod FROM templates WHERE name = 'neoforge') = 'proxy-compatible-forge';
 END $$;
 -- Removing a server frees its name and volume.
 UPDATE instances SET removed_at = now(), observed_state = 'removed', volume_id = NULL WHERE name = 'p2';

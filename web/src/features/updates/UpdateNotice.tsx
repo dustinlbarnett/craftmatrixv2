@@ -4,7 +4,7 @@ import { useMay } from "@/app/session";
 import { Button, EntryList, LinkButton, Notice } from "@/components";
 import { count } from "@/lib/format";
 import { can, StopDialog } from "../servers/ServerActions";
-import { softwareNames } from "../words";
+import { runsMods, softwareNames } from "../words";
 import { useNews } from "./news";
 import { VersionDialog } from "./VersionDialog";
 
@@ -15,7 +15,7 @@ export function UpdateNotice({ instance: i }: { instance: Schema["Instance"] }) 
   const admin = useMay("admin");
   const [ask, setAsk] = useState<"restart" | "version" | null>(null);
   if (!news) return null;
-  const word = i.software === "fabric" || i.software === "forge" ? "mod" : "plugin";
+  const word = runsMods(i) ? "mod" : "plugin";
   const entries = [
     ...(news.minecraft_version ? [{
       key: "version", title: `Minecraft ${news.minecraft_version}`, note: `The server runs ${i.minecraft_version}`,

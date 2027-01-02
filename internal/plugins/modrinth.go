@@ -41,7 +41,10 @@ func (m *modrinth) loaders(t target) []string {
 	case anyPlugin:
 		return []string{"paper", "spigot", "bukkit", "velocity"}
 	case anyMod:
-		return []string{"fabric", "forge"}
+		return []string{"fabric", "forge", "neoforge"}
+	}
+	if t.alsoForge() {
+		return []string{"neoforge", "forge"}
 	}
 	return []string{t.Software}
 }

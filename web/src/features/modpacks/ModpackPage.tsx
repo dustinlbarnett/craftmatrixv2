@@ -47,7 +47,7 @@ export function ModpackPage() {
               {(list) => (
                 <Section>
                   <EmptyState title="No version of this pack can run here" actions={<LinkButton to={parent.to} kind="primary">Choose another</LinkButton>}>
-                    {list.length === 0 ? "It has no files yet." : "Only packs for Fabric and Forge can, from Minecraft 1.13 for Fabric and 1.14 for Forge."}
+                    {list.length === 0 ? "It has no files yet." : "Only packs for Fabric, Forge and NeoForge can, from Minecraft 1.13 for Fabric and 1.14 for Forge."}
                   </EmptyState>
                 </Section>
               )}
@@ -179,7 +179,7 @@ export function ServerPackNeeds({ info, value, onChange }: { info: FileInfo; val
     <>
       <Notice title="Check what this pack needs">The file does not say all of it. The page of the pack on CurseForge does.</Notice>
       <FieldRow>
-        <SelectField label="Loader" value={value.software} onChange={(software) => onChange({ ...value, software })} placeholder="Choose one" required options={(["forge", "fabric"] as const).map((s) => ({ value: s, label: softwareNames[s] }))} />
+        <SelectField label="Loader" value={value.software} onChange={(software) => onChange({ ...value, software })} placeholder="Choose one" required options={(["neoforge", "forge", "fabric"] as const).map((s) => ({ value: s, label: softwareNames[s] }))} />
         <TextField label="Minecraft version" value={value.minecraft} onChange={(minecraft) => onChange({ ...value, minecraft })} hint="Such as 1.20.1" maxLength={20} required />
         <TextField label="Loader version" optional value={value.loader} onChange={(loader) => onChange({ ...value, loader })} hint="Empty means the newest" maxLength={64} />
       </FieldRow>

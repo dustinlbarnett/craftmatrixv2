@@ -91,6 +91,9 @@ func TestRealForwarding(t *testing.T) { realForwarding(t, "paper") }
 // TestRealFabric does the same with the real Fabric, Fabric API and FabricProxy-Lite.
 func TestRealFabric(t *testing.T) { realForwarding(t, "fabric") }
 
+// TestRealNeoForge does the same with the real NeoForge and Proxy Compatible Forge.
+func TestRealNeoForge(t *testing.T) { realForwarding(t, "neoforge") }
+
 func realForwarding(t *testing.T, software string) {
 	image := "localhost/cm-test-" + software
 	a := start(t)

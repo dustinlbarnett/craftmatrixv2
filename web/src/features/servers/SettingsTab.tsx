@@ -8,7 +8,7 @@ import { changesBetween, tidy, type Change } from "@/lib/settings";
 import { useDraft } from "../drafts";
 import { QueryView } from "../QueryView";
 import { VersionDialog } from "../updates/VersionDialog";
-import { software, softwareNames } from "../words";
+import { runsMods, software, softwareNames } from "../words";
 import { GameFields } from "./GameFields";
 import { can, StopDialog, whoIsOn } from "./ServerActions";
 import { useServer } from "./ServerPage";
@@ -133,7 +133,7 @@ function History({ onUse, onClose }: { onUse: (config: Config) => void; onClose:
 function Version() {
   const server = useServer();
   const [ask, setAsk] = useState(false);
-  const pack = useQuery({ ...queries.plugins(server.id), enabled: server.software === "fabric" || server.software === "forge" }).data?.modpack;
+  const pack = useQuery({ ...queries.plugins(server.id), enabled: runsMods(server) }).data?.modpack;
   if (pack) {
     return (
       <Section title="Minecraft version" description="The modpack decides it. A newer version of the pack may bring a newer one.">

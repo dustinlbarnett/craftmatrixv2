@@ -22,7 +22,11 @@ func (f *fixture) packVersions(t *testing.T) {
 			return m
 		}
 		add := func(id, loader, minecraft, published string, files map[string]string, mods ...obj) {
-			files["modrinth.index.json"] = packIndex(obj{"minecraft": minecraft, loader: "0.17"}, mods...)
+			version := "0.17"
+			if loader == "neoforge" {
+				version = "21.4." + strings.TrimPrefix(id, "update")
+			}
+			files["modrinth.index.json"] = packIndex(obj{"minecraft": minecraft, loader: version}, mods...)
 			f.sites.packs["modrinth "+id] = standInPack{project: "PackOne1", loader: strings.TrimSuffix(loader, "-loader"), minecraft: minecraft, published: published, content: zipOf(files)}
 		}
 		add("update01", "fabric-loader", mc, "2026-03-01T00:00:00Z", map[string]string{"overrides/config/a.toml": "1", "overrides/mods/Bundled-1.0.jar": string(jar("bundled 1"))},
@@ -32,7 +36,8 @@ func (f *fixture) packVersions(t *testing.T) {
 			mod("MainMod1", "mainmod2", "required"), mod("LibOnly1", "libonly1", "required"), mod("ClientOn", "clienton", "required"), mod("P7dR8mSH", "fabapi01", "required"),
 			mod("FreshMod", "freshmod", "required"), mod("Unwanted", "unwante2", "required"), mod("Terralit", "terramod", "required"), hand("byhand-1.0"))
 		add("update03", "fabric-loader", "1.21.5", "2026-03-03T00:00:00Z", map[string]string{"overrides/config/b.toml": "3"}, mod("MainMod1", "mainmod3", "required"), hand("byhand-2.0"))
-		add("updateNf", "neoforge", mc, "2026-03-04T00:00:00Z", map[string]string{})
+		add("update50", "neoforge", mc, "2026-02-01T00:00:00Z", map[string]string{"overrides/mods/Bundled-1.0.jar": string(jar("bundled 1"))})
+		add("update56", "neoforge", mc, "2026-03-04T00:00:00Z", map[string]string{"overrides/mods/Bundled-1.1.jar": string(jar("bundled 2"))})
 		add("updateGo", "fabric-loader", "1.20.1", "2026-03-05T00:00:00Z", map[string]string{}, mod("MainMod1", "mainmod1", "required"))
 	})
 }
@@ -109,7 +114,7 @@ func TestUpdateModpack(t *testing.T) {
 	for _, v := range f.list(t, path+"/modpack-versions") {
 		versions = append(versions, fmt.Sprint(v["version_id"], " ", v["problem"]))
 	}
-	check(t, "newer versions", strings.Join(versions, ", "), "updateNf loader, update03 <nil>, update02 <nil>")
+	check(t, "newer versions", strings.Join(versions, ", "), "update56 loader, update03 <nil>, update02 <nil>")
 	newest := func() string {
 		u, silent, err := f.ModpackUpdate(t.Context(), id)
 		if err != nil {
@@ -138,7 +143,7 @@ func TestUpdateModpack(t *testing.T) {
 		}
 		return b
 	}
-	for version, code := range map[string]string{"update01": "wrong_state", "packv001": "wrong_state", "updateNf": "unsupported_software", "updateGo": "world_downgrade", "nothing1": "not_found"} {
+	for version, code := range map[string]string{"update01": "wrong_state", "packv001": "wrong_state", "update56": "unsupported_software", "updateGo": "world_downgrade", "nothing1": "not_found"} {
 		t.Log(version)
 		f.Fails(t, code, "POST", path+"/modpack-update", body(version))
 	}
@@ -185,6 +190,25 @@ func TestUpdateModpack(t *testing.T) {
 	f.state(t, id, "stopped")
 	check(t, "check", changed(f.Must(t, "GET", path+"/modpack-update?version_id=update03", nil)), "!updated byhand-2.0.jar, updated mainmod3.jar, "+
 		"removed Bundled-1.1.jar, removed Name of FreshMod, removed Name of LibOnly1, removed Name of P7dR8mSH, removed Name of Terralit, missing FabricProxy-Lite, missing LuckPerms")
+}
+
+func TestUpdateNeoForgePack(t *testing.T) {
+	f := setup(t)
+	f.servers.Versions = fakeVersions{}
+	f.packVersions(t)
+	out := f.Must(t, "POST", "/modpack-servers", packBody(f, "gears", "modrinth", "PackOne1", "update50", nil))
+	check(t, "deployed", f.job(t, out["job"]), "succeeded")
+	id := out["instance"].(obj)["id"].(string)
+	path := "/instances/" + id
+	f.state(t, id, "running")
+	u, _, err := f.ModpackUpdate(t.Context(), id)
+	if err != nil || u == nil || u.VersionID != "update56" {
+		t.Fatalf("the newest version is %+v, %v", u, err)
+	}
+	f.Fails(t, "unsupported_software", "POST", path+"/modpack-update", obj{"version_id": "update02", "warning_seconds": 0}) // for Fabric
+	check(t, "updated", f.batch(t, f.Must(t, "POST", path+"/modpack-update", obj{"version_id": "update56", "warning_seconds": 0})), "succeeded")
+	pack := f.Must(t, "GET", path+"/plugins", nil)["modpack"].(obj)
+	check(t, "the pack", fmt.Sprint(pack["version_id"], " ", pack["loader_version"], " ", f.mods(t, id)), "update56 21.4.56 Bundled-1.1")
 }
 
 func TestUpdateServerPack(t *testing.T) {

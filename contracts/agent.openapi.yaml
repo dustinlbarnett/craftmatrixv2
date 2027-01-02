@@ -770,7 +770,7 @@ components:
       properties:
         name: {type: string}
         kind: {type: string, enum: [server, proxy]}
-        software: {type: string, enum: [paper, fabric, forge, bedrock, velocity]}
+        software: {type: string, enum: [paper, fabric, forge, neoforge, bedrock, velocity]}
         minecraft_version: {type: string, nullable: true}
         image: {type: string}
         memory_mb: {type: integer, minimum: 256}
@@ -806,7 +806,7 @@ components:
                   description: IPv4 addresses or domain names that lead players to this host
                   items: {type: string, maxLength: 253, pattern: '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'}
         forwarding_secret: {type: string, nullable: true, description: Set for a proxy and for servers behind one. The agent then turns account checks off on the server}
-        loader_version: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$', description: 'Exact version of Fabric or Forge, for a modpack. Without it, every start installs the newest'}
+        loader_version: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$', description: 'Exact version of Fabric, Forge or NeoForge, for a modpack. Without it, every start installs the newest'}
     PlayerName:
       type: string
       description: The name of a Java player has 3 to 16 letters, digits and underscores. A Bedrock gamertag can also have spaces and letters of any alphabet.

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { queries, type Schema } from "@/api";
 import { count } from "@/lib/format";
-import { softwareNames } from "../words";
+import { runsMods, softwareNames } from "../words";
 
 type News = Schema["InstanceUpdates"];
 type Instance = Schema["Instance"];
@@ -11,7 +11,7 @@ export function useNews(id: string): News | undefined {
   return useQuery(queries.updates()).data?.instances.find((n) => n.instance_id === id);
 }
 
-const pluginWord = (i: Pick<Instance, "software">) => (i.software === "fabric" || i.software === "forge" ? "mod" : "plugin");
+const pluginWord = (i: Pick<Instance, "software">) => (runsMods(i) ? "mod" : "plugin");
 
 /** The same in a few words, such as "Minecraft 26.3, 2 plugins". */
 export function inShort(news: News, i: Pick<Instance, "software">): string {

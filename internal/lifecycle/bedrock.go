@@ -76,8 +76,8 @@ func (s *Service) newestFor(ctx context.Context, templateID string) (*string, er
 	return &version, err
 }
 
-// requireAgent refuses a host whose agent is too old for something about
-// Bedrock servers. It cannot tell exactly, so it asks for the current one.
+// requireAgent refuses a host whose agent is too old for something that older
+// ones do not know, such as Bedrock servers. It cannot tell exactly, so it asks for the current one.
 func (s *Service) requireAgent(ctx context.Context, q db.Querier, hostID, what string) error {
 	var version *string
 	if err := q.QueryRow(ctx, `SELECT agent_version FROM hosts WHERE id = $1`, hostID).Scan(&version); err != nil {

@@ -70,3 +70,6 @@ var SchemaMoreSchedules string
 
 //go:embed db/0020_moves.sql
 var SchemaMoves string
+
+//go:embed db/0021_neoforge.sql
+var SchemaNeoForge string

@@ -76,7 +76,7 @@ function Update({ instance: i, versions, file }: { instance: Instance; versions:
   const navigate = useNavigate();
   const first = file?.id ?? firstVersion(versions)!.version_id;
   const form = useKept(`modpack update ${i.id} ${file?.id ?? ""}`, () => ({
-    versionId: first, needs: file ? { ...needsOf(file.info), software: file.info.software ?? (i.software === "fabric" ? "fabric" : "forge") } as Needs : null,
+    versionId: first, needs: file ? { ...needsOf(file.info), software: file.info.software ?? i.software } as Needs : null,
     choices: noChoices, picked: {} as Record<string, Choice>, upgrade: false, seconds: 30 as number | null, message: "",
   }));
   const { set } = form;

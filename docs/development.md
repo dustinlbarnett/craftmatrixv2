@@ -30,6 +30,7 @@ This page is for people who work on the code. The [main README](../README.md) is
 | [contracts/db/0018_server_speed.sql](../contracts/db/0018_server_speed.sql) | What the speed of servers adds to the performance history |
 | [contracts/db/0019_more_schedules.sql](../contracts/db/0019_more_schedules.sql) | What scheduled starts, stops and commands add |
 | [contracts/db/0020_moves.sql](../contracts/db/0020_moves.sql) | What moving and copying servers add |
+| [contracts/db/0021_neoforge.sql](../contracts/db/0021_neoforge.sql) | What NeoForge servers add |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](decisions.md).
 

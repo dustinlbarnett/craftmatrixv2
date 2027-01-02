@@ -71,9 +71,9 @@ function EditTemplate({ template, onClose }: { template: Template | null; onClos
       <Form onSubmit={() => save.mutate()}>
         <TextField label="Name" value={name} onChange={setName} maxLength={64} required />
         <FieldRow>
-          <SelectField label="Type" value={software} onChange={setSoftware} options={[{ value: "paper", label: "Paper (recommended)" }, { value: "fabric", label: "Fabric" }, { value: "forge", label: "Forge" }, { value: "bedrock", label: "Bedrock" }, { value: "velocity", label: "Velocity proxy" }]} />
+          <SelectField label="Type" value={software} onChange={setSoftware} options={[{ value: "paper", label: "Paper (recommended)" }, { value: "fabric", label: "Fabric" }, { value: "forge", label: "Forge" }, { value: "neoforge", label: "NeoForge" }, { value: "bedrock", label: "Bedrock" }, { value: "velocity", label: "Velocity proxy" }]} />
           {bedrock && <TextField label="Minecraft version" value={version} onChange={setVersion} placeholder="1.26.71.1" pattern="[0-9]+(\.[0-9]+){2,3}" hint="Empty means the newest one, which is what the games of players have" optional />}
-          {kind === "server" && !bedrock && <TextField label="Minecraft version" value={version} onChange={setVersion} placeholder="1.21.4" pattern="[0-9]+(\.[0-9]+)+" hint={`${software === "forge" ? "1.14" : "1.13"} or newer`} required />}
+          {kind === "server" && !bedrock && <TextField label="Minecraft version" value={version} onChange={setVersion} placeholder="1.21.4" pattern="[0-9]+(\.[0-9]+)+" hint={`${software === "neoforge" ? "1.20.1" : software === "forge" ? "1.14" : "1.13"} or newer`} required />}
         </FieldRow>
         <SelectField label="Image" value={imageId} onChange={setImage} placeholder="Choose an image" options={fitting.map((i) => ({ value: i.id, label: i.reference }))} required />
         <FieldRow>

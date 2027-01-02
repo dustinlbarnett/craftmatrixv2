@@ -21,12 +21,13 @@ var packs = []pack{
 	{"modrinth", "mockpack1", "Cobble Valley", "Catch and train creatures in a quiet valley with friends", "fabric", "1.21.4", 90000},
 	{"modrinth", "mockpack2", "Hundred Nights", "Survive a hundred nights that get worse", "forge", "1.21.4", 40000},
 	{"modrinth", "mockpack3", "Quiet Hours", "Only the server needs it, and it runs faster", "fabric", "1.21.4", 3000},
+	{"modrinth", "mockpack4", "Gearworks", "Build machines that build machines", "neoforge", "1.21.4", 20000},
 	{"curseforge", "200001", "Sky Factory Mock", "Start with one tree on an island in the sky", "forge", "1.21.4", 700000},
 }
 
 // inCategory gives what the mock lists outside of its catalog a category.
 var inCategory = map[string]string{
-	"Cobble Valley": "adventure-and-rpg", "Hundred Nights": "challenging", "Sky Factory Mock": "skyblock", "Pebble Bay": "smp", "Nightfall Online": "pvp",
+	"Cobble Valley": "adventure-and-rpg", "Hundred Nights": "challenging", "Gearworks": "technology", "Sky Factory Mock": "skyblock", "Pebble Bay": "smp", "Nightfall Online": "pvp",
 	"The Lost Lighthouse": "adventure", "Skyline City": "creation", "Dropper Classic": "game-map",
 	"Better Dragons": "mobs", "Tree Chopper": "utility", "Cozy Furniture": "vanilla",
 }
@@ -54,7 +55,7 @@ func (m *mock) findPackFile(id string) *packFile {
 func (p pack) url() string { return "https://example.invalid/" + p.source + "/" + p.id }
 
 func (p pack) loader() string {
-	return map[string]string{"fabric": "0.20.1", "forge": "54.1.0"}[p.software]
+	return map[string]string{"fabric": "0.20.1", "forge": "54.1.0", "neoforge": "21.4.150"}[p.software]
 }
 
 // mods are the ones of a version: two for the server, one that only works in
@@ -106,8 +107,8 @@ func (m *mock) usablePack(source, version any) {
 		m.findPackFile(version.(string))
 		return
 	}
-	if version == "neo" {
-		stop(409, "unsupported_software", "This version is made for NeoForge, which cannot run here. Packs for Fabric and Forge can")
+	if version == "quilt" {
+		stop(409, "unsupported_software", "This version is made for Quilt, which cannot run here. Packs for Fabric, Forge and NeoForge can")
 	}
 	if version != "2.0" && version != "1.0" {
 		stop(404, "not_found", "No such version")
@@ -152,11 +153,11 @@ func (m *mock) pick(q *req, all []obj) []obj {
 func sameMod(a, b obj) bool { return a["source"] == b["source"] && a["project_id"] == b["project_id"] }
 
 func (p pack) versions() (items []obj) {
-	loader := map[string]string{"fabric": "Fabric", "forge": "Forge"}[p.software]
-	for _, id := range []string{"neo", "2.0", "1.0"} {
+	loader := map[string]string{"fabric": "Fabric", "forge": "Forge", "neoforge": "NeoForge"}[p.software]
+	for _, id := range []string{"quilt", "2.0", "1.0"} {
 		v := obj{"version_id": id, "name": id, "channel": "release", "published_at": now(), "size_bytes": 40 << 20, "minecraft_version": p.minecraft, "loader": loader, "problem": nil}
-		if id == "neo" {
-			v["name"], v["loader"], v["problem"] = "3.0", "NeoForge", "loader"
+		if id == "quilt" {
+			v["name"], v["loader"], v["problem"] = "3.0", "Quilt", "loader"
 		}
 		items = append(items, v)
 	}

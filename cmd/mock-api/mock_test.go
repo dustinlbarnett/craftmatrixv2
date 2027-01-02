@@ -981,7 +981,7 @@ func TestEveryOperation(t *testing.T) {
 	}
 	c.call("GET", "/projects?kind=mod&software=paper", nil, 400)
 	c.call("GET", "/modpacks/versions?source=modrinth&project_id=mockpack1", nil, 200)
-	c.call("GET", "/modpacks/contents?source=modrinth&project_id=mockpack1&version_id=neo", nil, 409)
+	c.call("GET", "/modpacks/contents?source=modrinth&project_id=mockpack1&version_id=quilt", nil, 409)
 	c.call("GET", "/modpacks/contents?source=modrinth&project_id=mockpack1&version_id=2.0", nil, 200)
 	packed := obj{"source": "modrinth", "project_id": "mockpack1", "version_id": "2.0", "name": "packed", "host_id": c.call("GET", "/hosts", nil, 200)["items"].([]any)[1].(obj)["id"],
 		"exposure": "proxy_only", "eula_accepted": true, "memory_mb": 512}
@@ -1012,7 +1012,7 @@ func TestEveryOperation(t *testing.T) {
 	if l := c.call("GET", updated+"/modpack-update?version_id=2.0", nil, 200); len(l["removed"].([]any)) != 1 {
 		t.Error(l)
 	}
-	c.call("GET", updated+"/modpack-update?version_id=neo", nil, 409)
+	c.call("GET", updated+"/modpack-update?version_id=quilt", nil, 409)
 	c.call("GET", updated+"/modpack-update?version_id=1.0", nil, 409)
 	c.wait("batches", s(c.call("POST", updated+"/modpack-update", obj{"version_id": "2.0"}, 202), "id"), "succeeded")
 	if p := c.call("GET", updated+"/plugins", nil, 200); p["modpack"].(obj)["version_name"] != "2.0" || len(p["items"].([]any)) != 2 {

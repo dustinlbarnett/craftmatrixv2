@@ -2237,7 +2237,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Search or browse Modrinth and CurseForge for modpacks for Fabric and Forge
+         * Search or browse Modrinth and CurseForge for modpacks for Fabric, Forge and NeoForge
          * @description Works like `searchPlugins`. Packs that only exist for other loaders are left out.
          *
          *     With `kind=server`, these are the servers that people list on Modrinth, each
@@ -3019,10 +3019,10 @@ export interface components {
         /** @enum {string} */
         InstanceKind: "server" | "proxy";
         /**
-         * @description Paper is the recommended server type. Paper, Fabric and Forge can run behind Velocity. Bedrock is Mojang's own server for phones, consoles and Windows
+         * @description Paper is the recommended server type. Paper, Fabric, Forge and NeoForge can run behind Velocity. Bedrock is Mojang's own server for phones, consoles and Windows
          * @enum {string}
          */
-        Software: "paper" | "fabric" | "forge" | "bedrock" | "velocity";
+        Software: "paper" | "fabric" | "forge" | "neoforge" | "bedrock" | "velocity";
         /** Format: password */
         Password: string;
         Username: string;
@@ -3596,7 +3596,7 @@ export interface components {
             name: string;
             kind: components["schemas"]["InstanceKind"];
             software: components["schemas"]["Software"];
-            /** @description Required for Java servers: 1.13 or newer, and 1.14 or newer for forge. Older versions return `unsupported_software`. For Bedrock a complete version such as 1.26.71.1, or null for the newest one at the time of the deployment */
+            /** @description Required for Java servers: 1.13 or newer, 1.14 or newer for forge, and 1.20.1 or newer for neoforge. Older versions return `unsupported_software`. For Bedrock a complete version such as 1.26.71.1, or null for the newest one at the time of the deployment */
             minecraft_version?: string | null;
             /** Format: uuid */
             image_id: string;
@@ -4769,7 +4769,7 @@ export interface components {
                 loader_version: string;
             } | null;
             /**
-             * @description mod for fabric and forge
+             * @description mod for fabric, forge and neoforge
              * @enum {string}
              */
             kind: "plugin" | "mod";
@@ -4935,7 +4935,7 @@ export interface components {
          */
         ModpackOrigin: "modrinth" | "curseforge" | "upload";
         /** @enum {string} */
-        ModpackSoftware: "fabric" | "forge";
+        ModpackSoftware: "fabric" | "forge" | "neoforge";
         ModpackGameVersion: string;
         /** @description Without it, every start installs the newest one for this version of Minecraft */
         ModpackLoaderVersion: string;
@@ -4956,7 +4956,7 @@ export interface components {
             /** @description If false, a person has to say or confirm the rest, which can also be guesses */
             complete: boolean;
             /** @enum {string|null} */
-            software: "fabric" | "forge" | null;
+            software: "fabric" | "forge" | "neoforge" | null;
             minecraft_version: string | null;
             loader_version: string | null;
         };
@@ -4997,7 +4997,7 @@ export interface components {
              */
             size_bytes: number;
             minecraft_version: string | null;
-            /** @description Such as Fabric or NeoForge. Null if the source does not say */
+            /** @description Such as Fabric or Quilt. Null if the source does not say */
             loader: string | null;
             /**
              * @description Why it cannot run here
@@ -5150,7 +5150,7 @@ export interface components {
             version_name: string;
             url: string | null;
             /** @enum {string} */
-            software: "fabric" | "forge";
+            software: "fabric" | "forge" | "neoforge";
             minecraft_version: string;
             /** @description Empty for the newest one */
             loader_version: string;

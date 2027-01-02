@@ -19,7 +19,7 @@ import (
 
 // TestRealMap lets the real BlueMap draw the map of a real server.
 func TestRealMap(t *testing.T) {
-	for n, software := range []string{"paper", "fabric"} {
+	for n, software := range []string{"paper", "fabric", "neoforge"} {
 		t.Run(software, func(t *testing.T) { realMap(t, software, newID(64+n)) })
 	}
 }

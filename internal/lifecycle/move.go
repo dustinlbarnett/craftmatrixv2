@@ -401,7 +401,7 @@ func (s *Service) copyInstance(q *httpapi.Request) (any, error) {
 		if err != nil {
 			return err
 		}
-		// The modpack also says which version of Fabric or Forge every start
+		// The modpack also says which version of a loader every start
 		// installs. Those rows are the same for both, apart from the volume.
 		for _, table := range []string{"volume_modpacks", "data_packs"} {
 			if _, err := tx.Exec(ctx, `INSERT INTO `+table+` SELECT (jsonb_populate_record(NULL::`+table+`, to_jsonb(x) || jsonb_build_object('volume_id', $1::uuid))).*

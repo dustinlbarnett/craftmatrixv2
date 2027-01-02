@@ -39,7 +39,7 @@ type packRelease struct {
 	Minecraft string // the newest one if there are several
 }
 
-// loaderNames are those that a pack can be made for. The first two run here.
+// loaderNames are those that a pack can be made for. The first three run here.
 var loaderNames = []string{"Fabric", "Forge", "NeoForge", "Quilt"}
 
 // describeTarget finds the loader and version among the tags of a release.
@@ -67,7 +67,7 @@ func (r packRelease) problem() *string {
 	return nil
 }
 
-func runs(loader string) bool { return loader == "Fabric" || loader == "Forge" }
+func runs(loader string) bool { return slices.Contains(loaderNames[:3], loader) }
 
 // newPackFiles makes the clients for the files of modpacks. The authors of
 // packs on Modrinth may only link to these other sites.
@@ -80,8 +80,11 @@ func newPackFiles(agent string) map[string]*web {
 
 // ---------------------------------------------------------------- Modrinth
 
+// loaderFacet finds what is made for a loader that runs here.
+var loaderFacet = []string{"categories:fabric", "categories:forge", "categories:neoforge"}
+
 func (m *modrinth) searchPacks(ctx context.Context, _, version string, f query, offset int) ([]project, bool, error) {
-	facets := [][]string{{"project_type:modpack"}, {"categories:fabric", "categories:forge"}, {"environment!=client_only"}, {"environment!=singleplayer_only"}}
+	facets := [][]string{{"project_type:modpack"}, loaderFacet, {"environment!=client_only"}, {"environment!=singleplayer_only"}}
 	if version != "" {
 		facets = append(facets, []string{"versions:" + version})
 	}
@@ -120,7 +123,7 @@ func (m *modrinth) searchPacks(ctx context.Context, _, version string, f query, 
 // without an id has none, and only keeps the place. Only version 3 of the API
 // says which pack it is, and Modrinth may still change that version.
 func (m *modrinth) searchServers(ctx context.Context, version string, f query, offset int) ([]project, bool, error) {
-	facets := [][]string{{"project_types:minecraft_java_server"}, {"categories:fabric", "categories:forge"}}
+	facets := [][]string{{"project_types:minecraft_java_server"}, loaderFacet}
 	if version != "" {
 		facets = append(facets, []string{"game_versions:" + version})
 	}
@@ -323,7 +326,7 @@ func (c *curseforge) searchPacks(ctx context.Context, key, version string, f que
 	if version != "" {
 		// The site filters by loader only together with a version.
 		q.Set("gameVersion", version)
-		q.Set("modLoaderTypes", "["+strconv.Itoa(curseLoaders["forge"])+","+strconv.Itoa(curseLoaders["fabric"])+"]")
+		q.Set("modLoaderTypes", "[1,4,6]")
 	}
 	list, more, err := c.find(ctx, key, "modpack", f, offset, q)
 	var out []project
@@ -334,7 +337,7 @@ func (c *curseforge) searchPacks(ctx context.Context, key, version string, f que
 		}
 		other := true // made for other loaders only
 		for _, l := range m.Latest {
-			other = other && l.Loader != nil && *l.Loader > 1 && *l.Loader != curseLoaders["fabric"]
+			other = other && l.Loader != nil && *l.Loader > 1 && *l.Loader != curseLoaders["fabric"] && *l.Loader != curseLoaders["neoforge"]
 		}
 		if other {
 			out[len(out)-1].ID = "" // still counts for the place of the next page

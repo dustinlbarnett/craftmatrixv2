@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"craftmatrix/internal/lifecycle"
 	"craftmatrix/internal/platform/httpapi"
 	"craftmatrix/internal/plugins/categories"
 )
@@ -16,7 +17,7 @@ import (
 // target is what a plugin has to run on. For packs, which run on any server,
 // the software is the kind of pack.
 type target struct {
-	Software string // paper, fabric, forge, velocity, data_pack or resource_pack
+	Software string // paper, fabric, forge, neoforge, velocity, data_pack or resource_pack
 	Version  string // Minecraft version, empty for a proxy
 }
 
@@ -38,8 +39,14 @@ const (
 var lookOnly = []string{shader, "customization", "mod_addon", "bedrock_world", "bedrock_resource_pack", "bedrock_script", "bedrock_skin"}
 
 func (t target) mods() bool {
-	return t.Software == "fabric" || t.Software == "forge" || t.Software == anyMod
+	return lifecycle.RunsMods(t.Software) || t.Software == anyMod
 }
+
+// alsoForge reports whether mods for Forge run on a NeoForge server.
+func (t target) alsoForge() bool {
+	return t.Software == "neoforge" && t.Version == lifecycle.NeoForgeFirst
+}
+
 func (t target) pack() bool { return t.Software == dataPack || t.Software == resourcePack }
 
 // kind is what package categories calls it.

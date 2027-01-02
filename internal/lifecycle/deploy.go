@@ -334,6 +334,10 @@ func (s *Service) insert(q *httpapi.Request, tx pgx.Tx, in creation) (out create
 		if err := s.requireAgent(ctx, tx, in.hostID, "run Bedrock servers"); err != nil {
 			return out, err
 		}
+	} else if t.Software == "neoforge" {
+		if err := s.requireAgent(ctx, tx, in.hostID, "run NeoForge servers"); err != nil {
+			return out, err
+		}
 	} else if config.Settings.lanVisible() {
 		if err := s.requireAgent(ctx, tx, in.hostID, "show a proxy in the local network"); err != nil {
 			return out, err
