@@ -43,7 +43,7 @@ const about = "See the world from above and where everyone is, including spectat
 
 function Off() {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   const [open, setOpen] = useState(false);
   return (
     <Section title="A live map of this server" description={about}>
@@ -99,7 +99,7 @@ function start(map: LiveMap, id: string): View {
 
 function End() {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   const [open, setOpen] = useState(false);
   if (!admin) return null;
   return (

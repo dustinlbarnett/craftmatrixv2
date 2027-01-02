@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { queries, type Schema } from "@/api";
+import { useMay } from "@/app/session";
 import { count } from "@/lib/format";
 import { runsMods, softwareNames } from "../words";
 
@@ -23,10 +24,12 @@ export function inShort(news: News, i: Pick<Instance, "software">): string {
   ].filter(Boolean).join(", ");
 }
 
-/** How many things need an update: servers, agents and the control plane. */
+/** How many things need an update: servers, and for who sees all of them also agents and the control plane. */
 export function useUpdateCount(): number {
   const updates = useQuery(queries.updates()).data;
   const hosts = useQuery(queries.hosts()).data ?? [];
+  const platform = useMay("viewer");
   if (!updates) return 0;
+  if (!platform) return updates.instances.length;
   return updates.instances.length + hosts.filter((h) => h.agent_outdated).length + (updates.control_plane.latest ? 1 : 0);
 }

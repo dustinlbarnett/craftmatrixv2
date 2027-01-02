@@ -18,7 +18,8 @@ Shared by all control plane modules, written and owned by M1.
 3. Write an audit event in the transaction of every change: `audit.By(q, audit.Succeeded).On("host", id, name).Write(ctx, tx)`. Refusals because of a role are recorded for you.
 4. Encrypt with `box.Seal("table.column/"+id, value)`, so that a value copied to another row does not open.
 5. For live updates, call `hub.Register(name, minRole, load)` once, and `hub.Changed(name, id)` after a commit. `minRole` must match the object's GET operation, because every Viewer can open the stream.
-6. Wire the module in `cmd/api/main.go`.
+6. For an operation that a role on one server is enough for, add `x-server-access` to the contract. Without it only the role for all servers counts. A handler of a `list` must leave out what `q.Servers()` does not name, or the answer is refused. One that gets servers in its body asks `q.User.On(id, role)`. To look up jobs, backups and the like, a module returns a function for them in `Scopes()`. Events need an answer to `ForServers`, or only people who see all servers get them.
+7. Wire the module in `cmd/api/main.go`.
 
 An operation without a handler answers 404 and says so.
 

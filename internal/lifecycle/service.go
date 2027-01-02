@@ -153,7 +153,7 @@ func New(cfg Config) *Service {
 		if errors.As(err, &gone) {
 			return nil, nil
 		}
-		return v, err
+		return instanceEvent(v), err
 	})
 	return s
 }
@@ -245,6 +245,31 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 		"deleteSchedule":   s.deleteSchedule,
 		"listScheduleRuns": s.listScheduleRuns,
 	}
+}
+
+// Scopes returns how to find the servers of backups and schedules. A schedule
+// of a group belongs to nobody who has single servers.
+func (s *Service) Scopes() map[string]httpapi.Scope {
+	ask := func(sql string) httpapi.Scope {
+		return func(ctx context.Context, id string, servers []string) (ok bool, err error) {
+			err = s.Pool.QueryRow(ctx, sql, id, servers).Scan(&ok)
+			return ok, err
+		}
+	}
+	return map[string]httpapi.Scope{
+		"backup":   ask(`SELECT EXISTS (SELECT FROM backups WHERE id = $1 AND instance_id = ANY($2::uuid[]))`),
+		"schedule": ask(`SELECT EXISTS (SELECT FROM schedules WHERE id = $1 AND instance_id = ANY($2::uuid[]))`),
+	}
+}
+
+// instanceEvent is an instance in the event stream.
+type instanceEvent obj
+
+func (e instanceEvent) ForServers(may func(string) bool) any {
+	if id, _ := e["id"].(string); !may(id) {
+		return nil
+	}
+	return e
 }
 
 // Streams returns the operations that do not answer with JSON.

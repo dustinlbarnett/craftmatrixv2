@@ -166,7 +166,7 @@ export interface paths {
         delete: operations["deleteUser"];
         options?: never;
         head?: never;
-        /** Change role, disable or enable. The last active admin cannot be changed */
+        /** Change the role or the access to single servers, disable or enable. The last active admin cannot be changed */
         patch: operations["updateUser"];
         trace?: never;
     };
@@ -873,6 +873,8 @@ export interface paths {
          *     Admin saw, and `stale_revision` means that someone saved in between.
          *     `locked_setting` means an entry that the platform controls or that cannot
          *     change after deployment. More memory can fail with `insufficient_capacity`.
+         *     Someone who is admin of only this server cannot change its memory and CPU
+         *     limit, which fails with `forbidden`.
          *
          *     A waiting revision is applied by the next start or restart from the
          *     console, including group and scheduled restarts. If the server does not
@@ -1751,7 +1753,7 @@ export interface paths {
         put?: never;
         /**
          * Start, stop, restart, back up or send a command to one instance or one group at set times
-         * @description Only Admins can save a schedule that sends a command, because a command can make anyone an operator.
+         * @description Only Admins of its target can save a schedule that sends a command, because a command can make anyone an operator.
          */
         post: operations["createSchedule"];
         delete?: never;
@@ -1772,7 +1774,7 @@ export interface paths {
         get?: never;
         /**
          * Change, pause or resume a schedule
-         * @description Only Admins can save a schedule that sends a command.
+         * @description Only Admins of its target can save a schedule that sends a command.
          */
         put: operations["replaceSchedule"];
         post?: never;
@@ -3014,8 +3016,20 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * @description What a user may do with every server and with the platform. `limited` is nothing, so only the roles on single servers count
+         * @enum {string}
+         */
+        Role: "limited" | "viewer" | "operator" | "admin";
         /** @enum {string} */
-        Role: "viewer" | "operator" | "admin";
+        ServerRole: "viewer" | "operator" | "admin";
+        /** @description The role of a user on one server or proxy. It adds to the role for every server and never takes anything away */
+        ServerAccess: {
+            /** Format: uuid */
+            instance_id: string;
+            role: components["schemas"]["ServerRole"];
+        };
+        ServerAccessList: components["schemas"]["ServerAccess"][];
         /** @enum {string} */
         InstanceKind: "server" | "proxy";
         /**
@@ -3084,6 +3098,7 @@ export interface components {
             id: string;
             username: string;
             role: components["schemas"]["Role"];
+            servers: components["schemas"]["ServerAccessList"];
             mfa_enabled: boolean;
             disabled: boolean;
             /** Format: date-time */
@@ -3095,10 +3110,13 @@ export interface components {
         UserCreate: {
             username: components["schemas"]["Username"];
             role: components["schemas"]["Role"];
+            servers?: components["schemas"]["ServerAccessList"];
             temporary_password: components["schemas"]["Password"];
         };
         UserUpdate: {
             role?: components["schemas"]["Role"];
+            /** @description The complete list. An admin has none, because that role has everything */
+            servers?: components["schemas"]["ServerAccessList"];
             disabled?: boolean;
         };
         AuditEvent: {

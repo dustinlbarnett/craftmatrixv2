@@ -10,7 +10,7 @@ import { canBackUp } from "./targets";
 
 export function BackupsTab() {
   const i = useServer();
-  const operator = useMay("operator");
+  const operator = useMay("operator", i.id);
   const host = useQuery(queries.host(i.host_id));
   const [asking, setAsking] = useState(false);
   const ready = canBackUp(i) && host.data?.status === "online";

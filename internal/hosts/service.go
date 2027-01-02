@@ -117,7 +117,15 @@ func New(cfg Config) (*Service, error) {
 		if errors.As(err, &gone) {
 			return nil, nil
 		}
-		return h, err
+		if err != nil {
+			return nil, err
+		}
+		rows, err := cfg.Pool.Query(ctx, `SELECT id::text FROM instances WHERE host_id = $1 AND removed_at IS NULL`, id)
+		if err != nil {
+			return nil, err
+		}
+		servers, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		return hostEvent{h, servers}, err
 	})
 	return s, nil
 }

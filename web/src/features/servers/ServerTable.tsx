@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { queries, type Schema } from "@/api";
+import { useMay } from "@/app/session";
 import { DataTable, IconLink, Meter, Row, Stack, Status, Text, TextLink, type Column } from "@/components";
 import { num, ofMegabytes } from "@/lib/format";
 import { useFailure } from "../jobs/failures";
@@ -33,6 +34,7 @@ function Failure({ instance: i }: { instance: Instance }) {
 export function ServerTable({ instances, hideHost, empty }: { instances: Instance[]; hideHost?: boolean; empty: ReactNode }) {
   const hosts = useQuery(queries.hosts());
   const hostName = (id: string) => hosts.data?.find((h) => h.id === id)?.name ?? "";
+  const linked = useMay("viewer");
   const rows = byProxy(instances);
   const columns: Column<(typeof rows)[number]>[] = [
     {
@@ -43,7 +45,7 @@ export function ServerTable({ instances, hideHost, empty }: { instances: Instanc
     { header: "Players", numeric: true, cell: ({ instance: i }) => (i.players ? `${i.players.online} / ${i.players.max}` : <Text tone="muted">-</Text>) },
     { header: "CPU", numeric: true, wideOnly: true, cell: ({ instance: i }) => (i.usage ? `${num(i.usage.cpu_cores)} cores` : <Text tone="muted">-</Text>) },
     { header: "Memory", wideOnly: true, cell: ({ instance: i }) => <Meter small label={`Memory of ${i.name}`} value={i.usage?.memory_mb ?? 0} max={i.memory_mb} text={ofMegabytes(i.usage?.memory_mb ?? 0, i.memory_mb)} /> },
-    { header: "Host", wideOnly: true, cell: ({ instance: i }) => <TextLink to={`/hosts/${i.host_id}`}>{hostName(i.host_id)}</TextLink> },
+    { header: "Host", wideOnly: true, cell: ({ instance: i }) => linked ? <TextLink to={`/hosts/${i.host_id}`}>{hostName(i.host_id)}</TextLink> : hostName(i.host_id) },
     { header: "Actions", actions: true, cell: ({ instance: i }) => <ServerQuickActions instance={i} /> },
   ];
   return <DataTable dense label="Servers" rows={rows} rowKey={(r) => r.instance.id} nested={(r) => r.nested} columns={hideHost ? columns.filter((c) => c.header !== "Host") : columns} empty={empty} />;

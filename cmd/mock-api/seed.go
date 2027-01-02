@@ -7,7 +7,7 @@ import (
 )
 
 func user(name, role string, mfa bool) obj {
-	return obj{"id": newID(), "username": name, "role": role, "mfa_enabled": mfa, "disabled": false, "created_at": now()}
+	return obj{"id": newID(), "username": name, "role": role, "servers": []obj{}, "mfa_enabled": mfa, "disabled": false, "created_at": now()}
 }
 
 func online() obj {
@@ -37,7 +37,7 @@ const (
 
 func (m *mock) seed() {
 	m.t = map[string][]obj{}
-	m.sessions, m.failNext, m.subs = map[string]*session{}, map[string]string{}, map[chan string]bool{}
+	m.sessions, m.failNext, m.subs = map[string]*session{}, map[string]string{}, map[chan string]obj{}
 	m.packs, m.offered = map[string]map[string]obj{}, map[string]obj{}
 	m.packFiles = map[string]*packFile{}
 	m.plugins, m.modpacks, m.staged, m.uploads = map[string][]obj{}, map[string]obj{}, map[string]obj{}, map[string]bool{}
@@ -56,6 +56,8 @@ func (m *mock) seed() {
 	for _, r := range []string{"admin", "operator", "viewer"} {
 		m.add("users", user(r, r, true))
 	}
+	// Runs one server, and sees nothing else.
+	m.add("users", merge(user("friend", "limited", true), obj{"servers": []obj{{"instance_id": instSurv, "role": "admin"}}}))
 	for i, id := range []string{hostA, hostB} {
 		m.add("hosts", merge(obj{"id": id, "name": []string{"host-a", "host-b"}[i], "agent_address": []string{"192.0.2.10", "192.0.2.11"}[i],
 			"agent_port": 9443, "private_address": []string{"10.8.0.10", "10.8.0.11"}[i], "backend_port_min": 25600, "backend_port_max": 25699,

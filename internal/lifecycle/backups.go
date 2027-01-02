@@ -88,7 +88,7 @@ const inUse = `EXISTS (SELECT FROM jobs j LEFT JOIN job_batches x ON x.id = j.ba
 	WHERE (j.finished_at IS NULL OR x.id IS NOT NULL) AND j.type IN ('backup', 'restore_backup', 'upload_backup', 'deploy') AND j.params ->> 'backup_id' = b.id::text)`
 
 func (s *Service) listBackups(q *httpapi.Request) (any, error) {
-	return items(collect[backup](q.Context(), s.Pool, selectBackups+` WHERE NOT b.transfer ORDER BY b.created_at DESC, b.id`))
+	return items(collect[backup](q.Context(), s.Pool, selectBackups+` WHERE NOT b.transfer AND ($1::uuid[] IS NULL OR b.instance_id = ANY($1)) ORDER BY b.created_at DESC, b.id`, q.Servers()))
 }
 
 // copyTo says where else a new backup goes. The zero value is nowhere.
@@ -333,6 +333,10 @@ func (s *Service) restoreBackup(q *httpapi.Request) (any, error) {
 	}{BackupFirst: true, WarningSeconds: defaultWarning}
 	if err := q.Bind(&in); err != nil {
 		return nil, err
+	}
+	// The role was checked for the server that the backup is of.
+	if !q.User.On(in.InstanceID, "admin") {
+		return nil, httpapi.Forbidden()
 	}
 	ctx := q.Context()
 	var image string

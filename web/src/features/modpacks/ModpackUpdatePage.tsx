@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
+import { useMay } from "@/app/session";
 import { Button, CheckboxField, EmptyState, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, Text, TextLink, useMissing } from "@/components";
 import { useKept } from "../drafts";
 import { QueryView } from "../QueryView";
@@ -59,7 +60,9 @@ function FromFile({ instance }: { instance: Instance }) {
   const [address] = useSearchParams();
   const id = address.get("id");
   const info = useServerPack(id);
+  const uploads = useMay("admin");
   const page = `/servers/${instance.id}/modpack`;
+  if (!uploads) return <Section><EmptyState title="Ask an Admin to update this modpack">This server was made from a file, and only an Admin of all servers can upload the newer one.</EmptyState></Section>;
   if (info.data) return <Update key={id} instance={instance} versions={[]} file={{ id: id!, name: address.get("name") ?? "Server pack.zip", info: info.data }} />;
   if (id) return <Reading error={info.error} another={page} />;
   return (

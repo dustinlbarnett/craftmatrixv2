@@ -34,7 +34,7 @@ export function ServerOverview() {
 }
 
 function Usage({ instance: i }: { instance: Instance }) {
-  const operator = useMay("operator");
+  const operator = useMay("operator", i.id);
   const u = i.usage;
   if (!u) return <Text tone="muted">{i.state === "stopped" ? "The server is stopped, so there is nothing to measure." : "No measurements yet."}</Text>;
   return (
@@ -58,10 +58,11 @@ function Figure({ label, value, more }: { label: string; value: string; more?: R
 
 function Details({ instance: i }: { instance: Instance }) {
   const host = useQuery(queries.host(i.host_id));
+  const hosts = useMay("viewer");
   const sources = { new: "Deployed new", imported: "Imported", existing_volume: "Deployed on kept data" };
   return (
     <Facts items={[
-      { label: "Host", value: <TextLink to={`/hosts/${i.host_id}`}>{host.data?.name ?? "Host"}</TextLink> },
+      { label: "Host", value: hosts ? <TextLink to={`/hosts/${i.host_id}`}>{host.data?.name ?? "Host"}</TextLink> : host.data?.name ?? "-" },
       ...(i.minecraft_version ? [{ label: "Minecraft version", value: i.minecraft_version }] : []),
       { label: "Memory limit", value: megabytes(i.memory_mb) },
       { label: "CPU limit", value: i.cpu_limit ? `${num(i.cpu_limit)} cores` : "None" },
@@ -74,9 +75,10 @@ function Details({ instance: i }: { instance: Instance }) {
 
 function HowToJoin({ instance: i }: { instance: Instance }) {
   const host = useQuery(queries.host(i.host_id));
-  const proxy = useQuery({ ...queries.instance(i.proxy_id ?? ""), enabled: i.proxy_id !== null });
-  const config = useQuery({ ...queries.proxy(i.proxy_id ?? ""), enabled: i.proxy_id !== null });
-  const admin = useMay("admin");
+  const open = useMay("viewer", i.proxy_id) && i.proxy_id !== null;
+  const proxy = useQuery({ ...queries.instance(i.proxy_id ?? ""), enabled: open });
+  const config = useQuery({ ...queries.proxy(i.proxy_id ?? ""), enabled: open });
+  const admin = useMay("admin", i.id);
   const entry = config.data?.backends.find((b) => b.server_id === i.id);
   if (i.software === "bedrock") {
     const address = i.settings.player_address || (host.data && hasPublicAddress(host.data) ? host.data.agent_address : "");
@@ -108,7 +110,7 @@ function HowToJoin({ instance: i }: { instance: Instance }) {
       {i.exposure === "proxy_only" && !i.proxy_id && <Text>Nobody can join yet. The server accepts players only through a proxy, and it has none.</Text>}
       {i.proxy_id && (
         <Text>
-          Through <TextLink to={`/servers/${i.proxy_id}`}>{proxy.data?.name ?? "its proxy"}</TextLink>
+          Through {open ? <TextLink to={`/servers/${i.proxy_id}`}>{proxy.data?.name ?? "its proxy"}</TextLink> : "a proxy that an admin looks after"}
           {entry && <>, with <Text mono strong>{`/server ${entry.alias}`}</Text></>}
           {entry?.default_order === 1 ? ". New players land here first." : "."}
         </Text>

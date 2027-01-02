@@ -31,6 +31,7 @@ This page is for people who work on the code. The [main README](../README.md) is
 | [contracts/db/0019_more_schedules.sql](../contracts/db/0019_more_schedules.sql) | What scheduled starts, stops and commands add |
 | [contracts/db/0020_moves.sql](../contracts/db/0020_moves.sql) | What moving and copying servers add |
 | [contracts/db/0021_neoforge.sql](../contracts/db/0021_neoforge.sql) | What NeoForge servers add |
+| [contracts/db/0022_server_access.sql](../contracts/db/0022_server_access.sql) | What roles on single servers add |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](decisions.md).
 
@@ -89,7 +90,7 @@ go run ./cmd/mock-agent    # http://127.0.0.1:9443/v1
 go test ./...
 ```
 
-- **Mock API**, for M7: has two hosts, a proxy with two servers, a group, a schedule, and a few backups and alerts. Sign in as `admin`, `operator` or `viewer` with password `mock-password` and code `000000`. New users and reset accounts have the same password, and must first choose a new one, which the mock ignores. Data is in memory. Schedules do not fire by themselves. It accepts any CurseForge key except `bad-key`, and any secret key of a storage except `wrong`. It sends no alerts, and accepts any Discord webhook except those that end in `wrong`.
+- **Mock API**, for M7: has two hosts, a proxy with two servers, a group, a schedule, and a few backups and alerts. Sign in as `admin`, `operator`, `viewer` or `friend`, who only has the server `survival`, with password `mock-password` and code `000000`. New users and reset accounts have the same password, and must first choose a new one, which the mock ignores. Data is in memory. Schedules do not fire by themselves. It accepts any CurseForge key except `bad-key`, and any secret key of a storage except `wrong`. It sends no alerts, and accepts any Discord webhook except those that end in `wrong`.
 - **Mock agent**, for M2 and M3: starts no containers. With `-token`, it waits for enrollment and then uses mutual TLS like a real agent. Without it, it serves plain HTTP.
 
 Both can simulate trouble. The mock agent's controls listen on `127.0.0.1:9444`.

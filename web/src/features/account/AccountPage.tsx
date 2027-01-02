@@ -1,13 +1,15 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, call, messageOf, useAction } from "@/api";
+import { api, call, messageOf, queries, useAction } from "@/api";
 import { useUser } from "@/app/session";
 import { Button, ChoiceField, Facts, Form, FormActions, Notice, Page, Section, TextField, ThemePreview, Time } from "@/components";
 import { setTheme, themes, useLook } from "@/theme";
 import { NewPassword } from "../auth/SignIn";
-import { roleNames } from "../users/UsersPage";
+import { roleNames, serversIn } from "../users/access";
 
 export function AccountPage() {
   const user = useUser();
+  const instances = useQuery(queries.instances()).data ?? [];
   const { theme } = useLook();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -18,7 +20,7 @@ export function AccountPage() {
   return (
     <Page title="Your account">
       <Section title={user.username}>
-        <Facts items={[{ label: "Role", value: roleNames[user.role] }, { label: "Sign-in codes", value: "On, from your authenticator app" }, { label: "Created", value: <Time value={user.created_at} /> }]} />
+        <Facts items={[{ label: "Role", value: roleNames[user.role] }, ...(user.servers.length > 0 ? [{ label: "Single servers", value: serversIn(user.servers, instances) }] : []), { label: "Sign-in codes", value: "On, from your authenticator app" }, { label: "Created", value: <Time value={user.created_at} /> }]} />
       </Section>
       <Section title="Color theme" description="The colors of Minecraft biomes. Each works in light and dark mode, and your choice is saved in this browser.">
         <ChoiceField label="Theme" value={theme} onChange={setTheme} inline options={themes.map((t) => ({ value: t.name, label: t.label, preview: <ThemePreview theme={t.name} /> }))} />

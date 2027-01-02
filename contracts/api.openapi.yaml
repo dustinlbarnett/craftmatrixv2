@@ -7,6 +7,21 @@ info:
     and the lowest role allowed in `x-min-role` (viewer < operator < admin;
     `public` needs no session, `session` needs any signed-in user).
 
+    That role counts for every server. A user can also have a role on single
+    servers, and `limited` users have nothing else. `x-server-access` says what
+    such a role is good for. Without it, or with `none`, only the role for every
+    server counts.
+
+    | Value | The operation is allowed if the user has the role |
+    | --- | --- |
+    | `instance` | on the server or proxy with the `id` of the path |
+    | `job`, `backup`, `schedule` | on the server that the object with this `id` is about |
+    | `batch` | on every server that the batch changes |
+    | `host` | on a server of this host |
+    | `any` | on at least one server. The handler checks servers that the body names |
+    | `list` | on at least one server, and for `viewer` also without any. The answer only has what belongs to servers where the user has the role |
+    | `own` | on no matter which. It is about the user's own account |
+
     Sign-in uses the `cm_session` cookie. Every request that changes something
     must also send the session's CSRF token in `X-CSRF-Token`.
 
@@ -114,6 +129,7 @@ paths:
       tags: [identity]
       x-module: M1
       x-min-role: viewer
+      x-server-access: own
       summary: Ask for a code again on all of your devices
       responses:
         '204': {description: No device is trusted}
@@ -175,7 +191,7 @@ paths:
       tags: [identity]
       x-module: M1
       x-min-role: admin
-      summary: Change role, disable or enable. The last active admin cannot be changed
+      summary: Change the role or the access to single servers, disable or enable. The last active admin cannot be changed
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UserUpdate'}}}}
       responses:
         '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/User'}}}}
@@ -227,6 +243,7 @@ paths:
       tags: [hosts]
       x-module: M2
       x-min-role: viewer
+      x-server-access: list
       summary: Hosts with status and capacity
       responses:
         '200': {description: Hosts, content: {application/json: {schema: {$ref: '#/components/schemas/HostList'}}}}
@@ -252,6 +269,7 @@ paths:
       tags: [hosts]
       x-module: M2
       x-min-role: viewer
+      x-server-access: host
       summary: One host
       responses:
         '200': {description: Host, content: {application/json: {schema: {$ref: '#/components/schemas/Host'}}}}
@@ -497,6 +515,7 @@ paths:
       tags: [instances]
       x-module: M3
       x-min-role: viewer
+      x-server-access: list
       summary: Servers and proxies with current state
       parameters:
         - {name: host_id, in: query, schema: {type: string, format: uuid}}
@@ -525,6 +544,7 @@ paths:
       tags: [instances]
       x-module: M3
       x-min-role: viewer
+      x-server-access: instance
       summary: One instance
       responses:
         '200': {description: Instance, content: {application/json: {schema: {$ref: '#/components/schemas/Instance'}}}}
@@ -534,6 +554,7 @@ paths:
       tags: [instances]
       x-module: M3
       x-min-role: admin
+      x-server-access: none
       summary: Stop and delete the container. The volume becomes retained
       description: |
         Also removes its proxy entry, group memberships and schedules. If the
@@ -552,6 +573,7 @@ paths:
       tags: [instances]
       x-module: M3
       x-min-role: operator
+      x-server-access: instance
       summary: Start a stopped instance
       responses:
         '202': {$ref: '#/components/responses/JobAccepted'}
@@ -563,6 +585,7 @@ paths:
       tags: [instances]
       x-module: M3
       x-min-role: operator
+      x-server-access: instance
       summary: Warn players, save and stop cleanly
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StopOptions'}}}}
       responses:
@@ -575,6 +598,7 @@ paths:
       tags: [instances]
       x-module: M3
       x-min-role: operator
+      x-server-access: instance
       summary: Warn players, save, stop cleanly, start and check
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StopOptions'}}}}
       responses:
@@ -587,6 +611,7 @@ paths:
       tags: [instances]
       x-module: M3
       x-min-role: operator
+      x-server-access: instance
       summary: Force stop without saving. Never used automatically
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/KillConfirm'}}}}
       responses:
@@ -599,6 +624,7 @@ paths:
       tags: [instances]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Run a command in the console of a running server
       description: |
         Answers when the server has, and is not a job. Fails with `wrong_state` if the
@@ -616,6 +642,7 @@ paths:
       tags: [instances]
       x-module: M3
       x-min-role: admin
+      x-server-access: none
       summary: Switch a server between direct and proxy only. Recreates the container and keeps its data
       description: Fails with `already_behind_proxy` when asked for direct exposure while the server has a proxy.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ExposureChange'}}}}
@@ -630,6 +657,7 @@ paths:
       tags: [updates]
       x-module: M11
       x-min-role: admin
+      x-server-access: instance
       summary: Newer Minecraft versions that the software of a server has, newest first
       description: |
         Empty for a proxy, which always gets the newest Velocity when it
@@ -645,6 +673,7 @@ paths:
       tags: [updates]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: What a change to a Minecraft version would mean for the plugins and the image. Changes nothing
       parameters:
         - {name: minecraft_version, in: query, required: true, schema: {$ref: '#/components/schemas/ReleaseVersion'}}
@@ -658,6 +687,7 @@ paths:
       tags: [updates]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Move a server to a newer Minecraft version, after a backup
       description: |
         The batch stops the server, backs it up, changes the plugins, and starts
@@ -684,6 +714,7 @@ paths:
       tags: [instances]
       x-module: M3
       x-min-role: admin
+      x-server-access: none
       summary: Move a server with all its files to another host
       description: |
         The batch stops the server, carries its files to the other host, and
@@ -709,6 +740,7 @@ paths:
       tags: [instances]
       x-module: M3
       x-min-role: admin
+      x-server-access: none
       summary: Make a new server with the same files, on the same host or another
       description: |
         The server keeps running. The copy gets its files as they are now, and
@@ -728,6 +760,7 @@ paths:
       tags: [updates]
       x-module: M11
       x-min-role: viewer
+      x-server-access: list
       summary: What is out of date, as of the last check
       description: |
         The control plane checks every 6 hours, and a server again after each
@@ -755,6 +788,7 @@ paths:
       tags: [settings]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Settings in use, and a saved change that is waiting or failed
       responses:
         '200': {description: Settings, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsView'}}}}
@@ -764,12 +798,15 @@ paths:
       tags: [settings]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Save new settings, applied now or at the next restart
       description: |
         Send the complete settings. `based_on` is the newest revision number the
         Admin saw, and `stale_revision` means that someone saved in between.
         `locked_setting` means an entry that the platform controls or that cannot
         change after deployment. More memory can fail with `insufficient_capacity`.
+        Someone who is admin of only this server cannot change its memory and CPU
+        limit, which fails with `forbidden`.
 
         A waiting revision is applied by the next start or restart from the
         console, including group and scheduled restarts. If the server does not
@@ -783,6 +820,7 @@ paths:
       tags: [settings]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Drop the waiting revision
       responses:
         '204': {description: Dropped}
@@ -794,6 +832,7 @@ paths:
       tags: [settings]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Past settings, newest first. Save an old one again to go back to it
       responses:
         '200': {description: Revisions, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsRevisionList'}}}}
@@ -805,6 +844,7 @@ paths:
       tags: [settings]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Whitelist, operators and bans, read from the server's own files
       responses:
         '200': {description: Players, content: {application/json: {schema: {$ref: '#/components/schemas/PlayerLists'}}}}
@@ -814,6 +854,7 @@ paths:
       tags: [settings]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Change the lists at once, without a restart
       description: |
         The server must be running, otherwise this fails with `wrong_state`. So
@@ -829,6 +870,7 @@ paths:
       tags: [settings]
       x-module: M3
       x-min-role: operator
+      x-server-access: instance
       summary: Who plays on a server now
       description: |
         Asks the server itself. Fails with `wrong_state` if it does not run or does
@@ -843,6 +885,7 @@ paths:
       tags: [settings]
       x-module: M3
       x-min-role: operator
+      x-server-access: instance
       summary: Disconnect a player, who can join again
       description: |
         Fails with `not_found` if nobody with that name is online.
@@ -857,6 +900,7 @@ paths:
       tags: [addons]
       x-module: M3
       x-min-role: viewer
+      x-server-access: instance
       summary: The add-ons in the world of a Bedrock server
       responses:
         '200': {description: Add-ons, content: {application/json: {schema: {$ref: '#/components/schemas/AddonList'}}}}
@@ -866,6 +910,7 @@ paths:
       tags: [addons]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Add a .mcaddon, .mcpack or .zip file of up to 1 GB
       description: |
         The add-on is in the world at once, and the server loads it at its next
@@ -889,6 +934,7 @@ paths:
       tags: [addons]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Add an add-on from CurseForge or from a link
       description: |
         Downloads a file from `listAddonVersions` or a link, and then does the same as
@@ -905,6 +951,7 @@ paths:
       tags: [addons]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Turn an add-on on or off, from the next start on
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AddonChange'}}}}
       responses:
@@ -915,6 +962,7 @@ paths:
       tags: [addons]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Delete an add-on. The server runs without it from its next start on
       responses:
         '200': {description: The list after the change, content: {application/json: {schema: {$ref: '#/components/schemas/AddonList'}}}}
@@ -926,6 +974,7 @@ paths:
       tags: [addons]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Turn the experiment Beta APIs of the world on, at the next start
       description: Minecraft marks the world for good, so there is no way to turn it off.
       responses:
@@ -964,6 +1013,7 @@ paths:
       tags: [settings]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Text settings files of the server, its plugins and its mods
       description: |
         A shortcut to what `listFiles` spreads over many folders: files with an
@@ -979,6 +1029,7 @@ paths:
       tags: [settings]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Read a text file of up to 1 MB. Any text, not only settings files
       parameters:
         - {name: path, in: query, required: true, schema: {$ref: '#/components/schemas/ConfigPath'}}
@@ -991,6 +1042,7 @@ paths:
       tags: [settings]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Save a text file, applied at the next restart or at once
       description: |
         `based_on` is the SHA-256 of the current or waiting text the Admin edited,
@@ -1008,6 +1060,7 @@ paths:
       tags: [settings]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Drop a waiting or failed text
       parameters:
         - {name: path, in: query, required: true, schema: {$ref: '#/components/schemas/ConfigPath'}}
@@ -1021,6 +1074,7 @@ paths:
       tags: [files]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: What is in one folder of the data volume
       description: |
         `access` says what may be done with an entry, see FileAccess. Fails with
@@ -1035,6 +1089,7 @@ paths:
       tags: [files]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Create folders, move, rename and delete, at once and without a restart
       description: |
         All changes are checked first, then made in this order. The first one that
@@ -1052,6 +1107,7 @@ paths:
       tags: [files]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Unpack a .zip file into a new folder, without a restart
       description: |
         For every file in that format, such as .mcworld, .mcpack and .mcaddon. The
@@ -1075,6 +1131,7 @@ paths:
       tags: [files]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: One file as it is, or a folder as a .zip file
       description: |
         Without a path, everything. Secrets that the platform manages are replaced
@@ -1094,6 +1151,7 @@ paths:
       tags: [files]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Create or replace one file of up to 4 GB, at once and without a restart
       description: |
         Missing folders are created. The file appears under its name only once it is
@@ -1157,6 +1215,7 @@ paths:
       tags: [backups]
       x-module: M3
       x-min-role: viewer
+      x-server-access: list
       summary: Backups of servers and proxies, newest first, including those of removed ones
       responses:
         '200': {description: Backups, content: {application/json: {schema: {$ref: '#/components/schemas/BackupList'}}}}
@@ -1168,6 +1227,7 @@ paths:
       tags: [backups]
       x-module: M3
       x-min-role: operator
+      x-server-access: instance
       summary: Back up all files of a server or proxy, without stopping it
       description: |
         It is listed as `creating` at once, and as `ready` when the job
@@ -1185,6 +1245,7 @@ paths:
       tags: [backups]
       x-module: M3
       x-min-role: admin
+      x-server-access: backup
       summary: Delete a backup for good
       description: The copy in a storage goes too. If the host or the storage cannot be reached, that part is deleted when it can.
       responses:
@@ -1197,6 +1258,7 @@ paths:
       tags: [backups]
       x-module: M3
       x-min-role: admin
+      x-server-access: backup
       summary: The whole backup as one .tar.gz file, which the import also accepts
       description: Contains secrets, such as the forwarding secret between a proxy and its servers.
       responses:
@@ -1209,6 +1271,7 @@ paths:
       tags: [backups]
       x-module: M3
       x-min-role: admin
+      x-server-access: backup
       summary: Replace all files of a server or proxy with those of a backup
       description: |
         The target is the instance the backup is from, or another one with the
@@ -1240,6 +1303,7 @@ paths:
       tags: [backups]
       x-module: M3
       x-min-role: admin
+      x-server-access: backup
       summary: Copy a backup that is on its host to a storage, or try a failed copy again now
       description: |
         A backup has at most one copy. Its `upload_backup` job starts within
@@ -1254,6 +1318,7 @@ paths:
       tags: [backups]
       x-module: M3
       x-min-role: operator
+      x-server-access: any
       summary: Cloud storage for copies of backups. The secret keys are never returned
       responses:
         '200': {description: Storage, content: {application/json: {schema: {$ref: '#/components/schemas/BackupStorageList'}}}}
@@ -1310,6 +1375,7 @@ paths:
       tags: [proxies]
       x-module: M3
       x-min-role: viewer
+      x-server-access: instance
       summary: Servers behind a proxy and whether the latest change is applied
       responses:
         '200': {description: Proxy configuration, content: {application/json: {schema: {$ref: '#/components/schemas/ProxyConfig'}}}}
@@ -1319,6 +1385,7 @@ paths:
       tags: [proxies]
       x-module: M3
       x-min-role: admin
+      x-server-access: none
       summary: Send the complete wanted server list, to assign, move, rename, reorder and remove
       description: |
         Call `previewProxyServers` with the same body first, and show the answer.
@@ -1341,6 +1408,7 @@ paths:
       tags: [proxies]
       x-module: M3
       x-min-role: admin
+      x-server-access: none
       summary: What would restart, who is online there, and what stands in the way. Changes nothing
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProxyAssignment'}}}}
       responses:
@@ -1353,6 +1421,7 @@ paths:
       tags: [proxies]
       x-module: M3
       x-min-role: admin
+      x-server-access: none
       summary: Say which host an address such as localhost means
       description: |
         Applies to every outside entry of this proxy with that address. For a
@@ -1370,6 +1439,7 @@ paths:
       tags: [proxies]
       x-module: M3
       x-min-role: admin
+      x-server-access: none
       summary: Let Bedrock players join through a proxy, or stop that
       description: |
         Installs the newest Geyser and Floodgate on the proxy and opens a second
@@ -1395,6 +1465,7 @@ paths:
       tags: [proxies]
       x-module: M3
       x-min-role: viewer
+      x-server-access: instance
       summary: Portals in this server to the others behind the same proxy
       description: |
         A Paper server becomes a lobby with the plugin `lobby` from the source
@@ -1409,6 +1480,7 @@ paths:
       tags: [proxies]
       x-module: M3
       x-min-role: admin
+      x-server-access: instance
       summary: Choose which servers get no portal
       description: Reaches the lobby within seconds, without a restart.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LobbyChange'}}}}
@@ -1423,6 +1495,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: operator
+      x-server-access: instance
       summary: The worlds on the live map of a Java server, and where players are
       responses:
         '200': {description: Map, content: {application/json: {schema: {$ref: '#/components/schemas/LiveMap'}}}}
@@ -1432,6 +1505,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
+      x-server-access: instance
       summary: Turn the live map on or off
       description: |
         On installs BlueMap from Modrinth as the project `map` of the source
@@ -1453,6 +1527,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: operator
+      x-server-access: instance
       summary: One picture of the live map
       description: |
         501 pixels wide and 1002 high. The upper half has the colors. The lower half
@@ -1528,6 +1603,7 @@ paths:
       tags: [schedules]
       x-module: M3
       x-min-role: viewer
+      x-server-access: list
       summary: Scheduled starts, stops, restarts, backups and commands
       responses:
         '200': {description: Schedules, content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleList'}}}}
@@ -1537,8 +1613,9 @@ paths:
       tags: [schedules]
       x-module: M3
       x-min-role: operator
+      x-server-access: any
       summary: Start, stop, restart, back up or send a command to one instance or one group at set times
-      description: Only Admins can save a schedule that sends a command, because a command can make anyone an operator.
+      description: Only Admins of its target can save a schedule that sends a command, because a command can make anyone an operator.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleWrite'}}}}
       responses:
         '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Schedule'}}}}
@@ -1550,8 +1627,9 @@ paths:
       tags: [schedules]
       x-module: M3
       x-min-role: operator
+      x-server-access: schedule
       summary: Change, pause or resume a schedule
-      description: Only Admins can save a schedule that sends a command.
+      description: Only Admins of its target can save a schedule that sends a command.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleWrite'}}}}
       responses:
         '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/Schedule'}}}}
@@ -1561,6 +1639,7 @@ paths:
       tags: [schedules]
       x-module: M3
       x-min-role: operator
+      x-server-access: schedule
       summary: Delete a schedule
       responses:
         '204': {description: Deleted}
@@ -1572,6 +1651,7 @@ paths:
       tags: [schedules]
       x-module: M3
       x-min-role: viewer
+      x-server-access: schedule
       summary: Past runs, including skipped ones and why
       responses:
         '200': {description: Latest 100 runs, content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleRunList'}}}}
@@ -1584,6 +1664,7 @@ paths:
       tags: [jobs]
       x-module: M2
       x-min-role: viewer
+      x-server-access: list
       summary: Job history, newest first
       parameters:
         - {$ref: '#/components/parameters/Cursor'}
@@ -1601,6 +1682,7 @@ paths:
       tags: [jobs]
       x-module: M2
       x-min-role: viewer
+      x-server-access: job
       summary: One job with steps
       responses:
         '200': {description: Job, content: {application/json: {schema: {$ref: '#/components/schemas/Job'}}}}
@@ -1612,6 +1694,7 @@ paths:
       tags: [jobs]
       x-module: M2
       x-min-role: viewer
+      x-server-access: batch
       summary: A set of jobs that run in order
       responses:
         '200': {description: Batch, content: {application/json: {schema: {$ref: '#/components/schemas/Batch'}}}}
@@ -1623,6 +1706,7 @@ paths:
       tags: [jobs]
       x-module: M2
       x-min-role: operator
+      x-server-access: batch
       summary: Cancel jobs that have not started. The running job finishes
       responses:
         '200': {description: Batch, content: {application/json: {schema: {$ref: '#/components/schemas/Batch'}}}}
@@ -1633,6 +1717,7 @@ paths:
       tags: [jobs]
       x-module: M2
       x-min-role: viewer
+      x-server-access: list
       summary: Live updates as server-sent events
       description: |
         Event names are `job`, `batch`, `instance`, `host`, `import`,
@@ -1774,6 +1859,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: viewer
+      x-server-access: any
       summary: Hangar, Modrinth and CurseForge, and whether each is ready to use
       responses:
         '200': {description: Sources, content: {application/json: {schema: {$ref: '#/components/schemas/PluginSourceList'}}}}
@@ -1802,6 +1888,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: viewer
+      x-server-access: instance
       summary: Installed plugins or mods with available updates, and files the platform did not install
       responses:
         '200': {description: Plugins, content: {application/json: {schema: {$ref: '#/components/schemas/InstancePlugins'}}}}
@@ -1813,6 +1900,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
+      x-server-access: instance
       summary: Search or browse the sources for projects that match this instance's software and Minecraft version
       description: |
         Without `q`, this browses everything that fits, the most downloaded first.
@@ -1872,6 +1960,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
+      x-server-access: any
       summary: The categories that the sources have for a kind of content
       description: |
         Categories that mean the same on several sources are one. They come from the
@@ -1888,6 +1977,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
+      x-server-access: instance
       summary: Compatible versions of one project, newest first, with what each depends on
       description: Fails with `source_key_missing` or `source_key_rejected` like `searchPlugins`.
       parameters:
@@ -1904,6 +1994,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
+      x-server-access: instance
       summary: Install, update, turn on or off, and remove plugins as one change
       description: |
         The files are sent to the host and staged. A running instance uses them
@@ -1923,6 +2014,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
+      x-server-access: instance
       summary: Drop the staged or failed change and keep the plugins that run now
       responses:
         '202': {$ref: '#/components/responses/JobAccepted'}
@@ -2078,6 +2170,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
+      x-server-access: instance
       summary: Versions of its modpack that are newer than the one a server has, newest first
       description: |
         Also those that cannot run on it, which have a `problem`. Versions for an
@@ -2093,6 +2186,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
+      x-server-access: instance
       summary: What would change with another version of the modpack
       description: |
         Downloads the pack to read it, like `getModpackContents`, and fails for
@@ -2115,6 +2209,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
+      x-server-access: instance
       summary: Move a server to another version of its modpack
       description: |
         Downloads everything while the server still runs. Then it stops, is backed
@@ -2167,6 +2262,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
+      x-server-access: any
       summary: Search or browse CurseForge for add-ons for Bedrock servers
       description: Fails with `source_key_missing` or `source_key_rejected` without a working API key.
       parameters:
@@ -2183,6 +2279,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
+      x-server-access: any
       summary: Files of an add-on on CurseForge, newest first
       parameters:
         - {name: project_id, in: query, required: true, schema: {type: string, pattern: '^[0-9]{1,18}$'}}
@@ -2230,6 +2327,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
+      x-server-access: any
       summary: Picture of a project from `searchPlugins`
       description: |
         Fetched from the picture host of the source and kept on the control plane
@@ -2252,6 +2350,7 @@ paths:
       tags: [plugins]
       x-module: M9
       x-min-role: admin
+      x-server-access: any
       summary: Upload a file that the sources do not let the platform download, up to 100 MB
       description: Kept for 24 hours. Install it with source `manual` and the returned ids.
       parameters:
@@ -2272,6 +2371,7 @@ paths:
       tags: [packs]
       x-module: M9
       x-min-role: viewer
+      x-server-access: instance
       summary: What is in the datapacks folder of the server's world
       description: |
         Read from the host, so packs that came with an import, a modpack or the
@@ -2284,6 +2384,7 @@ paths:
       tags: [packs]
       x-module: M9
       x-min-role: admin
+      x-server-access: instance
       summary: Add a data pack from Modrinth or CurseForge, or change its version
       description: |
         The file is in the world at once, and the server loads it at its next
@@ -2300,6 +2401,7 @@ paths:
       tags: [packs]
       x-module: M9
       x-min-role: admin
+      x-server-access: instance
       summary: Add a data pack from a .zip file of up to 250 MB. It replaces one with the same file name
       parameters:
         - {name: file_name, in: query, required: true, schema: {$ref: '#/components/schemas/PackFileName'}}
@@ -2316,6 +2418,7 @@ paths:
       tags: [packs]
       x-module: M9
       x-min-role: admin
+      x-server-access: instance
       summary: Turn a data pack on or off, from the next start on
       description: A folder cannot be turned off, which fails with `wrong_state`.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DataPackUpdate'}}}}
@@ -2327,6 +2430,7 @@ paths:
       tags: [packs]
       x-module: M9
       x-min-role: admin
+      x-server-access: instance
       summary: Delete a data pack. The server runs without it from its next start on
       parameters:
         - {name: file_name, in: query, required: true, schema: {$ref: '#/components/schemas/DataPackName'}}
@@ -2340,6 +2444,7 @@ paths:
       tags: [packs]
       x-module: M9
       x-min-role: viewer
+      x-server-access: instance
       summary: The resource pack that the server offers to players
       responses:
         '200': {description: Resource pack, content: {application/json: {schema: {$ref: '#/components/schemas/ResourcePackView'}}}}
@@ -2349,6 +2454,7 @@ paths:
       tags: [packs]
       x-module: M9
       x-min-role: admin
+      x-server-access: instance
       summary: Choose the resource pack, or change how it is offered
       description: |
         A server offers one pack. This is a change of its settings, which waits for
@@ -2364,6 +2470,7 @@ paths:
       tags: [packs]
       x-module: M9
       x-min-role: admin
+      x-server-access: instance
       summary: Offer no resource pack any more, from the next restart on
       responses:
         '200': {description: Saved, content: {application/json: {schema: {$ref: '#/components/schemas/ResourcePackView'}}}}
@@ -2374,6 +2481,7 @@ paths:
       tags: [packs]
       x-module: M9
       x-min-role: admin
+      x-server-access: any
       summary: Upload a resource pack as a .zip file of up to 250 MB
       description: Kept for 24 hours. Choose it with `saveResourcePack`, source `manual` and the returned ids.
       parameters:
@@ -2411,6 +2519,7 @@ paths:
       tags: [logs]
       x-module: M10
       x-min-role: operator
+      x-server-access: list
       summary: Logs that exist, including those of removed servers, agents and the control plane
       description: |
         The id of a log set is the instance id, or the host id for an agent's own
@@ -2425,6 +2534,7 @@ paths:
       tags: [logs]
       x-module: M10
       x-min-role: operator
+      x-server-access: instance
       summary: Lines from the last 30 days or more, by time and text
       description: |
         Returns the newest matching lines, oldest first. `next_cursor` leads
@@ -2445,6 +2555,7 @@ paths:
       tags: [logs]
       x-module: M10
       x-min-role: operator
+      x-server-access: instance
       summary: A time range as one compressed text file
       parameters:
         - {name: from, in: query, schema: {type: string, format: date-time}}
@@ -2459,6 +2570,7 @@ paths:
       tags: [logs]
       x-module: M10
       x-min-role: operator
+      x-server-access: instance
       summary: Live lines as server-sent events
       description: Each `log` event carries a LogLine. The event id is the line's time, so a reconnect with `Last-Event-ID` continues from there.
       responses:
@@ -2487,6 +2599,7 @@ paths:
       tags: [metrics]
       x-module: M10
       x-min-role: viewer
+      x-server-access: instance
       summary: CPU, RAM and disk history of one server or proxy, also after it was removed
       description: Minutes are combined into longer steps to stay under `max_points`. A step without data is left out, so gaps show as gaps.
       parameters:
@@ -2525,6 +2638,7 @@ paths:
       tags: [alerts]
       x-module: M12
       x-min-role: viewer
+      x-server-access: list
       summary: Problems of servers and hosts, newest first
       description: |
         Every open problem, and the last 100 that are over. Those are kept for 30 days.
@@ -2688,7 +2802,17 @@ components:
                  plugin_manual_download, download_mismatch, archive_invalid, link_refused, source_unavailable, source_key_missing, source_key_rejected, storage_refused, alert_not_sent, rate_limited, internal]
         message: {type: string, description: Plain text that can be shown to the user}
         details: {type: object, additionalProperties: true}
-    Role: {type: string, enum: [viewer, operator, admin]}
+    Role: {type: string, enum: [limited, viewer, operator, admin], description: 'What a user may do with every server and with the platform. `limited` is nothing, so only the roles on single servers count'}
+    ServerRole: {type: string, enum: [viewer, operator, admin]}
+    ServerAccess:
+      type: object
+      additionalProperties: false
+      description: The role of a user on one server or proxy. It adds to the role for every server and never takes anything away
+      required: [instance_id, role]
+      properties:
+        instance_id: {type: string, format: uuid}
+        role: {$ref: '#/components/schemas/ServerRole'}
+    ServerAccessList: {type: array, maxItems: 500, items: {$ref: '#/components/schemas/ServerAccess'}}
     InstanceKind: {type: string, enum: [server, proxy]}
     Software: {type: string, enum: [paper, fabric, forge, neoforge, bedrock, velocity], description: 'Paper is the recommended server type. Paper, Fabric, Forge and NeoForge can run behind Velocity. Bedrock is Mojang''s own server for phones, consoles and Windows'}
     Password: {type: string, format: password, minLength: 12, maxLength: 256}
@@ -2754,11 +2878,12 @@ components:
         clear_mfa: {type: boolean}
     User:
       type: object
-      required: [id, username, role, mfa_enabled, disabled, created_at]
+      required: [id, username, role, servers, mfa_enabled, disabled, created_at]
       properties:
         id: {type: string, format: uuid}
         username: {type: string}
         role: {$ref: '#/components/schemas/Role'}
+        servers: {$ref: '#/components/schemas/ServerAccessList'}
         mfa_enabled: {type: boolean}
         disabled: {type: boolean}
         created_at: {type: string, format: date-time}
@@ -2770,12 +2895,16 @@ components:
       properties:
         username: {$ref: '#/components/schemas/Username'}
         role: {$ref: '#/components/schemas/Role'}
+        servers: {$ref: '#/components/schemas/ServerAccessList'}
         temporary_password: {$ref: '#/components/schemas/Password'}
     UserUpdate:
       type: object
       additionalProperties: false
       minProperties: 1
-      properties: {role: {$ref: '#/components/schemas/Role'}, disabled: {type: boolean}}
+      properties:
+        role: {$ref: '#/components/schemas/Role'}
+        servers: {allOf: [{$ref: '#/components/schemas/ServerAccessList'}], description: 'The complete list. An admin has none, because that role has everything'}
+        disabled: {type: boolean}
     AuditEvent:
       type: object
       required: [id, occurred_at, actor_type, actor_name, action, outcome]

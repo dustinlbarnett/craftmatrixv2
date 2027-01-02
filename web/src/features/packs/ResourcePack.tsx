@@ -34,7 +34,7 @@ export function ResourcePack() {
 
 function Content({ view }: { view: View }) {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   const now = chosen(view);
   const save = useResourcePack(view, server.state === "running" ? "Players get the pack from the next restart on" : "Resource pack saved");
   const upload: UploadPackSend = async (name, file, options) => {
@@ -77,7 +77,7 @@ const named = (p: Pack) => `${p.name}${p.version_name ? ` ${p.version_name}` : "
 
 function Current({ view }: { view: View }) {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   const [removing, setRemoving] = useState(false);
   const [updating, setUpdating] = useState<Project | null>(null);
   const remove = useAction(() => call(api.DELETE("/instances/{id}/resource-pack", { params: { path: { id: server.id } } })), {

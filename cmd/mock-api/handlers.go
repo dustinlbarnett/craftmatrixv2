@@ -344,7 +344,7 @@ func (m *mock) schedule(q *req) obj {
 	command := in["command"]
 	if action != "command" {
 		command = nil
-	} else if q.user["role"] != "admin" {
+	} else if !m.sees(q.user, rank["admin"], "schedule", in) {
 		stop(403, "forbidden", "Only Admins can schedule commands")
 	} else if command == nil {
 		stop(400, "invalid_request", "Say which command to send")
@@ -455,7 +455,8 @@ func (m *mock) handlers() map[string]handlerFunc {
 	h["listUsers"] = func(*req) any { return m.list("users", nil) }
 	h["createUser"] = func(q *req) any {
 		m.unique("users", "username", q.in["username"], nil)
-		u := m.add("users", user(q.in["username"].(string), q.in["role"].(string), false))
+		servers := m.servers(q.in, q.in["role"])
+		u := m.add("users", merge(user(q.in["username"].(string), q.in["role"].(string), false), obj{"servers": servers}))
 		m.temporary[u["id"].(string)] = true
 		m.audit("user", q.user, q.op, "user", u, "succeeded")
 		return u
@@ -467,6 +468,9 @@ func (m *mock) handlers() map[string]handlerFunc {
 		}
 		if q.in["disabled"] == true {
 			m.forgetDevices(u, "")
+		}
+		if role := orDefault(q.in, "role", u["role"]); q.in["servers"] != nil || role == "admin" {
+			q.in["servers"] = m.servers(q.in, role)
 		}
 		m.audit("user", q.user, q.op, "user", u, "succeeded")
 		return merge(u, q.in)

@@ -1,6 +1,7 @@
 // Package httpapi serves contracts/api.openapi.yaml.
 //
-// The contract decides the path, the lowest role, the accepted request and the
+// The contract decides the path, the lowest role, whether a role on a single
+// server is enough, the accepted request and the
 // success status of every operation, so a module only supplies a function for
 // each operationId. A request reaches that function after the session, the CSRF
 // token, the role and the request body were checked, in that order.
@@ -46,7 +47,10 @@ func Allows(role, needed string) bool { return rank[role] > 0 && rank[role] >= r
 type User struct {
 	ID   string
 	Name string
+	// Role counts for every server, and for the platform itself.
 	Role string
+	// Servers holds the roles on single servers by instance id, in addition.
+	Servers map[string]string
 	// Ready is false until the sign-in is complete. Until then only the
 	// operations for any session are allowed.
 	Ready bool
@@ -69,6 +73,10 @@ type Request struct {
 	Op   string              // operationId
 	User *User               // nil for public operations
 	IP   netip.Addr          // of the browser
+
+	need       string // the role that the operation needs
+	restricted bool   // a list for somebody without that role everywhere
+	filtered   bool   // Servers was called
 }
 
 // Bind decodes the request body, which already matches the contract.
@@ -131,6 +139,7 @@ type Server struct {
 	doc     *openapi3.T
 	streams map[string]Stream
 	pieces  Pieces
+	scopes  map[string]Scope
 }
 
 func New(cfg Config) (*Server, error) {
@@ -138,7 +147,7 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Server{cfg: cfg, doc: doc, streams: map[string]Stream{}}, nil
+	return &Server{cfg: cfg, doc: doc, streams: map[string]Stream{}, scopes: map[string]Scope{}}, nil
 }
 
 // Handle sets the functions for a module's operations.
@@ -178,6 +187,9 @@ func (s *Server) asJSON(op string, h Handler) Stream {
 		if err != nil {
 			return err
 		}
+		if q.unfiltered() {
+			return errUnfiltered
+		}
 		if status == http.StatusNoContent {
 			q.W.WriteHeader(status)
 			return nil
@@ -207,8 +219,14 @@ func (s *Server) Build() (http.Handler, error) {
 			if need != rolePublic && need != roleAnySession && rank[need] == 0 {
 				return nil, fmt.Errorf("%s has no valid x-min-role", op.OperationID)
 			}
+			access, given := op.Extensions["x-server-access"].(string)
+			if !given {
+				access = accessNone
+			} else if !slices.Contains(append([]string{accessNone, accessInstance, accessAny, accessList, accessOwn}, scoped...), access) {
+				return nil, fmt.Errorf("%s has no valid x-server-access", op.OperationID)
+			}
 			route := &routers.Route{Spec: s.doc, Server: s.doc.Servers[0], Path: path, PathItem: item, Method: method, Operation: op}
-			mux.Handle(method+" "+prefix+path, s.serve(route, need))
+			mux.Handle(method+" "+prefix+path, s.serve(route, need, access))
 		}
 	}
 	for op := range s.streams {
@@ -220,15 +238,15 @@ func (s *Server) Build() (http.Handler, error) {
 	return mux, nil
 }
 
-func (s *Server) serve(route *routers.Route, need string) http.Handler {
+func (s *Server) serve(route *routers.Route, need, access string) http.Handler {
 	op := route.Operation.OperationID
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		out := &tracker{ResponseWriter: w}
-		q := &Request{Request: r, W: out, Op: op, IP: s.clientIP(r)}
+		q := &Request{Request: r, W: out, Op: op, IP: s.clientIP(r), need: need}
 		defer s.rescue(out, q)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if err := s.check(q, route, need); err != nil {
+		if err := s.check(q, route, access); err != nil {
 			s.fail(out, q, err)
 			return
 		}
@@ -240,7 +258,9 @@ func (s *Server) serve(route *routers.Route, need string) http.Handler {
 		if InPieces(r) && takesFile(route.Operation) {
 			s.pieces.Serve(out, r, q.User.ID, func(w http.ResponseWriter, r *http.Request) {
 				whole := &tracker{ResponseWriter: w}
-				s.run(h, whole, &Request{Request: r, W: whole, Op: op, User: q.User, IP: q.IP})
+				complete := *q
+				complete.Request, complete.W = r, whole
+				s.run(h, whole, &complete)
 			})
 			return
 		}
@@ -272,8 +292,8 @@ func (s *Server) rescue(w *tracker, q *Request) {
 }
 
 // check decides whether the request may reach its handler.
-func (s *Server) check(q *Request, route *routers.Route, need string) error {
-	r := q.Request
+func (s *Server) check(q *Request, route *routers.Route, access string) error {
+	r, need := q.Request, q.need
 	limit := int64(maxPublicBody)
 	if need != rolePublic {
 		user, err := s.cfg.Auth.Authenticate(r)
@@ -291,9 +311,11 @@ func (s *Server) check(q *Request, route *routers.Route, need string) error {
 			if !user.Ready {
 				return Fail(403, "mfa_required", "Finish signing in first")
 			}
-			if !Allows(user.Role, need) {
+			if ok, err := s.allowed(q, access); err != nil {
+				return err
+			} else if !ok {
 				s.cfg.Auth.Denied(q)
-				return Fail(403, "forbidden", "Your role does not allow this")
+				return Forbidden()
 			}
 			limit = maxBody
 		}

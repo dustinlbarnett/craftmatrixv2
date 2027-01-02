@@ -25,6 +25,15 @@ type target struct {
 	ID   string `json:"id"`
 }
 
+// allows reports whether the user has a role on the target. A group can have
+// servers that the user may not change, so it needs the role for all of them.
+func (t target) allows(u *httpapi.User, needed string) bool {
+	if t.Type == "instance" {
+		return u.On(t.ID, needed)
+	}
+	return httpapi.Allows(u.Role, needed)
+}
+
 type schedule struct {
 	ID             string     `json:"id"`
 	Name           string     `json:"name"`
@@ -56,7 +65,7 @@ func querySchedules(ctx context.Context, q db.Querier, sql string, args ...any) 
 }
 
 func (s *Service) listSchedules(q *httpapi.Request) (any, error) {
-	return items(querySchedules(q.Context(), s.Pool, ` ORDER BY lower(s.name)`))
+	return items(querySchedules(q.Context(), s.Pool, ` WHERE $1::uuid[] IS NULL OR s.instance_id = ANY($1) ORDER BY lower(s.name)`, q.Servers()))
 }
 
 // next returns the first time after now, or nil if there is none, such as for
@@ -96,6 +105,9 @@ func (s *Service) saveSchedule(q *httpapi.Request, sql string, id *string) (any,
 	if err := q.Bind(&in); err != nil {
 		return nil, err
 	}
+	if !in.Target.allows(q.User, "operator") {
+		return nil, httpapi.Forbidden()
+	}
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
 		return nil, httpapi.Invalid("The schedule needs a name")
@@ -111,7 +123,7 @@ func (s *Service) saveSchedule(q *httpapi.Request, sql string, id *string) (any,
 	}
 	if in.Action != "command" {
 		in.Command = nil
-	} else if !httpapi.Allows(q.User.Role, "admin") {
+	} else if !in.Target.allows(q.User, "admin") {
 		return nil, httpapi.Fail(403, "forbidden", "Only Admins can schedule commands")
 	} else if in.Command == nil {
 		return nil, httpapi.Invalid("Say which command to send")
@@ -210,14 +222,15 @@ type scheduleRun struct {
 
 func (s *Service) listScheduleRuns(q *httpapi.Request) (any, error) {
 	ctx := q.Context()
-	if list, err := querySchedules(ctx, s.Pool, ` WHERE s.id = $1`, q.ID()); err != nil {
+	list, err := querySchedules(ctx, s.Pool, ` WHERE s.id = $1`, q.ID())
+	if err != nil {
 		return nil, err
 	} else if len(list) == 0 {
 		return nil, httpapi.NotFound("schedule")
 	}
 	// The answer to a command is part of the log, which Viewers cannot read.
 	return items(collect[scheduleRun](ctx, s.Pool, `SELECT due_at, outcome, reason, CASE WHEN $2 THEN message END, job_id, batch_id FROM schedule_runs WHERE schedule_id = $1 ORDER BY due_at DESC LIMIT 100`,
-		q.ID(), httpapi.Allows(q.User.Role, "operator")))
+		q.ID(), list[0].Target.allows(q.User, "operator")))
 }
 
 // runSchedules starts what is due. Each due time is recorded once, together

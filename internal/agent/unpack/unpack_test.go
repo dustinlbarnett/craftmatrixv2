@@ -867,6 +867,7 @@ func TestLockHelper(t *testing.T) {
 	if err := syscall.FcntlFlock(f.Fd(), syscall.F_SETLK, &syscall.Flock_t{Type: syscall.F_WRLCK}); err != nil {
 		t.Fatal(err)
 	}
+	defer f.Close() // also keeps the garbage collector from closing it, which would unlock it
 	fmt.Print("locked")
 	io.Copy(io.Discard, os.Stdin)
 }

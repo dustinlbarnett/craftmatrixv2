@@ -14,8 +14,9 @@ type Change = Schema["PlayerChange"];
 type OnChange = (c: Change) => Promise<unknown>;
 
 export function PlayersTab() {
-  const admin = useMay("admin");
-  const bedrock = useServer().software === "bedrock";
+  const server = useServer();
+  const admin = useMay("admin", server.id);
+  const bedrock = server.software === "bedrock";
   return (
     <Stack gap="loose">
       <OnlinePlayers />
@@ -54,10 +55,13 @@ function BedrockPlayers() {
   );
 }
 
+const nobody: Pick<Schema["SharedPlayers"], "whitelist" | "bans"> = { whitelist: [], bans: [] };
+
 function JavaPlayers() {
   const server = useServer();
+  const everywhere = useMay("admin");
   const query = useQuery(queries.players(server.id));
-  const shared = useQuery(queries.sharedPlayers());
+  const shared = useQuery({ ...queries.sharedPlayers(), enabled: everywhere });
   const change = useChange();
   // The lists for all servers are on their way here with a job of their own.
   const updating = shared.data?.servers.some((s) => s.instance_id === server.id && s.state === "waiting");
@@ -67,18 +71,17 @@ function JavaPlayers() {
     <>
       {server.active_job_id || updating ? <Busy /> : server.state !== "running" && <Notice>Start the server to change its own entries. They live in the server's own files. Changes for all servers reach it once it runs.</Notice>}
       <QueryView query={query}>
-        {(p) => (
-          <QueryView query={shared}>
-            {(all) => (
+        {(p) => {
+          const lists = (all: typeof nobody) => (
               <Columns>
                 <Shareable {...list} list="whitelist" title="Whitelist" add="whitelist_add" remove="whitelist_remove" entries={together(p.whitelist.map((name) => ({ name })), all.whitelist)}
                   hint={server.settings.whitelist_enabled ? "Only these players can join." : "The whitelist is off, so everyone can join. Turn it on under Settings."} />
                 <Names {...list} title="Operators" names={p.operators} add="operator_add" remove="operator_remove" description="They can use every command in the game." />
                 <Shareable {...list} list="bans" title="Bans" add="ban" remove="unban" entries={together(p.bans, all.bans)} hint="They cannot join." />
               </Columns>
-            )}
-          </QueryView>
-        )}
+          );
+          return everywhere ? <QueryView query={shared}>{lists}</QueryView> : lists(nobody);
+        }}
       </QueryView>
     </>
   );
@@ -107,6 +110,7 @@ function Shareable({ list, title, hint, entries, add, remove, off, onChange }: {
   list: ListName; title: string; hint: string; entries: Entry[]; add: Change["action"]; remove: Change["action"]; off: boolean; onChange: OnChange;
 }) {
   const [everywhere, setEverywhere] = useState(false);
+  const sharing = useMay("admin");
   const share = useShare();
   const [removing, setRemoving] = useState<Entry | null>(null);
   // Here the name would change nothing, and a new reason for a ban would be lost.
@@ -126,16 +130,16 @@ function Shareable({ list, title, hint, entries, add, remove, off, onChange }: {
               </Row>
             ) : (
               <Row>
-                <IconButton icon="everywhere" label={`Use ${e.name} on all servers`} disabled={share.isPending} onClick={() => share.mutate(adding(list, [e]))} />
+                {sharing && <IconButton icon="everywhere" label={`Use ${e.name} on all servers`} disabled={share.isPending} onClick={() => share.mutate(adding(list, [e]))} />}
                 <Remove name={e.name} from={title.toLowerCase()} off={off} onClick={() => onChange({ action: remove, name: e.name })} />
               </Row>
             ),
           }))} />
         )}
-        {own.length > 1 && <Row><Button small icon="everywhere" disabled={share.isPending} onClick={() => share.mutate(adding(list, own.slice(0, 1000)))}>Use all on all servers</Button></Row>}
+        {sharing && own.length > 1 && <Row><Button small icon="everywhere" disabled={share.isPending} onClick={() => share.mutate(adding(list, own.slice(0, 1000)))}>Use all on all servers</Button></Row>}
         {own.length < entries.length && <Text tone="muted" size="small">See the lists for all servers under <TextLink to="/players">Bans and whitelist</TextLink>.</Text>}
         <AddPlayer ban={list === "bans"} where={`${list === "bans" ? "on" : "to"} ${everywhere ? "all servers" : "this server"}`} off={off && !everywhere} problem={covered} busy={share.isPending} onAdd={(p) => (everywhere ? share.mutateAsync(adding(list, [p])) : onChange({ action: add, ...p }))}>
-          <CheckboxField label="On all servers" checked={everywhere} onChange={setEverywhere} />
+          {sharing && <CheckboxField label="On all servers" checked={everywhere} onChange={setEverywhere} />}
         </AddPlayer>
         {removing && (
           <ConfirmDialog title={list === "bans" ? `Lift the ban of ${removing.name} everywhere?` : `Take ${removing.name} off every whitelist?`} action={list === "bans" ? "Lift the ban" : "Remove"} busy={share.isPending}

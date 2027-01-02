@@ -12,8 +12,8 @@ import { drafts, draftsOf } from "@/lib/drafts";
 import { stopTransfers, whenTransferEnds } from "@/lib/transfers";
 import { InstallNotice } from "./InstallNotice";
 import { forgetDevice, renewDevice } from "./push";
-import { navigation, screens } from "./screens";
-import { allows, SessionContext, useUser } from "./session";
+import { navigation, screens, type Needs } from "./screens";
+import { allows, mayAnywhere, SessionContext, useUser } from "./session";
 
 const client = new QueryClient({
   defaultOptions: {
@@ -33,7 +33,7 @@ export function App() {
             <Route path="/sign-in" element={<SignIn />} />
             <Route element={<SignedIn />}>
               <Route index element={<Navigate to="/servers" replace />} />
-              {screens.map((s) => <Route key={s.path} path={s.path} element={<Allowed role={s.role ?? "viewer"}>{s.element}</Allowed>}>{s.children}</Route>)}
+              {screens.map((s) => <Route key={s.path} path={s.path} element={<Allowed role={s.role} servers={s.servers}>{s.element}</Allowed>}>{s.children}</Route>)}
               <Route path="*" element={<NotFound />} />
             </Route>
           </Routes>
@@ -72,12 +72,13 @@ function Frame() {
   const connected = useLiveUpdates(useFailureNews());
   const badges: Record<string, Pick<NavItem, "badge" | "badgeLabel">> = { "/updates": { badge: useUpdateCount() }, "/alerts": { badge: useAlertCount(), badgeLabel: "open" } };
   const version = useQuery(queries.updates()).data?.control_plane.version;
-  useEffect(() => void renewDevice().catch(() => {}), []); // the next start tries again
+  const everything = user.role !== "limited"; // alerts on a device are about all servers
+  useEffect(() => { if (everything) void renewDevice().catch(() => {}); }, [everything]); // the next start tries again
   useOpenedAlerts();
   const say = useToast();
   useEffect(() => whenTransferEnds((n) => say(n.tone, n.text, n.page, n.link)), [say]);
   const groups = navigation
-    .map((g) => ({ ...g, items: g.items.filter((i) => allows(user.role, i.role ?? "viewer")).map((i) => ({ ...i, ...badges[i.to] })) }))
+    .map((g) => ({ ...g, items: g.items.filter((i) => opens(user, i)).map((i) => ({ ...i, label: user.role === "limited" ? i.shortLabel ?? i.label : i.label, ...badges[i.to] })) }))
     .filter((g) => g.items.length > 0);
   return (
     <AppShell
@@ -158,9 +159,12 @@ function AccountMenu() {
   );
 }
 
-function Allowed({ role, children }: { role: Parameters<typeof allows>[1]; children: React.ReactNode }) {
+const opens = (user: Schema["User"], { role = "viewer", servers }: Needs) => allows(user.role, role) || (servers === true && (role === "viewer" || mayAnywhere(user, role)));
+
+function Allowed({ role = "viewer", servers, children }: Needs & { children: React.ReactNode }) {
   const user = useUser();
-  if (allows(user.role, role)) return children;
+  if (opens(user, { role, servers })) return children;
+  if (user.role === "limited") return <Page title="Not available"><EmptyState title="This page is for people who can see all servers">Ask an admin if you need access.</EmptyState></Page>;
   return <Page title="Not available"><EmptyState title={`This page needs the ${role} role`}>Ask an admin if you need access.</EmptyState></Page>;
 }
 

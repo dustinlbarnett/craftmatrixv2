@@ -30,7 +30,7 @@ function useStart(i: Instance) {
 
 /** The one most useful action in a list. */
 export function ServerQuickActions({ instance: i }: { instance: Instance }) {
-  const operator = useMay("operator");
+  const operator = useMay("operator", i.id);
   const [ask, setAsk] = useState<Ask>(null);
   const start = useStart(i);
   if (!operator) return null;
@@ -46,7 +46,8 @@ export function ServerQuickActions({ instance: i }: { instance: Instance }) {
 }
 
 export function ServerActions({ instance: i }: { instance: Instance }) {
-  const operator = useMay("operator");
+  const operator = useMay("operator", i.id);
+  // A new world and removing it change what is on the host, so they need the role for all servers.
   const admin = useMay("admin");
   const [ask, setAsk] = useState<Ask>(null);
   const start = useStart(i);

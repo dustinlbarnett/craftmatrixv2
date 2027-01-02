@@ -6,7 +6,9 @@ import { ServerOverview } from "@/features/servers/ServerOverview";
 import { ServerPage } from "@/features/servers/ServerPage";
 import { ServersPage } from "@/features/servers/ServersPage";
 
-type Role = Schema["Role"];
+type Role = Schema["ServerRole"];
+/** The lowest role that can open a screen. With `servers`, one on a single server will do, and a viewer needs none because the lists are empty then. */
+export type Needs = { role?: Role; servers?: true };
 
 /** Loads a screen when it is first opened. */
 function later<K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K): ReactNode {
@@ -19,20 +21,20 @@ function Moved() {
   return <Navigate to={`/browse${pathname}${search}`} replace />;
 }
 
-export const navigation: (Omit<NavGroup, "items"> & { items: (NavItem & { role?: Role })[] })[] = [
+export const navigation: (Omit<NavGroup, "items"> & { items: (NavItem & Needs & { /** For those who only have single servers. */ shortLabel?: string })[] })[] = [
   {
     items: [
-      { to: "/servers", label: "Servers", icon: "servers" },
+      { to: "/servers", label: "Servers", icon: "servers", servers: true },
       { to: "/browse", label: "Browse", icon: "browse", role: "admin" },
       { to: "/hosts", label: "Hosts", icon: "hosts" },
-      { to: "/alerts", label: "Alerts", icon: "alerts" },
-      { to: "/updates", label: "Updates", icon: "updates" },
+      { to: "/alerts", label: "Alerts", icon: "alerts", servers: true },
+      { to: "/updates", label: "Updates", icon: "updates", servers: true },
     ],
   },
   {
     label: "Manage",
     items: [
-      { to: "/groups", label: "Groups and schedules", icon: "schedules" },
+      { to: "/groups", label: "Groups and schedules", shortLabel: "Schedules", icon: "schedules", servers: true },
       { to: "/data", label: "Backups and data", icon: "data" },
       { to: "/players", label: "Bans and whitelist", icon: "ban", role: "admin" },
       { to: "/templates", label: "Templates", icon: "templates" },
@@ -41,8 +43,8 @@ export const navigation: (Omit<NavGroup, "items"> & { items: (NavItem & { role?:
   {
     label: "History",
     items: [
-      { to: "/activity", label: "Activity", icon: "activity" },
-      { to: "/logs", label: "Logs", icon: "logs", role: "operator" },
+      { to: "/activity", label: "Activity", icon: "activity", servers: true },
+      { to: "/logs", label: "Logs", icon: "logs", role: "operator", servers: true },
     ],
   },
   {
@@ -55,13 +57,13 @@ export const navigation: (Omit<NavGroup, "items"> & { items: (NavItem & { role?:
   },
 ];
 
-type Screen = { path: string; element: ReactNode; role?: Role; children?: ReactNode };
+type Screen = Needs & { path: string; element: ReactNode; children?: ReactNode };
 
-/** `role` is the lowest role that can open a screen. */
 export const screens: Screen[] = [
-  { path: "/servers", element: <ServersPage /> },
+  { path: "/servers", servers: true, element: <ServersPage /> },
   {
     path: "/servers/:id",
+    servers: true,
     element: <ServerPage />,
     children: (
       <>
@@ -82,14 +84,15 @@ export const screens: Screen[] = [
       </>
     ),
   },
-  { path: "/servers/:id/modpack", role: "admin", element: later(() => import("@/features/modpacks/ModpackUpdatePage"), "ModpackUpdatePage") },
+  { path: "/servers/:id/modpack", servers: true, role: "admin", element: later(() => import("@/features/modpacks/ModpackUpdatePage"), "ModpackUpdatePage") },
   { path: "/deploy", role: "admin", element: later(() => import("@/features/deploy/DeployPage"), "DeployPage") },
   { path: "/browse", role: "admin", element: later(() => import("@/features/browse/BrowsePage"), "BrowseStart") },
+  { path: "/browse/addons", servers: true, role: "admin", element: later(() => import("@/features/browse/BrowsePage"), "BedrockAddonsPage") },
   { path: "/browse/:section", role: "admin", element: later(() => import("@/features/browse/BrowsePage"), "BrowsePage") },
   { path: "/browse/modpacks/upload", role: "admin", element: later(() => import("@/features/modpacks/ServerPackPage"), "ServerPackPage") },
   { path: "/browse/modpacks/:source/:id", role: "admin", element: later(() => import("@/features/modpacks/ModpackPage"), "ModpackPage") },
   { path: "/browse/worlds/:id", role: "admin", element: later(() => import("@/features/worlds/WorldPage"), "WorldPage") },
-  { path: "/browse/addons/:id", role: "admin", element: later(() => import("@/features/addons/AddonPage"), "AddonPage") },
+  { path: "/browse/addons/:id", servers: true, role: "admin", element: later(() => import("@/features/addons/AddonPage"), "AddonPage") },
   // Installed apps and bookmarks still have these.
   ...["/modpacks", "/worlds", "/addons"].map((path) => ({ path, element: <Moved /> })),
   { path: "/import", role: "admin", element: later(() => import("@/features/deploy/ImportPage"), "ImportPage") },
@@ -97,20 +100,20 @@ export const screens: Screen[] = [
   { path: "/hosts/new", role: "admin", element: later(() => import("@/features/hosts/AddHostPage"), "AddHostPage") },
   { path: "/hosts/:id", element: later(() => import("@/features/hosts/HostPage"), "HostPage") },
   { path: "/hosts/:id/performance", element: later(() => import("@/features/hosts/HostPerformance"), "HostPerformancePage") },
-  { path: "/groups", element: later(() => import("@/features/groups/GroupsPage"), "GroupsPage") },
+  { path: "/groups", servers: true, element: later(() => import("@/features/groups/GroupsPage"), "GroupsPage") },
   { path: "/players", role: "admin", element: later(() => import("@/features/players/PlayersPage"), "PlayersPage") },
-  { path: "/updates", element: later(() => import("@/features/updates/UpdatesPage"), "UpdatesPage") },
-  { path: "/activity", element: later(() => import("@/features/activity/ActivityPages"), "ActivityPage") },
-  { path: "/activity/jobs/:id", element: later(() => import("@/features/activity/ActivityPages"), "JobPage") },
-  { path: "/activity/batches/:id", element: later(() => import("@/features/activity/ActivityPages"), "BatchPage") },
-  { path: "/alerts", element: later(() => import("@/features/alerts/AlertsPage"), "AlertsPage") },
-  { path: "/logs", role: "operator", element: later(() => import("@/features/logs/LogsPages"), "LogsPage") },
-  { path: "/logs/:id", role: "operator", element: later(() => import("@/features/logs/LogsPages"), "LogPage") },
+  { path: "/updates", servers: true, element: later(() => import("@/features/updates/UpdatesPage"), "UpdatesPage") },
+  { path: "/activity", servers: true, element: later(() => import("@/features/activity/ActivityPages"), "ActivityPage") },
+  { path: "/activity/jobs/:id", servers: true, element: later(() => import("@/features/activity/ActivityPages"), "JobPage") },
+  { path: "/activity/batches/:id", servers: true, element: later(() => import("@/features/activity/ActivityPages"), "BatchPage") },
+  { path: "/alerts", servers: true, element: later(() => import("@/features/alerts/AlertsPage"), "AlertsPage") },
+  { path: "/logs", servers: true, role: "operator", element: later(() => import("@/features/logs/LogsPages"), "LogsPage") },
+  { path: "/logs/:id", servers: true, role: "operator", element: later(() => import("@/features/logs/LogsPages"), "LogPage") },
   { path: "/data", element: later(() => import("@/features/data/DataPage"), "DataPage") },
   { path: "/templates", element: later(() => import("@/features/templates/TemplatesPage"), "TemplatesPage") },
   { path: "/users", role: "admin", element: later(() => import("@/features/users/UsersPage"), "UsersPage") },
   { path: "/audit", role: "admin", element: later(() => import("@/features/audit/AuditPage"), "AuditPage") },
   { path: "/settings", role: "admin", element: later(() => import("@/features/settings/SettingsPage"), "SettingsPage") },
-  { path: "/account", element: later(() => import("@/features/account/AccountPage"), "AccountPage") },
-  { path: "/about", element: later(() => import("@/features/about/AboutPage"), "AboutPage") },
+  { path: "/account", servers: true, element: later(() => import("@/features/account/AccountPage"), "AccountPage") },
+  { path: "/about", servers: true, element: later(() => import("@/features/about/AboutPage"), "AboutPage") },
 ];

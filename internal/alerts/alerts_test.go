@@ -454,13 +454,15 @@ func TestPush(t *testing.T) {
 	if err != nil || !again.key.Equal(f.key) {
 		t.Error("another key", err)
 	}
-	// A blocked account hears nothing, and a phone that is gone is forgotten.
-	f.exec(t, `UPDATE users SET disabled_at = now()`)
-	f.state(t, games, "crashed")
-	f.watch(t.Context(), f.now)
-	var n int
-	if f.pool.QueryRow(t.Context(), `SELECT count(*) FROM alert_messages`).Scan(&n); n != 0 {
-		t.Errorf("%d messages for a blocked account", n)
+	// A blocked account hears nothing, nor does one that may not see all servers any more. A phone that is gone is forgotten.
+	for i, change := range []string{`role = 'limited'`, `role = 'viewer', disabled_at = now()`} {
+		f.exec(t, `UPDATE users SET `+change)
+		f.state(t, games, []string{"crashed", "running"}[i])
+		f.watch(t.Context(), f.now)
+		var n int
+		if f.pool.QueryRow(t.Context(), `SELECT count(*) FROM alert_messages`).Scan(&n); n != 0 {
+			t.Errorf("%d messages after %s", n, change)
+		}
 	}
 	f.out.status = 410
 	viewer.Fails(t, "alert_not_sent", "POST", path+"/test", nil)

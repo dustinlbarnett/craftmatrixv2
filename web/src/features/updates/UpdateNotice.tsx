@@ -11,8 +11,8 @@ import { VersionDialog } from "./VersionDialog";
 /** What is out of date on a server, with the way to update each. */
 export function UpdateNotice({ instance: i }: { instance: Schema["Instance"] }) {
   const news = useNews(i.id);
-  const operator = useMay("operator");
-  const admin = useMay("admin");
+  const operator = useMay("operator", i.id);
+  const admin = useMay("admin", i.id);
   const [ask, setAsk] = useState<"restart" | "version" | null>(null);
   if (!news) return null;
   const word = runsMods(i) ? "mod" : "plugin";

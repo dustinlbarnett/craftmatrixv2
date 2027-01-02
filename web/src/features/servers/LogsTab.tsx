@@ -7,7 +7,7 @@ import { useServer } from "./ServerPage";
 
 export function LogsTab() {
   const server = useServer();
-  const commands = useMay("admin") && takesCommands(server);
+  const commands = useMay("admin", server.id) && takesCommands(server);
   return <LogViewer key={server.id} id={server.id} name={server.name} live={server.state !== "removed"} title={commands ? "Console" : "Log"}
     below={commands ? (show) => <Commands show={show} /> : undefined} />;
 }

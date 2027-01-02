@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { queries, type Schema } from "@/api";
+import { useMay } from "@/app/session";
 import { DataTable, EmptyState, EntryList, Page, Section, Status, TextLink, Time } from "@/components";
 import { QueryView } from "../QueryView";
 import { Channels } from "./Channels";
@@ -9,8 +10,9 @@ type Alert = Schema["Alert"];
 
 export function AlertsPage() {
   const alerts = useQuery(queries.alerts());
+  const everything = useMay("viewer");
   return (
-    <Page title="Alerts" description="Problems of your servers and hosts, and who hears about them.">
+    <Page title="Alerts" description={everything ? "Problems of your servers and hosts, and who hears about them." : "Problems of your servers."}>
       <QueryView query={alerts}>
         {(all) => {
           const open = all.filter((a) => !a.resolved_at);
@@ -26,7 +28,7 @@ export function AlertsPage() {
           );
         }}
       </QueryView>
-      <Channels />
+      {everything && <Channels />}
       <Limits />
       <QueryView query={alerts}>{(all) => <Past alerts={all.filter((a) => a.resolved_at)} />}</QueryView>
     </Page>

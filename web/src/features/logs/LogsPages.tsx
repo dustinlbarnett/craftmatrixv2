@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import { queries, type Schema } from "@/api";
+import { useMay } from "@/app/session";
 import { DataTable, EmptyState, Page, Section, Status, TextLink, Time } from "@/components";
 import { bytes } from "@/lib/format";
 import { QueryView } from "../QueryView";
@@ -16,11 +17,12 @@ const kinds: [string, string, (s: LogSet) => boolean][] = [
 export function LogsPage() {
   const sets = useQuery(queries.logSets());
   const hosts = useQuery(queries.hosts());
-  const retention = useQuery(queries.retention());
+  const everything = useMay("operator");
+  const retention = useQuery({ ...queries.retention(), enabled: useMay("viewer") });
   return (
     <Page title="Logs" description={retention.data && `Kept for ${retention.data.log_days} days, also after a server is removed.`}>
       <QueryView query={sets}>
-        {(all) => kinds.map(([title, empty, pick]) => (
+        {(all) => kinds.slice(0, everything ? undefined : 1).map(([title, empty, pick]) => (
           <Section key={title} title={title} flush>
             <DataTable label={title} rows={all.filter(pick)} rowKey={(s) => s.id} empty={<EmptyState title={empty} />} columns={[
               { header: "Log", cell: (s) => <TextLink to={`/logs/${s.id}`}>{s.source === "agent" ? `Agent on ${s.name}` : s.name}</TextLink> },

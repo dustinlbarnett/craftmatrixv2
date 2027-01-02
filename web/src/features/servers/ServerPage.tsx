@@ -34,8 +34,9 @@ export function ServerPage() {
 }
 
 function ServerFrame({ instance: i }: { instance: Instance }) {
-  const operator = useMay("operator");
-  const admin = useMay("admin");
+  const operator = useMay("operator", i.id);
+  const admin = useMay("admin", i.id);
+  const everywhere = useMay("operator");
   const host = useQuery(queries.host(i.host_id));
   const to = `/servers/${i.id}`;
   const removed = i.state === "removed";
@@ -56,7 +57,7 @@ function ServerFrame({ instance: i }: { instance: Instance }) {
   return (
     <Page title={i.name} parent={{ to: "/servers", label: "Servers" }} status={<ServerStatus instance={i} />}
       description={`${software(i)}${host.data ? ` on ${host.data.name}` : ""}`} tabs={tabs} actions={!removed && <ServerActions instance={i} />}>
-      {removed && <Notice title="This server was removed" actions={operator && <LinkButton small to="/data">Backups and data</LinkButton>}>Its world is kept until someone deletes it, and its logs stay until they expire.</Notice>}
+      {removed && <Notice title="This server was removed" actions={everywhere && <LinkButton small to="/data">Backups and data</LinkButton>}>Its world is kept until someone deletes it, and its logs stay until they expire.</Notice>}
       {host.data?.status === "offline" && <Notice tone="warn" title={`${host.data.name} is offline`}>The server may still be running, but it cannot be managed until its host is back.</Notice>}
       {i.state === "missing" && <Notice tone="bad" title="The container is gone">Something outside the console removed it. The world is still there.</Notice>}
       <AlertNotices of={i.id} />

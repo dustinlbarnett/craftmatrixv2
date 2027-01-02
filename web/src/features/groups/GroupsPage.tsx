@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
-import { useMay } from "@/app/session";
+import { useMay, useMayAnywhere, useMayOn } from "@/app/session";
 import {
   Button, CheckboxField, ChoiceField, ConfirmDialog, DataTable, Dialog, EmptyState, FieldRow, Form, FormActions, IconButton, List, Loading, Notice, NumberField, OrderedEditor, Page, Row, Section, SelectField, Stack, Status, SwitchField, Text, TextField, Time, useMissing,
 } from "@/components";
@@ -16,6 +16,7 @@ type Group = Schema["Group"];
 type Schedule = Schema["Schedule"];
 
 export function GroupsPage() {
+  if (!useMay("viewer")) return <Page title="Schedules" description="Start, stop, restart, back up or send commands to your servers at set times."><Schedules /></Page>;
   return <Page title="Groups and schedules" description="Restart several servers in order, and start, stop, restart, back up or send commands at set times."><Groups /><Schedules /></Page>;
 }
 
@@ -106,14 +107,20 @@ const warns = (a: Schema["ScheduleAction"]) => a === "restart" || a === "stop";
 
 const toWrite = (s: Schedule): Schema["ScheduleWrite"] => ({ name: s.name, action: s.action, command: s.command, keep: s.keep, storage_id: s.storage_id, keep_on_host: s.keep_on_host, target: s.target, cron: s.cron, timezone: s.timezone, warning_seconds: s.warning_seconds, enabled: s.enabled });
 
+/** Groups, for those who see all servers. */
+const useGroups = () => useQuery({ ...queries.groups(), enabled: useMay("viewer") });
+
 function Schedules() {
   const schedules = useQuery(queries.schedules());
-  const groups = useQuery(queries.groups());
+  const groups = useGroups();
   const instances = useQuery(queries.instances());
   const storages = useStorages();
-  const operator = useMay("operator");
-  const admin = useMay("admin");
-  const may = (s: Schedule) => (s.action === "command" ? admin : operator);
+  const mayOn = useMayOn();
+  const everything = useMay("viewer");
+  const anywhere = useMayAnywhere("operator");
+  // Nobody can save a command without being an admin there, but operators can delete it.
+  const mine = (s: Schedule) => mayOn(s.action === "command" ? "admin" : "operator", s.target.type === "instance" ? s.target.id : null);
+  const removable = (s: Schedule) => mayOn("operator", s.target.type === "instance" ? s.target.id : null);
   const [editing, setEditing] = useState<Schedule | "new" | null>(null);
   const storage = (s: Schedule) => storages.find((x) => x.id === s.storage_id)?.name ?? "cloud storage";
   const [runs, setRuns] = useState<Schedule | null>(null);
@@ -123,9 +130,9 @@ function Schedules() {
   const toggle = useAction((s: Schedule) => call(api.PUT("/schedules/{id}", { ...at(s), body: { ...toWrite(s), enabled: !s.enabled } })), { changes });
   const remove = useAction((s: Schedule) => call(api.DELETE("/schedules/{id}", at(s))), { quiet: true, changes, done: "Schedule deleted", onSuccess: () => setDeleting(null) });
   const target = (s: Schedule) => (s.target.type === "group" ? groups.data : instances.data)?.find((x) => x.id === s.target.id)?.name ?? "";
-  const add = operator && <Button icon="add" onClick={() => setEditing("new")}>New schedule</Button>;
+  const add = anywhere && <Button icon="add" onClick={() => setEditing("new")}>New schedule</Button>;
   return (
-    <Section title="Schedules" flush actions={schedules.data?.length ? add : undefined}>
+    <Section title={everything ? "Schedules" : "For your servers"} flush actions={schedules.data?.length ? add : undefined}>
       <QueryView query={schedules}>
         {(list) => (
           <DataTable label="Schedules" rows={list} rowKey={(s) => s.id} empty={<EmptyState title="No schedules yet" actions={add}>Restart a server or group at a quiet time, back it up every night, or let it run only in the evening. Waiting changes apply at a restart too.</EmptyState>} columns={[
@@ -137,14 +144,14 @@ function Schedules() {
                 : <Stack gap="none"><Text>{actions[s.action]}</Text>{warns(s.action) && <Text tone="muted" size="small">{s.warning_seconds ? `Warns ${duration(s.warning_seconds)} before` : "No warning"}</Text>}{s.command && <Text tone="muted" size="small" mono>{s.command}</Text>}</Stack>,
             },
             { header: "Next run", cell: (s) => s.enabled ? <Time value={s.next_run_at} /> : <Text tone="muted">Paused</Text> },
-            { header: "On", cell: (s) => may(s) ? <SwitchField hideLabel label={`${s.name} is on`} checked={s.enabled} disabled={toggle.isPending} onChange={() => toggle.mutate(s)} /> : <Status tone={s.enabled ? "good" : "idle"}>{s.enabled ? "On" : "Off"}</Status> },
+            { header: "On", cell: (s) => mine(s) ? <SwitchField hideLabel label={`${s.name} is on`} checked={s.enabled} disabled={toggle.isPending} onChange={() => toggle.mutate(s)} /> : <Status tone={s.enabled ? "good" : "idle"}>{s.enabled ? "On" : "Off"}</Status> },
             {
               header: "Actions", actions: true,
               cell: (s) => (
                 <>
                   <IconButton icon="activity" label={`Past runs of ${s.name}`} onClick={() => setRuns(s)} />
-                  {may(s) && <IconButton icon="edit" label={`Edit ${s.name}`} onClick={() => setEditing(s)} />}
-                  {operator && <IconButton icon="remove" label={`Delete ${s.name}`} onClick={() => setDeleting(s)} />}
+                  {mine(s) && <IconButton icon="edit" label={`Edit ${s.name}`} onClick={() => setEditing(s)} />}
+                  {removable(s) && <IconButton icon="remove" label={`Delete ${s.name}`} onClick={() => setDeleting(s)} />}
                 </>
               ),
             },
@@ -162,12 +169,15 @@ const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const zones = [...new Set(["UTC", here, ...Intl.supportedValuesOf("timeZone")])].sort();
 
 function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClose: () => void }) {
-  const groups = useQuery(queries.groups());
+  const groups = useGroups();
+  const mayOn = useMayOn();
+  const all = mayOn("operator");
   const instances = useQuery(queries.instances());
   const [name, setName] = useState(schedule?.name ?? "");
   const [action, setAction] = useState<Schema["ScheduleAction"]>(schedule?.action ?? "restart");
   const [command, setCommand] = useState(schedule?.command ?? "");
   const admin = useMay("admin");
+  const commands = useMayAnywhere("admin");
   const [keep, setKeep] = useState<number | null>(schedule?.keep ?? 7);
   const [to, setTo] = useState({ storage_id: schedule?.storage_id ?? null, keep_on_host: schedule?.keep_on_host ?? true });
   const [target, setTarget] = useState(schedule ? `${schedule.target.type} ${schedule.target.id}` : "");
@@ -189,11 +199,11 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
     <Dialog title={schedule ? `Edit ${schedule.name}` : "New schedule"} onClose={onClose}>
       <Form onSubmit={guard(() => save.mutate())}>
         <TextField label="Name" value={name} onChange={setName} maxLength={64} required />
-        <ChoiceField inline label="What to do" value={action} onChange={setAction} options={(Object.keys(actions) as Schema["ScheduleAction"][]).filter((a) => a !== "command" || admin).map((a) => ({ value: a, label: actions[a] }))} />
+        <ChoiceField inline label="What to do" value={action} onChange={setAction} options={(Object.keys(actions) as Schema["ScheduleAction"][]).filter((a) => a !== "command" || commands).map((a) => ({ value: a, label: actions[a] }))} />
         {action === "command" && <TextField label="Command" value={command} onChange={setCommand} maxLength={1000} hint="Such as say Good night. In a group, it goes to the servers that are running" mono required />}
-        <SelectField label="Server or group" value={target} onChange={setTarget} placeholder="Choose a server or group" required options={[
-          ...(groups.data ?? []).map((g) => ({ value: `group ${g.id}`, label: `Group: ${g.name}` })),
-          ...(instances.data ?? []).filter((i) => action !== "command" || i.kind === "server").map((i) => ({ value: `instance ${i.id}`, label: i.name })),
+        <SelectField label={all ? "Server or group" : "Server"} value={target} onChange={setTarget} placeholder={all ? "Choose a server or group" : "Choose a server"} required options={[
+          ...(all && (action !== "command" || admin) ? groups.data ?? [] : []).map((g) => ({ value: `group ${g.id}`, label: `Group: ${g.name}` })),
+          ...(instances.data ?? []).filter((i) => mayOn(action === "command" ? "admin" : "operator", i.id) && (action !== "command" || i.kind === "server")).map((i) => ({ value: `instance ${i.id}`, label: i.name })),
         ]} />
         <FieldRow>
           <SelectField label="How often" value={rhythm.kind} onChange={pick} options={[{ value: "daily", label: "Every day" }, { value: "weekly", label: "On certain days" }, { value: "custom", label: "Cron expression" }]} />

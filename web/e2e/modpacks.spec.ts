@@ -1,4 +1,4 @@
-import { expect, test } from "./console";
+import { type Console, expect, test } from "./console";
 
 test("makes a server from a modpack", async ({ ui, page }) => {
   await ui.enter("/servers");
@@ -145,7 +145,8 @@ test("only admins can use modpacks", async ({ ui }) => {
   await expect(ui.link("Browse modpacks")).toBeHidden();
 });
 
-test("moves a server to a newer version of its modpack", async ({ ui, page }) => {
+/** Makes the server valley from version 1.0 of Cobble Valley. */
+async function deployValley(ui: Console) {
   await ui.enter("/browse/modpacks");
   await ui.link("Choose Cobble Valley").click();
   await ui.field("Version").selectOption("1.0");
@@ -161,6 +162,10 @@ test("moves a server to a newer version of its modpack", async ({ ui, page }) =>
   await ui.check(/Minecraft EULA/).check();
   await ui.button("Deploy").click();
   await expect(ui.text("Everything is done.")).toBeVisible();
+}
+
+test("moves a server to a newer version of its modpack", async ({ ui, page }) => {
+  await deployValley(ui);
 
   await ui.open("/updates");
   const row = page.getByRole("table", { name: "Servers with updates" }).getByRole("row", { name: /^valley/ });
@@ -190,6 +195,24 @@ test("moves a server to a newer version of its modpack", async ({ ui, page }) =>
   await expect(installed.getByRole("row", { name: /^Old Maps/ })).toBeHidden();
   await ui.link("Update modpack").click();
   await expect(ui.text("No newer version can run on this server")).toBeVisible();
+});
+
+test("a friend updates the modpack of their own server", async ({ ui, page }) => {
+  await deployValley(ui);
+  await ui.open("/users");
+  await ui.menu("Actions for friend", "Change role");
+  await ui.field("Add a server").selectOption("valley");
+  await ui.field("Role on valley").selectOption("Admin");
+  await ui.button("Save").click();
+  await expect(ui.row(/^friend .*valley \(Admin\)/)).toBeVisible();
+  await page.context().clearCookies();
+
+  await ui.enter("/updates", "friend");
+  await ui.link("Update the modpack of valley").click();
+  await expect(ui.text("It runs Cobble Valley 1.0 now.")).toBeVisible();
+  await ui.field("Warn players for").fill("0");
+  await ui.button("Update to 2.0").click();
+  await expect(ui.text("Everything is done.")).toBeVisible();
 });
 
 test("updates a server with a newer server pack", async ({ ui, page }) => {

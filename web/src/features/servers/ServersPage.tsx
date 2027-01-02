@@ -14,6 +14,7 @@ const many = 8;
 export function ServersPage() {
   const instances = useQuery(queries.instances());
   const admin = useMay("admin");
+  const limited = !useMay("viewer");
   const buttons = admin && (
     <>
       <LinkButton to="/import" icon="import">Import</LinkButton>
@@ -22,14 +23,16 @@ export function ServersPage() {
   );
   const all = instances.data ?? [];
   // Players behind a proxy are counted by the proxy already.
-  const online = all.filter((i) => !i.proxy_id).reduce((n, i) => n + (i.players?.online ?? 0), 0);
+  const online = all.filter((i) => !all.some((p) => p.id === i.proxy_id)).reduce((n, i) => n + (i.players?.online ?? 0), 0);
   const running = all.filter((i) => i.state === "running").length;
   return (
     <Page title="Servers" description={all.length > 0 && `${running} of ${all.length} running, ${count(online, "player")} online`} actions={all.length > 0 && buttons}>
       <QueryView query={instances}>
         {(list) => (
           <Section flush>
-            <List all={list} empty={<EmptyState title="No servers yet" actions={<>{admin && <LinkButton to="/browse" icon="browse">Browse modpacks and worlds</LinkButton>}{buttons}</>}>Deploy a new server, start from a modpack or a world, or import a world or server you already have.</EmptyState>} />
+            <List all={list} empty={limited
+              ? <EmptyState title="No servers yet">An admin chooses which servers you can see. Ask them for access to one.</EmptyState>
+              : <EmptyState title="No servers yet" actions={<>{admin && <LinkButton to="/browse" icon="browse">Browse modpacks and worlds</LinkButton>}{buttons}</>}>Deploy a new server, start from a modpack or a world, or import a world or server you already have.</EmptyState>} />
           </Section>
         )}
       </QueryView>

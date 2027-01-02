@@ -12,7 +12,7 @@ export type WaitingChange = { key: string; title: string; note: string; to: stri
 
 /** Everything that was saved for the next restart of a server. What cannot be read is left out. */
 export function useWaiting(i: Instance): WaitingChange[] {
-  const admin = useMay("admin");
+  const admin = useMay("admin", i.id);
   const there = i.state !== "removed";
   const settings = useQuery({ ...queries.settings(i.id), enabled: admin && there }).data;
   const bedrock = i.software === "bedrock";

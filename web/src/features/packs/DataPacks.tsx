@@ -27,7 +27,7 @@ function useDataPacks() {
 
 export function DataPacks() {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   const query = useQuery(queries.dataPacks(server.id));
   const { upload } = useDataPacks();
   return (
@@ -66,7 +66,7 @@ export function AddDataPack({ project, onClose }: { project: Project; onClose: (
 
 function Installed({ data }: { data: Schema["DataPackList"] }) {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   const { turn, remove } = useDataPacks();
   const [removing, setRemoving] = useState<Pack | null>(null);
   const [updating, setUpdating] = useState<Project | null>(null);

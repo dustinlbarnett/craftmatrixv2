@@ -80,7 +80,7 @@ func (s *Service) instanceView(ctx context.Context, q db.Querier, id string) (ob
 
 func (s *Service) listInstances(q *httpapi.Request) (any, error) {
 	rows, err := collect[instanceRow](q.Context(), s.Pool, selectInstances+` WHERE i.removed_at IS NULL
-		AND ($1::uuid IS NULL OR i.host_id = $1) AND ($2::text IS NULL OR i.kind = $2) ORDER BY i.name`, q.Query("host_id"), q.Query("kind"))
+		AND ($1::uuid IS NULL OR i.host_id = $1) AND ($2::text IS NULL OR i.kind = $2) AND ($3::uuid[] IS NULL OR i.id = ANY($3)) ORDER BY i.name`, q.Query("host_id"), q.Query("kind"), q.Servers())
 	list := []obj{}
 	for _, r := range rows {
 		list = append(list, r.view())

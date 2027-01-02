@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"reflect"
 	"time"
 
 	"craftmatrix/internal/identity/audit"
@@ -81,6 +82,13 @@ func (s *Service) saveInstanceSettings(q *httpapi.Request) (any, error) {
 	return s.saveSettings(q, in.Restart, in.WarningSeconds, func(list []revision) (InstanceConfig, error) {
 		if in.BasedOn != list[0].Number {
 			return in.Config, httpapi.Conflict("stale_revision", "Somebody else has changed the settings. Look at theirs first")
+		}
+		// What a server takes from its host is up to an admin of everything.
+		sameLimits := func(c InstanceConfig) bool {
+			return in.Config.MemoryMB == c.MemoryMB && reflect.DeepEqual(in.Config.CPULimit, c.CPULimit)
+		}
+		if !httpapi.Allows(q.User.Role, "admin") && !sameLimits(list[0].Config) && !sameLimits(active(list).Config) {
+			return in.Config, httpapi.Fail(403, "forbidden", "Only an admin of all servers can change the memory and the CPU limit")
 		}
 		return in.Config, nil
 	})

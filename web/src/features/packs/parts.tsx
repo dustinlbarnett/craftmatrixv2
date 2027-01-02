@@ -10,7 +10,7 @@ import { packName } from "./files";
 /** Restarts the server after a question, so that it loads what changed. */
 export function RestartButton() {
   const server = useServer();
-  const operator = useMay("operator");
+  const operator = useMay("operator", server.id);
   const [ask, setAsk] = useState(false);
   if (!operator || (!ask && !can("restart", server))) return null;
   return (

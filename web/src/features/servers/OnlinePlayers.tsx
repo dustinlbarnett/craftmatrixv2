@@ -21,9 +21,10 @@ export function OnlinePlayers() {
 function Names() {
   const server = useServer();
   const query = useQuery(queries.onlinePlayers(server.id, server.players?.online));
+  const hosts = useMay("viewer");
   const [kicking, setKicking] = useState<string | null>(null);
   if (codeOf(query.error) === "agent_outdated") {
-    return <EmptyState title="The agent on this host is too old to show names" actions={<LinkButton to={`/hosts/${server.host_id}`}>Open the host</LinkButton>}>Update the agent to see who is online.</EmptyState>;
+    return <EmptyState title="The agent on this host is too old to show names" actions={hosts && <LinkButton to={`/hosts/${server.host_id}`}>Open the host</LinkButton>}>{hosts ? "Update the agent to see who is online." : "An Admin can update it."}</EmptyState>;
   }
   return (
     <QueryView query={query}>
@@ -45,7 +46,7 @@ function Names() {
 
 function KickDialog({ name, onClose }: { name: string; onClose: () => void }) {
   const server = useServer();
-  const admin = useMay("admin");
+  const admin = useMay("admin", server.id);
   const [reason, setReason] = useState("");
   const instead = server.software === "bedrock" ? "Use the whitelist to keep them out." : admin ? "Ban them to keep them out." : "An Admin can ban them to keep them out.";
   const kick = useAction(() => call(api.POST("/instances/{id}/kick", { params: { path: { id: server.id } }, body: { name, ...(reason ? { reason } : {}) } })), {

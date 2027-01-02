@@ -111,6 +111,33 @@ func TestRoles(t *testing.T) {
 
 // TestEveryOperation runs the main flows. The mock checks each answer against
 // the contract, and the end of the test checks that no operation was missed.
+func TestRolesOnServers(t *testing.T) {
+	_, login, _ := setup(t)
+	f, a := login("friend"), login("admin")
+	if all := f.call("GET", "/instances", nil, 200)["items"].([]any); len(all) != 1 || s(all[0], "id") != instSurv {
+		t.Error(all)
+	}
+	f.call("GET", "/instances/"+instLobby, nil, 403)
+	f.call("GET", "/groups", nil, 403)
+	f.call("DELETE", "/instances/"+instSurv+"?confirm_name=survival", nil, 403)
+	f.call("GET", "/instances/"+instSurv+"/files", nil, 200)
+	f.call("POST", "/instances/"+instSurv+"/commands", obj{"command": "list"}, 200)
+	f.call("POST", "/instances/"+instLobby+"/commands", obj{"command": "list"}, 403)
+	f.call("POST", "/instances/"+instLobby+"/kick", obj{"name": "Steve"}, 403)
+	f.call("GET", "/instances/"+instSurv+"/map", nil, 200)
+	f.call("GET", "/instances/"+instLobby+"/map/tile?map=overworld&level=1&x=0&z=0", nil, 403)
+	f.call("POST", "/instances/"+instSurv+"/move", obj{"host_id": hostB}, 403)
+	f.call("POST", "/schedules", obj{"name": "Say it", "action": "command", "command": "say hi", "target": obj{"type": "instance", "id": instSurv}, "cron": "0 4 * * *", "timezone": "UTC"}, 201)
+	id := s(f.call("GET", "/auth/session", nil, 200), "user", "id")
+	a.call("PATCH", "/users/"+id, obj{"servers": []obj{{"instance_id": instLobby, "role": "viewer"}}}, 200)
+	f.call("GET", "/instances/"+instLobby, nil, 200)
+	f.call("POST", "/instances/"+instLobby+"/restart", obj{}, 403)
+	f.call("GET", "/instances/"+instSurv, nil, 403)
+	if u := a.call("PATCH", "/users/"+id, obj{"role": "admin"}, 200); len(u["servers"].([]any)) != 0 {
+		t.Error(u)
+	}
+}
+
 func TestEveryOperation(t *testing.T) {
 	url, login, seen := setup(t)
 	c := login("admin")
