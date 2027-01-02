@@ -1299,7 +1299,7 @@ func TestScheduledCommands(t *testing.T) {
 	equal(t, "a viewer sees", f.as(t, "viewer").Must(t, "GET", path+"/runs", nil)["items"].([]any)[0].(obj)["message"], nil)
 
 	one := body("instance", a, "list")
-	one["cron"] = "0 5 * * *"
+	one["cron"] = "1 4 1 * *" // after the run above, whatever the time is now
 	f.Must(t, "PUT", path, one)
 	equal(t, "one", run()["message"], any(answer))
 

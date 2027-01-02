@@ -11,6 +11,9 @@ import (
 )
 
 func TestParts(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("the tool gives files to another user, so this needs root")
+	}
 	dir, file := t.TempDir(), filepath.Join(t.TempDir(), "backup")
 	do := func(in Request) (Response, error) { in.File = file; return Perform(dir, "", in) }
 	must := func(_ Response, err error) {
