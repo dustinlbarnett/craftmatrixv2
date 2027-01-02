@@ -184,10 +184,15 @@ func (f *fixture) OwnImage(_ context.Context, version string) (string, error) {
 	return "image-" + version, nil
 }
 
+func (f *fixture) Newest(context.Context, string) (*string, error) { return new("1.26.71.1"), nil }
+
 func (f *fixture) ReplaceWorld(_ context.Context, _ pgx.Tx, _ *httpapi.Request, in NewWorld) (any, error) {
 	f.replaced = in
-	version := "1.21.4"
-	return map[string]any{"id": in.InstanceID}, in.Check(&version)
+	software, version := "paper", "1.21.4"
+	if in.ConfirmName == "island" {
+		software, version = "bedrock", "1.26.71.1"
+	}
+	return map[string]any{"id": in.InstanceID}, in.Check(software, &version)
 }
 
 func (f *fixture) template(software, version string) string {
@@ -579,6 +584,96 @@ func TestReplaceWorld(t *testing.T) {
 	f.wait(id, "ready")
 }
 
+// bedrockLevel is the level.dat of a world that this version saved last.
+func bedrockLevel(major, minor, patch byte) string {
+	const name = "lastOpenedWithVersion"
+	b := "\x0a\x00\x00" + "\x09" + string([]byte{byte(len(name)), 0}) + name + "\x03\x05\x00\x00\x00"
+	for _, n := range []byte{major, minor, patch, 1, 0} {
+		b += string([]byte{n, 0, 0, 0})
+	}
+	b += "\x00"
+	return "\x0a\x00\x00\x00" + string([]byte{byte(len(b)), 0, 0, 0}) + b
+}
+
+func TestBedrockWorld(t *testing.T) {
+	f := start(t)
+	send := func(version string) string {
+		t.Helper()
+		b := zipOf(map[string]string{"level.dat": version, "db/CURRENT": "MANIFEST-000001"})
+		id := f.Must(t, "POST", "/imports", map[string]any{"host_id": f.host, "content": "world", "filename": "My island.mcworld", "size_bytes": len(b)})["id"].(string)
+		if res, err := f.patch(id, 0, bytes.NewReader(b)); err != nil || res.StatusCode != 204 {
+			t.Fatal(res, err)
+		}
+		return id
+	}
+	same, old, newer := send(bedrockLevel(1, 26, 72)), send(bedrockLevel(1, 21, 50)), send(bedrockLevel(1, 27, 0))
+	got := f.wait(same, "ready")["inspection"].(map[string]any)["worlds"].([]any)[0].(map[string]any)
+	if got["edition"] != "bedrock" || got["minecraft_version"] != "1.26.72" || got["path"] != "." {
+		t.Error(got)
+	}
+	f.wait(old, "ready")
+	f.wait(newer, "ready")
+	java := f.upload("world", map[string]string{"level.dat": level("1.20.4")})
+	whole := f.upload("server", map[string]string{"server.properties": "", "world/level.dat": level("1.20.4")})
+	empty := f.upload("server", map[string]string{"server.properties": ""})
+
+	// The template leaves the version open, so the server gets 1.26.71.1.
+	bedrock, paper := f.template("bedrock", ""), f.template("paper", "1.20.4")
+	deploy := func(id, template string, more map[string]any) string {
+		t.Helper()
+		in := map[string]any{"name": "isle", "exposure": "direct", "host_port": 19132, "eula_accepted": true}
+		if template != "" {
+			in["template_id"] = template
+		}
+		for k, v := range more {
+			in[k] = v
+		}
+		return f.refused("/imports/"+id+"/deploy", in)
+	}
+	accept := map[string]any{"accept_world_upgrade": true}
+	for name, x := range map[string]struct {
+		id, template string
+		more         map[string]any
+		code         string
+	}{
+		"a Java server":          {same, paper, accept, "unsupported_software"},
+		"no template":            {same, "", nil, "invalid_request"},
+		"a newer release":        {newer, bedrock, accept, "world_downgrade"},
+		"an older release":       {old, bedrock, nil, "world_upgrade_not_confirmed"},
+		"a Java world":           {java, bedrock, accept, "unsupported_software"},
+		"a Java server's world":  {whole, bedrock, accept, "unsupported_software"},
+		"a server without world": {empty, bedrock, accept, "unsupported_software"},
+	} {
+		if got := deploy(x.id, x.template, x.more); got != x.code {
+			t.Errorf("%s: %q, want %s", name, got, x.code)
+		}
+	}
+	// A correction of the same release is no other version.
+	if got := deploy(same, bedrock, nil); got != "" {
+		t.Error(got)
+	}
+	if d := f.deployed; *d.World != "." || *d.Newest != "1.26.71.1" || d.Image != "" {
+		t.Errorf("%+v", d)
+	}
+
+	server, island := f.server("lobby"), f.server("island")
+	replace := func(id, server, name string, accepted bool) string {
+		t.Helper()
+		return f.refused("/imports/"+id+"/replace-world", map[string]any{"instance_id": server, "confirm_name": name, "accept_world_upgrade": accepted})
+	}
+	for _, x := range []struct{ id, server, name, code string }{
+		{old, server, "lobby", "unsupported_software"}, {java, island, "island", "unsupported_software"}, {newer, island, "island", "world_downgrade"}, {old, island, "island", ""},
+	} {
+		if got := replace(x.id, x.server, x.name, true); got != x.code {
+			t.Errorf("%s: %q, want %s", x.name, got, x.code)
+		}
+	}
+
+	// An agent from before this feature does not know the file.
+	f.AgentOutdated = func(*string) bool { return true }
+	f.Fails(t, "agent_outdated", "POST", "/imports", map[string]any{"host_id": f.host, "content": "world", "filename": "a.mcworld", "size_bytes": 10})
+}
+
 func TestWorldFromCurseForge(t *testing.T) {
 	f := start(t)
 	noise := make([]byte, 40<<20) // more than one part
@@ -683,7 +778,7 @@ func TestVersions(t *testing.T) {
 		{s("1.21.10"), "1.21.9", true, "world_downgrade"}, {nil, "1.21", false, "world_upgrade_not_confirmed"}, {nil, "1.21", true, ""},
 		{s("24w14a"), "1.21", false, "world_upgrade_not_confirmed"}, {s("1.21.4 Pre-Release 1"), "1.21.4", false, "world_upgrade_not_confirmed"},
 	} {
-		err := world{"w", tt.world}.loads(&tt.template, tt.accept, "the template")
+		err := world{Path: "w", Version: tt.world}.loads(&tt.template, tt.accept, "the template")
 		if (tt.want == "") != (err == nil) || err != nil && !hasCode(err, tt.want) {
 			t.Errorf("%v on %s: %v", tt.world, tt.template, err)
 		}

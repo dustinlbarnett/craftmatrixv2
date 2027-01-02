@@ -45,6 +45,7 @@ type Trial struct {
 	Texts    []string     `json:"texts,omitempty"`   // waiting files that were written
 	Restore  *Restore     `json:"restore,omitempty"` // a backup was at least partly unpacked
 	World    bool         `json:"world,omitempty"`   // the same for a new world
+	Pack     bool         `json:"pack,omitempty"`    // and for the files of a modpack
 }
 
 // Undo is the content of a file before a change, or nil if it did not exist.
@@ -54,8 +55,11 @@ type Undo struct {
 }
 
 func (t *Trial) changed() bool {
-	return t.Replaced || len(t.Files) > 0 || t.Plugins != nil || t.replaces()
+	return t.Replaced || len(t.Files) > 0 || t.Plugins != nil || t.aside()
 }
+
+// aside reports whether files from before the change may still be in the volume.
+func (t *Trial) aside() bool { return t.replaces() || t.Pack }
 
 // replaces reports whether undoing the change also brings files back that it
 // moved aside.

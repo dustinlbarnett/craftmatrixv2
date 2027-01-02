@@ -41,6 +41,10 @@ type Config struct {
 	// Worlds may be nil. Then nothing can be imported from CurseForge.
 	Worlds Worlds
 
+	// AgentOutdated reports whether an agent version is older than this control
+	// plane. Nil counts every agent as current.
+	AgentOutdated func(version *string) bool
+
 	PollEvery time.Duration // how often running inspections are checked, default 2 seconds
 	Quiet     time.Duration // how long a browser may pause in an upload, default 1 minute
 }

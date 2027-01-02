@@ -1,4 +1,6 @@
 import type { Schema } from "@/api/client";
+import { count } from "@/lib/format";
+import { isRelease } from "@/lib/version";
 
 export type Mod = Schema["ModpackMod"];
 type Ref = Schema["ModpackModRef"];
@@ -22,6 +24,35 @@ export function modsRequest(mods: Mod[], c: Choices) {
     uploads: mods.filter((m) => m.manual_url && isOn(m, c) && c.files[keyOf(m)]).map((m) => ({ mod: ref(m), file_name: m.file_name, sha256: c.files[keyOf(m)]! })),
   };
 }
+
+/** What an uploaded server pack runs on, as a person has filled it in. */
+export type Needs = { software: Schema["ModpackSoftware"] | ""; minecraft: string; loader: string };
+export const needsOf = (info: Schema["ModpackFileInfo"]): Needs => ({ software: info.software ?? "", minecraft: info.minecraft_version ?? "", loader: info.loader_version ?? "" });
+export const targetOf = (n: Needs) => ({ software: n.software || undefined, minecraft_version: n.minecraft.trim(), loader_version: n.loader.trim() || undefined });
+export const needsProblem = (n: Needs): string | null =>
+  !n.software ? "Choose the loader." : !isRelease(n.minecraft.trim()) ? "Enter the Minecraft version, such as 1.20.1." : null;
+
+/** Asks for the files that the platform may not download. */
+export function filesProblem(mods: Mod[], c: Choices): string | null {
+  const files = mods.filter((m) => needsFile(m, c));
+  return files.length > 0 ? `Add the ${files.length === 1 ? "file" : "files"} of ${files.map((m) => m.name).join(", ")}, or leave ${files.length === 1 ? "it" : "them"} out.` : null;
+}
+
+/** What another version of the pack does to the mods, such as "2 mods get another version, 1 mod is new and 40 mods stay the same." */
+export function changeText(mods: Mod[], c: Choices): string {
+  const many = (change: Mod["change"], one: string, more: string) => {
+    const n = mods.filter((m) => m.change === change && isOn(m, c)).length;
+    return n > 0 ? [`${count(n, "mod")} ${n === 1 ? one : more}`] : [];
+  };
+  const parts = [...many("updated", "gets another version", "get another version"), ...many("new", "is new", "are new"), ...many("same", "stays the same", "stay the same")];
+  return parts.length === 0 ? "The server gets no mods." : `${parts.slice(0, -1).join(", ")}${parts.length > 1 ? " and " : ""}${parts.at(-1)}.`;
+}
+
+/** Changed mods come first. */
+export const byChange = (mods: Mod[]): Mod[] => {
+  const order = ["updated", "new", "same"];
+  return [...mods].sort((a, b) => order.indexOf(a.change ?? "") - order.indexOf(b.change ?? ""));
+};
 
 /** The version to start with is the newest finished one that can run here. */
 export const firstVersion = (list: Version[]): Version | undefined =>

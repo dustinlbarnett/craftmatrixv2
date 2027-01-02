@@ -157,6 +157,7 @@ type request struct {
 	InitialOperators []string        `json:"initial_operators"`
 	EULA             bool            `json:"eula_accepted"`
 	PackFiles        string          `json:"pack_files"`
+	OldPackFiles     string          `json:"old_pack_files"`
 	Addons           []addonUpload   `json:"addons"`
 	BetaAPIs         bool            `json:"beta_apis"`
 	Warning          int             `json:"warning_seconds"`
@@ -292,6 +293,12 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 		}
 		c2.spec = in.Spec
 		plan.Steps = slices.Concat(stopSteps, []string{"write_config", "create_container"}, end)
+		if in.PackFiles != "" {
+			if r.Spec.proxy() || r.Spec.bedrock() {
+				return nil, core.Refusef(400, "invalid_request", "Only a server with mods has a modpack")
+			}
+			plan.Steps = slices.Insert(plan.Steps, len(stopSteps), "update_files")
+		}
 		goal = running || in.starts()
 	case "configure_proxy":
 		if !r.Spec.proxy() {
@@ -326,9 +333,6 @@ func (o *Ops) Plan(ctx context.Context, raw []byte) (*core.Plan, error) {
 	case "replace_world":
 		if r.Spec.proxy() {
 			return nil, core.Refusef(400, "invalid_request", "A proxy has no world")
-		}
-		if r.Spec.bedrock() {
-			return nil, core.Refusef(400, "invalid_request", "The world of a Bedrock server cannot be replaced yet")
 		}
 		if o.Import == nil || !core.ValidID(in.UploadID) {
 			return nil, core.Refusef(400, "invalid_request", "upload_id must be a lower case UUID")

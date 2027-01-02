@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call, codeOf, messageOf, queries, useAction, type Schema } from "@/api";
 import {
-  Button, ChoiceField, ConfirmDialog, DataTable, Dialog, EntryList, FieldRow, Form, FormActions, NumberField, Notice, Section, Stack, Status, Text, TextLink, Time,
+  Button, ChoiceField, ConfirmDialog, DataTable, Dialog, EntryList, FieldRow, Form, FormActions, LinkButton, NumberField, Notice, Section, Stack, Status, Text, TextLink, Time,
 } from "@/components";
 import { changesBetween, tidy, type Change } from "@/lib/settings";
 import { useDraft } from "../drafts";
@@ -136,8 +136,11 @@ function Version() {
   const pack = useQuery({ ...queries.plugins(server.id), enabled: server.software === "fabric" || server.software === "forge" }).data?.modpack;
   if (pack) {
     return (
-      <Section title="Minecraft version" description="The modpack was made for this version, so it stays.">
-        <Text strong>{`${software(server)} with ${pack.loader_version ? `version ${pack.loader_version}` : "the newest version"} of the loader`}</Text>
+      <Section title="Minecraft version" description="The modpack decides it. A newer version of the pack may bring a newer one.">
+        <Stack>
+          <Text strong>{`${software(server)} with ${pack.loader_version ? `version ${pack.loader_version}` : "the newest version"} of the loader`}</Text>
+          <FormActions><LinkButton to={`/servers/${server.id}/modpack`}>Update modpack</LinkButton></FormActions>
+        </Stack>
       </Section>
     );
   }

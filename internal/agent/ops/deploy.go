@@ -26,8 +26,8 @@ func (o *Ops) planDeploy(in request) (*core.Plan, error) {
 			return nil, err
 		}
 	}
-	if s.bedrock() && (in.Action == "import" || in.PackFiles != "") {
-		return nil, core.Refusef(400, "invalid_request", "A Bedrock server cannot be made from an archive yet")
+	if s.bedrock() && in.PackFiles != "" {
+		return nil, core.Refusef(400, "invalid_request", "A Bedrock server cannot have a modpack")
 	}
 	if s.bedrock() && len(in.Plugins) > 0 {
 		return nil, errNoPlugins
@@ -173,9 +173,13 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 			}
 			return "", o.putFiles(ctx, r, func(w io.Writer) error {
 				if in.PackFiles != "" {
-					return writePack(o.pluginPath(in.PackFiles), w)
+					return writePack(o.pluginPath(in.PackFiles), "", w)
 				}
-				return o.Import.WriteTar(ctx, in.UploadID, in.World, r.Spec, "", w)
+				folder := ""
+				if r.Spec.bedrock() {
+					folder = bedrockWorld // only the world comes from the files
+				}
+				return o.Import.WriteTar(ctx, in.UploadID, in.World, r.Spec, folder, w)
 			})
 		},
 		"write_config": func() (string, error) {

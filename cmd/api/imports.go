@@ -24,6 +24,7 @@ func (d importDeployer) CreateImported(_ context.Context, tx pgx.Tx, q *httpapi.
 	if out.Image = in.Image; out.Image != "" {
 		out.Version = *in.WorldVersion
 	}
+	out.Newest = in.Newest
 	if in.Proxy != nil {
 		b, err := json.Marshal(in.Proxy)
 		if err != nil {
@@ -45,6 +46,10 @@ func (d importDeployer) CreateImported(_ context.Context, tx pgx.Tx, q *httpapi.
 
 func (d importDeployer) OwnImage(ctx context.Context, version string) (string, error) {
 	return d.servers.OwnImage(ctx, version)
+}
+
+func (d importDeployer) Newest(ctx context.Context, templateID string) (*string, error) {
+	return d.servers.Newest(ctx, templateID)
 }
 
 func (d importDeployer) ReplaceWorld(_ context.Context, tx pgx.Tx, q *httpapi.Request, in imports.NewWorld) (any, error) {

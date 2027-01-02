@@ -94,7 +94,7 @@ Step names are stable, so the UI can translate them.
 | `restart` | `warn_players`, `save_world`, `stop`, `start`, `health_check` | |
 | `kill` | `kill` | Only sent for an explicit force stop |
 | `remove` | `warn_players`, `save_world`, `stop`, `remove_container` | Keeps the volume |
-| `configure_instance` | `warn_players`, `save_world`, `stop`, `write_config`, `create_container`, `start`, `health_check` | Takes the complete spec. Always keeps the volume. If the server does not come back, restores the previous spec and fails with `config_rolled_back` |
+| `configure_instance` | `warn_players`, `save_world`, `stop`, `write_config`, `create_container`, `start`, `health_check` | Takes the complete spec. Always keeps the volume. If the server does not come back, restores the previous spec and fails with `config_rolled_back`. With `pack_files`, the step `update_files` comes after `stop`. See Updating a modpack |
 | `manage_players` | `run_commands` | Needs a running server, otherwise `not_running` |
 | `configure_proxy` | `write_config`, `stop`, `start`, `health_check` | Takes the complete server list and the domains that lead to certain servers. If the proxy does not come back, restores the last configuration and fails with `config_rolled_back` |
 | `sync_plugins` | `check_files`, then with a restart `warn_players`, `save_world`, `stop`, `write_plugins`, `start`, `health_check` | Takes the complete list. See Plugins and mods |
@@ -173,9 +173,18 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 - **Using it.** `restore_backup` takes it like one of its own. `deploy` with `backup` fills its new volume with it, and the plugin list of the backup becomes that of the volume, under the `revision` of the request. So a server is copied with a new instance id, and moved with the same one.
 - **Afterwards** the received file is deleted, whatever the outcome. One that nobody uses is deleted after a day.
 
+### Updating a modpack
+
+`configure_instance` with `pack_files` also changes the files of a modpack to those of another version, such as its settings and scripts. Its mods come before, with `sync_plugins`.
+
+- **What the pack brought.** `deploy` writes `.craftmatrix-pack.json` into the volume, with the SHA-256 of every file of the pack. So backups have it too. A volume from before has none, and then `old_pack_files` says what the files looked like. Without either, every file that differs counts as edited.
+- **What changes.** Only files that differ between the two versions of the pack. Files that the new version no longer has are deleted. Everything else stays as it is on the server, also if it was edited or deleted there. Files in the world stay, except for data packs and the settings of mods.
+- **Edited files.** If a file changes that somebody had edited, the new one takes its place. The edited one goes to `before-modpack-update/<time>/`, and the message of the step says so.
+- **If it fails.** The agent notes what it is going to do before it touches the first file. If the server does not come back, or the agent stops in between, it puts every file back.
+
 ### Replacing a world
 
-- **Which folders.** The agent reads `level-name` from the server's `server.properties` and replaces the folder of that name. On Paper these are also the two next to it that end in `_nether` and `_the_end`. The new world gets that name, so no setting changes. A server whose world is not at the top of its files is refused with `command_failed`.
+- **Which folders.** The agent reads `level-name` from the server's `server.properties` and replaces the folder of that name. On Paper these are also the two next to it that end in `_nether` and `_the_end`. The new world gets that name, so no setting changes. A server whose world is not at the top of its files is refused with `command_failed`. On Bedrock, the folder is always `worlds/world`, and its add-ons go with it. The edition of the world must match the server, otherwise it is refused with `archive_invalid`.
 - **How.** The world is unpacked beside the files in use while the server still runs, by the same rules as an import, so a damaged archive changes nothing (`archive_invalid`). Then the server stops, and the folders change places by renaming. The old ones are deleted only after the health check.
 - **What stays.** Everything outside these folders. Plugins and files that wait for a start are applied, as at any other start.
 - **The upload** is deleted on success, and stays for another try after a failure.
@@ -209,7 +218,8 @@ Bedrock servers run Mojang's own program. The host downloads it from Mojang when
 - **Commands.** There is no RCON. The agent writes to the server's console with the image's `send-command`, and reads the answer in the log. It uses `list`, `kick`, `say`, `stop`, `save hold`, `save query`, `save resume`, `allowlist reload` and `permission reload`. A line from `runCommand` is written the same way, and its answer is only in the log.
 - **Players.** The agent edits `allowlist.json` and `permissions.json`. The second one needs the number that Microsoft gave a player, so a player can only become an operator after joining once. There are no bans.
 - **Backups.** `save hold` and `save query` list the files of the world with the length that is complete, and only that much is copied. `save resume` always follows.
-- **Not there:** plugins, proxies, imports and replacing the world. The agent refuses them with `invalid_request`.
+- **Worlds.** `import` and `replace_world` take a world of the Bedrock game, from a `.mcworld` file or any other archive. A whole Bedrock server is not taken over.
+- **Not there:** plugins and proxies. The agent refuses them with `invalid_request`.
 
 **Add-ons** are plain requests, like files. `uploadAddon` takes a `.mcaddon`, `.mcpack` or `.zip` file and puts its packs into the world. A pack with an id that the world has already replaces the old one. The running server keeps its files: a change writes new folders and the lists of the world, and the next start deletes what is no longer used. `turnOnBetaApis` changes `level.dat` at the next start, and nothing can turn it off again. A new server can start with add-ons: `storeAddonFile` brings each file first, and `deploy` unpacks them into the new volume. The game makes `level.dat` only at its first start, so with `beta_apis` the deploy ends with one more restart.
 

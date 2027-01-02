@@ -4,7 +4,6 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import { api, call, codeOf, messageOf, postFile, queries, useAction, type Schema } from "@/api";
 import { Button, Picked, DataTable, EmptyState, FieldRow, FileField, Form, FormActions, LinkButton, Loading, Notice, Page, Section, SelectField, Stack, SwitchField, Text, TextField, TextLink, WizardSteps, useMissing } from "@/components";
 import { bytes, count } from "@/lib/format";
-import { isRelease } from "@/lib/version";
 import { QueryView } from "../QueryView";
 import { Summary } from "../deploy/DeployPage";
 import { EulaField, HostField, JoinFields, PlayerFields, ResourceFields, placeProblem, usePlacement } from "../deploy/PlanFields";
@@ -15,11 +14,10 @@ import { KeyDialog } from "../plugins/sources";
 import { useSending } from "../sending";
 import { GameFields } from "../servers/GameFields";
 import { softwareNames } from "../words";
-import { firstVersion, isOn, keyOf, modsRequest, needsFile, noChoices, versionLabel, type Choices, type Mod } from "./choices";
+import { changeText, filesProblem, firstVersion, isOn, keyOf, modsRequest, needsFile, needsOf, needsProblem, noChoices, targetOf, versionLabel, type Choices, type Mod, type Needs } from "./choices";
 
 type Source = Schema["ModpackSource"];
 type FileInfo = Schema["ModpackFileInfo"];
-type Contents = Schema["ModpackContents"];
 const steps = ["Version", "Mods", "Access and host", "Settings", "Review"];
 
 /** The section of the page Browse that led here. */
@@ -74,7 +72,7 @@ export function Wizard({ from }: { from: From }) {
   const hosts = useQuery(queries.hosts());
   const form = useKept(`modpack ${source} ${file?.fileId ?? id}`, () => ({
     versionId: file?.fileId ?? firstVersion(versions)!.version_id,
-    needs: { software: file?.info.software ?? "", minecraft: file?.info.minecraft_version ?? "", loader: file?.info.loader_version ?? "" } as Needs,
+    needs: file ? needsOf(file.info) : { software: "", minecraft: "", loader: "" } as Needs,
     plan: emptyPlan, choices: noChoices, hostId: "", whitelist: "", operators: "", reached: 0,
   }));
   const { set } = form;
@@ -83,7 +81,7 @@ export function Wizard({ from }: { from: From }) {
   const versionId = file || versions.some((v) => v.version_id === form.value.versionId) ? form.value.versionId : firstVersion(versions)!.version_id;
   const { step, next, back } = useSteps(form.value.reached, (reached) => set({ reached }));
   const plan = withAccess(form.value.plan, instances.data);
-  const target = file ? { software: needs.software || undefined, minecraft_version: needs.minecraft.trim(), loader_version: needs.loader.trim() || undefined } : {};
+  const target = file ? targetOf(needs) : {};
   const contents = useQuery({
     queryKey: ["modpacks", "contents", source, id, versionId, target],
     queryFn: () => call(api.GET("/modpacks/contents", { params: { query: { source, project_id: id, version_id: versionId, ...target } } })),
@@ -108,10 +106,9 @@ export function Wizard({ from }: { from: From }) {
       void navigate(out.batch ? `/activity/batches/${out.batch.id}` : `/servers/${out.instance.id}`);
     },
   });
-  const files = pack?.mods.filter((m) => needsFile(m, choices)) ?? [];
   const missing = [
-    file && !needs.software ? "Choose the loader." : file && !isRelease(needs.minecraft.trim()) ? "Enter the Minecraft version, such as 1.20.1." : !plan.name ? "Give the server a name." : nameProblem(plan.name, taken),
-    contents.isPending ? "Wait until the pack is read." : !pack ? (file ? "Go back and check what the pack needs." : "Go back and choose another version.") : files.length > 0 ? `Add the ${files.length === 1 ? "file" : "files"} of ${files.map((m) => m.name).join(", ")}, or leave ${files.length === 1 ? "it" : "them"} out.` : null,
+    file && needsProblem(needs) ? needsProblem(needs) : !plan.name ? "Give the server a name." : nameProblem(plan.name, taken),
+    contents.isPending ? "Wait until the pack is read." : !pack ? (file ? "Go back and check what the pack needs." : "Go back and choose another version.") : filesProblem(pack.mods, choices),
     placeProblem(placement.data, hostId),
     badNames([...playerNames(whitelist), ...playerNames(operators)]).length > 0 ? "Correct the player names." : null,
     null,
@@ -139,7 +136,7 @@ export function Wizard({ from }: { from: From }) {
             </>
           )}
           {step === 1 && (contents.isPending ? <Loading label="Reading the pack. A large one takes a moment" />
-            : pack ? <Mods pack={pack} choices={choices} onChange={(update) => set((now) => ({ choices: update(now.choices) }))} /> : <Notice tone="bad" title="This version cannot be installed">{messageOf(contents.error)}</Notice>)}
+            : pack ? <Mods mods={pack.mods} choices={choices} onChange={(update) => set((now) => ({ choices: update(now.choices) }))} /> : <Notice tone="bad" title="This version cannot be installed">{messageOf(contents.error)}</Notice>)}
           {step === 2 && pack && (
             <>
               <JoinFields {...fields} kind="server" />
@@ -175,10 +172,8 @@ export function Wizard({ from }: { from: From }) {
   );
 }
 
-type Needs = { software: Schema["ModpackSoftware"] | ""; minecraft: string; loader: string };
-
 /** What the server pack does not say itself. */
-function ServerPackNeeds({ info, value, onChange }: { info: FileInfo; value: Needs; onChange: (v: Needs) => void }) {
+export function ServerPackNeeds({ info, value, onChange }: { info: FileInfo; value: Needs; onChange: (v: Needs) => void }) {
   if (info.complete) return <Text>{`This server pack needs ${softwareNames[info.software!]} ${info.minecraft_version}, with version ${info.loader_version} of the loader.`}</Text>;
   return (
     <>
@@ -192,15 +187,16 @@ function ServerPackNeeds({ info, value, onChange }: { info: FileInfo; value: Nee
   );
 }
 
-function Mods({ pack, choices, onChange }: { pack: Contents; choices: Choices; onChange: (update: (c: Choices) => Choices) => void }) {
-  const byHand = pack.mods.filter((m) => m.manual_url);
-  const without = pack.mods.filter((m) => m.reason === "client_only");
-  const missing = pack.mods.filter((m) => needsFile(m, choices)).length;
+/** What the server gets. With `update`, also what changes. */
+export function Mods({ mods, choices, onChange, update }: { mods: Mod[]; choices: Choices; onChange: (update: (c: Choices) => Choices) => void; update?: boolean }) {
+  const byHand = mods.filter((m) => m.manual_url && (m.reason !== "left_out" || isOn(m, choices)));
+  const without = mods.filter((m) => m.reason === "client_only");
+  const missing = mods.filter((m) => needsFile(m, choices)).length;
   const set = (m: Mod, on: boolean) => onChange((c) => ({ ...c, on: { ...c.on, [keyOf(m)]: on } }));
   return (
     <Stack gap="loose">
       <Text>
-        {`The server gets ${count(pack.mods.filter((m) => isOn(m, choices)).length, "mod")}.`}
+        {update ? changeText(mods, choices) : `The server gets ${count(mods.filter((m) => isOn(m, choices)).length, "mod")}.`}
         {without.length > 0 && ` ${count(without.length, "mod")} only ${without.length === 1 ? "works" : "work"} in the game itself, so ${without.length === 1 ? "it is" : "they are"} left out.`}
       </Text>
       {byHand.length > 0 && (
@@ -209,17 +205,18 @@ function Mods({ pack, choices, onChange }: { pack: Contents; choices: Choices; o
         </Notice>
       )}
       {byHand.map((m) => <ByHand key={keyOf(m)} mod={m} on={isOn(m, choices)} done={!!choices.files[keyOf(m)]} onLeave={(leave) => set(m, !leave)} onFile={(sha) => onChange((c) => ({ ...c, files: { ...c.files, [keyOf(m)]: sha } }))} />)}
-      <DataTable label="Mods" rows={pack.mods} rowKey={keyOf} empty={<EmptyState title="This pack has no mods" />}
+      <DataTable label="Mods" rows={mods} rowKey={keyOf} empty={<EmptyState title="This pack has no mods" />}
         columns={[
           {
             header: "Name",
             cell: (m) => (
               <Stack gap="none">
                 {m.url ? <TextLink to={m.url}>{m.name}</TextLink> : <Text strong>{m.name}</Text>}
-                {m.reason === "client_only" && <Text tone="muted" size="small">Only works in the game itself</Text>}
+                {m.reason && <Text tone="muted" size="small">{m.reason === "client_only" ? "Only works in the game itself" : "This server does without it"}</Text>}
               </Stack>
             ),
           },
+          ...(update ? [{ header: "Change", cell: (m: Mod) => !isOn(m, choices) ? <Text tone="muted">Left out</Text> : m.change === "updated" ? "Other version" : m.change === "new" ? "New" : <Text tone="muted">None</Text> }] : []),
           { header: "Size", numeric: true, cell: (m) => (m.size_bytes > 0 ? bytes(m.size_bytes) : "") },
           { header: "Install", cell: (m) => <SwitchField hideLabel label={`Install ${m.name}`} checked={isOn(m, choices)} onChange={(on) => set(m, on)} /> },
         ]} />

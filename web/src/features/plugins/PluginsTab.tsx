@@ -32,7 +32,7 @@ export function PluginsTab() {
     <QueryView query={query}>
       {(data) => (
         <Stack gap="loose">
-          {data.modpack && <Pack pack={data.modpack} />}
+          {data.modpack && <Pack pack={data.modpack} id={server.id} />}
           {data.staged && <Staged data={data} />}
           <Installed data={data} />
           {admin && <FindPlugins kind={data.kind} add={(project, onClose) => <VersionDialog project={project} onClose={onClose} />} installed={data.staged?.state === "staged" ? [...data.items, ...data.staged.items] : data.items} />}
@@ -47,11 +47,12 @@ export function PluginsTab() {
   return server.kind === "proxy" ? content : <Stack gap="loose"><KindSwitch view="plugins" />{content}</Stack>;
 }
 
-function Pack({ pack }: { pack: NonNullable<Schema["InstancePlugins"]["modpack"]> }) {
+function Pack({ pack, id }: { pack: NonNullable<Schema["InstancePlugins"]["modpack"]>; id: string }) {
+  const admin = useMay("admin");
   const name = pack.name ?? "a modpack";
   return (
-    <Notice title={`Made from ${name}${pack.version_name ? ` ${pack.version_name}` : ""}`} actions={pack.url && <LinkButton small to={pack.url}>Open its page</LinkButton>}>
-      Players need the same version of the pack in their game to join. Its mods were chosen to work together, so no updates are offered for them.
+    <Notice title={`Made from ${name}${pack.version_name ? ` ${pack.version_name}` : ""}`} actions={<>{admin && <LinkButton small to={`/servers/${id}/modpack`}>Update modpack</LinkButton>}{pack.url && <LinkButton small to={pack.url}>Open its page</LinkButton>}</>}>
+      Players need the same version of the pack in their game to join. Its mods were chosen to work together, so they are updated together with the pack.
     </Notice>
   );
 }
@@ -105,7 +106,7 @@ function Installed({ data }: { data: Schema["InstancePlugins"] }) {
           { header: "Version", cell: (p) => p.version_name ?? <Text tone="muted">Not known</Text> },
           {
             header: "Update",
-            cell: (p) => !p.update ? <Text tone="muted">{p.from_modpack ? "Fixed by the modpack" : p.source === "manual" ? "Upload a new file" : "Up to date"}</Text>
+            cell: (p) => !p.update ? <Text tone="muted">{p.from_modpack ? "Comes with the modpack" : p.source === "manual" ? "Upload a new file" : "Up to date"}</Text>
               : admin && p.source !== "manual"
                 ? <Button small disabled={off} label={`Update ${p.name} to ${p.update.version_name}`} onClick={() => setUpdating({ source: p.source as Project["source"], project_id: p.project_id, name: p.name, wanted: p.update!.version_id, update: true })}>{`Update to ${p.update.version_name}`}</Button>
                 : <Tag>{`${p.update.version_name} available`}</Tag>,

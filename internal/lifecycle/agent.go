@@ -53,6 +53,10 @@ type params struct {
 	Image        string `json:"image,omitempty"`
 	WorldVersion string `json:"world_version,omitempty"` // of the restored files, or of a new world
 	AfterRestore bool   `json:"after_restore,omitempty"` // a start that undoes the batch
+	// For a new version of the modpack. The first job of the batch has GetPack,
+	// and configure_instance the rest.
+	GetPack bool        `json:"get_pack,omitempty"`
+	Pack    *packChange `json:"pack,omitempty"`
 
 	// These are set when the request is built, so that Done knows what was
 	// sent even if somebody saved a newer change since.
@@ -93,6 +97,8 @@ func (s *Service) registerJobs() {
 			prepare = s.prepareDeploy
 		case "restore_backup":
 			prepare = s.prepareRestore
+		case "stop", "backup":
+			prepare = s.preparePack
 		}
 		s.Runner.Register(name, jobs.Action{
 			Prepare: prepare,
@@ -165,8 +171,12 @@ func (s *Service) requestStart(ctx context.Context, q db.Querier, j jobs.Job, p 
 		if p.Version != "" && err == nil {
 			spec.Version, spec.Image = &p.Version, p.Image
 		}
-		return obj{"action": "configure_instance", "instance_id": j.InstanceID, "spec": spec,
-			"start": p.Start || j.Type != "configure_instance", "warning_seconds": p.WarningSeconds}, err
+		body := obj{"action": "configure_instance", "instance_id": j.InstanceID, "spec": spec,
+			"start": p.Start || j.Type != "configure_instance", "warning_seconds": p.WarningSeconds}
+		if p.Pack != nil && err == nil {
+			err = p.Pack.request(spec, body)
+		}
+		return body, err
 	case p.ProxyRevision > 0:
 		return s.proxyRequest(ctx, q, *j.InstanceID, p.ProxyRevision, "")
 	case j.Type == "start":
@@ -474,6 +484,9 @@ func (s *Service) done(ctx context.Context, tx pgx.Tx, j jobs.Job, o jobs.Outcom
 		}
 		if p.Version != "" && err == nil {
 			err = doneVersion(ctx, tx, j, p, worked)
+		}
+		if p.Pack != nil && worked && err == nil {
+			err = s.Modpacks.Updated(ctx, tx, *j.InstanceID, p.Pack.Data, p.Pack.Files)
 		}
 		// After a rollback, the server runs with what it had before.
 		if worked && (p.Start || j.Type != "configure_instance") || o.Code == "config_rolled_back" {
