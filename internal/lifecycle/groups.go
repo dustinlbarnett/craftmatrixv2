@@ -108,7 +108,7 @@ func (s *Service) restartGroup(q *httpapi.Request) (any, error) {
 	ctx := q.Context()
 	var out jobs.BatchView
 	err = s.write(ctx, func(tx pgx.Tx) error {
-		b, err := s.startGroup(ctx, tx, q.ID(), p, jobs.ByUser(q))
+		b, err := s.startGroup(ctx, tx, q.ID(), "restart", p, jobs.ByUser(q))
 		if err != nil {
 			return err
 		}
@@ -124,26 +124,38 @@ func (s *Service) restartGroup(q *httpapi.Request) (any, error) {
 	return out, nil
 }
 
-// startGroup restarts the members in their order. Those that somebody stopped
-// on purpose stay stopped.
-func (s *Service) startGroup(ctx context.Context, tx pgx.Tx, id string, p params, by jobs.Requester) (jobs.Batch, error) {
+// startGroup restarts, starts or stops the members in their order, and leaves
+// out those that need nothing. A restart keeps those stopped that somebody
+// stopped on purpose.
+func (s *Service) startGroup(ctx context.Context, tx pgx.Tx, id, action string, p params, by jobs.Requester) (jobs.Batch, error) {
 	var none jobs.Batch
 	g, err := one[group](ctx, tx, "group", selectGroups+` WHERE g.id = $1 FOR SHARE`, id)
 	if err != nil {
 		return none, err
 	}
+	kind, missing := jobs.GroupRestart, "running"
+	where, args := `i.desired_state = 'running' AND i.observed_state <> 'stopped'`, []any{id}
+	if action != "restart" {
+		where, args = `i.observed_state = ANY($2)`, append(args, fitting[action])
+	}
+	switch action {
+	case "start":
+		kind, missing = jobs.GroupStart, "stopped"
+	case "stop":
+		kind = jobs.GroupStop
+	}
 	type member struct{ ID, HostID string }
 	members, err := collect[member](ctx, tx, `SELECT i.id, i.host_id FROM group_members m JOIN instances i ON i.id = m.instance_id
-		WHERE m.group_id = $1 AND i.desired_state = 'running' AND i.observed_state <> 'stopped' AND i.removed_at IS NULL ORDER BY m.position`, id)
+		WHERE m.group_id = $1 AND `+where+` AND i.removed_at IS NULL ORDER BY m.position`, args...)
 	if err != nil {
 		return none, err
 	}
 	if len(members) == 0 {
-		return none, httpapi.Conflict("wrong_state", "No server in the group "+g.Name+" is running")
+		return none, httpapi.Conflict("wrong_state", "No server in the group "+g.Name+" is "+missing)
 	}
 	list := []jobs.NewJob{}
 	for _, m := range members {
-		list = append(list, jobs.NewJob{Type: "restart", HostID: m.HostID, InstanceID: m.ID, Params: p})
+		list = append(list, jobs.NewJob{Type: action, HostID: m.HostID, InstanceID: m.ID, Params: p})
 	}
-	return s.Runner.StartBatch(ctx, tx, jobs.NewBatch{Kind: jobs.GroupRestart, GroupID: g.ID, Label: g.Name, Jobs: list}, by)
+	return s.Runner.StartBatch(ctx, tx, jobs.NewBatch{Kind: kind, GroupID: g.ID, Label: g.Name, Jobs: list}, by)
 }

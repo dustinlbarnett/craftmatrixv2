@@ -90,6 +90,8 @@ func agentError(err error) error {
 		return httpapi.Conflict("instance_busy", "Another job is running")
 	case "invalid_request":
 		return httpapi.Invalid(e.Message)
+	case "not_running", "command_failed":
+		return httpapi.Conflict("wrong_state", e.Message)
 	case "archive_invalid":
 		return httpapi.Conflict("archive_invalid", e.Message)
 	}

@@ -297,6 +297,8 @@ test("has fields on a phone that Safari does not zoom in on", async ({ ui, page 
   await page.setViewportSize({ width: 390, height: 664 });
   await ui.enter("/deploy");
   expect(await ui.field("Name").evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
+  await ui.open(`${lobby}/logs`);
+  expect(await ui.field("Command").evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
   await ui.open(`${lobby}/files?file=server.properties`);
   const editor = page.locator(".cm-editor").first();
   await expect(editor).toBeVisible();

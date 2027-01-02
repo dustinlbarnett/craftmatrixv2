@@ -146,6 +146,16 @@ func (m *mock) handler() (http.Handler, error) {
 	})))
 	mux.HandleFunc("GET /v1/instances/{id}/map", lock(m.forInstance(readMap)))
 	mux.HandleFunc("GET /v1/instances/{id}/map/tile", lock(m.forInstance(readMapTile)))
+	mux.HandleFunc("POST /v1/instances/{id}/command", lock(m.forInstance(func(i *instance, w http.ResponseWriter, r *http.Request) {
+		switch {
+		case i.Spec["kind"] == "proxy":
+			fail(w, 400, "invalid_request", "A proxy takes no commands")
+		case i.State != "running":
+			fail(w, 409, "not_running", "The server is not running")
+		default:
+			speccheck.WriteJSON(w, 200, mocklog.Answer(i.Spec["software"], body(r)["command"].(string)))
+		}
+	})))
 	mux.HandleFunc("GET /v1/instances/{id}/config-files", lock(m.forInstance(func(i *instance, w http.ResponseWriter, _ *http.Request) {
 		speccheck.WriteJSON(w, 200, i.Files.List())
 	})))
@@ -803,10 +813,14 @@ func (m *mock) metrics(w http.ResponseWriter, r *http.Request) {
 		}
 		at := t.UTC().Format(time.RFC3339)
 		cpu, memory := mocklog.Usage(t)
-		items = append(items, obj{"time": at, "instance_id": nil, "cpu_cores": cpu * 2, "memory_mb": memory * 3, "disk_used_mb": 112000})
+		items = append(items, obj{"time": at, "instance_id": nil, "cpu_cores": cpu * 2, "memory_mb": memory * 3, "disk_used_mb": 112000, "tps": nil})
 		for id, i := range m.instances {
 			if i.State == "running" {
-				items = append(items, obj{"time": at, "instance_id": id, "cpu_cores": cpu, "memory_mb": memory, "disk_used_mb": 850})
+				var tps any
+				if i.Spec["kind"] == "server" && i.Spec["software"] != "bedrock" {
+					tps = mocklog.TPS(t)
+				}
+				items = append(items, obj{"time": at, "instance_id": id, "cpu_cores": cpu, "memory_mb": memory, "disk_used_mb": 850, "tps": tps})
 			}
 		}
 	}
