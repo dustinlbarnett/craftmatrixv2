@@ -19,7 +19,7 @@ clean() {
 address=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' bridge)
 deploy/test/hosts.sh up
 https=${CM_TEST_HTTPS_PORT:-443}
-./craftmatrix install --yes --address "$address" --https-port "$https" --http-port "${CM_TEST_HTTP_PORT:-80}"
+./craftmatrix install --main --yes --address "$address" --https-port "$https" --http-port "${CM_TEST_HTTP_PORT:-80}"
 url=https://$address
 [ "$https" = 443 ] || url=$url:$https
 cd web

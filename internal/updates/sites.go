@@ -37,7 +37,8 @@ var RealSites = Sites{
 	Registry: "https://ghcr.io",
 }
 
-// ownImage is published for each commit on the main branch.
+// ownImage is published for each release as latest, and for each commit on the
+// main branch as edge.
 const ownImage = "dustinlbarnett/craftmatrix-api"
 
 const (
@@ -470,8 +471,13 @@ func (s *sites) java(ctx context.Context, version string) (int, error) {
 }
 
 // ownLatest reads the version of the newest published image of the control
-// plane. It is empty for an image without one.
-func (s *sites) ownLatest(ctx context.Context) (string, error) {
+// plane: the newest release, or for an installation that follows the main branch
+// the newest commit there. It is empty for an image without one.
+func (s *sites) ownLatest(ctx context.Context, installed string) (string, error) {
+	tag := "latest"
+	if semver.Prerelease("v"+installed) != "" {
+		tag = "edge"
+	}
 	const site = "The registry of CraftMatrix"
 	var access struct {
 		Token string `json:"token"`
@@ -503,7 +509,7 @@ func (s *sites) ownLatest(ctx context.Context) (string, error) {
 		Config    image   `json:"config"`
 	}
 	var m manifest
-	if err := read("/manifests/latest", &m); err != nil {
+	if err := read("/manifests/"+tag, &m); err != nil {
 		return "", err
 	}
 	if at := slices.IndexFunc(m.Manifests, func(i image) bool { return i.Platform.OS == "linux" }); at >= 0 {

@@ -21,7 +21,7 @@ cd craftmatrix
 sudo ./craftmatrix install
 ```
 
-The [install guide](docs/install-guide.md) explains each step, how to add game hosts, and how to fix problems.
+This installs the newest [release](https://github.com/dustinlbarnett/craftmatrixv2/releases). The [install guide](docs/install-guide.md) explains each step, how to add game hosts, and how to fix problems.
 
 ![The Servers page of the web console, with a proxy, the servers behind it and a Bedrock server](docs/images/console.png)
 
@@ -121,6 +121,10 @@ sudo docker compose logs api | grep setup_token
 Open `https://` and your address, and enter the token. The install guide goes on from there with [your account](docs/install-guide.md#install-the-control-plane) and the game hosts.
 
 To update, run `sudo docker compose pull` and then `sudo docker compose up -d --wait`. The volumes `db` and `data` belong together: `data` holds the key that opens the secrets in the database, so back up both.
+
+## Help and security
+
+Report bugs and ideas as an [issue](https://github.com/dustinlbarnett/craftmatrixv2/issues). Report a security problem [privately](SECURITY.md) instead. The [changelog](CHANGELOG.md) lists what is new, and what has not been tried yet.
 
 ## License
 

@@ -304,7 +304,7 @@ func (s *Service) checkAll(ctx context.Context) error {
 	silent := map[string]bool{}
 	own := ""
 	if newerThan(s.Version, "0.0.0") { // not a build from somebody's own source
-		if own, err = s.sites.ownLatest(ctx); err != nil && !errors.Is(err, errMissing) {
+		if own, err = s.sites.ownLatest(ctx, s.Version); err != nil && !errors.Is(err, errMissing) {
 			slog.Warn("reading the newest version of CraftMatrix", "error", err)
 			silent["CraftMatrix"] = true
 		}

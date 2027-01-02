@@ -20,7 +20,7 @@ Usage: sudo ./craftmatrix <command>
   status          Show whether everything runs
   token           Show the setup token for the first admin
   logs [service]  Follow the logs of all services, or of api, caddy or db
-  update          Back up, get the newest version and start it
+  update          Back up, get the newest release and start it
   backup [file]   Save the database and keys in one file
   restore <file>  Replace everything with a backup, also on a new machine
   start, stop     Start or stop the control plane. Game servers are not affected
@@ -36,6 +36,8 @@ Options of install, which asks for what is missing:
   --http-port PORT     Default 80
   --wireguard-port PORT  Default 51821, UDP. Hosts behind a firewall connect to it
   --yes                Do not ask
+  --main               Use the newest changes instead of the newest release.
+                       Also for restore
 
 install, update and restore download the finished images of this version. If
 there are none, or with --build, they build them here.
@@ -80,6 +82,28 @@ version() {
 	}
 	count=$(repository rev-list --count HEAD 2>/dev/null) && base=$base-dev.$count
 	printf '%s' "$base"
+}
+
+# The tag of the newest release. Test versions such as v1.0.0-rc.1 do not count.
+newest_release() { repository tag --list 'v[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1; }
+
+on_branch() { repository symbolic-ref -q HEAD >/dev/null 2>&1; }
+
+# A fresh clone is on the branch main. A new installation goes from there to the
+# newest release, and updates then go from release to release. An installation on
+# a branch stays on it.
+# use_release <command and its arguments>
+use_release() {
+	case " $* " in *' --main '*) return 0 ;; esac
+	[ ! -f "$settings" ] || return 0
+	[ "$(repository symbolic-ref -q --short HEAD 2>/dev/null)" = main ] || return 0
+	[ -z "$(repository status --porcelain --untracked-files=no)" ] || return 0
+	release=$(newest_release)
+	[ -n "$release" ] || return 0
+	say "Using the newest release, $release. To use the newest changes instead, add --main"
+	repository checkout -q "$release" || fail "the release $release could not be used"
+	# The script of that release continues.
+	exec "$here/craftmatrix" "$@"
 }
 
 # Runs git as the owner of this folder, so that root leaves no files behind.
@@ -389,7 +413,20 @@ update() {
 	if [ "${1:-}" != --downloaded ]; then
 		backup
 		repository rev-parse 2>/dev/null || fail "this folder is not a git clone. Download the new version over it, then run: sudo ./craftmatrix install --yes"
-		repository pull --ff-only || fail "the new version could not be downloaded. The old one still runs"
+		if on_branch; then
+			repository pull --ff-only || fail "the new version could not be downloaded. The old one still runs"
+		else
+			now=$(repository describe --exact-match --tags --match 'v[0-9]*' 2>/dev/null) ||
+				fail "this folder is not at a release. Choose one with git checkout, or the newest changes with: git checkout main"
+			repository fetch -q --tags origin || fail "the new version could not be downloaded. The old one still runs"
+			release=$(newest_release)
+			# Never back to an older one, because the database cannot go back.
+			if [ "$(printf '%s\n' "${now%%-*}" "$release" | sort -V | tail -n 1)" = "$release" ] && [ "$now" != "$release" ]; then
+				repository checkout -q "$release" || fail "the release $release could not be used. The old one still runs"
+			else
+				say "$now is the newest release"
+			fi
+		fi
 		# The new version of this script continues.
 		exec "$here/craftmatrix" update --downloaded ${build:+--build}
 	fi
@@ -427,6 +464,7 @@ installed_or_volumes() {
 }
 
 command=${1:-help}
+case $command in install | restore) [ "$(id -u)" != 0 ] || use_release "$@" ;; esac
 [ $# = 0 ] || shift
 yes='' delete='' build='' address='' certificate='' https='' http='' wireguard='' rest=''
 while [ $# -gt 0 ]; do
@@ -443,6 +481,7 @@ while [ $# -gt 0 ]; do
 		shift
 		;;
 	--yes) yes=1 ;;
+	--main) ;; # use_release reads it
 	--delete-data) delete=1 ;;
 	--build) build=1 ;;
 	--downloaded) rest=$1 ;;

@@ -64,7 +64,9 @@ func newStandIn(t *testing.T) *standIn {
 			{"downloadType":"serverBedrockPreviewLinux","downloadUrl":"https://www.minecraft.net/bedrockdedicatedserver/bin-linux-preview/bedrock-server-1.26.80.20.zip"}]}}`,
 		"/mojang/1.8.json": `{}`,
 		"/ghcr/token":      `{"token":"open"}`,
-		"/ghcr/v2/" + ownImage + "/manifests/latest":     `{"manifests":[{"digest":"sha256:other","platform":{"os":"unknown"}},{"digest":"sha256:one","platform":{"os":"linux"}}]}`,
+		"/ghcr/v2/" + ownImage + "/manifests/latest":     `{"config":{"digest":"sha256:release"}}`,
+		"/ghcr/v2/" + ownImage + "/blobs/sha256:release": `{"config":{"Labels":{"org.opencontainers.image.version":"0.1.0"}}}`,
+		"/ghcr/v2/" + ownImage + "/manifests/edge":       `{"manifests":[{"digest":"sha256:other","platform":{"os":"unknown"}},{"digest":"sha256:one","platform":{"os":"linux"}}]}`,
 		"/ghcr/v2/" + ownImage + "/manifests/sha256:one": `{"config":{"digest":"sha256:config"}}`,
 		"/ghcr/v2/" + ownImage + "/blobs/sha256:config":  `{"config":{"Labels":{"org.opencontainers.image.version":"0.1.0-dev.110"}}}`,
 	}
@@ -145,8 +147,10 @@ func TestSites(t *testing.T) {
 	check(t, "old java", show(t, n, err), "8")
 	n, err = s.java(ctx, "99.1")
 	check(t, "no such version", show(t, n, err), "unsupported_software")
-	v, err := s.ownLatest(ctx)
-	check(t, "own version", show(t, v, err), "0.1.0-dev.110")
+	v, err := s.ownLatest(ctx, "0.1.0-dev.99")
+	check(t, "own version on main", show(t, v, err), "0.1.0-dev.110")
+	v, err = s.ownLatest(ctx, "0.0.9")
+	check(t, "own release", show(t, v, err), "0.1.0")
 
 	x.set("/fabric/versions/game", "")
 	_, err = s.releases(ctx, "fabric", "")

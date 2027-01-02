@@ -4,6 +4,11 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # makes a release, see deploy/README.md
+    inputs:
+      release:
+        description: The version to release, as in deploy/VERSION
+        required: true
 
 permissions:
   contents: read
@@ -14,10 +19,30 @@ env:
   CM_TEST_HTTP_PORT: 18080
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
+  release-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # with the tags
+      - run: deploy/test/release.sh
+      - name: Check that this version can be released
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF" = refs/heads/main ] || fail "Releases are made from main"
+          [ "$RELEASE" = "$(cat deploy/VERSION)" ] || fail "deploy/VERSION says $(cat deploy/VERSION), not $RELEASE"
+          echo "$RELEASE" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || fail "$RELEASE is not a version like 1.2.3"
+          [ -z "$(git tag --list "v$RELEASE")" ] || fail "$RELEASE was released already"
+          [ -n "$(deploy/release-notes.sh "$RELEASE")" ] || fail "CHANGELOG.md has no section for $RELEASE"
+
   go:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -137,15 +162,17 @@ jobs:
           sudo ./craftmatrix status || true
 
   # The images that ./craftmatrix install downloads, for each commit on main that
-  # passed everything above.
+  # passed everything above. For a release, they get its version.
   images:
-    if: github.event_name == 'push'
-    needs: [go, contracts, web, web-browser, install]
+    if: github.event_name != 'pull_request'
+    needs: [release-check, go, lobby-plugin, contracts, web, web-browser, install]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
+    env:
+      RELEASE: ${{ inputs.release }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -154,24 +181,44 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
         run: |
+          version=${RELEASE:-$(./craftmatrix version)}
           echo "$TOKEN" | sudo docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           sudo docker buildx create --use
           for name in api caddy; do
             sudo docker buildx build --platform linux/amd64,linux/arm64 -f deploy/Dockerfile --target $name \
-              --build-arg "VERSION=$(./craftmatrix version)" -t "ghcr.io/$GITHUB_REPOSITORY_OWNER/craftmatrix-$name:$GITHUB_SHA" --push .
+              --build-arg "VERSION=$version" -t "ghcr.io/$GITHUB_REPOSITORY_OWNER/craftmatrix-$name:$GITHUB_SHA" --push .
           done
       - name: Install from the published images
         shell: bash # stops when a command before a pipe fails
         run: |
-          sudo ./craftmatrix install --yes --address 127.0.0.1 --https-port $CM_TEST_HTTPS_PORT --http-port $CM_TEST_HTTP_PORT | tee install.log
+          sudo ./craftmatrix install --main --yes --address 127.0.0.1 --https-port $CM_TEST_HTTPS_PORT --http-port $CM_TEST_HTTP_PORT | tee install.log
           if grep "built here" install.log; then exit 1; fi
           sudo ./craftmatrix uninstall --yes --delete-data
-      - name: Offer them as the latest version
+      - name: Offer them as the newest release, or as the newest changes
         run: |
+          tags=edge
+          [ -z "$RELEASE" ] || tags="$RELEASE latest"
           for name in api caddy; do
             image=ghcr.io/$GITHUB_REPOSITORY_OWNER/craftmatrix-$name
-            sudo docker buildx imagetools create -t "$image:latest" "$image:$GITHUB_SHA"
+            for tag in $tags; do sudo docker buildx imagetools create -t "$image:$tag" "$image:$GITHUB_SHA"; done
           done
-      - run: sudo --preserve-env=CM_TEST_HTTPS_PORT,CM_TEST_HTTP_PORT deploy/test/readme.sh
+      - if: inputs.release
+        run: sudo --preserve-env=CM_TEST_HTTPS_PORT,CM_TEST_HTTP_PORT deploy/test/readme.sh
       - if: always()
         run: sudo docker logout ghcr.io
+
+  # Last, because ./craftmatrix takes a release as soon as its tag is there.
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: deploy/release-notes.sh "$RELEASE" | gh release create "v$RELEASE" --target "$GITHUB_SHA" --title "CraftMatrix $RELEASE" --notes-file -
