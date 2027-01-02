@@ -60,6 +60,8 @@ CM_TEST_HOST_IMAGE=cm-host-debian13 CM_TEST_HOST_ENGINE=podman go test -run Test
 
 `TestGeyser` runs the real Geyser, Floodgate and MCXboxBroadcast on a proxy, if `CM_TEST_GEYSER` names a folder with `geyser.jar`, `floodgate.jar` and `mcxboxbroadcast.jar`. `TestJavaAndBedrock` starts a proxy with them, puts the real Paper behind it, and listens for the proxy in the local network. Geyser needs the internet to start. Its proxy image needs the Java version that Velocity asks for.
 
+`TestRealMap` lets BlueMap draw a map on the real Paper and Fabric, if `CM_TEST_BLUEMAP` names a folder with BlueMap as `paper.jar` and `fabric.jar`. What is in its folder `data` is copied to the server, because containers may not reach the internet: `.craftmatrix-map/data/minecraft-client-1.21.11.jar`, and for Paper `libraries/com/flowpowered` and `libraries/org/sonatype/oss` from a server where BlueMap ran before.
+
 `TestInstaller` uses a container that boots systemd as its clean host, so it shares the kernel of the test machine. It cannot test WireGuard, SELinux or memory limits.
 
 `TestWireGuard` installs the agent over SSH on a machine with its own kernel, connects a second WireGuard host in a network namespace, and restarts the machine. Use an empty virtual machine, because it changes and removes things there. Its variables are described in `wireguard_test.go`. Hosts behind a firewall are tested in `internal/hosts` with WireGuard as an ordinary program.

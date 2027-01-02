@@ -532,6 +532,33 @@ paths:
       responses:
         '200': {description: Files, content: {application/json: {schema: {$ref: '#/components/schemas/PluginFileList'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/map:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readMap
+      x-module: M5
+      summary: The worlds on the live map of a Java server, and where players are
+      description: |
+        The map is on while the list of plugins has the file `craftmatrix-map.jar`,
+        which is BlueMap. See The live map in the protocol.
+      responses:
+        '200': {description: Map, content: {application/json: {schema: {$ref: '#/components/schemas/LiveMap'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /instances/{id}/map/tile:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readMapTile
+      x-module: M5
+      summary: One picture of the map
+      parameters:
+        - {name: map, in: query, required: true, description: An `id` from `readMap`, schema: {type: string, pattern: '^[a-z0-9_-]{1,100}$'}}
+        - {name: level, in: query, required: true, schema: {type: integer, minimum: 1, maximum: 3}}
+        - {name: x, in: query, required: true, schema: {type: integer, minimum: -60000, maximum: 60000}}
+        - {name: z, in: query, required: true, schema: {type: integer, minimum: -60000, maximum: 60000}}
+      responses:
+        '200': {description: A picture as in `getMapTile` of the control plane, content: {image/png: {schema: {type: string, format: binary}}}}
+        '204': {description: Nothing is drawn there}
+        default: {$ref: '#/components/responses/Error'}
   /plugin-files/{sha256}:
     parameters:
       - {name: sha256, in: path, required: true, schema: {$ref: '#/components/schemas/Sha256'}}
@@ -784,6 +811,34 @@ components:
       type: string
       description: The name of a Java player has 3 to 16 letters, digits and underscores. A Bedrock gamertag can also have spaces and letters of any alphabet.
       pattern: '^[\p{L}\p{N}\p{M}_#-]([\p{L}\p{N}\p{M}_# -]{0,18}[\p{L}\p{N}\p{M}_#-])?$'
+    LiveMap:
+      type: object
+      required: [conflict, maps, players]
+      properties:
+        conflict: {type: string, nullable: true, enum: [plugin, settings, null], description: 'While the map is off: another BlueMap is installed, or has left settings that the map would replace'}
+        maps:
+          type: array
+          description: One for each dimension. Empty until the server has started with the map
+          items:
+            type: object
+            required: [id, dimension]
+            properties:
+              id: {type: string}
+              dimension: {type: string, description: 'Such as minecraft:the_nether'}
+        players:
+          type: array
+          description: Everyone who is online, as of a few seconds ago
+          items:
+            type: object
+            required: [name, uuid, map, x, y, z, yaw]
+            properties:
+              name: {type: string}
+              uuid: {type: string}
+              map: {type: string, description: The `id` of a map}
+              x: {type: number}
+              y: {type: number}
+              z: {type: number}
+              yaw: {type: number, description: 'Where the player looks, in degrees. 0 is south and 90 is west'}
     PlayerLists:
       type: object
       required: [whitelist, operators, bans]

@@ -88,7 +88,7 @@ func New(cfg Config) (*Service, error) {
 		hangar: newHangar(cfg.UserAgent), modrinth: newModrinth(cfg.UserAgent), curseforge: newCurseForge(cfg.UserAgent),
 		packFiles: newPackFiles(cfg.UserAgent), links: newLinks(publicOnly)}
 	s.geysermc = newGeyserMC(cfg.UserAgent, s.modrinth)
-	s.ourOwn = newOurOwn(cfg.UserAgent)
+	s.ourOwn = newOurOwn(cfg.UserAgent, s.modrinth)
 	cfg.Runner.Register("sync_plugins", jobs.Action{Request: s.request, Done: s.synced})
 	return s, nil
 }
@@ -145,6 +145,9 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 
 		"listProjectCategories": s.listProjectCategories,
 
+		"getMap":    s.getMap,
+		"updateMap": s.updateMap,
+
 		"listDataPacks":   s.listDataPacks,
 		"installDataPack": s.installDataPack,
 		"uploadDataPack":  s.uploadDataPack,
@@ -160,7 +163,7 @@ func (s *Service) Handlers() map[string]httpapi.Handler {
 
 // Streams returns the operations that do not answer with JSON.
 func (s *Service) Streams() map[string]httpapi.Stream {
-	return map[string]httpapi.Stream{"getPluginPicture": s.getPluginPicture, "downloadResourcePack": s.downloadResourcePack,
+	return map[string]httpapi.Stream{"getPluginPicture": s.getPluginPicture, "getMapTile": s.getMapTile, "downloadResourcePack": s.downloadResourcePack,
 		"getModpackFileOffset": s.modpackFileOffset, "uploadModpackFileChunk": s.modpackFileChunk}
 }
 

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"craftmatrix/internal/plugins/categories"
+	"craftmatrix/internal/worldmap"
 	"craftmatrix/lobby"
 )
 
@@ -329,6 +330,9 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 			next = slices.Clone(s["items"].([]obj))
 		}
 		for _, c := range q.in["changes"].([]any) {
+			if c := c.(obj); c["action"] == "install" && c["source"] == lobby.Source && c["project_id"] == worldmap.Project {
+				stop(409, "wrong_state", "Turn the map on under Map instead")
+			}
 			next = m.change(inst, next, c.(obj))
 		}
 		for _, o := range next {
@@ -336,19 +340,24 @@ func (m *mock) pluginHandlers(h map[string]handlerFunc) {
 				stop(409, "missing_dependency", p.name+" needs "+p.needs)
 			}
 		}
-		more := []string{}
-		if inst["state"] == "stopped" {
-			more = []string{"write_plugins"}
-		} else if q.in["restart"] == true {
-			more = []string{"warn_players", "save_world", "stop", "write_plugins", "start", "health_check"}
-		}
-		m.staged[vol] = obj{"state": "staged", "error": nil, "items": next}
-		j := m.single(q, "sync_plugins", inst, nil)
-		for _, n := range more {
-			j["steps"] = append(j["steps"].([]obj), obj{"name": n, "state": "pending", "message": nil})
-		}
-		return j
+		return m.changeTo(q, inst, next)
 	}
+}
+
+// changeTo brings a new list of plugins into use.
+func (m *mock) changeTo(q *req, inst obj, next []obj) obj {
+	more := []string{}
+	if inst["state"] == "stopped" {
+		more = []string{"write_plugins"}
+	} else if q.in["restart"] == true {
+		more = []string{"warn_players", "save_world", "stop", "write_plugins", "start", "health_check"}
+	}
+	m.staged[inst["volume_id"].(string)] = obj{"state": "staged", "error": nil, "items": next}
+	j := m.single(q, "sync_plugins", inst, nil)
+	for _, n := range more {
+		j["steps"] = append(j["steps"].([]obj), obj{"name": n, "state": "pending", "message": nil})
+	}
+	return j
 }
 
 func inCatalog(source, id any) (project, bool) {
@@ -395,6 +404,8 @@ func (m *mock) change(inst obj, next []obj, in obj) []obj {
 			stop(404, "not_found", "Upload the file first")
 		}
 		merge(o, obj{"name": id, "url": nil, "version_name": nil, "file_name": id})
+	} else if source == lobby.Source && id == worldmap.Project {
+		merge(o, obj{"name": "BlueMap", "url": "https://modrinth.com/project/bluemap", "version_name": "5.16-paper", "file_name": worldmap.FileName})
 	} else if source == lobby.Source {
 		if id != lobby.Project || v != lobby.Version {
 			stop(404, "not_found", "No such version")

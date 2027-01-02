@@ -1,0 +1,11 @@
+.map { position: relative; height: clamp(20rem, 65vh, 44rem); overflow: hidden; background: var(--color-surface-sunken); cursor: grab; touch-action: none; user-select: none; }
+.map:active { cursor: grabbing; }
+.map:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.picture { position: absolute; inset: 0; width: 100%; height: 100%; }
+.marker { position: absolute; top: 0; left: 0; display: grid; place-items: center; width: 0; height: 0; pointer-events: none; }
+.dot { position: absolute; width: 1.375rem; height: 1.375rem; fill: var(--color-data-2); stroke: var(--color-nav-strong); stroke-width: 2; stroke-linejoin: round; }
+.chosen .dot { fill: var(--color-accent); }
+.name { position: absolute; top: 0.875rem; padding: 0 var(--space-2); border-radius: var(--radius-small); background: var(--color-console); color: var(--color-nav-strong); font-size: var(--text-small); font-weight: var(--weight-medium); white-space: nowrap; }
+.zoom { position: absolute; top: var(--space-3); right: var(--space-3); display: grid; border-radius: var(--radius-control); background: var(--color-surface); box-shadow: var(--shadow-overlay); cursor: default; }
+.place { position: absolute; bottom: var(--space-3); left: var(--space-3); padding: 0 var(--space-2); border-radius: var(--radius-small); background: var(--color-console); color: var(--color-console-text); font-size: var(--text-small); font-variant-numeric: tabular-nums; pointer-events: none; }
+.blank { position: absolute; top: var(--space-5); right: var(--space-7); left: var(--space-7); color: var(--color-text-muted); text-align: center; pointer-events: none; }

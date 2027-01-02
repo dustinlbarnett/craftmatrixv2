@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"craftmatrix/internal/worldmap"
 )
 
 // patch sends a part of a backup. announced is more than that if the
@@ -48,7 +50,9 @@ func TestBackupFromAnotherHost(t *testing.T) {
 	from.exec(id, "sh", "-c", "mkdir -p world/region && head -c 3M /dev/urandom > world/region/r.mca && echo online-mode=false >> server.properties && touch ours")
 	const oneSum = "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed"
 	from.call(204, "PUT", "/plugin-files/"+oneSum, []byte("one"))
-	plugins := []obj{{"file_name": "Good.jar", "sha256": oneSum, "enabled": true}}
+	const emptySum = "8739c76e681f900923b900c9df0ef75cf421d39cabb54650c4b9ad19b6a76d85"
+	from.call(204, "PUT", "/plugin-files/"+emptySum, append([]byte("PK\x05\x06"), make([]byte, 18)...)) // stands in for BlueMap
+	plugins := []obj{{"file_name": "Good.jar", "sha256": oneSum, "enabled": true}, {"file_name": worldmap.FileName, "sha256": emptySum, "enabled": true}}
 	from.ok(obj{"action": "sync_plugins", "instance_id": id, "revision": 1, "plugins": plugins, "restart": true, "warning_seconds": 0})
 	b := backupID(81)
 	from.ok(obj{"action": "backup", "instance_id": id, "backup_id": b})
@@ -134,6 +138,8 @@ func TestBackupFromAnotherHost(t *testing.T) {
 	if got := file(t, moved, "/data/plugins/Good.jar"); got != "one" {
 		t.Error("plugin:", got)
 	}
+	// The map is in no backup, so its folder has to be there again.
+	to.exec(moved, "test", "-e", ".craftmatrix-map/maps.json")
 	want(t, "server.properties", file(t, moved, "/data/server.properties"), "online-mode=true", "max-players=7")
 	if got := to.instance(moved)["plugins_revision"]; got != 4.0 {
 		t.Error("revision", got)

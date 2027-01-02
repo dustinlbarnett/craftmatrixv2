@@ -23,6 +23,7 @@ import (
 	"craftmatrix/internal/mocklog"
 	"craftmatrix/internal/platform/s3"
 	"craftmatrix/internal/speccheck"
+	"craftmatrix/internal/worldmap"
 	"craftmatrix/pkg/enroll"
 )
 
@@ -212,6 +213,8 @@ func (m *mock) handler() (http.Handler, error) {
 	}))
 	mux.HandleFunc("PUT /v1/settings", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
 	mux.HandleFunc("GET /v1/instances/{id}/plugin-files", lock(m.pluginFiles))
+	mux.HandleFunc("GET /v1/instances/{id}/map", lock(m.forInstance(readMap)))
+	mux.HandleFunc("GET /v1/instances/{id}/map/tile", lock(m.forInstance(readMapTile)))
 	mux.HandleFunc("PUT /v1/plugin-files/{sha256}", lock(m.storePluginFile))
 	mux.HandleFunc("PUT /v1/pack-files/{sha256}", lock(m.storePluginFile))
 	mux.HandleFunc("PUT /v1/addon-files/{sha256}", lock(func(w http.ResponseWriter, r *http.Request) {
@@ -904,6 +907,34 @@ func (m *mock) forInstance(f func(*instance, http.ResponseWriter, *http.Request)
 		}
 		fail(w, 404, "not_found", "Unknown instance")
 	}
+}
+
+func (i *instance) hasMap() bool {
+	return slices.ContainsFunc(i.Plugins, func(p any) bool { return p.(obj)["file_name"] == worldmap.FileName })
+}
+
+func readMap(i *instance, w http.ResponseWriter, _ *http.Request) {
+	out := obj{"conflict": nil, "maps": []obj{}, "players": []obj{}}
+	if i.hasMap() {
+		out["maps"] = mocklog.MapWorlds()
+		if i.State == "running" {
+			out["players"] = mocklog.MapPlayers()
+		}
+	} else if slices.ContainsFunc(i.Plugins, func(p any) bool { return p.(obj)["file_name"] == "BlueMap.jar" }) {
+		out["conflict"] = "plugin"
+	}
+	speccheck.WriteJSON(w, 200, out)
+}
+
+func readMapTile(i *instance, w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	n := func(name string) int { v, _ := strconv.Atoi(q.Get(name)); return v }
+	if b := mocklog.MapTile(q.Get("map"), n("level"), n("x"), n("z")); b != nil && i.hasMap() {
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(b)
+		return
+	}
+	w.WriteHeader(204)
 }
 
 // addons answers with all add-ons, after a change if there is one.

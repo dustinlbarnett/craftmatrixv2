@@ -37,6 +37,7 @@ go addons.Run(ctx) // deletes old files and pictures
 | Bedrock players may join a proxy | `PrepareBedrock` sends the newest Geyser and Floodgate from GeyserMC. They replace the same plugins from other sources, and stay locked until it is turned off. A copy that was put there by hand is refused with `conflict`. For consoles, MCXboxBroadcast from Modrinth joins them, in the folder that Geyser loads extensions from |
 | A new proxy starts with them | `PrepareNewProxy` sends the same files, and its result records them for the new volume. As for forwarding mods, the list takes effect when the deployment succeeds |
 | Portals are turned on in a lobby | It is a normal change with the source `craftmatrix`. The file comes from the control plane itself (`lobby.go`), and search does not list it |
+| The live map is turned on | `updateMap` (`map.go`) installs BlueMap from Modrinth as the project `map` of the source `craftmatrix`, under the file name `craftmatrix-map.jar`, by which the agent knows it. It brings Fabric API along where that is missing. Only BlueMap 5.5 or newer is taken, the first that can leave out 3D models. BlueMap that somebody installed, or settings it left, are never replaced: that is refused with `conflict` |
 | CurseForge is used without a key | `source_key_missing`. The console asks an Admin for the key |
 
 **Browsing** is a search without a text. "Most downloaded" and "last updated" hold across the three sites and all pages. Each site has its own categories, see below.

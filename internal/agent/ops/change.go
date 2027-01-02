@@ -154,6 +154,7 @@ func (a *attempt) step(ctx context.Context, p *core.Progress, name string) (stri
 				return "", engineError(err)
 			}
 		}
+		a.prepareMap(ctx, a.rec)
 		return "", a.startContainer(ctx, a.rec.ID)
 	case "health_check":
 		if err := a.waitHealthy(ctx, a.rec, func(s string) { p.Note(name, s) }); err != nil {
@@ -189,6 +190,13 @@ func (a *attempt) commit(ctx context.Context) error {
 		a.result["applied_revision"] = a.change.proxy.Revision
 	}
 	old := a.rec
+	had, err := a.store.plugins(a.rec.Spec.VolumeName)
+	if err != nil {
+		return err
+	}
+	if t.Plugins != nil {
+		had = *t.Plugins
+	}
 	a.next.Desired, a.next.Staged, a.next.Trial = a.rec.Desired, a.rec.Staged, nil
 	if t.Restore != nil {
 		// What waited for a restart was made for the files from before.
@@ -217,6 +225,7 @@ func (a *attempt) commit(ctx context.Context) error {
 			return err
 		}
 	}
+	a.dropMap(ctx, a.rec, had.Files)
 	if t.World {
 		if err := a.Import.Delete(a.change.in.UploadID); err != nil {
 			slog.Warn("the archive of a world could not be deleted. It goes when it expires", "upload", a.change.in.UploadID, "error", err)
@@ -305,9 +314,14 @@ func (o *Ops) undo(ctx context.Context, r Record) (Record, error) {
 		}
 	}
 	if t.Plugins != nil {
+		failed, err := o.store.plugins(r.Spec.VolumeName)
+		if err != nil {
+			return r, err
+		}
 		if err := o.syncPlugins(ctx, r, *t.Plugins); err != nil {
 			return r, err
 		}
+		o.dropMap(ctx, r, failed.Files)
 		r.Staged = nil
 	}
 	if t.Pack { // last, because the settings files were changed after it

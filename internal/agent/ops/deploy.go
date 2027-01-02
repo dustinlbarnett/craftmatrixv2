@@ -213,6 +213,9 @@ func (o *Ops) deploy(ctx context.Context, p *core.Progress, in request, steps []
 					return "", engineError(err)
 				}
 			}
+			if !r.Spec.bedrock() {
+				o.prepareMap(ctx, r) // the files can be those of a server with a map
+			}
 			return "", o.startContainer(ctx, r.ID)
 		},
 		"health_check": func() (string, error) {
