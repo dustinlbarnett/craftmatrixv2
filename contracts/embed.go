@@ -77,5 +77,8 @@ var SchemaNeoForge string
 //go:embed db/0022_server_access.sql
 var SchemaServerAccess string
 
-//go:embed db/0023_restore_parts.sql
+//go:embed db/0023_lag_alerts.sql
+var SchemaLagAlerts string
+
+//go:embed db/0024_restore_parts.sql
 var SchemaRestoreParts string

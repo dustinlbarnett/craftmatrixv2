@@ -278,6 +278,67 @@ func TestHighUse(t *testing.T) {
 	f.after(t, 0, "High CPU use on host-a")
 }
 
+// speed gives a server samples of the latest minutes, newest first. Below 0
+// means that the game paused.
+func (f *fixture) speed(t *testing.T, id string, tps ...float64) {
+	t.Helper()
+	f.exec(t, `DELETE FROM metric_samples WHERE instance_id = $1`, id)
+	f.exec(t, `INSERT INTO metric_samples (minute, host_id, instance_id, cpu_avg, cpu_peak, memory_avg_mb, memory_peak_mb, tps_avg, tps_low)
+		SELECT date_trunc('minute', now(), 'UTC') - (n - 1) * interval '1 minute', $1, $2, 1, 1, 1, 1, nullif(v, -1), nullif(v, -1) FROM unnest($3::float8[]) WITH ORDINALITY u (v, n)`, hostA, id, tps)
+}
+
+func TestLag(t *testing.T) {
+	f := setup(t)
+	f.discord(t, f.as(t, "admin"), "performance")
+	f.exec(t, `UPDATE instances SET players_online = 3`)
+	f.speed(t, lobby, 5, 5) // too short
+	f.after(t, 0)
+	f.speed(t, lobby, 5, 20, 20, 20, 20, 20) // one bad minute
+	f.after(t, 0)
+	f.speed(t, lobby, 5, 5, -1, -1, -1, -1) // players just joined
+	f.after(t, 0)
+	f.speed(t, lobby, 10, 10, 10, 10, 10, 10)
+	f.after(t, 0, "lobby is lagging")
+	f.speed(t, lobby, 15.5, 15.5, 15.5, 15.5, 15.5, 15.5) // just above the limit, which is not over yet
+	f.after(t, time.Hour)
+	f.speed(t, lobby, -1, -1, -1, -1, -1, -1) // cannot tell
+	f.after(t, time.Hour)
+	f.speed(t, lobby, 20, 20, 20, 20, 20, 20)
+	f.after(t, 0, "The speed of lobby is back to normal")
+
+	// Everyone leaves, or a person stops it. Both end the alert, but are no news.
+	open := func() (n int) {
+		if err := f.pool.QueryRow(t.Context(), `SELECT count(*) FROM alerts WHERE kind = 'server_lag' AND resolved_at IS NULL`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	f.speed(t, lobby, 10, 10, 10, 10, 10, 10)
+	f.after(t, 0, "lobby is lagging")
+	f.speed(t, lobby, -1, -1, 10, 10, 10, 10)
+	f.exec(t, `UPDATE instances SET players_online = 0`)
+	f.after(t, 0)
+	if open() != 0 {
+		t.Error("an empty server is still lagging")
+	}
+	f.speed(t, lobby, 10, 10, 10, 10, 10, 10)
+	f.after(t, 0, "lobby is lagging")
+	f.state(t, lobby, "crashed")
+	f.after(t, 0)
+	if open() != 1 {
+		t.Error("a crash ended the alert")
+	}
+	f.state(t, lobby, "stopped")
+	f.after(t, 0)
+	if open() != 0 {
+		t.Error("a stopped server is still lagging")
+	}
+
+	f.state(t, lobby, "running")
+	f.exec(t, `UPDATE alert_settings SET min_tps = 8`)
+	f.after(t, 0)
+}
+
 // Every check runs each 10 seconds, so none may read the whole history.
 func TestUseReadsOnlyNewSamples(t *testing.T) {
 	f := setup(t)
@@ -498,9 +559,9 @@ func TestEncryptionFollowsTheStandard(t *testing.T) {
 func TestSettings(t *testing.T) {
 	f := setup(t)
 	admin := f.as(t, "admin")
-	admin.Fails(t, "invalid_request", "PUT", "/alert-settings", map[string]any{"cpu_percent": 10, "memory_percent": 90, "disk_percent": 90, "minutes": 5})
-	admin.Must(t, "PUT", "/alert-settings", map[string]any{"cpu_percent": 80, "memory_percent": 90, "disk_percent": 95, "minutes": 10})
-	if got := admin.Must(t, "GET", "/alert-settings", nil); got["disk_percent"] != 95.0 {
+	admin.Fails(t, "invalid_request", "PUT", "/alert-settings", map[string]any{"cpu_percent": 10, "memory_percent": 90, "disk_percent": 90, "min_tps": 15, "minutes": 5})
+	admin.Must(t, "PUT", "/alert-settings", map[string]any{"cpu_percent": 80, "memory_percent": 90, "disk_percent": 95, "min_tps": 12, "minutes": 10})
+	if got := admin.Must(t, "GET", "/alert-settings", nil); got["disk_percent"] != 95.0 || got["min_tps"] != 12.0 {
 		t.Error(got)
 	}
 	f.state(t, lobby, "crashed")

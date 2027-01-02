@@ -2711,7 +2711,7 @@ paths:
       tags: [alerts]
       x-module: M12
       x-min-role: viewer
-      summary: When high use becomes an alert
+      summary: When high use or a slow server becomes an alert
       responses:
         '200': {description: Limits, content: {application/json: {schema: {$ref: '#/components/schemas/AlertSettings'}}}}
         default: {$ref: '#/components/responses/Error'}
@@ -2720,7 +2720,7 @@ paths:
       tags: [alerts]
       x-module: M12
       x-min-role: admin
-      summary: Change when high use becomes an alert
+      summary: Change when high use or a slow server becomes an alert
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AlertSettings'}}}}
       responses:
         '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/AlertSettings'}}}}
@@ -5078,14 +5078,14 @@ components:
         expires_at: {type: string, format: date-time}
     ImportList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Import'}}}}
 
-    AlertCategory: {type: string, enum: [offline, performance, failure], description: 'Servers and hosts that are down, high use, and backups or restarts that failed'}
+    AlertCategory: {type: string, enum: [offline, performance, failure], description: 'Servers and hosts that are down, high use and slow servers, and backups or restarts that failed'}
     AlertCategories: {type: array, uniqueItems: true, maxItems: 3, items: {$ref: '#/components/schemas/AlertCategory'}}
     Alert:
       type: object
       required: [id, kind, category, subject_id, title, detail, link, opened_at, resolved_at]
       properties:
         id: {type: string, format: uuid}
-        kind: {type: string, enum: [host_offline, server_down, host_cpu, host_memory, host_disk, server_cpu, backup_failed, backup_copy_failed, schedule_failed]}
+        kind: {type: string, enum: [host_offline, server_down, host_cpu, host_memory, host_disk, server_cpu, server_lag, backup_failed, backup_copy_failed, schedule_failed]}
         category: {$ref: '#/components/schemas/AlertCategory'}
         subject_id: {type: string, format: uuid, description: 'The host, server or schedule it is about'}
         title: {type: string, description: Such as lobby has crashed}
@@ -5097,12 +5097,13 @@ components:
     AlertSettings:
       type: object
       additionalProperties: false
-      required: [cpu_percent, memory_percent, disk_percent, minutes]
+      required: [cpu_percent, memory_percent, disk_percent, min_tps, minutes]
       properties:
         cpu_percent: {type: integer, minimum: 50, maximum: 100, description: 'Of a host, and of a server that has a CPU limit'}
         memory_percent: {type: integer, minimum: 50, maximum: 100, description: Of a host}
         disk_percent: {type: integer, minimum: 50, maximum: 100, description: 'Of a host. Under 2 GB of free space is always an alert'}
-        minutes: {type: integer, minimum: 2, maximum: 60, description: How long the average CPU or memory use has to be that high}
+        min_tps: {type: integer, minimum: 5, maximum: 18, description: 'A Java server that runs at fewer ticks per second is an alert. 20 is full speed'}
+        minutes: {type: integer, minimum: 2, maximum: 60, description: 'How long the average CPU or memory use has to be that high, or the speed that low'}
     AlertChannel:
       type: object
       required: [id, type, name, categories, endpoint, created_at, last_sent_at, error]

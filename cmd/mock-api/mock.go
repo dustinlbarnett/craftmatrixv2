@@ -438,6 +438,9 @@ func (m *mock) controls() http.Handler {
 		m.share()
 		m.hostAlert(h)
 	})
+	handle("POST /__mock/servers/{id}/lag", func(in obj, r *http.Request) {
+		m.lagAlert(m.find("instances", r.PathValue("id")), in["lagging"].(bool))
+	})
 	handle("POST /__mock/hosts/{id}/outdated", func(_ obj, r *http.Request) {
 		h := m.find("hosts", r.PathValue("id"))
 		h["agent_outdated"], h["agent_version"] = true, "0.1.0-mock"

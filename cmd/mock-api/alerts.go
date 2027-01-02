@@ -19,18 +19,27 @@ func (m *mock) seedAlerts() {
 
 // hostAlert opens or ends the alert of a host.
 func (m *mock) hostAlert(host obj) {
-	link := "/hosts/" + host["id"].(string)
-	i := slices.IndexFunc(m.t["alerts"], func(a obj) bool {
-		return a["kind"] == "host_offline" && a["link"] == link && a["resolved_at"] == nil
+	m.setAlert(host["status"] == "offline", obj{"kind": "host_offline", "category": "offline", "subject_id": host["id"], "title": host["name"].(string) + " is offline",
+		"detail": "The control plane cannot reach this host.", "link": "/hosts/" + host["id"].(string)})
+}
+
+// lagAlert opens or ends the alert about the speed of a server.
+func (m *mock) lagAlert(server obj, lagging bool) {
+	m.setAlert(lagging, obj{"kind": "server_lag", "category": "performance", "subject_id": server["id"], "title": server["name"].(string) + " is lagging",
+		"detail": "It ran at 11.4 ticks per second on average for 5 minutes. Full speed is 20, so players notice this.", "link": "/servers/" + server["id"].(string) + "/performance"})
+}
+
+// setAlert opens an alert that is not open yet, or ends it.
+func (m *mock) setAlert(problem bool, a obj) {
+	i := slices.IndexFunc(m.t["alerts"], func(o obj) bool {
+		return o["kind"] == a["kind"] && o["subject_id"] == a["subject_id"] && o["resolved_at"] == nil
 	})
 	switch {
-	case host["status"] == "offline" && i < 0:
-		m.publish("alert", m.add("alerts", obj{"id": newID(), "kind": "host_offline", "category": "offline", "subject_id": host["id"], "title": host["name"].(string) + " is offline",
-			"detail": "The control plane cannot reach this host.", "link": link, "opened_at": now(), "resolved_at": nil}))
-	case host["status"] == "online" && i >= 0:
-		a := m.t["alerts"][i]
-		a["resolved_at"] = now()
-		m.publish("alert", a)
+	case problem && i < 0:
+		m.publish("alert", m.add("alerts", merge(obj{"id": newID(), "opened_at": now(), "resolved_at": nil}, a)))
+	case !problem && i >= 0:
+		m.t["alerts"][i]["resolved_at"] = now()
+		m.publish("alert", m.t["alerts"][i])
 	}
 }
 

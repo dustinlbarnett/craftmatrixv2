@@ -20,7 +20,7 @@ const (
 
 var categoryOf = map[string]string{
 	"host_offline": offline, "server_down": offline,
-	"host_cpu": performance, "host_memory": performance, "host_disk": performance, "server_cpu": performance,
+	"host_cpu": performance, "host_memory": performance, "host_disk": performance, "server_cpu": performance, "server_lag": performance,
 	"backup_failed": failure, "backup_copy_failed": failure, "schedule_failed": failure,
 }
 
@@ -66,7 +66,7 @@ type finding struct {
 // removed, or is of no interest any more.
 type check func(ctx context.Context, q db.Querier, set settings) ([]finding, error)
 
-var checks = []check{checkHosts, checkServers, checkHostUse, checkServerUse, checkBackups, checkCopies, checkSchedules}
+var checks = []check{checkHosts, checkServers, checkHostUse, checkServerUse, checkServerLag, checkBackups, checkCopies, checkSchedules}
 
 func checkHosts(ctx context.Context, q db.Querier, _ settings) ([]finding, error) {
 	return many(ctx, q, `SELECT h.id::text, h.name, h.status, coalesce(h.last_seen_at < now() - $1::interval, false),
@@ -140,10 +140,12 @@ func level(used float64, limit, slack int) state {
 }
 
 // window selects the latest minutes of samples, if they are complete and new.
+// The speed needs as many minutes with a value of its own.
 // The first limit on m.minute says nothing new, but only a limit that does not
 // depend on another table keeps PostgreSQL from reading the whole history.
 const window = ` LEFT JOIN LATERAL (
-		SELECT avg(cpu_avg)::float8 AS cpu, avg(memory_avg_mb)::float8 AS memory FROM metric_samples m,
+		SELECT avg(cpu_avg)::float8 AS cpu, avg(memory_avg_mb)::float8 AS memory,
+				CASE WHEN count(tps_avg) >= $1::int - 1 - $1::int / 10 THEN avg(tps_avg)::float8 END AS tps FROM metric_samples m,
 			(SELECT max(minute) AS last FROM metric_samples WHERE host_id = h.id AND minute > now() - interval '5 minutes' AND minute <= now()) l
 		WHERE m.host_id = h.id AND m.instance_id IS NOT DISTINCT FROM %s AND m.minute > now() - ($1::int + 5) * interval '1 minute'
 			AND m.minute > l.last - $1::int * interval '1 minute' AND m.minute <= l.last
@@ -217,6 +219,41 @@ func checkServerUse(ctx context.Context, q db.Querier, set settings) ([]finding,
 			use := *used / limit * 100
 			f.state = level(use, set.CPU, 5)
 			f.detail = fmt.Sprintf("%.0f%% of its limit on average for %d minutes. Players may notice lag.", use, set.Minutes)
+		}
+		return f, err
+	}, set.Minutes)
+}
+
+// normalSpeed is how many ticks per second above the limit a server has to run
+// before its lag is over.
+const normalSpeed = 1
+
+// checkServerLag only knows Java servers, because nothing measures the speed of
+// the others. A server that nobody plays on pauses, so it has no speed then.
+func checkServerLag(ctx context.Context, q db.Querier, set settings) ([]finding, error) {
+	return many(ctx, q, `SELECT i.id::text, i.name, h.id::text, i.observed_state, i.players_online = 0, u.tps
+		FROM instances i JOIN hosts h ON h.id = i.host_id`+
+		fmt.Sprintf(window, "i.id")+`WHERE i.removed_at IS NULL AND i.kind = 'server' AND i.software <> 'bedrock'`, func(row pgx.CollectableRow) (f finding, err error) {
+		var name, state string
+		var empty *bool
+		var tps *float64
+		err = row.Scan(&f.id, &name, &f.group, &state, &empty, &tps)
+		f.kind, f.link = "server_lag", "/servers/"+f.id+"/performance"
+		f.title, f.better = name+" is lagging", "The speed of "+name+" is back to normal"
+		switch {
+		case state == "stopped":
+			f.state = ended
+		case state != "running":
+			f.state = hold // it has an alert of its own, or is about to run again
+		case tps == nil && empty != nil && *empty:
+			f.state = ended // it pauses, so nobody notices lag
+		case tps == nil:
+			f.state = hold
+		case *tps < float64(set.MinTPS):
+			f.state = problem
+			f.detail = fmt.Sprintf("It ran at %.1f ticks per second on average for %d minutes. Full speed is 20, so players notice this.", *tps, set.Minutes)
+		case *tps >= float64(set.MinTPS+normalSpeed):
+			f.state = gone
 		}
 		return f, err
 	}, set.Minutes)

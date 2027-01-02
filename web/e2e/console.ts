@@ -69,6 +69,11 @@ export class Console {
     await this.page.request.post(`/__mock/hosts/${host}/status`, { data: { status } });
   }
 
+  /** Makes a server lag, or ends that. */
+  async lag(server: string, lagging: boolean) {
+    await this.page.request.post(`/__mock/servers/${server}/lag`, { data: { lagging } });
+  }
+
   button = (name: string | RegExp) => this.page.getByRole("button", { name, exact: true });
   link = (name: string | RegExp) => this.page.getByRole("link", { name, exact: true });
   field = (name: string | RegExp) => this.page.getByLabel(name, { exact: true });

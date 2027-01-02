@@ -76,7 +76,7 @@ The contracts work with these guesses, and each can change without a redesign.
 | A17 | A failed change to a proxy's servers puts the servers and proxies back as they were | `Batch.rollback` |
 | A18 | An upload in the file manager can be up to 4 GB, and has to start again if the connection breaks for more than a minute | `uploadFile` |
 | A19 | A file deleted in the file manager is gone at once, unlike a whole server, which can be restored for 7 days | `changeFiles` |
-| A20 | High use means 90% of CPU or memory for 5 minutes, or a disk that is 90% full | `updateAlertSettings` |
+| A20 | High use means 90% of CPU or memory for 5 minutes, or a disk that is 90% full. Lag means that a Java server runs below 15 ticks per second on average for 5 minutes | `updateAlertSettings` |
 | A21 | Anyone who knows the address of a resource pack on the control plane can download it, because the games of players have no account. The address contains the hash of the file | `downloadResourcePack` |
 
 **Searching CurseForge needs an API key** that you apply for, so it is an optional extra. When an Admin adds one, the console tries it against CurseForge and saves it only if it works. CurseForge's terms restrict saving data from its API, so the platform keeps only the ids and file details of an installed CurseForge file. Whether that is allowed is a question for CurseForge.

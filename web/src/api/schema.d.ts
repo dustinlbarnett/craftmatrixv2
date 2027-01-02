@@ -2961,9 +2961,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** When high use becomes an alert */
+        /** When high use or a slow server becomes an alert */
         get: operations["getAlertSettings"];
-        /** Change when high use becomes an alert */
+        /** Change when high use or a slow server becomes an alert */
         put: operations["updateAlertSettings"];
         post?: never;
         delete?: never;
@@ -5477,7 +5477,7 @@ export interface components {
             items: components["schemas"]["Import"][];
         };
         /**
-         * @description Servers and hosts that are down, high use, and backups or restarts that failed
+         * @description Servers and hosts that are down, high use and slow servers, and backups or restarts that failed
          * @enum {string}
          */
         AlertCategory: "offline" | "performance" | "failure";
@@ -5486,7 +5486,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "host_offline" | "server_down" | "host_cpu" | "host_memory" | "host_disk" | "server_cpu" | "backup_failed" | "backup_copy_failed" | "schedule_failed";
+            kind: "host_offline" | "server_down" | "host_cpu" | "host_memory" | "host_disk" | "server_cpu" | "server_lag" | "backup_failed" | "backup_copy_failed" | "schedule_failed";
             category: components["schemas"]["AlertCategory"];
             /**
              * Format: uuid
@@ -5516,7 +5516,9 @@ export interface components {
             memory_percent: number;
             /** @description Of a host. Under 2 GB of free space is always an alert */
             disk_percent: number;
-            /** @description How long the average CPU or memory use has to be that high */
+            /** @description A Java server that runs at fewer ticks per second is an alert. 20 is full speed */
+            min_tps: number;
+            /** @description How long the average CPU or memory use has to be that high, or the speed that low */
             minutes: number;
         };
         AlertChannel: {
