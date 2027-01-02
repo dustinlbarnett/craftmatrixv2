@@ -54,6 +54,7 @@ export const jobNames: Record<S["JobType"], string> = {
   delete_volume: "Delete data",
   backup: "Back up",
   restore_backup: "Restore a backup",
+  restore_files: "Restore a part of a backup",
   upload_backup: "Copy a backup",
   replace_world: "Replace the world",
 };
@@ -74,6 +75,7 @@ export const jobDoing: Record<S["JobType"], string> = {
   delete_volume: "Deleting data",
   backup: "Backing up",
   restore_backup: "Restoring a backup",
+  restore_files: "Restoring a part of a backup",
   upload_backup: "Copying a backup",
   replace_world: "Replacing the world",
 };

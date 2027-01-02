@@ -36,7 +36,7 @@ const (
 // Request is one job for the tool. Paths are relative to the volume.
 type Request struct {
 	// read, texts, jars, apply, size, list, stat, change, place, unzip, archive, unpack, swap, unswap, clean,
-	// packs, experiments, map, unmap, own, update_pack or undo_pack
+	// swap_parts, unswap_parts, packs, experiments, map, unmap, own, update_pack or undo_pack
 	Op     string   `json:"op"`
 	Paths  []string `json:"paths,omitempty"` // for `swap`, the only folders that are replaced, all in the same folder
 	Dir    string   `json:"dir,omitempty"`
@@ -63,6 +63,9 @@ type Request struct {
 	// brought. Dir is then where edited files are kept, and File the folder of
 	// the world.
 	Known map[string]string `json:"known,omitempty"`
+	// Take limits what `unpack` takes. `swap_parts` then replaces Paths, except
+	// for what is in Skip.
+	Take []Take `json:"take,omitempty"`
 }
 
 // Only lists the files of a folder that belong in a backup, with the size up
@@ -104,6 +107,7 @@ type Response struct {
 	Done      int      `json:"done,omitempty"`      // changes that `change` made, also if a later one failed
 	Bytes     int64    `json:"bytes,omitempty"`
 	Names     []string `json:"names,omitempty"` // experiments that are on
+	Index     *Index   `json:"index,omitempty"` // of what `archive` wrote
 	Error     string   `json:"error,omitempty"`
 	Code      string   `json:"code,omitempty"` // of a Refusal
 }
@@ -212,13 +216,17 @@ func Perform(dir, job string, in Request) (out Response, err error) {
 	case "unzip":
 		err = unzip(root, in)
 	case "archive":
-		out.Bytes, err = archive(root, in.File, in.Only)
+		out.Bytes, out.Index, err = archive(root, in.File, in.Only)
 	case "unpack":
-		err = unpack(root, in.File)
+		err = unpack(root, in.File, in.Take)
 	case "swap":
 		err = swap(root, in.Paths)
 	case "unswap":
 		err = unswap(root)
+	case "swap_parts":
+		err = swapParts(root, in.Paths, in.Skip)
+	case "unswap_parts":
+		err = unswapParts(root)
 	case "clean":
 		err = root.RemoveAll(restoreDir)
 	case "packs":

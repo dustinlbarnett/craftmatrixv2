@@ -1419,6 +1419,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backups/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The entries of one folder in a backup
+         * @description Comes from the list that the host makes with each backup. For an older
+         *     backup, the first request can take minutes. Fails with `wrong_state` if
+         *     that list is not known and only a storage has the backup.
+         */
+        get: operations["listBackupFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backups/{id}/players": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The players whose inventories are in a backup
+         * @description Only for Java servers, otherwise `unsupported_software`. Waits like `listBackupFiles`.
+         */
+        get: operations["listBackupPlayers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backups/{id}/restore-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring back some files of a backup, or what one player had
+         * @description The target is always the server or proxy that the backup is of.
+         *     Everything that is not chosen stays as it is.
+         *
+         *     A folder becomes as it was in the backup, except for files that the
+         *     platform manages. Such a file cannot be chosen itself.
+         *
+         *     With `player`, the inventory, ender chest, experience, health and place
+         *     of the player become those of the backup, and so do their advancements
+         *     and statistics. Players who are online are disconnected for a moment.
+         *
+         *     The files of a world need `restart` if the server runs. Fails with
+         *     `world_downgrade` if they, or those of a player, are from a newer
+         *     Minecraft version than the server has now. Minecraft 26.1 keeps worlds in
+         *     other folders. So parts of an older world do not fit into a newer one
+         *     (`wrong_state`), while the files of a player do.
+         */
+        post: operations["restoreBackupFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backups/{id}/copy": {
         parameters: {
             query?: never;
@@ -4156,6 +4238,59 @@ export interface components {
             warning_seconds?: number;
             message?: string;
         };
+        BackupFileList: {
+            /** @description Empty for the top folder */
+            path: string;
+            /** @description The folder has more than the 5000 entries listed here */
+            truncated: boolean;
+            items: {
+                name: string;
+                /** @enum {string} */
+                type: "file" | "folder" | "link";
+                /**
+                 * Format: int64
+                 * @description For a folder, of everything in it
+                 */
+                size_bytes: number;
+                /** Format: date-time */
+                modified_at: string | null;
+                /** @description Belongs to a world or has one in it, so a running server has to restart for it */
+                world: boolean;
+            }[];
+        };
+        BackupPlayerList: {
+            /** @description The last who were saved come first */
+            items: {
+                /** Format: uuid */
+                uuid: string;
+                /** @description Null if the files of the server did not have it */
+                name: string | null;
+                /**
+                 * Format: date-time
+                 * @description When the server last saved the player before the backup
+                 */
+                saved_at: string;
+            }[];
+        };
+        /** @description Needs either `paths` or `player`. */
+        BackupFilesRestore: {
+            paths?: components["schemas"]["FilePath"][];
+            /** Format: uuid */
+            player?: string;
+            /**
+             * @description Backs up the current files before some are replaced. Nothing is restored if that fails
+             * @default true
+             */
+            backup_first?: boolean;
+            /**
+             * @description Stops a running server meanwhile and starts it again. Ignored for a player, because that needs no restart
+             * @default true
+             */
+            restart?: boolean;
+            /** @default 30 */
+            warning_seconds?: number;
+            message?: string;
+        };
         /** @description A Minecraft release, such as 26.3 or 1.21.11 */
         ReleaseVersion: string;
         GameVersion: {
@@ -4574,7 +4709,7 @@ export interface components {
             }[];
         };
         /** @enum {string} */
-        JobType: "deploy" | "import" | "start" | "stop" | "restart" | "kill" | "remove" | "configure_instance" | "configure_proxy" | "sync_plugins" | "manage_players" | "delete_volume" | "backup" | "restore_backup" | "upload_backup" | "replace_world";
+        JobType: "deploy" | "import" | "start" | "stop" | "restart" | "kill" | "remove" | "configure_instance" | "configure_proxy" | "sync_plugins" | "manage_players" | "delete_volume" | "backup" | "restore_backup" | "restore_files" | "upload_backup" | "replace_world";
         /** @enum {string} */
         JobState: "waiting" | "queued" | "running" | "disconnected" | "succeeded" | "failed" | "canceled" | "skipped";
         JobStep: {
@@ -7536,6 +7671,74 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["BackupRestore"];
+            };
+        };
+        responses: {
+            202: components["responses"]["BatchAccepted"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listBackupFiles: {
+        parameters: {
+            query?: {
+                /** @description The top folder if it is missing or empty */
+                path?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupFileList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listBackupPlayers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Players */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupPlayerList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    restoreBackupFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupFilesRestore"];
             };
         };
         responses: {

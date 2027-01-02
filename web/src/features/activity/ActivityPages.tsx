@@ -89,7 +89,7 @@ function BatchDetail({ batch }: { batch: Schema["Batch"] }) {
   // Stopping a proxy change halfway would leave it unfinished, so only jobs that do not depend on each other offer it.
   const canCancel = operator && ["group_restart", "group_backup", "group_start", "group_stop", "restore_backup", "replace_world", "copy_server"].includes(batch.kind) && batch.state === "running" && batch.jobs.some((j) => j.state === "waiting");
   return (
-    <Page title={`${batchNames[batch.kind]} ${batch.label}`} parent={parent} status={<Status tone={tone}>{word}</Status>} description={<>Started by {batch.requested_by}, <Time value={batch.created_at} exact /></>}
+    <Page title={`${batch.jobs.some((j) => j.type === "restore_files") ? "Restore a part of a backup to" : batchNames[batch.kind]} ${batch.label}`} parent={parent} status={<Status tone={tone}>{word}</Status>} description={<>Started by {batch.requested_by}, <Time value={batch.created_at} exact /></>}
       actions={canCancel && <Button onClick={() => cancel.mutate()} busy={cancel.isPending}>Cancel the rest</Button>}>
       {cancel.error && <Notice tone="bad">{messageOf(cancel.error)}</Notice>}
       {batch.rollback === "running" && <Notice tone="warn" title="A step failed">Everything that already changed is going back to how it was.</Notice>}

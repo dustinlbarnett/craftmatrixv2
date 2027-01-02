@@ -57,6 +57,10 @@ func (o *Ops) openBackups() error {
 			_, e := os.Stat(o.backupPath(id, archiveEnd))
 			isInfo = errors.Is(e, fs.ErrNotExist)
 		}
+		if of, isList := strings.CutSuffix(f.Name(), filesEnd); isList {
+			_, e := os.Stat(o.backupPath(of, archiveEnd))
+			isInfo = errors.Is(e, fs.ErrNotExist)
+		}
 		if isInfo || strings.HasSuffix(f.Name(), partialEnd) {
 			err = errors.Join(err, os.Remove(filepath.Join(dir, f.Name())))
 		}
@@ -180,7 +184,7 @@ func (o *Ops) copyFiles(ctx context.Context, r Record, id string, only *volume.O
 			}
 		}
 	}()
-	unpacked, err := o.files.Archive(c, r.volume(), partial, only)
+	unpacked, index, err := o.files.Archive(c, r.volume(), partial, only)
 	if errors.Is(context.Cause(c), errDiskFull) {
 		return 0, tooFull
 	}
@@ -195,6 +199,11 @@ func (o *Ops) copyFiles(ctx context.Context, r Record, id string, only *volume.O
 	info := backupInfo{Instance: r.Spec.Name, Software: r.Spec.Software, Version: r.Spec.MinecraftVersion, Created: time.Now().UTC(), Size: unpacked, Plugins: plugins}
 	if err := core.WriteJSONFile(o.backupPath(id, infoEnd), info); err != nil {
 		return 0, err
+	}
+	if index != nil { // otherwise it has too many files
+		if err := o.writeIndex(id, index); err != nil {
+			return 0, err
+		}
 	}
 	return i.Size(), os.Rename(partial, o.backupPath(id, archiveEnd))
 }
@@ -291,20 +300,34 @@ func (a *attempt) unpackBackup(ctx context.Context) (string, error) {
 	if _, err := os.Stat(file); err != nil {
 		return "", missing
 	}
-	if err := a.roomFor(ctx, a.backup.Size); err != nil {
+	if err := a.checkParts(); err != nil {
 		return "", err
 	}
-	a.rec.Trial.Restore = &Restore{}
+	part, bytes, take := a.change.in.Action == "restore_files", a.backup.Size, []volume.Take(nil)
+	if part {
+		bytes, take = a.change.in.FilesBytes, a.change.in.Files
+	}
+	if err := a.roomFor(ctx, bytes); err != nil {
+		return "", err
+	}
+	if part {
+		a.rec.Trial.Part = true
+	} else {
+		a.rec.Trial.Restore = &Restore{}
+	}
 	if err := a.save(); err != nil {
 		return "", err
 	}
-	if err := a.files.Unpack(ctx, a.rec.volume(), file); err != nil {
+	if err := a.files.Unpack(ctx, a.rec.volume(), file, take...); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
+		if r := (*volume.Refusal)(nil); errors.As(err, &r) {
+			return "", core.Failf("command_failed", "%s", r.Message)
+		}
 		return "", core.Failf("archive_invalid", "The backup cannot be unpacked: %v", err)
 	}
-	return size(a.backup.Size), nil
+	return size(bytes), nil
 }
 
 // roomFor fails if files of this size do not fit on the disk.
@@ -363,7 +386,11 @@ func (a *attempt) writeRestoredConfig(ctx context.Context) error {
 // undoRestore brings the files from before a restore or a new world back, and
 // the plugin list from before a restore.
 func (o *Ops) undoRestore(ctx context.Context, r Record) error {
-	if _, err := o.files.Do(ctx, r.volume(), volume.Request{Op: "unswap"}, nil); err != nil {
+	op := "unswap"
+	if r.Trial.Part {
+		op = "unswap_parts"
+	}
+	if _, err := o.files.Do(ctx, r.volume(), volume.Request{Op: op}, nil); err != nil {
 		return err
 	}
 	if r.Trial.Restore != nil && r.Trial.Restore.Swapped {

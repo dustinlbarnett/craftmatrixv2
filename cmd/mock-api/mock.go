@@ -65,6 +65,7 @@ type mock struct {
 	uploads   map[string]bool           // file name and SHA-256 of uploaded plugins
 	newAddons map[string][]byte         // add-ons for new servers, by SHA-256
 	backedUp  map[string][]obj          // backup id to its plugins
+	saved     map[string]mocklog.Files  // and to its files
 	backupOf  map[string]string         // job id to the backup it makes
 	madeBy    map[string]any            // backup id to its schedule
 	copyOf    map[string]obj            // job id to the copy it makes

@@ -293,6 +293,7 @@ func (s *Service) finishCopies(ctx context.Context) error {
 		if err != nil {
 			return err // all parts are there, so this alone is tried again
 		}
+		s.keepContents(ctx, w.ID)
 		return s.write(ctx, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, `UPDATE backups SET copy_state = 'ready', copy_error = NULL, copy_parts = NULL, upload_id = NULL, object_version = nullif($2, '')
 				WHERE id = $1`, w.ID, o.Version); err != nil {
@@ -333,6 +334,7 @@ func (s *Service) clearHosts(ctx context.Context) error {
 	list, err := column[string](ctx, s.Pool, `SELECT b.id::text FROM backups b JOIN hosts h ON h.id = b.host_id
 		WHERE b.state = 'ready' AND b.copy_state = 'ready' AND b.on_host AND NOT b.keep_on_host AND h.status = 'online' AND NOT `+inUse)
 	for _, id := range list {
+		s.keepContents(ctx, id)
 		e := s.write(ctx, func(tx pgx.Tx) error {
 			// The lock keeps a restore from starting with the file.
 			var host string

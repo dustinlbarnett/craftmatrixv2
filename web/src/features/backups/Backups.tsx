@@ -3,14 +3,14 @@ import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { api, call, messageOf, queries, useAction, type Schema } from "@/api";
 import { useMayOn } from "@/app/session";
-import { Button, CheckboxField, ConfirmDialog, DataTable, IconButton, LinkButton, Notice, SelectField, Stack, Status, Text, TextField, Time } from "@/components";
+import { Button, CheckboxField, ConfirmDialog, DataTable, IconButton, LinkButton, Notice, SelectField, Stack, Status, Text, TextField, TextLink, Time } from "@/components";
 import { bytes, when } from "@/lib/format";
 import { worldFit } from "@/lib/version";
 import { QueryView } from "../QueryView";
 import { WarningFields, whoIsOn } from "../servers/ServerActions";
 import { software } from "../words";
 import { canCopy, CopyDialog, CopyFields, nowhere, Place, useStorages } from "./Copies";
-import { hasCopy, mustFetch, restoreTargets } from "./targets";
+import { hasCopy, inside, mustFetch, restoreTargets } from "./targets";
 
 type Backup = Schema["Backup"];
 type Instance = Schema["Instance"];
@@ -21,6 +21,7 @@ const reasons: Record<Backup["origin"], string> = { manual: "By hand", scheduled
 export function BackupTable({ show, named, empty }: { show: (b: Backup) => boolean; named?: boolean; empty: ReactNode }) {
   const backups = useQuery(queries.backups());
   const hosts = useQuery(queries.hosts());
+  const instances = useQuery(queries.instances());
   const mayOn = useMayOn();
   const [restoring, setRestoring] = useState<Backup | null>(null);
   const [deleting, setDeleting] = useState<Backup | null>(null);
@@ -28,6 +29,7 @@ export function BackupTable({ show, named, empty }: { show: (b: Backup) => boole
   const storages = useStorages();
   const host = (b: Backup) => hosts.data?.find((h) => h.id === b.host_id);
   const reachable = (b: Backup) => hasCopy(b) || host(b)?.status === "online";
+  const exists = (b: Backup) => instances.data?.some((i) => i.id === b.instance_id && i.state !== "removed");
   const about = (b: Backup) => `the backup of ${b.name} from ${when(b.created_at)}`;
   return (
     <>
@@ -46,6 +48,8 @@ export function BackupTable({ show, named, empty }: { show: (b: Backup) => boole
                 return mayOn("admin", b.instance_id) && (
                   <>
                     <Button small icon="undo" disabled={!reachable(b)} onClick={() => setRestoring(b)} label={`Restore ${about(b)}`}>Restore</Button>
+                    {" "}
+                    {exists(b) && <LinkButton small icon="folder" to={`/servers/${b.instance_id}/backups${inside(b.id)}`} label={`Look inside ${about(b)}`}>Look inside</LinkButton>}
                     {" "}
                     {reachable(b) && <LinkButton small download icon="download" to={`/api/v1/backups/${b.id}/download`}>Download</LinkButton>}
                     {storages.length > 0 && canCopy(b) && <IconButton icon="cloud" label={`Copy ${about(b)} to cloud storage`} onClick={() => setCopying(b)} />}
@@ -108,6 +112,7 @@ function RestoreDialog({ backup: b, onClose }: { backup: Backup; onClose: () => 
         : <SelectField label="Restore to" value={target?.id ?? ""} placeholder="Choose a server" onChange={setPicked} required options={targets.map((i) => ({ value: i.id, label: `${i.name}, ${software(i)}` }))} />}
       {target && (
         <>
+          {target.id === b.instance_id && <Text tone="muted" size="small">Only need one file, or what one player had? <TextLink to={`/servers/${b.instance_id}/backups${inside(b.id)}`}>Look inside the backup</TextLink>, and everything else stays.</Text>}
           <Notice tone="warn" title="What is there now is replaced">
             {`Everything since the backup is gone, and so are plugin and file changes that wait for a restart. Settings, ports and the list behind a proxy stay. ${stopped ? (change ? "The server runs afterwards." : "The server stays stopped.") : whoIsOn(target, "restarts")}`}
           </Notice>

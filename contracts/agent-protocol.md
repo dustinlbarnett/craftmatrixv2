@@ -100,13 +100,14 @@ Step names are stable, so the UI can translate them.
 | `sync_plugins` | `check_files`, then with a restart `warn_players`, `save_world`, `stop`, `write_plugins`, `start`, `health_check` | Takes the complete list. See Plugins and mods |
 | `backup` | `pause_saving`, `copy_files`, `resume_saving` | Copies the whole volume while the server runs. See Backups |
 | `restore_backup` | `unpack_backup`, `warn_players`, `save_world`, `stop`, `restore_files`, `write_config`, `start`, `health_check` | Replaces the whole volume. If the server does not come back, puts the files from before back and fails with `config_rolled_back`. See Backups |
+| `restore_files` | `unpack_backup`, then with a restart `warn_players`, `save_world`, `stop`, then `restore_files`, then with a restart `start`, `health_check` | Brings some files of a backup back and leaves everything else. With a restart, a server that does not come back gets its files from before, as with `restore_backup`. See Restoring some files |
 | `replace_world` | `unpack`, `warn_players`, `save_world`, `stop`, `replace_world`, `start`, `health_check` | Replaces only the folders of the world. If the server does not come back, puts the old world back and fails with `config_rolled_back`. See Replacing a world |
 | `upload_backup` | `upload` | Sends a backup to a cloud storage in parts. It has no instance, and other operations can run meanwhile. See Copies of backups |
 | `delete_volume` | `delete_volume` | Refuses a volume that a container uses |
 
 If a stopped instance is started with a change and does not come up, the previous state is restored and started too, and the operation fails with `config_rolled_back`. If the change already fails before the step `start`, the instance stays stopped, and the error is that of the step.
 
-For a stopped instance, `configure_proxy` and `configure_instance` with `start: false` skip the stop, start and health check steps, and the instance stays stopped. So do `restore_backup` and `replace_world`. A backup of a stopped instance or a proxy only has the step `copy_files`, and the other two are skipped. Proxies skip `warn_players` and `save_world`, because the console warns the person first.
+For a stopped instance, `configure_proxy` and `configure_instance` with `start: false` skip the stop, start and health check steps, and the instance stays stopped. So do `restore_backup`, `restore_files` and `replace_world`. A backup of a stopped instance or a proxy only has the step `copy_files`, and the other two are skipped. Proxies skip `warn_players` and `save_world`, because the console warns the person first.
 
 ### Clean stop and wanted state
 
@@ -166,6 +167,15 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 - **Disk space.** Both actions leave 2 GB free, or fail with `not_enough_disk`. A restore needs room for a second copy of the files.
 - **Deleting.** The agent never deletes a backup by itself. The control plane decides, and `deleteBackup` can be repeated.
 
+### Restoring some files
+
+- **What is in a backup.** The agent writes a list of everything in a backup when it makes one. `listBackupFiles` returns it. For a backup from before that, the agent reads the whole archive once.
+- **How.** Only the chosen files are unpacked beside the files in use. Then they change places with the current ones by renaming. Before the first file moves, the agent notes all of them, so it can undo the change from any point. If one of the chosen files is not in the backup, the operation fails with `command_failed` and nothing changes.
+- **A folder** becomes as it was in the backup, so files that came later are gone from it. What the platform manages in it stays as it is now, and so does a plugin that the platform had installed back then. A file that the platform manages cannot be chosen itself (`file_not_allowed`).
+- **Without a restart,** the server keeps running. That is right for files which it reads again by itself or on a command, and wrong for a world, because a running server would write over it. The control plane refuses that.
+- **One player.** With `player`, the files are the inventory, advancements and statistics of that player. The server reads them when the player joins and writes them when the player leaves. So if the player is online, the agent disconnects them first, and waits until the server has saved. If they are back before the files are in place, the files from before return, and the operation fails with `command_failed`.
+- **Waiting texts** for files that were replaced are dropped. Everything else that waits for a restart is applied by one.
+
 ### Backups from another host
 
 - **The way.** Hosts do not talk to each other about this. The control plane reads the file from one agent and sends it to the other, so it also works for hosts behind a firewall.
@@ -195,7 +205,7 @@ These rules come from tests in the host agent prototype, on Docker and rootless 
 - **No keys on the host.** The control plane starts a multipart upload at the storage and sends a signed link for each part. The agent sends the parts with plain `PUT` requests, and returns their `ETag`s, the SHA-256 of the file and what else it knows about the backup (`info`). The control plane finishes the upload. The links are secrets, and appear in no log or error.
 - **Speed.** With `limit_mbit`, the agent sends no faster than that.
 - **Trouble.** A part that fails is sent again a few times. Then the operation fails with `upload_failed`, and the control plane plans the next try with new links.
-- **Restore from a copy.** With `download`, `restore_backup` first has the step `fetch_backup`, while the server still runs. A broken download goes on where it stopped. If it cannot be downloaded, the operation fails with `download_failed`, and with `archive_invalid` if its SHA-256 is wrong. Neither changes anything. The disk needs room for the file and the unpacked files. The file is deleted afterwards.
+- **Restore from a copy.** With `download`, `restore_backup` and `restore_files` first have the step `fetch_backup`, while the server still runs. A broken download goes on where it stopped. If it cannot be downloaded, the operation fails with `download_failed`, and with `archive_invalid` if its SHA-256 is wrong. Neither changes anything. The disk needs room for the file and the unpacked files. The file is deleted afterwards.
 
 ### Server commands
 

@@ -430,7 +430,7 @@ func (s *Service) checkStarted(ctx context.Context, since time.Time) error {
 		return nil // the first check covers it
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT DISTINCT instance_id::text FROM jobs WHERE finished_at > $1 AND instance_id IS NOT NULL
-			AND type IN ('deploy', 'import', 'start', 'restart', 'configure_instance', 'configure_proxy', 'sync_plugins', 'restore_backup', 'replace_world')
+			AND type IN ('deploy', 'import', 'start', 'restart', 'configure_instance', 'configure_proxy', 'sync_plugins', 'restore_backup', 'restore_files', 'replace_world')
 		UNION SELECT i.id::text FROM instances i JOIN hosts h ON h.id = i.host_id WHERE i.id = ANY($2::uuid[]) AND h.status = 'online'`, since, again)
 	if err != nil {
 		return err

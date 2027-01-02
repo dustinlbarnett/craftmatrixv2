@@ -123,6 +123,9 @@ func (a *attempt) step(ctx context.Context, p *core.Progress, name string) (stri
 	case "unpack_backup":
 		return a.unpackBackup(ctx)
 	case "restore_files":
+		if t.Part {
+			return a.restoreParts(ctx)
+		}
 		return "", a.restoreFiles(ctx)
 	case "unpack":
 		return "", a.unpackWorld(ctx)
@@ -184,6 +187,14 @@ func (a *attempt) commit(ctx context.Context) error {
 		}
 		if err := a.store.setTexts(a.rec.ID, kept); err != nil {
 			return err
+		}
+	}
+	if t.Part {
+		// A text that waits for a restart was made from the file before.
+		for _, p := range a.restored() {
+			if err := a.follow(a.rec.ID, volume.Change{Action: "delete", Path: p}); err != nil {
+				return err
+			}
 		}
 	}
 	if a.change.proxy != nil {
@@ -493,7 +504,7 @@ func (a *attempt) writeTexts(ctx context.Context) error {
 	}
 	var names []string
 	for _, path := range slices.Sorted(maps.Keys(kept)) {
-		if kept[path].Waiting != nil {
+		if kept[path].Waiting != nil && !slices.ContainsFunc(a.restored(), func(p string) bool { return inside(path, p) }) {
 			names = append(names, path)
 		}
 	}

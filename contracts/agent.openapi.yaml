@@ -523,6 +523,19 @@ paths:
           headers:
             Upload-Offset: {schema: {type: integer, format: int64}}
         default: {$ref: '#/components/responses/Error'}
+  /backups/{id}/files:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listBackupFiles
+      x-module: M5
+      summary: Everything that is in a backup, and the names of players
+      description: |
+        The list is made together with the backup. For an older one, and for one
+        from another host, the agent reads the whole archive first, which can take
+        minutes. Refused with `too_large` if the backup has more than about 200,000 files.
+      responses:
+        '200': {description: Contents, content: {application/json: {schema: {$ref: '#/components/schemas/BackupContents'}}}}
+        default: {$ref: '#/components/responses/Error'}
   /instances/{id}/plugin-files:
     parameters: [{$ref: '#/components/parameters/Id'}]
     get:
@@ -1031,6 +1044,7 @@ components:
         - {$ref: '#/components/schemas/DeleteVolumeRequest'}
         - {$ref: '#/components/schemas/BackupRequest'}
         - {$ref: '#/components/schemas/RestoreBackupRequest'}
+        - {$ref: '#/components/schemas/RestoreFilesRequest'}
         - {$ref: '#/components/schemas/UploadBackupRequest'}
         - {$ref: '#/components/schemas/ReplaceWorldRequest'}
       discriminator:
@@ -1050,6 +1064,7 @@ components:
           delete_volume: '#/components/schemas/DeleteVolumeRequest'
           backup: '#/components/schemas/BackupRequest'
           restore_backup: '#/components/schemas/RestoreBackupRequest'
+          restore_files: '#/components/schemas/RestoreFilesRequest'
           upload_backup: '#/components/schemas/UploadBackupRequest'
           replace_world: '#/components/schemas/ReplaceWorldRequest'
     DeployRequest:
@@ -1218,6 +1233,26 @@ components:
       properties:
         size_bytes: {type: integer, format: int64, minimum: 1, description: Of the compressed archive}
         info: {type: object, additionalProperties: true, description: 'What the agent knows about the backup, as in the result of `upload_backup`'}
+    BackupContents:
+      type: object
+      required: [files, names, level_name]
+      properties:
+        files:
+          type: array
+          description: Also folders. One that is not listed itself can be the parent of a listed file
+          items:
+            type: object
+            required: [path, type, size_bytes, modified_at]
+            properties:
+              path: {type: string, description: Relative to the volume}
+              type: {type: string, enum: [file, folder, link]}
+              size_bytes: {type: integer, format: int64}
+              modified_at: {type: string, format: date-time}
+        names:
+          type: array
+          description: From `usercache.json` and the player lists in the backup
+          items: {type: object, required: [uuid, name], properties: {uuid: {type: string}, name: {type: string}}}
+        level_name: {type: string, description: The folder of the main world of a Java server}
     BackupReceived: {type: object, required: [received_bytes], properties: {received_bytes: {type: integer, format: int64}}}
     RestoreBackupRequest:
       type: object
@@ -1231,16 +1266,46 @@ components:
         revision: {type: integer, minimum: 1, description: New plugin revision for the list that the backup brings back}
         warning_seconds: {type: integer, minimum: 0, maximum: 3600}
         message: {type: string, maxLength: 200}
-        download:
-          type: object
-          description: Fetches the archive from here and deletes it again afterwards. Without it, the file on this host is used.
-          additionalProperties: false
-          required: [url, size_bytes, sha256, info]
-          properties:
-            url: {type: string, description: A link that is only good for this object and for a limited time}
-            size_bytes: {type: integer, format: int64}
-            sha256: {$ref: '#/components/schemas/Sha256'}
-            info: {type: object, additionalProperties: true, description: What `upload_backup` returned}
+        download: {$ref: '#/components/schemas/BackupDownload'}
+    BackupDownload:
+      type: object
+      description: Fetches the archive from here and deletes it again afterwards. Without it, the file on this host is used.
+      additionalProperties: false
+      required: [url, size_bytes, sha256, info]
+      properties:
+        url: {type: string, description: A link that is only good for this object and for a limited time}
+        size_bytes: {type: integer, format: int64}
+        sha256: {$ref: '#/components/schemas/Sha256'}
+        info: {type: object, additionalProperties: true, description: What `upload_backup` returned}
+    RestoreFilesRequest:
+      type: object
+      description: |
+        Brings some files and folders of a backup back. Everything else stays. See
+        Restoring some files in the protocol.
+      additionalProperties: false
+      required: [action, instance_id, backup_id, files, files_bytes, restart, warning_seconds]
+      properties:
+        action: {type: string, enum: [restore_files]}
+        instance_id: {type: string, format: uuid}
+        backup_id: {type: string, format: uuid}
+        files:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: None can be inside another one
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, to]
+            properties:
+              path: {type: string, maxLength: 4096, description: In the backup}
+              to: {type: string, maxLength: 4096, description: 'In the volume. The same path, unless the game has given the folder another name since'}
+        files_bytes: {type: integer, format: int64, minimum: 0, description: The size of these files}
+        player: {type: string, format: uuid, description: The files are those of this player. Disconnects them first if they are online}
+        restart: {type: boolean, description: 'Stops a running server meanwhile, and starts it again. Needed for the files of a world'}
+        warning_seconds: {type: integer, minimum: 0, maximum: 3600}
+        message: {type: string, maxLength: 200}
+        download: {$ref: '#/components/schemas/BackupDownload'}
     ReplaceWorldRequest:
       type: object
       description: Replaces only the folders of the server's world with a world from an upload. Everything else of the server stays.
@@ -1273,7 +1338,7 @@ components:
       required: [id, action, instance_id, state, revision, progress, steps, error, result, started_at, finished_at]
       properties:
         id: {type: string, format: uuid}
-        action: {type: string, enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume, backup, restore_backup, upload_backup, replace_world]}
+        action: {type: string, enum: [deploy, import, start, stop, restart, kill, remove, configure_instance, configure_proxy, sync_plugins, manage_players, delete_volume, backup, restore_backup, restore_files, upload_backup, replace_world]}
         instance_id: {type: string, format: uuid, nullable: true}
         state: {type: string, enum: [running, succeeded, failed]}
         revision: {type: integer, description: Goes up on every change}

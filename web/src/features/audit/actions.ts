@@ -9,7 +9,7 @@ export const actions: Record<string, string> = {
   deployInstance: "Deploy server", deployModpack: "Deploy modpack", copyInstance: "Copy server", moveInstance: "Move server", removeInstance: "Remove server", startInstance: "Start server", stopInstance: "Stop server", restartInstance: "Restart server", killInstance: "Force kill server", sendCommand: "Send command",
   setInstanceExposure: "Change how players join", saveInstanceSettings: "Save settings", discardInstanceSettings: "Drop waiting settings", changePlayers: "Change player lists", kickPlayer: "Kick player", changeSharedPlayers: "Change bans or whitelist for all servers",
   saveConfigFile: "Save settings file", discardConfigFile: "Drop settings file", changeFiles: "Change files", uploadFile: "Upload file", unzipFile: "Unzip file", deleteVolume: "Delete data", restoreVolume: "Keep data",
-  createBackup: "Back up", deleteBackup: "Delete backup", downloadBackup: "Download backup", restoreBackup: "Restore backup", copyBackup: "Copy backup",
+  createBackup: "Back up", deleteBackup: "Delete backup", downloadBackup: "Download backup", restoreBackup: "Restore backup", restoreBackupFiles: "Restore part of backup", copyBackup: "Copy backup",
   createBackupStorage: "Add cloud storage", replaceBackupStorage: "Change cloud storage", deleteBackupStorage: "Remove cloud storage",
   assignProxyServers: "Change servers behind proxy", setProxyBedrock: "Change access for Bedrock players", updateLobby: "Choose portals of lobby", updateMap: "Turn map on or off", setProxyAddressHost: "Match address to host",
   createGroup: "Create group", replaceGroup: "Change group", deleteGroup: "Delete group", restartGroup: "Restart group", startGroup: "Start group", stopGroup: "Stop group",

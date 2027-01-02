@@ -73,20 +73,22 @@ const (
 )
 
 // Archive writes the whole volume to a file on the host, which must exist, and
-// returns the size of the files in it. only can be nil.
-func (c *Client) Archive(ctx context.Context, v Volume, file string, only *Only) (int64, error) {
+// returns the size of the files in it and a list of them, which is nil if there
+// are too many. only can be nil.
+func (c *Client) Archive(ctx context.Context, v Volume, file string, only *Only) (int64, *Index, error) {
 	ctx, cancel := context.WithTimeout(ctx, backupTime)
 	defer cancel()
 	out, err := c.run(ctx, v, Request{Op: "archive", File: backupFile, Only: only}, nil, file+":"+backupFile)
-	return out.Bytes, err
+	return out.Bytes, out.Index, err
 }
 
 // Unpack writes such a file into the volume, next to the files in use. The
-// requests swap, unswap and clean go on from there.
-func (c *Client) Unpack(ctx context.Context, v Volume, file string) error {
+// requests swap, unswap and clean go on from there. With take, it writes only
+// that, and swap_parts and unswap_parts go on.
+func (c *Client) Unpack(ctx context.Context, v Volume, file string, take ...Take) error {
 	ctx, cancel := context.WithTimeout(ctx, backupTime)
 	defer cancel()
-	_, err := c.run(ctx, v, Request{Op: "unpack", File: backupFile}, nil, file+":"+backupFile+":ro")
+	_, err := c.run(ctx, v, Request{Op: "unpack", File: backupFile, Take: take}, nil, file+":"+backupFile+":ro")
 	return err
 }
 

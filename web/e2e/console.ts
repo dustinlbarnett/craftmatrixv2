@@ -10,7 +10,7 @@ export { expect };
 
 /** Fixed ids of the mock's sample data. */
 const id = (end: string) => `00000000-0000-4000-8000-${end.padStart(12, "0")}`;
-export const ids = { hostA: id("a1"), hostB: id("b1"), proxy: id("301"), lobby: id("302"), survival: id("303"), schedule: id("501"), paper: id("201") };
+export const ids = { hostA: id("a1"), hostB: id("b1"), proxy: id("301"), lobby: id("302"), survival: id("303"), schedule: id("501"), lobbyBackup: id("903"), paper: id("201") };
 export const password = "mock-password";
 /** `friend` is an admin of the server survival, and sees nothing else. */
 type Role = "admin" | "operator" | "viewer" | "friend";

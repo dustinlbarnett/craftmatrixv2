@@ -15,8 +15,9 @@ import (
 // onlinePlayers is who plays on a server now. A server with many players can
 // cut its list off, so Names can have fewer than Online.
 type onlinePlayers struct {
-	Online int      `json:"online"`
-	Names  []string `json:"names"`
+	Online int               `json:"online"`
+	Names  []string          `json:"names"`
+	ids    map[string]string // the names by id, only on Java servers
 }
 
 func (p onlinePlayers) find(name string) (string, bool) {
@@ -32,7 +33,7 @@ var (
 	// Up to Minecraft 1.12 and on Bedrock, the numbers look like 2/20.
 	onlineRE = regexp.MustCompile(`There are (\d+)(?: of a max(?: of)? |/)\d+ players online:`)
 	// The plain list shows names with the prefix of a team, the one with ids does not.
-	nameAndID = regexp.MustCompile(`([^\s,()]+) \([0-9a-fA-F-]{36}\)`)
+	nameAndID = regexp.MustCompile(`([^\s,()]+) \(([0-9a-fA-F-]{36})\)`)
 )
 
 // javaOnline reads the answer to `list uuids`.
@@ -42,9 +43,10 @@ func javaOnline(out string) (p onlinePlayers, ok bool) {
 		return p, false
 	}
 	p.Online, _ = strconv.Atoi(out[at[2]:at[3]])
-	p.Names = []string{}
+	p.Names, p.ids = []string{}, map[string]string{}
 	for _, m := range nameAndID.FindAllStringSubmatch(out[at[1]:], -1) {
 		p.Names = append(p.Names, m[1])
+		p.ids[strings.ToLower(m[2])] = m[1]
 	}
 	return p, true
 }

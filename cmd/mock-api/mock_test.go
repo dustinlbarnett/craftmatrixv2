@@ -773,6 +773,28 @@ func TestEveryOperation(t *testing.T) {
 	if x := c.call("GET", "/backups", nil, 200)["items"].([]any)[0].(obj); x["origin"] != "before_restore" || x["delete_after"] == nil {
 		t.Fatal(x)
 	}
+	// A part of it
+	bukkit := "/instances/" + instLobby + "/config-files/content?path=bukkit.yml"
+	had := c.call("GET", bukkit, nil, 200)
+	c.call("PUT", bukkit, obj{"content": "new", "based_on": had["sha256"], "when": "now"}, 200)
+	if x := c.call("GET", bkp+"/files?path=plugins/Demo", nil, 200)["items"].([]any); len(x) != 2 || x[0].(obj)["name"] != "config.yml" {
+		t.Fatal(x)
+	}
+	c.call("GET", bkp+"/files?path=none", nil, 404)
+	part := func(more obj, want int) obj {
+		return c.call("POST", bkp+"/restore-files", merge(obj{"backup_first": false, "restart": false}, more), want)
+	}
+	c.wait("batches", s(part(obj{"paths": []string{"bukkit.yml"}}, 202), "id"), "succeeded")
+	if x := c.call("GET", bukkit, nil, 200); x["content"] != had["content"] {
+		t.Fatal(x)
+	}
+	part(obj{"paths": []string{"world/level.dat"}}, 409)
+	part(obj{"paths": []string{"none"}}, 404)
+	part(obj{}, 400)
+	c.wait("batches", s(part(obj{"paths": []string{"world/level.dat"}, "restart": true}, 202), "id"), "succeeded")
+	who := c.call("GET", bkp+"/players", nil, 200)["items"].([]any)[0].(obj)
+	c.wait("batches", s(part(obj{"player": who["uuid"], "backup_first": true}, 202), "id"), "succeeded")
+
 	c.call("DELETE", bkp, nil, 204)
 	c.call("DELETE", bkp, nil, 404)
 

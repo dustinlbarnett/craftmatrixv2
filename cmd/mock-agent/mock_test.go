@@ -203,6 +203,18 @@ func TestOperations(t *testing.T) {
 		t.Fatal(r)
 	}
 	call(t, c, "GET", s.URL+"/v1/backups/"+opID(700)+"/content", nil, 200)
+	if f := call(t, c, "GET", s.URL+"/v1/backups/"+opID(700)+"/files", nil, 200); len(f["files"].([]any)) < 10 {
+		t.Fatal(f)
+	}
+	m.instances[inst].Files["bukkit.yml"]["current"], m.instances[inst].Files["eula.txt"]["current"] = "new", "new"
+	part := obj{"action": "restore_files", "instance_id": inst, "backup_id": opID(700), "files": []obj{{"path": "bukkit.yml", "to": "moved.yml"}}, "files_bytes": 1, "restart": false, "warning_seconds": 0}
+	if r := run(part, "succeeded"); len(r["steps"].([]any)) != 2 || m.instances[inst].Files["moved.yml"]["current"] != "a: 1" || m.instances[inst].Files["eula.txt"]["current"] != "new" {
+		t.Fatal(r)
+	}
+	part["restart"] = true
+	if r := run(part, "succeeded"); len(r["steps"].([]any)) != 7 || m.instances[inst].State != "running" {
+		t.Fatal(r)
+	}
 	call(t, c, "DELETE", s.URL+"/v1/backups/"+opID(700), nil, 204)
 	call(t, c, "GET", s.URL+"/v1/backups/"+opID(700)+"/content", nil, 404)
 	replace := obj{"action": "replace_world", "instance_id": inst, "upload_id": opID(701), "world": "world", "warning_seconds": 0}
