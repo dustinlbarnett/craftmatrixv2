@@ -309,7 +309,7 @@ func (m *mock) batch(kind, label, by string, jobs []obj) obj {
 		for _, j := range jobs {
 			m.mu.Lock()
 			skip := j["state"] == "canceled"
-			if !ok && !skip && kind != "group_backup" {
+			if !ok && !skip && !slices.Contains([]string{"group_backup", "group_start", "group_stop"}, kind) {
 				j["state"], j["finished_at"] = "skipped", now()
 				skip = true
 			}
@@ -358,27 +358,34 @@ func (m *mock) batch(kind, label, by string, jobs []obj) obj {
 	return b
 }
 
-func (m *mock) groupRestart(g obj, by string) obj {
+// groupJobs restarts, starts or stops the servers of a group.
+func (m *mock) groupJobs(action string, g obj, by string) obj {
 	ids := g["instance_ids"].([]any)
 	if len(ids) == 0 {
 		stop(409, "wrong_state", "The group is empty")
 	}
 	for _, b := range m.t["batches"] {
 		if b["group_id_internal"] == g["id"] && b["state"] == "running" {
-			stop(409, "instance_busy", "This group is already restarting")
+			stop(409, "instance_busy", "Another job is not finished on this group")
 		}
 	}
 	jobs := []obj{}
 	for _, id := range ids {
-		jobs = append(jobs, m.newJob("restart", m.find("instances", id.(string)), nil, by, "waiting", nil))
+		inst := m.find("instances", id.(string))
+		if off := inst["state"] == "stopped" || inst["state"] == "crashed"; off == (action == "start") || action == "restart" {
+			jobs = append(jobs, m.newJob(action, inst, nil, by, "waiting", nil))
+		}
 	}
-	b := m.batch("group_restart", g["name"].(string), by, jobs)
+	if len(jobs) == 0 {
+		stop(409, "wrong_state", "No server in the group needs this")
+	}
+	b := m.batch("group_"+action, g["name"].(string), by, jobs)
 	b["group_id_internal"] = g["id"]
 	return b
 }
 
 func (m *mock) runSchedule(s obj) {
-	run := obj{"schedule_id_internal": s["id"], "due_at": now(), "outcome": "started", "reason": nil, "job_id": nil, "batch_id": nil}
+	run := obj{"schedule_id_internal": s["id"], "due_at": now(), "outcome": "started", "reason": nil, "message": nil, "job_id": nil, "batch_id": nil}
 	defer func() {
 		if p := recover(); p != nil {
 			e, ok := p.(problem)
@@ -397,17 +404,35 @@ func (m *mock) runSchedule(s obj) {
 		run["batch_id"] = m.groupBackup(m.find("groups", t["id"].(string)), by, s)["id"]
 		return
 	}
+	if s["action"] == "command" {
+		ids := []any{t["id"]}
+		if t["type"] == "group" {
+			ids = m.find("groups", t["id"].(string))["instance_ids"].([]any)
+		}
+		ids = slices.DeleteFunc(slices.Clone(ids), func(id any) bool {
+			inst := m.find("instances", id.(string))
+			return inst["kind"] != "server" || inst["state"] != "running"
+		})
+		if len(ids) == 0 {
+			stop(409, "wrong_state", "No server is running")
+		}
+		run["message"] = "There are 2 of a max of 20 players online"
+		return
+	}
 	if t["type"] == "group" {
-		run["batch_id"] = m.groupRestart(m.find("groups", t["id"].(string)), by)["id"]
+		run["batch_id"] = m.groupJobs(s["action"].(string), m.find("groups", t["id"].(string)), by)["id"]
 		return
 	}
 	inst := m.find("instances", t["id"].(string))
 	m.available(inst)
+	if off := inst["state"] == "stopped" || inst["state"] == "crashed"; off && s["action"] == "stop" || !off && s["action"] == "start" {
+		stop(409, "wrong_state", "There is nothing to do")
+	}
 	var j obj
 	if backup {
 		j = m.newBackup(inst, by, "queued", "scheduled", nil, s["id"], m.copyTo(s["storage_id"], s["keep_on_host"]))
 	} else {
-		j = m.newJob("restart", inst, nil, by, "queued", nil)
+		j = m.newJob(s["action"].(string), inst, nil, by, "queued", nil)
 	}
 	inst["active_job_id"] = j["id"]
 	run["job_id"] = j["id"]

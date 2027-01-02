@@ -54,6 +54,8 @@ cmd/agent/testdata/hosts/build.sh debian:13
 CM_TEST_HOST_IMAGE=cm-host-debian13 CM_TEST_HOST_ENGINE=podman go test -run TestInstaller ./cmd/agent
 ```
 
+`TestSpeed` measures the speed of `StubServer.java`, or of the real Paper if `CM_TEST_PAPER` is set, which it also makes hang.
+
 `StubServer.java` stands in for Minecraft in most tests. It speaks the real status and RCON protocols, and can refuse to start or stop. `TestRealForwarding` uses the real Paper and Velocity, `TestRealLobby` the real Paper with the plugin for portals, and `TestRealFabric` the real Fabric with FabricProxy-Lite. `TestRealBedrock` runs Mojang's own Bedrock server with an add-on; its image is built only if `BEDROCK_ZIP` names the server's zip file.
 
 `TestGeyser` runs the real Geyser, Floodgate and MCXboxBroadcast on a proxy, if `CM_TEST_GEYSER` names a folder with `geyser.jar`, `floodgate.jar` and `mcxboxbroadcast.jar`. `TestJavaAndBedrock` starts a proxy with them, puts the real Paper behind it, and listens for the proxy in the local network. Geyser needs the internet to start. Its proxy image needs the Java version that Velocity asks for.

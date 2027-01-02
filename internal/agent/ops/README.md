@@ -9,6 +9,7 @@ Everything the agent does to servers and proxies: deploy, import, start, stop, r
 | `Options.Import` (`Importer`) | M6 writes the unpacked files of an upload as a tar stream. Paths are relative to the volume |
 | `Options.BeforeRemove` | Called before each removal of an instance container, after it has stopped. M10 reads its last output here |
 | `VolumeSizeMB(id)` | The last measured size, for M10 |
+| `TPS(id)` | How many ticks per second the game of a Java server ran at, if that was measured in the last 30 seconds, for M10 |
 | `Volume(id)` | The volume of an instance, for use with the `volume` package |
 
 Containers are called `cm-<instance id>` and have the label `craftmatrix.instance`. During a change, the previous container is called `cm-<instance id>-old`.
@@ -28,6 +29,7 @@ Containers are called `cm-<instance id>` and have the label `craftmatrix.instanc
 - **Replacing a world** (`world.go`). The new world is unpacked beside the old one while the server still runs. Only the folders of the world are swapped, by renaming, so undoing it is quick. The old ones are deleted once the server runs, or at once if it was stopped. On Bedrock, the one folder is `worlds/world`.
 - **Copies of backups** (`copies.go`). An upload reads the file once per try of a part and counts its SHA-256 on the way. It gives up a line that is silent for 2 minutes. A download for a restore goes into a `.partial` file, which the restore or the next start of the agent deletes.
 - **Health.** A server is healthy when it answers a status ping, every 10 seconds. The agent asks over the network of the container, because a process inside it costs far more. If that does not work, such as with rootless Podman for a server without an open port, it asks from inside the container.
+- **Speed** (`speed.go`). Every 30 seconds the agent asks each Java server for its game time, which grows by one per tick, and compares two answers. The game's own numbers differ between Paper, Fabric and Forge, while this works on all of them. One `rcon-cli` per server stays open for it, which needs about 6 MB, because each new connection costs a process and writes two lines to the server's log. A server that hangs answers late, and that time counts as lag. Since Minecraft 1.21.2, the game stands still while nobody is online. A slow server without players is therefore asked again a second later, and has no speed if its time did not move.
 - **After a reboot**, every server that should run is started. After a restart of only the agent, servers that are down stay down, because someone may have typed `stop` in the game.
 - **When the host shuts down**, the agent stops all servers first and has 5 minutes for that.
 - **Files** (`files.go`, `volume/manage.go`, `volume/unzip.go`). The rules in `files.go` say who may do what with a file: everything the platform writes itself is read-only or hidden. All work inside a volume runs in the volume tool's container, never through a path on the host. Changes take the same lock as operations, which wait for it for up to 30 seconds. An upload is written beside its target and renamed at the end, so a broken one leaves nothing behind.

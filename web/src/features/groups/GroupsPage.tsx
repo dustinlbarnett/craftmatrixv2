@@ -16,7 +16,7 @@ type Group = Schema["Group"];
 type Schedule = Schema["Schedule"];
 
 export function GroupsPage() {
-  return <Page title="Groups and schedules" description="Restart several servers in order, and restart or back up at set times."><Groups /><Schedules /></Page>;
+  return <Page title="Groups and schedules" description="Restart several servers in order, and start, stop, restart, back up or send commands at set times."><Groups /><Schedules /></Page>;
 }
 
 function Groups() {
@@ -101,7 +101,10 @@ function RestartGroup({ group, onClose }: { group: Group; onClose: () => void })
   );
 }
 
-const toWrite = (s: Schedule): Schema["ScheduleWrite"] => ({ name: s.name, action: s.action, keep: s.keep, storage_id: s.storage_id, keep_on_host: s.keep_on_host, target: s.target, cron: s.cron, timezone: s.timezone, warning_seconds: s.warning_seconds, enabled: s.enabled });
+const actions: Record<Schema["ScheduleAction"], string> = { restart: "Restart", start: "Start", stop: "Stop", backup: "Back up", command: "Send a command" };
+const warns = (a: Schema["ScheduleAction"]) => a === "restart" || a === "stop";
+
+const toWrite = (s: Schedule): Schema["ScheduleWrite"] => ({ name: s.name, action: s.action, command: s.command, keep: s.keep, storage_id: s.storage_id, keep_on_host: s.keep_on_host, target: s.target, cron: s.cron, timezone: s.timezone, warning_seconds: s.warning_seconds, enabled: s.enabled });
 
 function Schedules() {
   const schedules = useQuery(queries.schedules());
@@ -109,6 +112,8 @@ function Schedules() {
   const instances = useQuery(queries.instances());
   const storages = useStorages();
   const operator = useMay("operator");
+  const admin = useMay("admin");
+  const may = (s: Schedule) => (s.action === "command" ? admin : operator);
   const [editing, setEditing] = useState<Schedule | "new" | null>(null);
   const storage = (s: Schedule) => storages.find((x) => x.id === s.storage_id)?.name ?? "cloud storage";
   const [runs, setRuns] = useState<Schedule | null>(null);
@@ -123,22 +128,22 @@ function Schedules() {
     <Section title="Schedules" flush actions={schedules.data?.length ? add : undefined}>
       <QueryView query={schedules}>
         {(list) => (
-          <DataTable label="Schedules" rows={list} rowKey={(s) => s.id} empty={<EmptyState title="No schedules yet" actions={add}>Restart a server or group at a quiet time, or back it up every night. Waiting changes apply at a restart too.</EmptyState>} columns={[
+          <DataTable label="Schedules" rows={list} rowKey={(s) => s.id} empty={<EmptyState title="No schedules yet" actions={add}>Restart a server or group at a quiet time, back it up every night, or let it run only in the evening. Waiting changes apply at a restart too.</EmptyState>} columns={[
             { header: "Name", cell: (s) => <Stack gap="none"><Text strong>{s.name}</Text><Text tone="muted" size="small">{s.target.type === "group" ? `Group ${target(s)}` : target(s)}</Text></Stack> },
             { header: "When", cell: (s) => <Stack gap="none"><Text>{sayRhythm(s.cron)}</Text><Text tone="muted" size="small">{s.timezone}</Text></Stack> },
             {
               header: "What", cell: (s) => s.action === "backup"
                 ? <Stack gap="none"><Text>Back up</Text><Text tone="muted" size="small">{`Keeps ${s.keep}`}{s.storage_id && (s.keep_on_host ? `, also in ${storage(s)}` : ` in ${storage(s)}`)}</Text></Stack>
-                : <Stack gap="none"><Text>Restart</Text><Text tone="muted" size="small">{s.warning_seconds ? `Warns ${duration(s.warning_seconds)} before` : "No warning"}</Text></Stack>,
+                : <Stack gap="none"><Text>{actions[s.action]}</Text>{warns(s.action) && <Text tone="muted" size="small">{s.warning_seconds ? `Warns ${duration(s.warning_seconds)} before` : "No warning"}</Text>}{s.command && <Text tone="muted" size="small" mono>{s.command}</Text>}</Stack>,
             },
             { header: "Next run", cell: (s) => s.enabled ? <Time value={s.next_run_at} /> : <Text tone="muted">Paused</Text> },
-            { header: "On", cell: (s) => operator ? <SwitchField hideLabel label={`${s.name} is on`} checked={s.enabled} disabled={toggle.isPending} onChange={() => toggle.mutate(s)} /> : <Status tone={s.enabled ? "good" : "idle"}>{s.enabled ? "On" : "Off"}</Status> },
+            { header: "On", cell: (s) => may(s) ? <SwitchField hideLabel label={`${s.name} is on`} checked={s.enabled} disabled={toggle.isPending} onChange={() => toggle.mutate(s)} /> : <Status tone={s.enabled ? "good" : "idle"}>{s.enabled ? "On" : "Off"}</Status> },
             {
               header: "Actions", actions: true,
               cell: (s) => (
                 <>
                   <IconButton icon="activity" label={`Past runs of ${s.name}`} onClick={() => setRuns(s)} />
-                  {operator && <IconButton icon="edit" label={`Edit ${s.name}`} onClick={() => setEditing(s)} />}
+                  {may(s) && <IconButton icon="edit" label={`Edit ${s.name}`} onClick={() => setEditing(s)} />}
                   {operator && <IconButton icon="remove" label={`Delete ${s.name}`} onClick={() => setDeleting(s)} />}
                 </>
               ),
@@ -161,6 +166,8 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
   const instances = useQuery(queries.instances());
   const [name, setName] = useState(schedule?.name ?? "");
   const [action, setAction] = useState<Schema["ScheduleAction"]>(schedule?.action ?? "restart");
+  const [command, setCommand] = useState(schedule?.command ?? "");
+  const admin = useMay("admin");
   const [keep, setKeep] = useState<number | null>(schedule?.keep ?? 7);
   const [to, setTo] = useState({ storage_id: schedule?.storage_id ?? null, keep_on_host: schedule?.keep_on_host ?? true });
   const [target, setTarget] = useState(schedule ? `${schedule.target.type} ${schedule.target.id}` : "");
@@ -169,7 +176,7 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
   const [minutes, setMinutes] = useState(String(schedule?.warning_seconds ?? 300));
   const save = useAction(() => {
     const [type, id] = target.split(" ") as ["group" | "instance", string];
-    const body = { name: name.trim(), action, keep: action === "backup" ? keep : null, ...(action === "backup" ? to : {}), target: { type, id }, cron: toCron(rhythm), timezone: zone, warning_seconds: Number(minutes), enabled: schedule?.enabled ?? true };
+    const body = { name: name.trim(), action, command: action === "command" ? command.trim() : null, keep: action === "backup" ? keep : null, ...(action === "backup" ? to : {}), target: { type, id }, cron: toCron(rhythm), timezone: zone, warning_seconds: Number(minutes), enabled: schedule?.enabled ?? true };
     return schedule ? call(api.PUT("/schedules/{id}", { params: { path: { id: schedule.id } }, body })) : call(api.POST("/schedules", { body }));
   }, { quiet: true, changes: [["schedules"]], done: "Schedule saved", onSuccess: onClose });
   const { guard, notice } = useMissing(!name.trim() ? "Give the schedule a name." : rhythm.kind === "weekly" && rhythm.days.length === 0 ? "Choose at least one day." : null);
@@ -182,10 +189,11 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
     <Dialog title={schedule ? `Edit ${schedule.name}` : "New schedule"} onClose={onClose}>
       <Form onSubmit={guard(() => save.mutate())}>
         <TextField label="Name" value={name} onChange={setName} maxLength={64} required />
-        <ChoiceField inline label="What to do" value={action} onChange={setAction} options={[{ value: "restart", label: "Restart" }, { value: "backup", label: "Back up" }]} />
+        <ChoiceField inline label="What to do" value={action} onChange={setAction} options={(Object.keys(actions) as Schema["ScheduleAction"][]).filter((a) => a !== "command" || admin).map((a) => ({ value: a, label: actions[a] }))} />
+        {action === "command" && <TextField label="Command" value={command} onChange={setCommand} maxLength={1000} hint="Such as say Good night. In a group, it goes to the servers that are running" mono required />}
         <SelectField label="Server or group" value={target} onChange={setTarget} placeholder="Choose a server or group" required options={[
           ...(groups.data ?? []).map((g) => ({ value: `group ${g.id}`, label: `Group: ${g.name}` })),
-          ...(instances.data ?? []).map((i) => ({ value: `instance ${i.id}`, label: i.name })),
+          ...(instances.data ?? []).filter((i) => action !== "command" || i.kind === "server").map((i) => ({ value: `instance ${i.id}`, label: i.name })),
         ]} />
         <FieldRow>
           <SelectField label="How often" value={rhythm.kind} onChange={pick} options={[{ value: "daily", label: "Every day" }, { value: "weekly", label: "On certain days" }, { value: "custom", label: "Cron expression" }]} />
@@ -196,7 +204,7 @@ function EditSchedule({ schedule, onClose }: { schedule: Schedule | null; onClos
         {rhythm.kind === "weekly" && <Row>{dayNames.map((d, i) => <CheckboxField key={d} label={d} checked={rhythm.days.includes(i)} onChange={(on) => setRhythm({ ...rhythm, days: on ? [...rhythm.days, i] : rhythm.days.filter((x) => x !== i) })} />)}</Row>}
         <FieldRow>
           <SelectField label="Time zone" value={zone} onChange={setZone} options={zones.map((z) => ({ value: z, label: z.replaceAll("_", " ") }))} />
-          {action === "backup" ? <NumberField label="Backups to keep" value={keep} onChange={setKeep} min={1} max={100} hint="Of each server. The oldest goes once a new one is made" required /> : <SelectField label="Warn players for" value={minutes} onChange={setMinutes} options={warnings.map((s) => ({ value: String(s), label: s === 0 ? "No warning" : duration(s) }))} hint="The countdown starts at the set time" />}
+          {action === "backup" ? <NumberField label="Backups to keep" value={keep} onChange={setKeep} min={1} max={100} hint="Of each server. The oldest goes once a new one is made" required /> : warns(action) && <SelectField label="Warn players for" value={minutes} onChange={setMinutes} options={warnings.map((s) => ({ value: String(s), label: s === 0 ? "No warning" : duration(s) }))} hint="The countdown starts at the set time" />}
         </FieldRow>
         {action === "backup" && <CopyFields value={to} onChange={setTo} />}
         {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
@@ -219,7 +227,7 @@ function Runs({ schedule, onClose }: { schedule: Schedule; onClose: () => void }
         {({ items }) => (
           <DataTable label="Past runs" rows={items} rowKey={(r) => r.due_at} empty={<EmptyState title="It has not run yet" />} columns={[
             { header: "Due", cell: (r) => <Time value={r.due_at} exact /> },
-            { header: "Result", cell: (r) => r.outcome === "started" ? <Status tone="good">Started</Status> : <Stack gap="none"><Status tone="warn">Skipped</Status>{r.reason && <Text tone="muted" size="small">{reasons[r.reason] ?? r.reason}</Text>}</Stack> },
+            { header: "Result", cell: (r) => <Stack gap="none">{r.outcome === "started" ? <Status tone="good">{schedule.action === "command" && !r.job_id && !r.batch_id ? "Sent" : "Started"}</Status> : <Status tone={r.outcome === "failed" ? "bad" : "warn"}>{r.outcome === "failed" ? "Failed" : "Skipped"}</Status>}{(r.message ?? r.reason) && <Text tone="muted" size="small">{r.message ?? reasons[r.reason!] ?? r.reason}</Text>}</Stack> },
             { header: "Actions", actions: true, cell: (r) => (r.batch_id ?? r.job_id) && <Button small onClick={() => void navigate(r.batch_id ? `/activity/batches/${r.batch_id}` : `/activity/jobs/${r.job_id}`)}>Details</Button> },
           ]} />
         )}

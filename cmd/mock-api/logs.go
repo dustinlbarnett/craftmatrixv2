@@ -51,11 +51,11 @@ func (m *mock) logHandlers(h map[string]handlerFunc) {
 		if c, ok := m.find("hosts", q.id())["capacity"].(obj); ok {
 			limits = obj{"cpu_cores": c["cpu_count"], "memory_mb": c["memory_total_mb"], "disk_mb": c["disk_total_mb"]}
 		}
-		return mocklog.Series(q.URL.Query(), limits, 112000)
+		return mocklog.Series(q.URL.Query(), limits, 112000, false)
 	}
 	h["getInstanceMetrics"] = func(q *req) any {
 		i := m.find("instances", q.id())
-		return mocklog.Series(q.URL.Query(), obj{"cpu_cores": i["cpu_limit"], "memory_mb": i["memory_mb"], "disk_mb": nil}, 850)
+		return mocklog.Series(q.URL.Query(), obj{"cpu_cores": i["cpu_limit"], "memory_mb": i["memory_mb"], "disk_mb": nil}, 850, i["kind"] == "server" && i["software"] != "bedrock")
 	}
 	h["getRetention"] = func(*req) any { return m.keep }
 	h["updateRetention"] = func(q *req) any {

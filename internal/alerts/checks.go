@@ -262,11 +262,10 @@ func checkCopies(ctx context.Context, q db.Querier, _ settings) ([]finding, erro
 	}, newer)
 }
 
-// checkSchedules reports restarts that failed, and anything that did not even
-// start. A backup that failed is reported for its server.
+// checkSchedules reports what failed, and anything that did not even start. A backup that failed is reported for its server.
 func checkSchedules(ctx context.Context, q db.Querier, _ settings) ([]finding, error) {
 	return many(ctx, q, `SELECT s.id::text, s.name, s.action, r.due_at, r.outcome, coalesce(r.reason, ''), coalesce(j.id, f.id)::text, r.batch_id::text, coalesce(j.state, b.state, ''),
-			coalesce(j.error_message, f.error_message, ''), coalesce(n.name, '')
+			coalesce(j.error_message, f.error_message, r.message, ''), coalesce(n.name, '')
 		FROM schedules s JOIN LATERAL (SELECT * FROM schedule_runs WHERE schedule_id = s.id ORDER BY due_at DESC LIMIT 1) r ON true
 		LEFT JOIN jobs j ON j.id = r.job_id LEFT JOIN job_batches b ON b.id = r.batch_id
 		LEFT JOIN LATERAL (SELECT * FROM jobs WHERE batch_id = b.id AND state = 'failed' ORDER BY batch_position LIMIT 1) f ON true
@@ -276,12 +275,8 @@ func checkSchedules(ctx context.Context, q db.Querier, _ settings) ([]finding, e
 		var job, batch *string
 		var due time.Time
 		err = row.Scan(&f.id, &name, &action, &due, &outcome, &skipped, &job, &batch, &state, &why, &server)
-		what := "restart"
-		if action == "backup" {
-			what = "backup"
-		}
 		f.kind, f.link = "schedule_failed", "/groups"
-		f.title, f.better = "The scheduled "+what+" "+name+" failed", "The scheduled "+what+" "+name+" works again"
+		f.title, f.better = "The scheduled "+action+" "+name+" failed", "The scheduled "+action+" "+name+" works again"
 		if server != "" && why != "" {
 			why = server + ": " + why
 		}
@@ -291,8 +286,10 @@ func checkSchedules(ctx context.Context, q db.Querier, _ settings) ([]finding, e
 			f.state = ended // nothing to do, such as a restart of a stopped server
 		case outcome == "skipped":
 			f.failed(true, cause, notStarted(skipped))
-			f.title = "The scheduled " + what + " " + name + " did not start"
-		case action == "backup" || state == "succeeded":
+			f.title = "The scheduled " + action + " " + name + " did not run"
+		case outcome == "failed":
+			f.failed(true, cause, why)
+		case action == "backup" || action == "command" || state == "succeeded":
 			f.failed(false, cause, "")
 		case state == "failed":
 			f.failed(true, cause, why)
