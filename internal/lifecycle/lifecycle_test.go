@@ -457,6 +457,14 @@ func TestPlayersAndFiles(t *testing.T) {
 	f.do(t, "succeeded", "POST", path+"/players", obj{"changes": []obj{{"action": "ban", "name": "Alex", "reason": "Griefing"}}})
 	equal(t, "bans", f.Must(t, "GET", path+"/players", nil)["bans"], any([]any{obj{"name": "Alex", "reason": "Griefing"}}))
 
+	online := f.Must(t, "GET", path+"/online-players", nil)
+	equal(t, "online", fmt.Sprint(online["online"], online["names"]), "1 [Steve]") // the ban disconnected Alex
+	f.Fails(t, "not_found", "POST", path+"/kick", obj{"name": "Alex"})
+	f.Fails(t, "invalid_request", "POST", path+"/kick", obj{"name": "a\nstop"})
+	f.Must(t, "POST", path+"/kick", obj{"name": "Steve", "reason": "Be nice"})
+	equal(t, "audit", f.sql(t, `SELECT details ->> 'player' || ' ' || (details ->> 'reason') FROM audit_events WHERE action = 'kickPlayer'`), "Steve Be nice")
+	equal(t, "online after a kick", f.Must(t, "GET", path+"/online-players", nil)["online"], any(0.0))
+
 	name := f.list(t, path+"/config-files")[0]["path"].(string)
 	file := path + "/config-files/content?path=" + strings.ReplaceAll(name, "/", "%2F")
 	old := f.Must(t, "GET", file, nil)

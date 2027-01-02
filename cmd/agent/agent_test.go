@@ -522,6 +522,17 @@ func TestLifecycle(t *testing.T) {
 	want(t, "players", fmt.Sprint(a.call(200, "GET", "/instances/"+id+"/players", nil)), "Mallory", "whitelist:[]")
 	a.fails("command_failed", obj{"action": "manage_players", "instance_id": id, "changes": []obj{{"action": "whitelist_add", "name": "Nobody"}}})
 
+	online := func() string { return fmt.Sprint(a.call(200, "GET", "/instances/"+id+"/online-players", nil)) }
+	want(t, "nobody online", online(), "map[names:[] online:0]")
+	a.exec(id, "rcon-cli", "join Alex")
+	a.exec(id, "rcon-cli", "join .Sam")
+	want(t, "online", online(), "map[names:[.Sam Alex] online:2]")
+	a.call(404, "POST", "/instances/"+id+"/kick", obj{"name": "Steve"})
+	a.call(400, "POST", "/instances/"+id+"/kick", obj{"name": "Alex\nstop"})
+	a.call(204, "POST", "/instances/"+id+"/kick", obj{"name": "alex", "reason": "Be nice"})
+	want(t, "online after a kick", online(), "map[names:[.Sam] online:1]")
+	a.call(204, "POST", "/instances/"+id+"/kick", obj{"name": ".Sam"})
+
 	say := func(status int, command string) obj {
 		return a.call(status, "POST", "/instances/"+id+"/command", obj{"command": command})
 	}
@@ -546,6 +557,7 @@ func TestLifecycle(t *testing.T) {
 	a.wantState(id, "stopped", "stopped")
 	time.Sleep(2 * time.Second) // the restart policy must not bring it back
 	a.wantState(id, "stopped", "stopped")
+	a.call(409, "GET", "/instances/"+id+"/online-players", nil)
 	if e := say(409, "list"); e["code"] != "not_running" {
 		t.Error("a command to a stopped server", e)
 	}

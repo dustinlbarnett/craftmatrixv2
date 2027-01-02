@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"craftmatrix/internal/agent/ops/engine"
 )
 
 // addonFile is a .mcaddon file with a behavior pack and a resource pack that belong
@@ -88,6 +91,20 @@ func TestBedrock(t *testing.T) {
 	}
 	want(t, "permissions.json", file(t, id, "/data/permissions.json"), `"xuid": "2535400000000001"`)
 	want(t, "the log", a.logs(id), "Command: allowlist reload", "Command: permission reload")
+
+	online := func() string { return fmt.Sprint(a.call(200, "GET", "/instances/"+id+"/online-players", nil)) }
+	want(t, "nobody online", online(), "map[names:[] online:0]")
+	_, err := engine.New(os.Getenv("CM_TEST_SOCKET")).Exec(t.Context(), "cm-"+id, "1000:1000", "send-command", "join")
+	must(t, err)
+	eventually(t, 10*time.Second, func() error {
+		if got := online(); got != "map[names:[Steve Two Words] online:2]" {
+			return errors.New(got)
+		}
+		return nil
+	})
+	a.call(404, "POST", "/instances/"+id+"/kick", obj{"name": "Alex"})
+	a.call(204, "POST", "/instances/"+id+"/kick", obj{"name": "two words", "reason": "Be nice"})
+	want(t, "online after a kick", online(), "map[names:[Steve] online:1]")
 
 	// Add-ons.
 	path := "/instances/" + id + "/addons"

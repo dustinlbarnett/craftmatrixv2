@@ -326,6 +326,10 @@ Mods that you added stay, and those that you left out stay out. Settings files t
 
 To go back later, restore the backup from before the update. It is kept for 7 days.
 
+## See who is online and kick a player
+
+Open a server and choose **Players**. **Online now** lists everyone who plays on it, and **Kick** disconnects a player, with a reason if you give one. Operators can do that too. A kicked player can join again, so ban them to keep them out. Players on a proxy are listed on the server that they are on.
+
 ## Send commands to a server
 
 Open a server and choose **Console**. Type a command under the log and press Enter, for example `time set day`. The answer appears in the log, and the up arrow brings back earlier commands.
