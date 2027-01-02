@@ -7,13 +7,22 @@ import { AddPlayer } from "../players/AddPlayer";
 import { adding, removing as removingFrom, together, type Entry, type ListName } from "../players/lists";
 import { useShare } from "../players/useShare";
 import { QueryView } from "../QueryView";
+import { OnlinePlayers } from "./OnlinePlayers";
 import { useServer } from "./ServerPage";
 
 type Change = Schema["PlayerChange"];
 type OnChange = (c: Change) => Promise<unknown>;
 
 export function PlayersTab() {
-  return useServer().software === "bedrock" ? <BedrockPlayers /> : <JavaPlayers />;
+  const server = useServer();
+  const admin = useMay("admin", server.id);
+  const bedrock = server.software === "bedrock";
+  return (
+    <Stack gap="loose">
+      <OnlinePlayers />
+      {admin && (bedrock ? <BedrockPlayers /> : <JavaPlayers />)}
+    </Stack>
+  );
 }
 
 function useChange() {

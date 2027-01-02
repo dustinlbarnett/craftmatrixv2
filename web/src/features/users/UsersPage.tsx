@@ -11,7 +11,7 @@ type User = Schema["User"];
 const roles = [
   { value: "limited", label: "Chosen servers only", description: "Sees nothing but the servers that you pick below, with a role for each." },
   { value: "viewer", label: "Viewer", description: "Sees servers, hosts, performance, plugins and activity. Cannot read logs." },
-  { value: "operator", label: "Operator", description: "Also starts, stops and restarts servers, manages schedules and reads logs." },
+  { value: "operator", label: "Operator", description: "Also starts, stops and restarts servers, kicks players, manages schedules and reads logs." },
   { value: "admin", label: "Admin", description: "Can do everything, including deploying, deleting and managing accounts." },
 ] as const;
 

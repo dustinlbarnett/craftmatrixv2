@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { queries, type Schema } from "@/api";
 import { useMay } from "@/app/session";
 import { Columns, EmptyState, EntryList, Facts, Meter, Section, Split, Stack, Text, TextLink, Time, CopyText, LinkButton, Notice } from "@/components";
@@ -33,12 +34,13 @@ export function ServerOverview() {
 }
 
 function Usage({ instance: i }: { instance: Instance }) {
+  const operator = useMay("operator", i.id);
   const u = i.usage;
   if (!u) return <Text tone="muted">{i.state === "stopped" ? "The server is stopped, so there is nothing to measure." : "No measurements yet."}</Text>;
   return (
     <Stack gap="loose">
       <Columns min="narrow">
-        <Figure label="Players online" value={i.players ? `${i.players.online} of ${i.players.max}` : "Unknown"} />
+        <Figure label="Players online" value={i.players ? `${i.players.online} of ${i.players.max}` : "Unknown"} more={operator && i.kind === "server" && !!i.players?.online && <TextLink to={`/servers/${i.id}/players`}>See who is online</TextLink>} />
         <Figure label="CPU" value={`${num(u.cpu_cores)} ${i.cpu_limit ? `of ${num(i.cpu_limit)} ` : ""}cores`} />
         <Figure label={i.kind === "proxy" ? "Files" : "World and files"} value={u.disk_used_mb === null ? "Not measured yet" : megabytes(u.disk_used_mb)} />
       </Columns>
@@ -50,8 +52,8 @@ function Usage({ instance: i }: { instance: Instance }) {
   );
 }
 
-function Figure({ label, value }: { label: string; value: string }) {
-  return <Stack gap="none"><Text tone="muted" size="small">{label}</Text><Text size="figure">{value}</Text></Stack>;
+function Figure({ label, value, more }: { label: string; value: string; more?: ReactNode }) {
+  return <Stack gap="none"><Text tone="muted" size="small">{label}</Text><Text size="figure">{value}</Text>{more}</Stack>;
 }
 
 function Details({ instance: i }: { instance: Instance }) {

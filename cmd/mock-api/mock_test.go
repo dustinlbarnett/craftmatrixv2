@@ -123,6 +123,7 @@ func TestRolesOnServers(t *testing.T) {
 	f.call("GET", "/instances/"+instSurv+"/files", nil, 200)
 	f.call("POST", "/instances/"+instSurv+"/commands", obj{"command": "list"}, 200)
 	f.call("POST", "/instances/"+instLobby+"/commands", obj{"command": "list"}, 403)
+	f.call("POST", "/instances/"+instLobby+"/kick", obj{"name": "Steve"}, 403)
 	f.call("POST", "/schedules", obj{"name": "Say it", "action": "command", "command": "say hi", "target": obj{"type": "instance", "id": instSurv}, "cron": "0 4 * * *", "timezone": "UTC"}, 201)
 	id := s(f.call("GET", "/auth/session", nil, 200), "user", "id")
 	a.call("PATCH", "/users/"+id, obj{"servers": []obj{{"instance_id": instLobby, "role": "viewer"}}}, 200)
@@ -265,6 +266,10 @@ func TestEveryOperation(t *testing.T) {
 	c.wait("jobs", s(r, "job", "id"), "succeeded")
 	c.call("GET", "/instances?kind=server", nil, 200)
 
+	c.call("POST", "/instances/"+instSurv+"/kick", obj{"name": "steve", "reason": "Be nice"}, 204)
+	if l := c.call("GET", "/instances/"+instSurv+"/online-players", nil, 200); l["online"] != 2.0 {
+		t.Fatal(l)
+	}
 	at := "/instances/" + id
 	act := func(verb string, in obj, end string) {
 		t.Helper()
@@ -387,6 +392,8 @@ func TestEveryOperation(t *testing.T) {
 		t.Fatal(l)
 	}
 	c.call("POST", at+"/players", obj{"changes": []obj{{"action": "unban", "name": "griefer"}}}, 409)
+	c.call("GET", at+"/online-players", nil, 200)
+	c.call("POST", at+"/kick", obj{"name": "Nobody"}, 404)
 	c.call("GET", at+"/config-files", nil, 200)
 	c.call("GET", at+"/config-files/content?path=server.properties", nil, 200)
 	c.call("PUT", at+"/config-files/content?path=server.properties", obj{"based_on": "x", "content": "x"}, 403)

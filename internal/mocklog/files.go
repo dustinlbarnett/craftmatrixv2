@@ -160,6 +160,19 @@ func (f Files) Started(worked bool) {
 type Players struct {
 	Whitelist, Operators []string
 	Bans                 []obj
+	Online               []string
+}
+
+// OnlineView is who plays now.
+func (p *Players) OnlineView() obj {
+	return obj{"online": len(p.Online), "names": append([]string{}, p.Online...)}
+}
+
+// Kick reports whether the player was online.
+func (p *Players) Kick(name string) bool {
+	before := len(p.Online)
+	p.Online = with(p.Online, name, false)
+	return len(p.Online) < before
 }
 
 func (p *Players) View() obj {
@@ -186,6 +199,7 @@ func (p *Players) Apply(changes []any) {
 		case "ban", "unban":
 			p.Bans = slices.DeleteFunc(slices.Clone(p.Bans), func(b obj) bool { return strings.EqualFold(b["name"].(string), name) })
 			if a == "ban" {
+				p.Kick(name)
 				p.Bans = append(p.Bans, obj{"name": name, "reason": in["reason"]})
 			}
 		}

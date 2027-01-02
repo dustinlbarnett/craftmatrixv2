@@ -92,6 +92,13 @@ test("a friend changes settings, but not the memory", async ({ ui }) => {
   await ui.field("Command").press("Enter");
   await expect(ui.text(/players online/).first()).toBeVisible();
 
+  await ui.open(`/servers/${ids.survival}/players`);
+  await expect(ui.heading("Bans")).toBeVisible();
+  await ui.button("Kick Steve").click();
+  await expect(ui.dialog("Kick Steve?")).toContainText("Ban them to keep them out");
+  await ui.dialog("Kick Steve?").getByRole("button", { name: "Kick" }).click();
+  await expect(ui.text("Steve was kicked")).toBeVisible();
+
   await ui.open("/servers");
   await ui.button("Restart survival").click();
   await ui.dialog("Restart survival?").getByRole("button", { name: "Restart" }).click();
