@@ -202,7 +202,7 @@ func (c *curseforge) convert(t target, f curseFile, page string) (release, bool)
 		id := strconv.FormatInt(d.ModID, 10)
 		switch d.Relation {
 		case 2, 3:
-			r.Needs = append(r.Needs, need{id, id, d.Relation == 3})
+			r.Needs = append(r.Needs, need{ProjectID: id, Name: id, Required: d.Relation == 3})
 		case 5:
 			r.Conflicts = append(r.Conflicts, id)
 		}

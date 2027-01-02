@@ -110,7 +110,7 @@ func setup(t *testing.T) *fixture {
 			f.templates["bedrock"] = x["id"].(string)
 			continue
 		}
-		for _, software := range []string{"paper", "fabric", "forge"} {
+		for _, software := range []string{"paper", "fabric", "forge", "neoforge"} {
 			f.templates[software] = f.Must(t, "POST", "/templates", obj{"name": software, "kind": "server", "software": software, "minecraft_version": mc,
 				"image_id": x["image_id"], "memory_mb": 1024})["id"].(string)
 		}

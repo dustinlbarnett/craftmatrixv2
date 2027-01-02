@@ -57,7 +57,7 @@ var standInNames = map[string]string{
 	"modrinth 8dI2tmqs": "FabricProxy-Lite", "modrinth P7dR8mSH": "Fabric API", "modrinth vDyrHl8l": "Proxy Compatible Forge",
 	"curseforge 21": "WorldEdit", "curseforge 22": "NoTools", "curseforge 23": "WorldGuard",
 	"geysermc geyser": "Geyser", "geysermc floodgate": "Floodgate",
-	"modrinth Terralit": "Terralith", "modrinth FreshAni": "Fresh Animations", "curseforge 31": "Tree Feller", "curseforge 32": "Faithful",
+	"modrinth swbUV1cr": "BlueMap", "modrinth Terralit": "Terralith", "modrinth FreshAni": "Fresh Animations", "curseforge 31": "Tree Feller", "curseforge 32": "Faithful",
 	"modrinth Complemt": "Complementary", "curseforge 41": "Better Recipes",
 }
 
@@ -135,6 +135,12 @@ var standInVersions = []standInVersion{
 	{source: "geysermc", project: "floodgate", id: "2.2.5-b141", software: []string{"velocity"}},
 	{source: "modrinth", project: "Vcl7t1Oa", id: "xbox0166", version: "166", software: []string{"geyser"}},
 	{source: "modrinth", project: "Vcl7t1Oa", id: "xbox0167", version: "167", software: []string{"geyser"}},
+	{source: "modrinth", project: "swbUV1cr", id: "blue0054", version: "5.4-paper", software: []string{"paper"}},
+	{source: "modrinth", project: "swbUV1cr", id: "blue0515", version: "5.15-paper", software: []string{"paper"}},
+	{source: "modrinth", project: "swbUV1cr", id: "blue0516", version: "5.16-paper", software: []string{"paper"}},
+	{source: "modrinth", project: "swbUV1cr", id: "blue516f", version: "5.16-fabric", software: []string{"fabric"}, needs: []string{"P7dR8mSH"}},
+	{source: "modrinth", project: "swbUV1cr", id: "blue054o", version: "5.4-forge", software: []string{"forge"}},
+	{source: "modrinth", project: "swbUV1cr", id: "blue516n", version: "5.16-neoforge", software: []string{"neoforge"}},
 	{source: "curseforge", project: "23", id: "2301", version: "WorldGuard 7", software: []string{"paper"}, needs: []string{"21"}},
 }
 

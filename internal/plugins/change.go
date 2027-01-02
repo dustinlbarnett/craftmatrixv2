@@ -16,6 +16,8 @@ import (
 	"craftmatrix/internal/jobs"
 	"craftmatrix/internal/lifecycle"
 	"craftmatrix/internal/platform/httpapi"
+	"craftmatrix/internal/worldmap"
+	"craftmatrix/lobby"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -52,6 +54,18 @@ func (s *Service) changePlugins(q *httpapi.Request) (any, error) {
 	r, err := load(ctx, s.Pool, *x.VolumeID)
 	if err != nil {
 		return nil, err
+	}
+	return s.apply(q, x, r, in, false)
+}
+
+// apply starts the job for a change to the list r. Only updateMap may install
+// the map, because it asks for the EULA.
+func (s *Service) apply(q *httpapi.Request, x server, r record, in changeBody, mapToo bool) (any, error) {
+	ctx := q.Context()
+	if !mapToo && slices.ContainsFunc(in.Changes, func(c lifecycle.PluginChange) bool {
+		return c.Action == "install" && c.Source == lobby.Source && c.ProjectID == worldmap.Project
+	}) {
+		return nil, httpapi.Conflict("wrong_state", "Turn the map on under Map instead")
 	}
 	next, fetches, names, err := s.plan(ctx, x, r.base(), in.Changes, q.User.ID)
 	if err != nil {
@@ -304,7 +318,7 @@ func (s *Service) publishedFor(ctx context.Context, x server, t target, a access
 	}
 	for _, n := range r.Needs {
 		if n.ProjectID != "" {
-			names[ref(a.Name, n.ProjectID)] = n.Name
+			names[n.ref(a.Name)] = n.Name
 		}
 	}
 	return s.item(t, a.Name, p, r, ""), fetch{source: src, key: key, release: r}, nil
@@ -319,7 +333,7 @@ func (s *Service) item(t target, source string, p project, r release, prefix str
 	}
 	for _, n := range r.Needs {
 		if n.Required && n.ProjectID != "" {
-			i.Requires = append(i.Requires, ref(source, n.ProjectID))
+			i.Requires = append(i.Requires, n.ref(source))
 		}
 	}
 	return i

@@ -142,7 +142,10 @@ type need struct {
 	ProjectID string // empty if the source only gives a name
 	Name      string
 	Required  bool
+	Source    string // if it is not the one that says so
 }
+
+func (n need) ref(source string) string { return ref(cmp.Or(n.Source, source), n.ProjectID) }
 
 // news is what a source says about an installed plugin.
 type news struct {
