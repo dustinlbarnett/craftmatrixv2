@@ -20,12 +20,15 @@ function Edit({ saved }: { saved: Settings }) {
   const percent = (key: keyof Settings, label: string) =>
     <NumberField label={label} unit="%" value={now[key]} onChange={(v) => setNow({ ...now, [key]: v })} min={50} max={100} step={1} required />;
   return (
-    <Section title="When use is too high" description="For each host, and for the CPU of servers that have a CPU limit. Less than 2 GB of free disk space is always a problem.">
+    <Section title="When to warn about performance" description="Use counts for each host, and for the CPU of servers that have a CPU limit. Less than 2 GB of free disk space is always a problem.">
       <Form onSubmit={() => save.mutate()}>
         <FieldRow>{percent("cpu_percent", "CPU")}{percent("memory_percent", "Memory")}</FieldRow>
         <FieldRow>
           {percent("disk_percent", "Disk")}
-          <NumberField label="For at least" unit="minutes" value={now.minutes} onChange={(minutes) => setNow({ ...now, minutes })} min={2} max={60} step={1} hint="Of CPU and memory use, on average" required />
+          <NumberField label="Game speed below" unit="TPS" value={now.min_tps} onChange={(min_tps) => setNow({ ...now, min_tps })} min={5} max={18} step={1} hint="Of Java servers. 20 is full speed, and players notice lag below that" required />
+        </FieldRow>
+        <FieldRow>
+          <NumberField label="For at least" unit="minutes" value={now.minutes} onChange={(minutes) => setNow({ ...now, minutes })} min={2} max={60} step={1} hint="Of CPU, memory and game speed, on average" required />
         </FieldRow>
         {save.error && <Notice tone="bad">{messageOf(save.error)}</Notice>}
         <FormActions><Button submit kind="primary" disabled={(Object.keys(saved) as (keyof Settings)[]).every((k) => now[k] === saved[k])} busy={save.isPending}>Save</Button></FormActions>

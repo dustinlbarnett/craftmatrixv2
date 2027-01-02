@@ -76,3 +76,6 @@ var SchemaNeoForge string
 
 //go:embed db/0022_server_access.sql
 var SchemaServerAccess string
+
+//go:embed db/0023_lag_alerts.sql
+var SchemaLagAlerts string

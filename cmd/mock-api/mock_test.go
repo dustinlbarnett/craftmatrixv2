@@ -311,7 +311,7 @@ func TestEveryOperation(t *testing.T) {
 	c.call("GET", "/retention", nil, 200)
 	c.call("PUT", "/retention", obj{"log_days": 7, "metric_days": 30}, 400)
 	c.call("PUT", "/retention", obj{"log_days": 60, "metric_days": 30}, 200)
-	limits := obj{"cpu_percent": 80, "memory_percent": 90, "disk_percent": 90, "minutes": 10}
+	limits := obj{"cpu_percent": 80, "memory_percent": 90, "disk_percent": 90, "min_tps": 12, "minutes": 10}
 	c.call("GET", "/alert-settings", nil, 200)
 	c.call("PUT", "/alert-settings", limits, 200)
 	if n := len(c.call("GET", "/alerts", nil, 200)["items"].([]any)); n != 2 {

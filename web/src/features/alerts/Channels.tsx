@@ -11,7 +11,7 @@ type Category = Schema["AlertCategory"];
 
 const categories: { value: Category; label: string; short: string; hint: string }[] = [
   { value: "offline", label: "Offline", short: "offline", hint: "A server crashes, stops or does not respond, or a host cannot be reached" },
-  { value: "performance", label: "Performance", short: "performance", hint: "CPU or memory use stays high, or a disk is almost full" },
+  { value: "performance", label: "Performance", short: "performance", hint: "A server lags, CPU or memory use stays high, or a disk is almost full" },
   { value: "failure", label: "Failures", short: "failures", hint: "A backup or anything else on a schedule fails" },
 ];
 

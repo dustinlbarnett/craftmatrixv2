@@ -7,7 +7,7 @@ test("shows problems as they come and go", async ({ ui, page }) => {
   await expect(open).toContainText("High memory use on host-a");
   await expect(ui.row(/survival has crashed/)).toBeVisible();
   await expect(ui.heading("Discord")).toBeHidden();
-  await expect(ui.heading("When use is too high")).toBeHidden();
+  await expect(ui.heading("When to warn about performance")).toBeHidden();
   await ui.hostStatus(ids.hostB, "offline");
   await expect(open).toContainText("host-b is offline");
   await ui.hostStatus(ids.hostB, "online");
@@ -46,6 +46,27 @@ test("adds a Discord channel and changes the limits", async ({ ui, page }) => {
   await ui.button("Save").click();
   await expect(ui.button("Save")).toBeDisabled();
   await expect(ui.field("Disk")).toHaveValue("95");
+  await ui.field("Game speed below").fill("18");
+  await ui.button("Save").click();
+  await expect(ui.button("Save")).toBeDisabled();
+  await expect(ui.field("Game speed below")).toHaveValue("18");
+});
+
+test("warns about a server that lags, also somebody who only has that server", async ({ ui, page }) => {
+  await ui.enter(`/servers/${ids.survival}`, "friend");
+  await expect(ui.heading("survival")).toBeVisible();
+  await ui.lag(ids.lobby, true);
+  await ui.lag(ids.survival, true);
+  await expect(ui.text("survival is lagging")).toBeVisible();
+  await ui.link("Look into it").click();
+  await expect(ui.heading("Game speed (TPS)")).toBeVisible();
+  await ui.open("/alerts");
+  const open = page.getByRole("list", { name: "Open problems" });
+  await expect(open).toContainText("survival is lagging");
+  await expect(open).not.toContainText("lobby");
+  await ui.lag(ids.survival, false);
+  await expect(ui.text("No problems")).toBeVisible();
+  await expect(ui.row(/survival is lagging/)).toBeVisible();
 });
 
 test("says why a device cannot get alerts", async ({ ui }) => {
