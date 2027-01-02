@@ -273,6 +273,13 @@ func TestEveryOperation(t *testing.T) {
 	if l := c.call("GET", "/instances/"+instSurv+"/online-players", nil, 200); l["online"] != 2.0 {
 		t.Fatal(l)
 	}
+	if p := c.call("GET", "/instances/"+instSurv+"/player-history?limit=3&sort=time_played", nil, 200); len(p["items"].([]any)) != 3 || p["next_cursor"] == nil {
+		t.Fatal(p)
+	}
+	if v := c.call("GET", "/instances/"+instSurv+"/player-visits?name=Alex", nil, 200)["items"].([]any); v[0].(obj)["left_at"] != nil || v[1].(obj)["left_at"] == nil {
+		t.Fatal(v)
+	}
+	c.call("GET", "/instances/"+instProxy+"/player-history", nil, 400)
 	at := "/instances/" + id
 	act := func(verb string, in obj, end string) {
 		t.Helper()

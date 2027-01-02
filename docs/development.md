@@ -34,6 +34,7 @@ This page is for people who work on the code. The [main README](../README.md) is
 | [contracts/db/0022_server_access.sql](../contracts/db/0022_server_access.sql) | What roles on single servers add |
 | [contracts/db/0023_lag_alerts.sql](../contracts/db/0023_lag_alerts.sql) | What alerts about slow servers add |
 | [contracts/db/0024_restore_parts.sql](../contracts/db/0024_restore_parts.sql) | What bringing back single files of a backup adds |
+| [contracts/db/0025_player_history.sql](../contracts/db/0025_player_history.sql) | What the history of players adds |
 
 Decisions behind the contracts, and the assumptions still open, are in [docs/decisions.md](decisions.md).
 

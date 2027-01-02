@@ -36,6 +36,10 @@ func (m *mock) list(table string, keep func(obj) bool) obj {
 func (m *mock) page(q *req, table string, keep func(obj) bool) obj {
 	all := m.list(table, keep)["items"].([]obj)
 	slices.Reverse(all)
+	return paged(q, all)
+}
+
+func paged(q *req, all []obj) obj {
 	limit, start := 50, 0
 	if n, err := strconv.Atoi(q.URL.Query().Get("limit")); err == nil {
 		limit = n
@@ -865,6 +869,7 @@ func (m *mock) handlers() map[string]handlerFunc {
 	m.moveHandlers(h)
 	m.updateHandlers(h)
 	m.logHandlers(h)
+	m.historyHandlers(h)
 	m.settingsHandlers(h)
 	m.alertHandlers(h)
 

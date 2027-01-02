@@ -46,6 +46,7 @@ Each feature from phases 1 and 2 of the design, with the API operation, agent ca
 | Change server settings, now or at the next restart | `getInstanceSettings`, `saveInstanceSettings`, `discardInstanceSettings`, `listSettingsRevisions` | `configure_instance` | `settings_revisions`, `jobs` |
 | Whitelist, operators and bans | `listPlayers`, `changePlayers` | `readPlayers`, `manage_players` | The server's own files. `jobs` and `audit_events` record changes |
 | See who is online, and kick a player | `listOnlinePlayers`, `kickPlayer` | `listOnlinePlayers`, `kickPlayer` | Asked from the running server. `audit_events` records kicks |
+| Player history: who was on, when they last joined and how long they play | `listPlayerHistory`, `listPlayerVisits` | `readLogs` | `player_visits`, `player_history_reads` |
 | Bans and a whitelist for all servers at once | `listSharedPlayers`, `changeSharedPlayers`, `changePlayers` | `readPlayers`, `manage_players` | `shared_players`, `shared_player_syncs`, `jobs` |
 | Console for commands to a running server | `sendCommand`, `streamLogs` | `runCommand`, `followLogs` | Nothing. `audit_events` records the commands |
 | Edit text files, such as settings of the server and its plugins | `listConfigFiles`, `readConfigFile`, `saveConfigFile`, `discardConfigFile` | `listConfigFiles`, `readConfigFile`, `stageConfigFile`, `discardConfigFile` | Files on the host. `audit_events` records changes |

@@ -44,6 +44,7 @@
 - Logging pauses when a host has under 2 GB of free disk, which can leave a gap in the 30 days.
 - Operators can force kill a server, after a warning about data loss.
 - Operators can see who is online and kick players. Only Admins can ban, because a ban lasts.
+- The history of players is read from the lines that the game itself writes when somebody logs in or is gone, so it needs no plugin and no newer agent, and reaches back to before the feature existed. The control plane stores names and times, but no addresses. They are kept until the server is removed, because the total time played would be wrong otherwise. Operators can see it, as they can read the log.
 - Only Admins can edit groups, but Operators can restart them.
 - Every account must use multi-factor authentication.
 - A world upload can be up to 4 GB, and a whole server archive up to 20 GB.

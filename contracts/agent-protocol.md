@@ -323,6 +323,7 @@ The agent keeps the logs of every server and proxy on the host for at least 30 d
 - **Low disk:** under 2 GB free, capture pauses and a gap with the reason `low_disk` is recorded. Logs that have not expired are never deleted to make room. The placement check reserves 500 MB per instance for logs.
 - **Other logs:** the agent keeps its own logs under the host id. The control plane keeps its own logs the same way, on its own volume.
 - **Removed host:** its logs stay on that machine and can no longer be read from the console.
+- **Player history:** every minute, the control plane searches the new lines of each server with `readLogs` for players who joined or left, and stores who it was and when.
 
 ## Performance history
 
